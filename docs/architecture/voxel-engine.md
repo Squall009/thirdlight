@@ -1440,8 +1440,10 @@ what a frame asks holds until something it reads changed:
   the shadow maps' lists of casters and the matrix walk read in one go. World matrices are written into, not replaced, so those of all at rest share
   one array, compared with what it was. A write that changes something, a new child or a pack that lets it go wakes it: it has plain fields again and is
   visited as before, waits four times as long before it may rest again if the change was its own, and stays awake after the fourth such time. Only
-  a mesh placed by hand (`matrixAutoUpdate` false), without children and with a sphere of its own rests: one that is recorded, or one the view
-  does not draw at all (a ground surface the pool draws, which is there for the shadow maps) once it stood for 30 frames. It may hang below
+  a mesh placed by hand (`matrixAutoUpdate` false), without children and with a sphere of its own rests: one that is recorded, or, once it stood for 30 frames, one the view
+  does not draw (out of view, hidden, or there for the shadow maps alone: once it is seen it is awake in the next frame, to be recorded) or draws one by one all
+  the same (what is seen through). Copies, and a geometry written again and again, do not; of the others' geometries a few a frame are asked whether their bounds are
+  the same. It may hang below
   a group: a group with nothing but such below it is passed over too (`flat-scene.ts`: its `visible`, order, children and flags are watched), and
   what rests below one that is hidden or goes is awake. Whoever keeps lists of what stands and what strayed hears of both (`Resting.watchers`).
   Such an object is slow to read, so whoever asks all of the scene (what may be hidden, `occludees.ts`; what textures are asked for, `texture-needs.ts`) takes those at rest from the table.

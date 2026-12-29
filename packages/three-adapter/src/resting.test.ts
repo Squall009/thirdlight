@@ -499,4 +499,42 @@ describe('a walk of a scene with objects at rest', () => {
     expect(list.casters).toHaveLength(3);
     list.clear();
   });
+
+  it('lays to rest what is out of view or seen through; what comes into view is awake in the next frame, and what is given other bounds', () => {
+    const scene = new THREE.Scene();
+    const glass = placed(0, -5);
+    glass.material = new THREE.MeshBasicMaterial({ transparent: true });
+    const seen = placed(1, -5);
+    const behind = placed(0, 40);
+    const written = placed(0, 45);
+    written.geometry = new THREE.BoxGeometry();
+    (written.geometry.getAttribute('position') as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
+    scene.add(glass, seen, behind, written);
+    scene.updateMatrixWorld(true);
+    const list = new PassDrawList();
+    const frame = (): THREE.Object3D[] => {
+      list.collect(scene, camera);
+      const drawn = [...list.inView, ...list.transparent];
+      list.clear();
+      return drawn;
+    };
+    for (let i = 0; i < 40; i += 1) frame();
+    expect([glass, seen, behind, written].map(atRest)).toEqual([true, false, true, false]);
+    expect(frame()).toEqual([seen, glass]);
+    // The eye turns round.
+    camera.rotation.y = Math.PI;
+    camera.updateMatrixWorld();
+    expect(new Set(frame())).toEqual(new Set([behind, written]));
+    frame();
+    expect([glass, seen, behind].map(atRest)).toEqual([true, false, false]);
+    camera.rotation.y = 0;
+    camera.updateMatrixWorld();
+    glass.geometry = geometry.clone();
+    glass.geometry.computeBoundingSphere();
+    for (let i = 0; i < 150; i += 1) frame();
+    expect(atRest(glass)).toBe(true);
+    glass.geometry.boundingSphere!.center.set(500, 0, 0);
+    frame();
+    expect(frame()).toEqual([seen]);
+  });
 });

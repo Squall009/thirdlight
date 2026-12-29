@@ -20,7 +20,7 @@
  */
 import type * as THREE from 'three';
 
-import { worldSphereOf } from './world-sphere';
+import { worldSphereOf, type WorldSphere } from './world-sphere';
 
 const MATRIX = 16;
 
@@ -83,6 +83,8 @@ export class Rest {
     readonly elements: number[],
     readonly table: Resting,
     public row: number,
+    /** Where it is, with what that was worked out from. */
+    readonly sphere: WorldSphere,
   ) {}
 
   /** What it wears, and its shape, without a look at the object. */
@@ -184,6 +186,9 @@ export const REST = {
   near: 2,
 } as const;
 
+/** Those asked at a look whether their geometry's bounds are what they were. */
+const ASKED_A_LOOK = 64;
+
 /** The rows whose matrices lie in one array. */
 const PAGE = 256;
 
@@ -212,6 +217,7 @@ export class Resting {
   /** Their world matrices, as they are and as they were, a page of rows each. */
   private readonly places: Float64Array[] = [];
   private readonly at: Float64Array[] = [];
+  private asked = 0;
   /** Those written to since the last look. */
   readonly noted: Rest[] = [];
   /** Those laid down since the lists of the scene last looked (`flat-scene.ts`). */
@@ -227,8 +233,8 @@ export class Resting {
     const row = this.count;
     if (row === this.casts.length) this.grow();
     const was = FIELDS.map((name) => fields[name]);
-    const rest = new Rest(m, rider, [...was], was, FIELDS.map((name) => Object.hasOwn(m, name)), m.layers.mask, m.layers.mask, m.matrixWorld.elements, this, row);
     const s = worldSphereOf(m)!;
+    const rest = new Rest(m, rider, [...was], was, FIELDS.map((name) => Object.hasOwn(m, name)), m.layers.mask, m.layers.mask, m.matrixWorld.elements, this, row, s);
     this.spheres.set([s.x, s.y, s.z, s.radius], row * 4);
     this.casts[row] = m.castShadow ? 1 : 0;
     this.masks[row] = rest.mask;
@@ -271,6 +277,13 @@ export class Resting {
         k = row * MATRIX;
         this.wake(rests[page * PAGE + row]!, true);
       }
+    }
+    // (A geometry given other bounds in place tells nobody: a few are asked at every look.)
+    for (let i = Math.min(ASKED_A_LOOK, this.count); i > 0 && this.count > 0; i -= 1) {
+      this.asked = this.asked + 1 < this.count ? this.asked + 1 : 0;
+      const rest = rests[this.asked]!;
+      const bounds = rest.geometry.boundingSphere;
+      if (bounds === null || !rest.sphere.standsBy(bounds)) this.wake(rest, true);
     }
   }
 

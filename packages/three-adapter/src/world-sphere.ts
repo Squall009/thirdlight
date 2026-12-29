@@ -42,10 +42,16 @@ export class WorldSphere {
   private lr = 0;
   private readonly at = new Float64Array(MATRIX);
 
+  /** Whether it was worked out from `local` as that is now. */
+  standsBy({ center: c, radius }: THREE.Sphere): boolean {
+    return this.lx === c.x && this.ly === c.y && this.lz === c.z && this.lr === radius;
+  }
+
   /** Bring it up to `local`, placed by the matrix `e`. */
-  follow({ center: c, radius }: THREE.Sphere, e: ArrayLike<number>): void {
+  follow(local: THREE.Sphere, e: ArrayLike<number>): void {
+    const { center: c, radius } = local;
     const { at } = this;
-    let same = this.lx === c.x && this.ly === c.y && this.lz === c.z && this.lr === radius;
+    let same = this.standsBy(local);
     for (let i = 0; same && i < MATRIX; i += 1) same = at[i] === e[i];
     if (same) return;
     this.version += 1;

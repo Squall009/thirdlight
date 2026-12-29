@@ -38,9 +38,15 @@ export function drawnAsTransparent(material: THREE.Material): boolean {
 }
 
 /** Whether all of a draw is among the transparent draws. */
-function onlyTransparent(o: THREE.Object3D): boolean {
-  const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+function onlyTransparent({ material }: { readonly material?: THREE.Material | THREE.Material[] }): boolean {
+  const m = material;
   return m !== undefined && !Array.isArray(m) && drawnAsTransparent(m);
+}
+
+/** Whether what `m` draws is always the same (copies come and go, and are sorted, within a geometry; so do the points of one that is written again and again). */
+function keepsItsShape({ geometry }: THREE.Mesh): boolean {
+  const at = geometry.attributes['position'] as (THREE.BufferAttribute & { readonly isInterleavedBufferAttribute?: boolean }) | undefined;
+  return (geometry as THREE.InstancedBufferGeometry).isInstancedBufferGeometry !== true && at !== undefined && (at.isInterleavedBufferAttribute === true || at.usage === THREE.StaticDrawUsage);
 }
 
 /** An odd factor that spreads small numbers over 32 bits (the golden ratio's). */
@@ -323,7 +329,7 @@ export class PassDrawList {
 
   /** Those at rest: what is asked of them is at hand in arrays, none of them is touched. */
   private walkResting(resting: Resting): void {
-    const { count, objects, spheres, casts, masks, marks } = resting;
+    const { count, objects, rests, spheres, casts, masks, marks } = resting;
     if (count === 0) return;
     const { viewMask, casters, places, otherwise, planes: p, culls } = this;
     for (let row = 0; row < count; row += 1) {
@@ -348,7 +354,11 @@ export class PassDrawList {
     for (let row = 0; row < count; row += 1) {
       if (marks[row] === 0) continue;
       const o = objects[row]!;
-      (onlyTransparent(o) ? this.transparent : this.inView).push(o);
+      const rest = rests[row]!;
+      const through = onlyTransparent(rest);
+      (through ? this.transparent : this.inView).push(o);
+      // (It rested while nobody saw it: drawn in the view it may be recorded, for which it has to be awake.)
+      if (!through && rest.rider === NOBODY) rest.end();
     }
   }
 
@@ -461,17 +471,20 @@ export class PassDrawList {
       else if (sphere === null) this.places.push(0, 0, 0, Number.POSITIVE_INFINITY);
       else this.places.push(sphere.x, sphere.y, sphere.z, sphere.radius);
     }
-    if (seen) (onlyTransparent(o) ? this.transparent : this.inView).push(o);
+    if (seen) (onlyTransparent(o as THREE.Mesh) ? this.transparent : this.inView).push(o);
     if ((casts || seen) && o.children.length > 0) this.parents.push(o);
-    else if (sphere !== null && this.viewMask !== 0 && (o.layers.mask & this.viewMask) === 0) this.noteIdle(o, sphere);
+    else if (sphere !== null && this.viewMask !== 0 && (!inView || (seen && onlyTransparent(o as THREE.Mesh)))) this.noteIdle(o, sphere);
   };
 
-  /** `o` is only there for the shadow maps (what the view draws of it is drawn otherwise): for how long it stood is counted. */
+  /**
+   * For how long `o` stood is counted: the view does not draw it (it is out of it, hidden, or only there for the shadow maps), or draws it one by one
+   * whatever it does (what is seen through). Nobody keeps a recording of it that would have to be told.
+   */
   private noteIdle(o: THREE.Object3D, sphere: WorldSphere): void {
     if (sphere.stoodAs !== sphere.version) {
       sphere.stoodAs = sphere.version;
       sphere.stood = this.frame;
-    } else if (this.idle.length < LAID_A_FRAME && mayRest(o, this.frame - sphere.stood)) this.idle.push(o);
+    } else if (this.idle.length < LAID_A_FRAME && mayRest(o, this.frame - sphere.stood) && !isUnseen(o) && keepsItsShape(o as THREE.Mesh)) this.idle.push(o);
   }
 
   /** Those found idle in the last frame are laid to rest, before the walk that gives each its place in the scene's lists. */
