@@ -1494,7 +1494,8 @@ what a frame asks holds until something it reads changed:
   Its few own values (shown, material, geometry, order, shadows) are read once a frame; its sphere is tested against the
   view in one list with all others. The render graph wakes it when it places it, its geometry's buffers when they are
   written, a decal that comes to it, and the end of its recording. Only an object with no children whose matrices its
-  owner writes can rest, and only with a program that reads nothing else of it.
+  owner writes can rest, and only with a program that reads nothing else of it. The walk that brings the scene's world
+  matrices up to date passes it by as well (`flat-scene.ts` `restingIn`).
   A batch rests as well: it says when the view draws others of its copies (`object-news.ts` `TELLS_KEY`, `recounted`),
   and until then its hook and its columns are not asked. It rests on when it says so: how many there are is asked and
   written once it is in view. What a recording reads and ends takes the draws that read it out as the next frame begins;

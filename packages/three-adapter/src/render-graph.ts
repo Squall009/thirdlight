@@ -66,6 +66,7 @@ import type { BatchMembership } from './batching';
 import { LOD_CULL_LEVEL_KEY, LOD_LEVEL_KEY, LOD_MODEL_SCALE_KEY, LOD_OWNER_KEY, LodTuning, lodSwitchGap, pickLodLevel } from './lod-switch';
 import { maxScaleOf, MOST_VIEWS } from './view-cull';
 import { castsAnyShadow, isStaticCaster, MOVING_CASTER_KEY } from './shadow-casters';
+import { ParkedDraws } from './parked-draws';
 import { DRAWN_ELSEWHERE_KEY } from './program-warmer';
 import { stirred } from './object-news';
 
@@ -390,9 +391,7 @@ export class RenderGraph {
   /** What is in the scene's children through this graph (with a hint of where). */
   private readonly inScene = new Map<THREE.Object3D, number>();
   /** Listed drawables drawn through a batch: out of the scene's children. */
-  private readonly parked = new Set<THREE.Object3D>();
-  /** Those of them that are in no list of batches (`batch-members.ts`): who asks such a list looks at these alone beside it. */
-  private readonly parkedApart = new Set<THREE.Object3D>();
+  private readonly parked = new ParkedDraws();
   /** Entities hidden by themselves or an ancestor. */
   private hidden: ReadonlySet<string> = new Set();
   /** Entities whose own drawables are cut by distance ({@link setCut}; their children are not). */
@@ -474,15 +473,11 @@ export class RenderGraph {
    */
   park(o: THREE.Object3D, on: boolean, sideBySide = false): void {
     if (on) {
-      if (this.inScene.has(o)) {
-        this.detach(o);
-        this.parked.add(o);
-      } else if (!this.parked.has(o)) return;
-      if (sideBySide) this.parkedApart.delete(o);
-      else this.parkedApart.add(o);
+      if (this.inScene.has(o)) this.detach(o);
+      else if (!this.parked.has(o)) return;
+      this.parked.add(o, sideBySide);
       return;
     }
-    this.parkedApart.delete(o);
     if (!this.parked.delete(o)) return;
     this.inScene.set(o, this.scene.children.length);
     this.scene.children.push(o);
@@ -490,17 +485,12 @@ export class RenderGraph {
 
   /** What a ray picks among: the scene's children and the parked drawables (drawn through batches, picked themselves). */
   pickables(): THREE.Object3D[] {
-    return this.parked.size === 0 ? [...this.scene.children] : [...this.scene.children, ...this.parked];
+    return this.parked.all.size === 0 ? [...this.scene.children] : [...this.scene.children, ...this.parked.all];
   }
 
-  /** The parked drawables (a scene dump reads them with the scene). */
-  parkedObjects(): ReadonlySet<THREE.Object3D> {
+  /** The parked drawables: all (a scene dump reads them with the scene), and those that are in no list of batches. */
+  parkedObjects(): { readonly all: ReadonlySet<THREE.Object3D>; readonly apart: ReadonlySet<THREE.Object3D> } {
     return this.parked;
-  }
-
-  /** Those of them that are no member of a batch in the scene's list of those ({@link park}). */
-  parkedElsewhere(): ReadonlySet<THREE.Object3D> {
-    return this.parkedApart;
   }
 
   /** Add an entity's row (its local transform starts at identity), or give it a new parent. */
@@ -1199,10 +1189,8 @@ export class RenderGraph {
    */
   private listObject(o: THREE.Object3D): void {
     if (this.inScene.has(o) || this.parked.has(o)) return;
-    if (o.userData[DRAWN_ELSEWHERE_KEY] === true) {
-      this.parked.add(o);
-      this.parkedApart.add(o);
-    } else {
+    if (o.userData[DRAWN_ELSEWHERE_KEY] === true) this.parked.add(o, false);
+    else {
       this.inScene.set(o, this.scene.children.length);
       this.scene.children.push(o);
     }
@@ -1211,7 +1199,6 @@ export class RenderGraph {
   }
 
   private unlistObject(o: THREE.Object3D): void {
-    this.parkedApart.delete(o);
     if (this.parked.delete(o)) {
       this.membership?.unlisted(o, this.lodPick.switching);
       this.noteStatic(o);

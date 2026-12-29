@@ -229,6 +229,14 @@ function through(b: Branch, see: See, whole: (o: THREE.Object3D) => void): void 
 
 const flats = new WeakMap<THREE.Object3D, FlatScene>();
 
+/**
+ * Those of the children of `scene` that rest, by their places (null: none do). Such a one has nothing below it, and its
+ * owner writes its matrices: whoever goes through the children for either passes by it where it still is.
+ */
+export function restingIn(scene: THREE.Object3D): readonly (THREE.Object3D | undefined)[] | null {
+  return flats.get(scene)?.rests?.passed ?? null;
+}
+
 /** The lists of `scene`, one set for whoever looks. */
 export function flatSceneOf(scene: THREE.Object3D): FlatScene {
   let flat = flats.get(scene);

@@ -534,23 +534,23 @@ describe('RenderGraph and static batching', () => {
     graph.update();
     graph.park(a, true, true);
     graph.park(b, true);
-    expect([...graph.parkedObjects()]).toEqual([a, b]);
-    expect([...graph.parkedElsewhere()]).toEqual([b]);
+    expect([...graph.parkedObjects().all]).toEqual([a, b]);
+    expect([...graph.parkedObjects().apart]).toEqual([b]);
     // One goes from a batch into a merged cell, the other the other way; none of them comes back between.
     graph.park(a, true, false);
     graph.park(b, true, true);
-    expect([...graph.parkedElsewhere()]).toEqual([a]);
+    expect([...graph.parkedObjects().apart]).toEqual([a]);
     expect(scene.children).not.toContain(a);
     // (One that is no longer in the scene's children for another reason is not parked by that.)
     graph.nodeFor('c')!.remove(c);
     graph.update();
     graph.park(c, true);
-    expect(graph.parkedObjects().has(c)).toBe(false);
-    expect(graph.parkedElsewhere().has(c)).toBe(false);
+    expect(graph.parkedObjects().all.has(c)).toBe(false);
+    expect(graph.parkedObjects().apart.has(c)).toBe(false);
     graph.park(a, false);
-    expect([...graph.parkedElsewhere()]).toEqual([]);
+    expect([...graph.parkedObjects().apart]).toEqual([]);
     expect(scene.children).toContain(a);
-    expect(graph.parkedObjects().has(b)).toBe(true);
+    expect(graph.parkedObjects().all.has(b)).toBe(true);
   });
 
   it('merges static placements per material with every LOD level; members drawn through batches leave the scene but stay pickable', () => {

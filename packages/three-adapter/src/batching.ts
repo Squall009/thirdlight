@@ -694,6 +694,9 @@ function markKindDraw(scene: THREE.Scene, g: Group, inst: AttributeInstancedMesh
   made.skinnedMade?.(mesh);
 }
 
+/** Whether who goes along the scene's list of batches finds `m` in it: figures are asked for themselves (each is as large as it is posed), sprites and what is merged are in none. */
+const isSideBySide = (m: Member): boolean => m.batched && m.group?.sphere === null && m.group.parts.sprite === null;
+
 /** Fewest members group `g` needs to be drawn instanced (`minGroup`: the batcher's for groups of neither kind, `merging`: whether still ones merge into cells). */
 function leastOf(g: Group, minGroup: number, merging: boolean): number {
   if (g.parts.sprite !== null) return BATCH_MIN_SPRITE_GROUP;
@@ -866,8 +869,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
   /** Drawn through a batch or a merged cell: its own draw moves to the batched layer. */
   const relayer = (m: Member): void => {
     const want = m.batched || m.merged;
-    // (Whoever goes along the list of batches asks of figures and sprites themselves, as of what is merged.)
-    if (m.mesh === m.root) options.park?.(m.mesh, want, m.batched && m.group?.sphere === null && m.group.parts.sprite === null);
+    if (m.mesh === m.root) options.park?.(m.mesh, want, isSideBySide(m));
     if (want === m.layered) return;
     m.layered = want;
     if (want) {

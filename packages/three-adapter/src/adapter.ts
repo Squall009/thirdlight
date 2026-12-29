@@ -228,7 +228,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   /** The bone palettes characters' parts are drawn instanced from (the device's limits read when the first character comes). */
   const skinPalettes = batcher === null || opts.skinBatching === false ? null : new SkinPalettes(() => (renderer.current() as { backend?: { device?: { limits?: PoolDeviceLimits } | null } } | null)?.backend?.device?.limits);
   // A scene dump (the perf harness's plain page) reads the parked drawables with the scene.
-  scene.userData['tlParked'] = graph.parkedObjects();
+  scene.userData['tlParked'] = graph.parkedObjects().all;
   // The world matrices are brought up to date right before every render (the batcher's update, else the frame,
   // so the view culls with them): the renderer's own pass is left out.
   scene.matrixWorldAutoUpdate = false;
