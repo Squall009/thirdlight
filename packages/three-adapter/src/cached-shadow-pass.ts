@@ -817,9 +817,13 @@ const WHOLE_MAP = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0];
  * The static map's depths drawn into the dynamic map: a polygon over the part
  * each view reads (or the whole map), each texel reading the static texel at
  * the same place (`offset` texels away) and writing its depth moved into the
- * dynamic range (`depth × scale + shift`). Texels where the static map holds nothing, or a
- * caster outside the dynamic map's depth range (the single map would have
- * clipped it), are left as they are.
+ * dynamic range (`depth × scale + shift`). Texels where the static map holds
+ * nothing, or a caster past that range's far end, are left as they are. The
+ * static map begins some metres nearer to the light than the dynamic one: a
+ * caster from there is written at the dynamic map's near end (`pressed`). It
+ * shades what lies behind it, and what stands right behind it is in neither map
+ * but under it. From one static map into the next it is left out, as a whole
+ * drawing of that one would clip it.
  */
 export class ShadowUnderlay {
   readonly mesh: THREE.Mesh;
@@ -833,7 +837,7 @@ export class ShadowUnderlay {
   private readonly source: N;
   /** The static map's last texel (a uniform: a resized map builds no program). */
   private readonly last = uniform(0);
-  constructor(staticDepth: THREE.DepthTexture, staticSize: number, reversed: boolean) {
+  constructor(staticDepth: THREE.DepthTexture, staticSize: number, reversed: boolean, pressed = false) {
     this.setSize(staticSize);
     const m = new THREE.MeshBasicNodeMaterial();
     m.name = 'static shadow underlay';
@@ -851,7 +855,8 @@ export class ShadowUnderlay {
     const stored = textureLoad(staticDepth, texel);
     this.source = stored;
     const forward = reversed ? float(1).sub(stored) : stored;
-    const moved = forward.mul(this.scale).add(this.shift);
+    const along = forward.mul(this.scale).add(this.shift);
+    const moved = pressed ? along.max(0) : along;
     m.depthNode = Fn(() => {
       const outside = raw.x.lessThan(0).or(raw.y.lessThan(0)).or(raw.x.greaterThan(last)).or(raw.y.greaterThan(last));
       If(outside.or(forward.greaterThanEqual(1)).or(moved.lessThan(0)).or(moved.greaterThanEqual(1)), () => {

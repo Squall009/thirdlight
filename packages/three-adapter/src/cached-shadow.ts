@@ -57,7 +57,7 @@
  * The targets are depth alone, in 16 bits: three's own shadow targets carry a
  * colour buffer that only coloured shadows read (none are drawn here), as
  * large as the depth and cleared, written and stored with it; and a light's
- * depth range is at most some 120 m, 2 mm a step, a twentieth of the default
+ * depth range is at most some 200 m, 3 mm a step, a tenth of the default
  * bias.
  */
 import * as THREE from 'three/webgpu';
@@ -409,7 +409,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     if (shared.underlay === null) {
       const target = first.staticNode!.shadowMap!;
       shared.reversedDepth = builder.renderer.reversedDepthBuffer === true;
-      shared.underlay = new ShadowUnderlay(target.depthTexture as THREE.DepthTexture, target.width, shared.reversedDepth);
+      shared.underlay = new ShadowUnderlay(target.depthTexture as THREE.DepthTexture, target.width, shared.reversedDepth, true);
     }
     return Fn((b: N) => {
       this.setupShadowPosition(b);

@@ -122,6 +122,15 @@ const isLocal = (kind: SceneLightKind): boolean => kind === 'point' || kind === 
 /** The way a light shines whose data says none. */
 const DOWN: readonly [number, number, number] = [0, -1, 0];
 
+/**
+ * How far before its square the sun's maps hold casters (metres along the light). A house, a tree or a hill stands that
+ * far off and still shades the ground at the square's middle: under a sun 27° high everything up to 46 m over it, and
+ * lower down the lower the sun stands. What stands farther off shades through a voxel world's sun heights alone, which
+ * know the columns' tops and are read where a mesh has its corners: enough for a tower's shade across a district, too
+ * coarse for the next house's on the street in front of it.
+ */
+export const SUN_CASTER_REACH_M = 100;
+
 /** A directional light's record: its shadow decided, and planned for the square it asks for. */
 function sunOf(l: AuthoredLight, masks: LightMasks, mapCap: number): SunRec {
   const { mapSize, bias, normalBias, extent } = directionalShadowSettings(l);
@@ -133,9 +142,12 @@ function sunOf(l: AuthoredLight, masks: LightMasks, mapCap: number): SunRec {
   const { halfExtent, camera } = outcome.ok ? outcome.plan : deriveShadowCamera(region, direction);
   const light = new LayeredDirectionalLight(new THREE.Color(l.color), l.intensity);
   setLightMasks(light, masks);
+  // The plan's light stands closer: what lies behind the square stays in the map as before. A bias is a share of the
+  // map's depth, authored for the plan's: the same length of the deeper map's.
+  const far = camera.far + SUN_CASTER_REACH_M - SHADOW_PROFILE.distance;
   return {
     light, authored: l, outcome, direction, casts: outcome.ok && outcome.shadows === 'on',
-    maps: { mapSize: Math.min(mapSize, mapCap), halfExtent, near: camera.near, far: camera.far, distance: SHADOW_PROFILE.distance, bias, normalBias, casters: masks.shadowCasterMask },
+    maps: { mapSize: Math.min(mapSize, mapCap), halfExtent, near: camera.near, far, distance: SUN_CASTER_REACH_M, bias: (bias * (camera.far - camera.near)) / (far - camera.near), normalBias, casters: masks.shadowCasterMask },
   };
 }
 
