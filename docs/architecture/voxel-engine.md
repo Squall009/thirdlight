@@ -1204,9 +1204,12 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   machine's reported memory by the floor's own share (shared GPUs: system GiB / 8 of the low floor's GPU sum; discrete:
   three quarters of the reported dedicated memory, else of the larger of 4 GiB and an eighth of the system's), with
   half the floor `voxelMaterials` kept for a transient array; fixed windows, page rows and undo never scale. At high a
-  discrete card the shell reports only `sysmem` for gets 1 at 16 and 32 GB, 1.40 at 64, 2.90 at 128. The figures come
-  from the desktop shell's `?sysmem` (`os.totalmem()` × 1.25 rounded down to a power of two, so 15.8 GiB reads 16;
-  Electron reports no GPU memory), a page's `?gpumem`/`?sysmem` (strictly rounded down) or `navigator.deviceMemory`; a
+  discrete card with 24 GB or more gets 4; one whose memory nothing tells 1 at 16 and 32 GB of system memory, 1.40 at
+  64, 2.90 at 128. The figures come from the desktop shell's `?sysmem` (`os.totalmem()` × 1.25 rounded down to a power
+  of two, so 15.8 GiB reads 16) and `?gpumem` (the operating system's answer, `card-memory.ts`, as the size the card is
+  sold with: 31.4 GiB reads 32), else from `navigator.deviceMemory` and the card's name as WebGL gives it
+  (`graphics-cards.ts`: the least the card is sold with; a told figure is never taken past the named card's most). The
+  name stays in the page and is not kept. A
   player's "texture memory" setting lowers it, and sets it where the figure the GPU is judged by was not reported (a
   discrete card's `gpumem`, a shared GPU's `sysmem`); `texture_budget_mb` is an upper bound. A WebGPU `out-of-memory`
   on a pool grow or a device loss (remembered for the tab in `sessionStorage`) drops the scale to 1; nothing grows by

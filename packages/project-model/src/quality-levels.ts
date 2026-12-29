@@ -1087,9 +1087,9 @@ const isScaled = (id: MemoryBudgetId): id is MemoryScaledId => (MEMORY_SCALED_ID
 
 /**
  * The most a scaled budget grows past its floor, and what a player's "texture memory" may ask where the figure the GPU
- * is judged by was not reported. At high a machine reaches it only with about 16.4 GiB of GPU target (a card reporting
- * 22 GiB or more); the desktop shell reports no GPU memory, so a discrete card there needs 256 GB of system memory
- * (an eighth of it assumed) or the player's setting. Nothing is grown by probing.
+ * is judged by was not reported. At high a machine reaches it only with about 16.4 GiB of GPU target (a card with
+ * 24 GB or more); a discrete card whose memory nothing tells needs 256 GB of system memory (an eighth of it assumed)
+ * or the player's setting. Nothing is grown by probing.
  */
 export const MEMORY_SCALE_MAX = 4;
 /** The least dedicated memory a discrete GPU is taken to have when its platform says nothing of it (GiB). */
@@ -1109,7 +1109,8 @@ const GIB = 1024 * MIB;
 /**
  * What a page knows of its machine's memory, fixed before its first GPU pool is made. `systemGiB`: the system's memory
  * (the desktop shell's figure, a web page's `navigator.deviceMemory`, absent: the floor machine's 8); `gpuGiB`: a
- * discrete GPU's dedicated memory, only ever from the platform's report; `gpuClass`: the adapter's class
+ * discrete GPU's dedicated memory, from the platform's report, else by the card's name (`graphicsCardMemory`; then
+ * `gpuByName`: the name may be a card sold with more, so a player may raise it); `gpuClass`: the adapter's class
  * (`deviceGpuClassOf`). `systemReported`: `systemGiB` came from the platform's own report (the desktop shell's query
  * field), not the browser's coarse hint. `player`: a player's "texture memory" setting (a scale 1 to
  * {@link MEMORY_SCALE_MAX}): it may always lower the scale, and raise it only where the figure the GPU's class is
@@ -1118,6 +1119,7 @@ const GIB = 1024 * MIB;
 export interface MachineMemory {
   readonly systemGiB?: number;
   readonly gpuGiB?: number;
+  readonly gpuByName?: boolean;
   readonly gpuClass: DeviceGpuClass;
   readonly systemReported?: boolean;
   readonly player?: number;
@@ -1125,11 +1127,11 @@ export interface MachineMemory {
 
 /**
  * Whether a player's "texture memory" may raise the scale past the machine's own: reported is per figure, so a
- * discrete GPU with no dedicated memory reported may (only a card with the memory should), as may a shared one whose
+ * discrete GPU with no dedicated memory reported, or only its card's name, may (only a card with the memory should), as may a shared one whose
  * system memory is the browser's hint.
  */
 export function playerMayRaise(machine: MachineMemory): boolean {
-  return machine.gpuClass === 'discrete' ? machine.gpuGiB === undefined : machine.systemReported !== true;
+  return machine.gpuClass === 'discrete' ? machine.gpuGiB === undefined || machine.gpuByName === true : machine.systemReported !== true;
 }
 
 /** Classes whose GPU memory is the system's (an unknown adapter is taken as one: the safer guess). */

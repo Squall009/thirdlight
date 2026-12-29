@@ -271,7 +271,7 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
     setDevice(info) {
       const next = deviceLightingTier(info);
       api = info.api;
-      memory.fix(next.gpu);
+      memory.fix(next.gpu, info.vendor);
       if (device !== null && device.reason === next.reason) return;
       device = next;
       const level = deviceLevel();

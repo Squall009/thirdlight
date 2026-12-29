@@ -26,7 +26,7 @@ describe("the page's machine figure", () => {
     const told = new PageMemory({ search: '?sysmem=24&gpumem=12', deviceMemory: 8 });
     told.fix('discrete');
     told.fix('intel-integrated');
-    expect(told.machine()).toEqual({ systemGiB: 16, gpuGiB: 8, gpuClass: 'discrete', systemReported: true });
+    expect(told.machine()).toEqual({ systemGiB: 16, gpuGiB: 12, gpuClass: 'discrete', systemReported: true });
     const hint = new PageMemory({ search: '?sysmem=lots', deviceMemory: 4 });
     hint.fix('intel-integrated');
     expect(hint.machine()).toEqual({ systemGiB: 4, gpuClass: 'intel-integrated' });
@@ -34,6 +34,37 @@ describe("the page's machine figure", () => {
     none.fix('unknown');
     expect(none.machine()).toEqual({ systemGiB: 8, gpuClass: 'unknown' });
     expect(none.scale('low')).toBe(1);
+  });
+
+  it("takes a card's memory by the name the browser gives where none was told, and never more than the named card has", () => {
+    const CARD = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 5090 (0x00002B85) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+    const RADEON = 'ANGLE (AMD, AMD Radeon RX 7900 XTX (0x0000744C) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+    const APU = 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x0000164E) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+    const at = (search: string, name: string | null, gpuClass: Parameters<PageMemory['fix']>[0], vendor?: string): PageMemory => {
+      const m = new PageMemory({ search, deviceMemory: 8, cardName: () => name });
+      m.fix(gpuClass, vendor);
+      return m;
+    };
+    const web = at('', CARD, 'discrete', 'nvidia');
+    expect(web.machine()).toEqual({ systemGiB: 8, gpuGiB: 32, gpuByName: true, gpuClass: 'discrete' });
+    expect(web.scale('high')).toBe(MEMORY_SCALE_MAX);
+    // The name can be of a card sold with more: a player may raise it, unlike a figure that was told.
+    const small = at('', CARD.replace('5090', '4060 Ti'), 'discrete', 'nvidia');
+    expect(small.machine()!.gpuGiB).toBe(8);
+    small.setPlayer(MEMORY_SCALE_MAX);
+    expect(small.scale('high')).toBe(MEMORY_SCALE_MAX);
+    // WebGPU does not tell a Radeon card from an integrated Radeon; the name does.
+    expect(at('', RADEON, 'unknown', 'amd').machine()).toEqual({ systemGiB: 8, gpuGiB: 24, gpuByName: true, gpuClass: 'discrete' });
+    expect(at('?gpumem=4', APU, 'unknown', 'amd').machine()).toMatchObject({ gpuClass: 'unknown' });
+    // Told: the figure stands, but a second, larger card in the machine does not count for the one drawn on.
+    expect(at('?gpumem=16', CARD.replace('5090', '4060 Ti'), 'discrete', 'nvidia').machine()).toEqual({ systemGiB: 8, gpuGiB: 16, gpuClass: 'discrete' });
+    expect(at('?gpumem=32', CARD.replace('5090', '3060'), 'discrete', 'nvidia').machine()!.gpuGiB).toBe(12);
+    // No name, a stand-in, a card not known, or another GPU's name: as before.
+    for (const name of [null, 'NVIDIA GeForce GTX 980, or similar', CARD.replace('5090', '9990'), RADEON]) expect(at('', name, 'discrete', 'nvidia').machine()).toEqual({ systemGiB: 8, gpuClass: 'discrete' });
+    // A GPU without memory of its own is not asked for.
+    let asked = 0;
+    new PageMemory({ search: '', cardName: () => (asked++, CARD) }).fix('intel-integrated', 'intel');
+    expect(asked).toBe(0);
   });
 
   it("lets a player's texture memory raise the scale only where the GPU's own figure was not told (per figure)", () => {

@@ -1455,6 +1455,7 @@ export {
 } from './graphics-settings';
 export { type GraphicsMenuConfig } from './graphics-menu';
 // The quality level a device starts at (its lighting tier from its renderer and GPU).
+export { graphicsCardMemory, graphicsCardVendor, type GraphicsCardMemory } from './graphics-cards';
 export { deviceGpuClassOf, deviceLightingTier, deviceQualityLevel, type DeviceGpuClass, type DeviceGpuInfo, type DeviceLightingTier } from './quality-device';
 // Dialogue (content.dialogues / speakers / dialogueSettings), its graph kind, expressions and the runtime form.
 export {
