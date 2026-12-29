@@ -159,6 +159,17 @@ const LINES_MIN = 64;
 const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const pow2 = (n: number): number => 2 ** Math.ceil(Math.log2(Math.max(1, n)));
 
+/**
+ * A buffer for `lines`, empty: `data` where they fit. Made again only when it must grow (three sizes a buffer once),
+ * with room to spare: every draw that reads the decals is bound to it, and binding them all anew is a slow frame.
+ */
+function roomFor(data: THREE.StorageBufferAttribute, lines: number): THREE.StorageBufferAttribute {
+  const used = lines * DECAL_TEXTURE_WIDTH * 4;
+  if (data.array.length < used) return decalDataBuffer(new Float32Array(Math.max(LINES_MIN, 2 * pow2(lines)) * DECAL_TEXTURE_WIDTH * 4));
+  data.array.fill(0, 0, used);
+  return data;
+}
+
 /** Have the first `lines` of `data` sent: those in use. */
 function sendLines(data: THREE.StorageBufferAttribute, lines: number): void {
   data.clearUpdateRanges();
@@ -422,13 +433,8 @@ export function createDecalProjectors(o: {
       grid.takeDirty();
       tableLines = Math.ceil((rowCap * DECAL_ROW_TEXELS) / DECAL_TEXTURE_WIDTH);
       const lines = tableLines + grid.height;
-      const used = lines * DECAL_TEXTURE_WIDTH * 4;
-      // Made again only when it must grow (three sizes a buffer once), with room to spare: every draw that reads the decals
-      // is bound to it, and binding them all anew is a slow frame. Else its data is written over.
-      let tex = decals.data;
-      if (tex.array.length < used) tex = decalDataBuffer(new Float32Array(Math.max(LINES_MIN, 2 * pow2(lines)) * DECAL_TEXTURE_WIDTH * 4));
+      const tex = roomFor(decals.data, lines);
       const data = tex.array as Float32Array;
-      data.fill(0, 0, used);
       rows.forEach((r, i) => packDecalRow(data, i, r));
       data.set(grid.data, tableLines * DECAL_TEXTURE_WIDTH * 4);
       sendLines(tex, lines);
