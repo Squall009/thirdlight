@@ -168,6 +168,7 @@ export class TwoPassFrame implements ScenePasses {
   }
   private counted = 0;
   private camera: THREE.Camera | null = null;
+  private scene: THREE.Object3D | null = null;
   private readonly r: PassRenderer;
   /** The first pass's draws that stay as they are, recorded (undefined: not asked yet; null: none are). */
   private recorded: DrawPacks | null | undefined;
@@ -199,10 +200,15 @@ export class TwoPassFrame implements ScenePasses {
     return object.userData[AFTER_PYRAMID_KEY] === true || this.registry.get(object)?.role === 'none' || this.wholes.second(object);
   }
 
+  /** Whether a draw is the pass's: a render one of its draws starts, of a scene of its own or for another camera, is not. */
+  private own(scene: THREE.Object3D, camera: THREE.Camera): boolean {
+    return camera === this.camera && scene === this.scene;
+  }
+
   private readonly first: RenderObjectFunction = (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
     this.list.end();
     if (this.lifted.length > 0) this.showLifted();
-    if (camera !== this.camera) {
+    if (!this.own(scene, camera)) {
       this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
       return;
     }
@@ -230,7 +236,7 @@ export class TwoPassFrame implements ScenePasses {
   private readonly second: RenderObjectFunction = (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
     this.list.end();
     if (this.lifted.length > 0) this.showLifted();
-    if (camera !== this.camera) {
+    if (!this.own(scene, camera)) {
       this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
       return;
     }
@@ -265,7 +271,7 @@ export class TwoPassFrame implements ScenePasses {
 
   private measuredPass(pass: 1 | 2, fn: RenderObjectFunction): RenderObjectFunction {
     return (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
-      if (camera === this.camera) frameParts.listed(pass, drawnAsTransparent(material));
+      if (this.own(scene, camera)) frameParts.listed(pass, drawnAsTransparent(material));
       const nested = frameParts.nestedMsNow();
       const at = performance.now();
       try {
@@ -308,6 +314,7 @@ export class TwoPassFrame implements ScenePasses {
     const s = scene as THREE.Scene;
     const saved = { autoClear: r.autoClear, fn: r.getRenderObjectFunction(), background: s.background, matrixWorldAutoUpdate: s.matrixWorldAutoUpdate };
     this.camera = camera;
+    this.scene = scene;
     this.count(scene);
     // Three brings the matrices up to date by walking the scene, which needs the scene whole.
     const listed = !s.matrixWorldAutoUpdate;
@@ -392,6 +399,7 @@ export class TwoPassFrame implements ScenePasses {
       this.showLifted();
       this.drawing = 0;
       this.camera = null;
+      this.scene = null;
       r.autoClear = saved.autoClear;
       s.background = saved.background;
       s.matrixWorldAutoUpdate = saved.matrixWorldAutoUpdate;
