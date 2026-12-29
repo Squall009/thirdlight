@@ -816,7 +816,7 @@ export const TOOL_DETAILS = {
     '{behaviorId | libraryId, path, line, column}: the place in the project\'s own script or library file. ' +
     'runtime.messageQueue (present once a ctx.messages.send was refused) {refused, firstRefusedStep, lastRefusedStep, perStepLimit, warning}. ' +
     'audio is why a play is silent: unlock {state locked|unlocked|blocked|unsupported, reason?, context none|suspended|running|closed, muted, hidden} (locked until the player\'s first key press or click in the game), ' +
-    'playing {music {assetId, playing, waitingFor? unlock|muted|file}, voices, byBus, loops, pending, list}, started (by bus), skipped (by why: muted, locked, not_ready, decode_failed, not_registered, voice_cap, context_closed, stale_run), late {started, dropped, recent} and notes (the newest, naming the sound). ' +
+    'playing {music {assetId, playing, waitingFor? unlock|muted|file}, voices, byBus, loops, loopsWaiting (audio sources without a voice), pending, list}, started (by bus), skipped (by why: muted, locked, not_ready, decode_failed, not_registered, voice_cap, context_closed, stale_run), late {started, dropped, recent} and notes (the newest, naming the sound). ' +
     'A play that ended answers play_not_found with ended {reason, presented, at, detail?} (one lost to a backend restart: play_ended with ended {reason backend_restart, presented, at}, for an hour after it) and why in the message; one that ended before it was presented is also in the problems.',
   tl_playtest:
     'A headless play-test - play the game from its start with an input script and report what happened as JSON ' +
