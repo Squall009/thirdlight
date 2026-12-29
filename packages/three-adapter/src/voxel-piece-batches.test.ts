@@ -283,6 +283,34 @@ describe('kit pieces drawn across chunks', () => {
     return Array.from({ length: n }, (_, i) => matrixAt(casters.mesh, i, m).premultiply(casters.mesh.matrixWorld).elements[12]!);
   }
 
+  it('a draw is bounded round every chunk it draws as they come and go, and by no more once an eighth of them has gone', () => {
+    const batches = new VoxelPieceBatches({ origin: new FloatingOrigin({ grid, rebaseDistanceM: 1e9, origin: { x: 0, y: 0, z: 0 } }), shadows: false });
+    const kind = { key: 'post', geometry: new THREE.BoxGeometry(), material: new THREE.MeshStandardMaterial() };
+    const put = (i: number): object => {
+      const id = { i };
+      batches.set(id, [i * grid.edge, 0, 0], grid.edge * VOXEL_SIZE_M, [{ kind, n: 1, matrices: new Float32Array(new THREE.Matrix4().elements), data: new Float32Array(4) }]);
+      return id;
+    };
+    const row = Array.from({ length: 40 }, (_, i) => put(i));
+    batches.flush();
+    const bound = (): THREE.Sphere => (batches.root.children[0] as THREE.Mesh).geometry.boundingSphere!;
+    const reaches = (i: number): boolean => bound().containsPoint(new THREE.Vector3((i + 0.5) * grid.edge * VOXEL_SIZE_M, 0, 0));
+    const whole = bound().radius;
+    const radii: number[] = [];
+    for (let gone = 1; gone <= 5; gone += 1) {
+      batches.remove(row.pop()!);
+      batches.flush();
+      radii.push(bound().radius);
+      expect([0, row.length - 1].map(reaches)).toEqual([true, true]);
+    }
+    expect([radii.slice(0, 4), radii[4]! < whole, batches.instances]).toEqual([[whole, whole, whole, whole], true, 35]);
+    row.push(put(60));
+    batches.flush();
+    expect([0, 60].map(reaches)).toEqual([true, true]);
+    expect(batches.instances).toBe(36);
+    batches.dispose();
+  });
+
   it("the view's pass draws its chunks' copies, nearest chunk first, and any other camera's every one", () => {
     const { v, table } = view();
     const d = derive(world(), table);

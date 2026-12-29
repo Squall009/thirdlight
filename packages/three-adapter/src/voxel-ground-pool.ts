@@ -5,11 +5,11 @@
  * per object in rows (`voxel-ground-rows.ts`), so all the surfaces of one program and one buffer are one draw: a
  * list of indirect draws, one a surface in view, nearest first.
  *
- * A pooled surface is hidden from the view ({@link HIDDEN_BY_POOL}) and stays what it was to everything else: the
- * shadow cameras draw it, rays hit it. It draws on its own again while something reads it as an object of its own:
- * a decal over it, a see-through subject behind it ({@link OwnDraws}). Nothing is pooled until the pooled programs are
- * built ({@link VoxelGroundPool.ready}), nor from when the device refuses one on: the same surfaces drawn alone need
- * less of it.
+ * A pooled surface is hidden from the view ({@link HIDDEN_BY_POOL}) and stays what it was to everything else: rays hit
+ * it, and shadow cameras draw it until the program for their shared casters is built (`voxel-ground-casters.ts`). It
+ * draws on its own again while something reads it as an object of its own: a decal over it, a see-through subject
+ * behind it ({@link OwnDraws}). Nothing is pooled until the pooled programs are built ({@link VoxelGroundPool.ready}),
+ * nor from when the device refuses one on: the same surfaces drawn alone need less of it.
  *
  * What was built ahead may be of no use when a draw comes (the scene's lights are others by then), and a live frame
  * leaves out a draw without its program (`first-draws.ts`). The ground is in every picture all the same: the surfaces
@@ -34,7 +34,8 @@ import { mayBeLeftOut, STAND_INS_KEY } from './first-draws';
 import { drawnLive, programRefused } from './node-builds';
 import { DECAL_LAYERS_KEY, DRAWS_SURFACES_KEY } from './projected-decals';
 import { EYE, SphereSide, type CullView } from './view-cull';
-import { HIDDEN_BY_POOL, hideFromView, hidingStamp, mayBeShown, viewNumberOf, viewsLeftOut } from './view-hidden';
+import { HIDDEN_BY_ISOLATION, HIDDEN_BY_POOL, hiddenFromView, hideFromView, hidingStamp, mayBeShown, viewNumberOf, viewsLeftOut } from './view-hidden';
+import { GroundCasters } from './voxel-ground-casters';
 import { GROUND_ROWS } from './voxel-ground-rows';
 import { PIECE_RENDER_ORDER } from './voxel-piece-batches';
 import { reliefPlaceKey, reliefSurface, type OwnReason, type ReliefLines, type ReliefSurface, type VoxelReliefDraw } from './voxel-relief-draw';
@@ -109,6 +110,8 @@ interface Member {
   why: OwnReason;
   /** That, or that it is hidden for another reason, as the lists have it (null: the shared draw has it). */
   now: OwnReason | 'hidden';
+  /** It came or changed since it was asked about. */
+  fresh: boolean;
   readonly sphere: THREE.Sphere;
   distance: number;
   /** A level-0 chunk's surface with bodies, which may be drawn carved (null: another's). */
@@ -119,6 +122,7 @@ interface Member {
 const drawnIn = new WeakMap<THREE.Object3D, Set<VoxelGroundPool>>();
 
 const NONE: ReadonlySet<VoxelGroundPool> = new Set();
+const NOTHING: readonly Member[] = [];
 
 export function groundPoolsOf(scene: THREE.Object3D): ReadonlySet<VoxelGroundPool> {
   return drawnIn.get(scene) ?? NONE;
@@ -173,12 +177,19 @@ export class VoxelGroundPool implements NearSurfaces {
   /** What {@link OwnDraws} is asked by in this frame: whose turn it is, whether an answer may have changed, and where (null: anywhere). */
   private asking: { readonly turn: number; readonly own: OwnDraws | null; readonly view: CullView | null; readonly again: boolean; readonly near: readonly WorldBox[] | null } = { turn: 0, own: null, view: null, again: true, near: null };
   private readonly groups = new Map<string, Group>();
-  /** A surface came, went or changed: every member is looked at again; the lists are then made again. */
+  /** What the pooled ones cast through (null: each casts by its own mesh). */
+  private casters: GroundCasters | null = null;
+  /** A surface came, went or changed: those that came or changed are followed. */
   private changed = false;
+  /** Those that did, and those without a place in the shared draws (tried again whenever a surface comes or goes, which may leave one). */
+  private readonly came = new Set<Member>();
+  private readonly apart = new Set<Member>();
   /** What {@link OwnDraws.stamp} said when the members were last asked about (null: ask). */
   private asked: number | null = null;
   /** What was hidden ({@link hidingStamp}) when the members were last looked at. */
   private hidings = -1;
+  /** Whether any of them is shown may be another answer than it was; the lists are to be made again. */
+  private relook = false;
   private relist = false;
   /** The cameras the lists were made for, a picture each. */
   private readonly cameras: THREE.Camera[] = [];
@@ -199,11 +210,18 @@ export class VoxelGroundPool implements NearSurfaces {
     this.scene = scene;
   }
 
+  /** The program of what they cast together is built: pooled surfaces do from the next frame on. `isStatic`: the static shadow maps hold them. */
+  castTogether(isStatic: boolean): void {
+    this.casters ??= new GroundCasters(this.root, this.args, isStatic);
+    this.relook = true;
+  }
+
   add(mesh: THREE.Mesh, bodies: SurfaceBodies | null = null): void {
     const relief = bodies === null ? null : reliefSurface(mesh, bodies, false, () => m.now);
-    const m: Member = { mesh, material: null, group: null, lease: null, row: -1, why: null, now: 'hidden', sphere: relief?.sphere ?? new THREE.Sphere(), distance: 0, relief };
+    const m: Member = { mesh, material: null, group: null, lease: null, row: -1, why: null, now: 'hidden', fresh: true, sphere: relief?.sphere ?? new THREE.Sphere(), distance: 0, relief };
     if (relief !== null) this.bodied.set(reliefPlaceKey(...relief.at), relief);
     this.members.set(mesh, m);
+    this.came.add(m);
     this.changed = true;
   }
 
@@ -251,7 +269,9 @@ export class VoxelGroundPool implements NearSurfaces {
     const m = this.members.get(mesh);
     if (m === undefined) return;
     this.members.delete(mesh);
+    this.came.delete(m);
     this.leave(m);
+    this.apart.delete(m);
     if (m.relief !== null) {
       this.relief?.drop(m.relief);
       const key = reliefPlaceKey(...m.relief.at);
@@ -260,20 +280,26 @@ export class VoxelGroundPool implements NearSurfaces {
     this.changed = true;
   }
 
-  touch(): void {
+  touch(mesh?: THREE.Mesh): void {
+    if (mesh === undefined) for (const m of this.members.values()) this.came.add(m);
+    else {
+      const m = this.members.get(mesh);
+      if (m === undefined) return;
+      this.came.add(m);
+    }
     this.changed = true;
   }
 
   /** Surfaces were shown or hidden, or left out of a picture: they are looked at and listed again. */
   listAgain(): void {
-    this.relist = true;
+    this.relook = this.relist = true;
   }
 
   /** A mask was put on everything below the root: the shared draws take no decal all the same, and what the surfaces take is asked again. */
   decalLayersSet(): void {
     for (const g of this.groups.values()) g.mesh.userData[DECAL_LAYERS_KEY] = 0;
     this.asked = null;
-    this.relist = true;
+    this.relook = this.relist = true;
   }
 
   /** Before a frame's draw, after what hides draws from the view was decided. */
@@ -286,39 +312,36 @@ export class VoxelGroundPool implements NearSurfaces {
       this.relief?.list([], []);
       return;
     }
-    if (this.changed) {
-      this.changed = false;
-      this.asked = null;
-      for (const m of this.members.values()) this.follow(m);
-      this.pools.flushUploads(() => undefined);
-    }
+    // One that comes while a player walks is one among thousands: the others stay as they are.
+    const came = this.changed ? this.followChanged() : NOTHING;
     const asks = own !== null && own.any();
     const stamp = asks ? own.stamp() : null;
     const again = stamp === null || stamp !== this.asked;
     // Decals move in most frames, most surfaces lie nowhere near them: those keep their answer.
     const near = again && stamp !== null && this.asked !== null ? own!.changedSince(this.asked) : null;
     const hidings = hidingStamp();
-    // Thousands of surfaces, and in most frames nothing any of them goes by is another than in the last one.
-    const all = this.relist || hidings !== this.hidings || asks !== (this.asking.own !== null) || (asks && again && near === null);
+    // In most frames nothing any of them goes by is another than in the last one.
+    const all = this.relook || hidings !== this.hidings || asks !== (this.asking.own !== null) || (asks && again && near === null);
+    this.relook = false;
     this.asked = stamp;
     this.hidings = hidings;
     this.asking = { turn: this.asking.turn + 1, own: asks ? own : null, view, again, near };
-    if (all || (asks && again && near!.length > 0)) {
-      for (const m of this.members.values()) {
-        if (m.group === null) continue;
-        const ask = asks && again && (near === null || meetsAny(m.sphere, near));
-        if (!all && !ask) continue;
-        const { mesh } = m;
-        // Hidden for another reason it is drawn by neither; one that must draw itself is the view's again.
-        if (!asks) m.why = null;
-        else if (ask) m.why = reasonOf(own, mesh, view);
-        const { why } = m;
-        hideFromView(mesh, HIDDEN_BY_POOL, why === null);
-        const now = mayBeShown(mesh) ? why : 'hidden';
-        if (now === m.now) continue;
-        m.now = now;
-        this.relist = true;
-      }
+    for (const m of all || (asks && again && near!.length > 0) ? this.members.values() : came) {
+      if (m.group === null) continue;
+      const ask = asks && (m.fresh || (again && (near === null || meetsAny(m.sphere, near))));
+      if (!all && !ask && !m.fresh) continue;
+      const { mesh } = m;
+      if (all || m.fresh) this.cast(m);
+      m.fresh = false;
+      // Hidden for another reason it is drawn by neither; one that must draw itself is the view's again.
+      if (!asks) m.why = null;
+      else if (ask) m.why = reasonOf(own, mesh, view);
+      const { why } = m;
+      hideFromView(mesh, HIDDEN_BY_POOL, why === null);
+      const now = mayBeShown(mesh) ? why : 'hidden';
+      if (now === m.now) continue;
+      m.now = now;
+      this.relist = true;
     }
     if (!this.relist && this.relief?.outdated === true) this.relist = true;
     const seen = view.guard ?? view;
@@ -372,23 +395,37 @@ export class VoxelGroundPool implements NearSurfaces {
     this.ready = false;
     if (this.scene !== null) drawnIn.get(this.scene)?.delete(this);
     for (const m of this.members.values()) this.leave(m);
-    this.members.clear();
+    for (const list of [this.members, this.came, this.apart]) list.clear();
     this.pools.dispose();
     // three frees a geometry's own buffers with it, never the arguments it draws by.
     for (const r of liveRenderers()) releaseStorage(r, [this.args]);
+  }
+
+  /** Follow those that came or changed, and those that had no place: they are returned. */
+  private followChanged(): readonly Member[] {
+    this.changed = false;
+    for (const m of this.apart) this.came.add(m);
+    const came = [...this.came];
+    this.came.clear();
+    for (const m of came) this.follow(m);
+    this.pools.flushUploads(() => undefined);
+    return came;
   }
 
   /** A member's group, row and arguments as its mesh stands now. */
   private follow(m: Member): void {
     const { mesh } = m;
     const material = mesh.material as THREE.Material;
+    m.fresh = true;
     if (m.group !== null && m.material !== material) this.leave(m);
     if (m.group === null) {
       const pooled = this.surface.pooledFor(material);
       const g = mesh.geometry;
+      this.apart.add(m);
       if (pooled === null || g.index === null) return;
       const row = this.surface.groundRows.take();
       if (row < 0) return;
+      this.apart.delete(m);
       const lease = this.pools.acquire(g);
       m.material = material;
       m.row = row;
@@ -413,9 +450,20 @@ export class VoxelGroundPool implements NearSurfaces {
     this.relist = true;
   }
 
+  /** A pooled one casts with the others while it casts at all. */
+  private cast(m: Member): void {
+    const { casters } = this;
+    if (casters === null) return;
+    const { mesh } = m;
+    const casts = mesh.visible && (mesh.parent?.visible ?? false) && !hiddenFromView(mesh, HIDDEN_BY_ISOLATION);
+    if (!casts) casters.leave(m);
+    else if (m.fresh || !casters.has(m)) casters.cast(m, m.lease!.chunk, this.surface.groundCaster, offsetOf(m));
+  }
+
   private leave(m: Member): void {
     const g = m.group;
     if (g === null) return;
+    this.casters?.leave(m);
     hideFromView(m.mesh, HIDDEN_BY_POOL, false);
     g.members.delete(m);
     m.lease?.release();

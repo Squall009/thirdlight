@@ -126,6 +126,8 @@ interface Run extends CasterRun {
 interface Batch {
   readonly kind: PieceKind;
   readonly runs: Set<Run>;
+  /** Those of them given since the last flush. */
+  readonly came: Set<Run>;
   /** Slots of runs taken away since the last flush (start, length, …). */
   readonly gone: number[];
   /** Instances as of the last flush, and of them those of the chunks the view sees. */
@@ -137,8 +139,10 @@ interface Batch {
   changed: boolean;
   /** Its order is to be written again. */
   unordered: boolean;
-  /** Round its chunks' spheres (metres from the anchor). */
+  /** Round its chunks' spheres (metres from the anchor), and those of some that have gone. */
   readonly bounds: THREE.Box3;
+  /** The runs gone since the bounds were found that reached a side of them: without these they may be less. */
+  loose: number;
   /** Its runs in the chunks the last shadow pass takes. */
   readonly near: Run[];
 }
@@ -150,6 +154,19 @@ interface Reach {
   readonly kinds: Set<Batch>;
 }
 const REACH_NUMBERS = 4 + 16;
+
+/** Bounds are found anew once a run in so many has gone that may have held them where they are: a kind has hundreds, and a chunk that comes or goes has dozens of kinds. */
+const LOOSE_SHARE = 1 / 8;
+
+function addTo(bounds: THREE.Box3, { centre: [x, y, z], radius: r }: Chunk): void {
+  const { min, max } = bounds;
+  min.set(Math.min(min.x, x - r), Math.min(min.y, y - r), Math.min(min.z, z - r));
+  max.set(Math.max(max.x, x + r), Math.max(max.y, y + r), Math.max(max.z, z + r));
+}
+
+function reachesSide({ min, max }: THREE.Box3, { centre: [x, y, z], radius: r }: Chunk): boolean {
+  return x - r <= min.x || y - r <= min.y || z - r <= min.z || x + r >= max.x || y + r >= max.y || z + r >= max.z;
+}
 
 const point = new THREE.Vector3();
 const sphere = new THREE.Sphere();
@@ -293,6 +310,7 @@ export class VoxelPieceBatches {
       const run: Run = { batch, chunk, n: given.n, slot: -1, given };
       chunk.runs.push(run);
       batch.runs.add(run);
+      batch.came.add(run);
       batch.changed = true;
     }
   }
@@ -303,9 +321,12 @@ export class VoxelPieceBatches {
     if (c === undefined) return;
     this.chunks.delete(id);
     for (const r of c.runs) {
-      r.batch.runs.delete(r);
-      if (r.slot >= 0) r.batch.gone.push(r.slot, r.n);
-      r.batch.changed = true;
+      const { batch } = r;
+      batch.runs.delete(r);
+      batch.changed = true;
+      if (batch.came.delete(r)) continue;
+      batch.gone.push(r.slot, r.n);
+      if (reachesSide(batch.bounds, c)) batch.loose += 1;
     }
   }
 
@@ -361,6 +382,7 @@ export class VoxelPieceBatches {
     }
     for (const b of this.batches.values()) {
       b.draw?.shift(d);
+      b.loose = Number.POSITIVE_INFINITY;
       b.changed = true;
     }
     this.place();
@@ -368,22 +390,24 @@ export class VoxelPieceBatches {
 
   private batchOf(kind: PieceKind): Batch {
     let b = this.batches.get(kind.key);
-    if (b === undefined) this.batches.set(kind.key, (b = { kind, runs: new Set(), gone: [], total: 0, inView: 0, draw: null, casters: null, changed: true, unordered: true, bounds: new THREE.Box3(), near: [] }));
+    if (b === undefined) this.batches.set(kind.key, (b = { kind, runs: new Set(), came: new Set(), gone: [], total: 0, inView: 0, draw: null, casters: null, changed: true, unordered: true, bounds: new THREE.Box3(), loose: 0, near: [] }));
     return b;
   }
 
   /** A kind's changes since the last flush, in its draw. */
   private settle(b: Batch): void {
-    for (let i = 0; i < b.gone.length; i += 2) b.draw?.free(b.gone[i]!, b.gone[i + 1]!);
-    b.gone.length = 0;
-    b.total = 0;
-    b.bounds.makeEmpty();
-    for (const r of b.runs) {
-      b.total += r.n;
-      const { centre: c, radius } = r.chunk;
-      b.bounds.expandByPoint(point.set(c[0] - radius, c[1] - radius, c[2] - radius));
-      b.bounds.expandByPoint(point.set(c[0] + radius, c[1] + radius, c[2] + radius));
+    for (let i = 0; i < b.gone.length; i += 2) {
+      b.draw?.free(b.gone[i]!, b.gone[i + 1]!);
+      b.total -= b.gone[i + 1]!;
     }
+    b.gone.length = 0;
+    for (const r of b.came) b.total += r.n;
+    const tighten = b.loose > b.runs.size * LOOSE_SHARE;
+    if (tighten) {
+      b.loose = 0;
+      b.bounds.makeEmpty();
+    }
+    for (const r of tighten ? b.runs : b.came) addTo(b.bounds, r.chunk);
     if (b.total === 0) {
       this.drop(b);
       this.batches.delete(b.kind.key);
@@ -392,9 +416,9 @@ export class VoxelPieceBatches {
     b.unordered = true;
     const room = b.draw?.capacity ?? 0;
     const fits = b.total <= room && (b.total >= room / 4 || room <= MIN_CAPACITY);
-    if (fits) for (const r of b.runs) if (r.given !== null && !this.put(b.draw!, r)) break;
+    if (fits) for (const r of b.came) if (!this.put(b.draw!, r)) break;
     // No range left for a run: a draw with more room, every run in it one after another.
-    for (const r of b.runs) if (r.given !== null) return this.make(b);
+    if (b.came.size > 0) this.make(b);
   }
 
   /** The run given is written into slots of `draw`; false: it has no range of so many. */
@@ -405,6 +429,7 @@ export class VoxelPieceBatches {
     draw.put(slot, r.n, matrices, data, pieceSpheres(r.given!));
     r.slot = slot;
     r.given = null;
+    r.batch.came.delete(r);
     return true;
   }
 

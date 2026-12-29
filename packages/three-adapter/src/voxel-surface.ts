@@ -432,6 +432,8 @@ export interface VoxelSurface {
   /** The program of `own` (one of this surface's) for many surfaces drawn as one, their values from {@link groundRows} (null: not one of them). */
   pooledFor(own: THREE.Material): THREE.MeshStandardNodeMaterial | null;
   readonly groundRows: GroundRows;
+  /** What surfaces drawn as one cast with, whichever program each has. */
+  readonly groundCaster: THREE.Material;
   readonly shader: VoxelSurfaceShader;
   /** Programs made so far (diagnostics). */
   readonly variants: number;
@@ -1150,6 +1152,9 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     materialFor,
     pooledFor: (own) => ground.of(own),
     groundRows: ground.rows,
+    get groundCaster() {
+      return ground.caster;
+    },
     shader: { layout, grid: gridNode, decode, entryOf, matMask, look, sets, blend: (rows, pos, n) => surfaceBlend(inputsOf(rows), pos, n, null), program, userData: material.userData },
     pieceTint,
     get variants() {
