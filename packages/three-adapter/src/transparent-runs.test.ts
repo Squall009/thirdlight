@@ -37,8 +37,6 @@ function eye(reversed = false): THREE.PerspectiveCamera {
   return camera;
 }
 
-type Indirect = THREE.BufferGeometry & { indirect?: THREE.BufferAttribute | null; indirectOffset: number[] };
-
 /** Three's order of `list` for `camera` (its transparent sort: render order, the farthest first, the older object first). */
 function threesOrder(list: readonly THREE.Object3D[], camera: THREE.PerspectiveCamera): THREE.Mesh[] {
   const seen = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -52,33 +50,32 @@ function threesOrder(list: readonly THREE.Object3D[], camera: THREE.PerspectiveC
   return ([...list] as THREE.Mesh[]).sort((a, b) => a.renderOrder - b.renderOrder || far.get(b)! - far.get(a)! || a.id - b.id);
 }
 
-/** The corners of the triangles a draw makes, in world space, each triangle's on the way round that shows its front (a run: one list a pane). */
-function drawnTriangles(m: THREE.Mesh): number[][] {
-  const g = m.geometry as Indirect;
+/** The corners of the triangles a draw makes, in world space, each triangle's on the way round that shows its front (a run: one pane's after another's). */
+function drawnTriangles(m: THREE.Mesh): number[] {
+  const g = m.geometry;
   const { index } = g;
   const position = g.getAttribute('position');
   const v = new THREE.Vector3();
   const corner = (i: number): number => (index === null ? i : index.getX(i));
   // (Three turns the front of a mirrored mesh.)
   const round = m.matrixWorld.determinant() < 0 ? [0, 2, 1] : [0, 1, 2];
-  const read = (start: number, count: number): number[] => {
-    const out: number[] = [];
-    for (let i = start; i < start + count; i += 3) for (const k of round) out.push(...v.fromBufferAttribute(position, corner(i + k)).applyMatrix4(m.matrixWorld).toArray());
-    return out;
-  };
-  if (g.indirect === null || g.indirect === undefined) return [read(0, index?.count ?? position.count)];
-  return g.indirectOffset.map((at) => {
-    const [count, copies, first, base] = [0, 1, 2, 3].map((k) => g.indirect!.array[at / 4 + k]!) as [number, number, number, number];
-    expect([copies, base]).toEqual([1, 0]);
-    return read(first, count);
-  });
+  const out: number[] = [];
+  const end = Math.min(index?.count ?? position.count, g.drawRange.start + g.drawRange.count);
+  for (let i = g.drawRange.start; i < end; i += 3) for (const k of round) out.push(...v.fromBufferAttribute(position, corner(i + k)).applyMatrix4(m.matrixWorld).toArray());
+  return out;
 }
 
 /** What `list` draws in three's order: each mesh of `things` by its triangles, once for each side drawn by itself. */
 function drawn(list: readonly THREE.Object3D[], things: readonly THREE.Mesh[], camera: THREE.PerspectiveCamera): THREE.Mesh[] {
-  const where = things.map((m) => [m, drawnTriangles(m)[0]!] as const);
+  const where = things.map((m) => [m, drawnTriangles(m)] as const);
   return threesOrder(list, camera).flatMap((m) => {
-    const parts = drawnTriangles(m).map((t) => where.find(([, own]) => own.length === t.length && own.every((n, i) => Math.abs(n - t[i]!) < 1e-3))![0]);
+    const all = drawnTriangles(m);
+    const parts: THREE.Mesh[] = [];
+    for (let at = 0; at < all.length; ) {
+      const [part, own] = where.find(([, own]) => at + own.length <= all.length && own.every((n, i) => Math.abs(n - all[at + i]!) < 1e-3))!;
+      parts.push(part);
+      at += own.length;
+    }
     const { side, forceSinglePass } = m.material as THREE.Material;
     return side === THREE.DoubleSide && !forceSinglePass ? [...parts, ...parts] : parts;
   });
@@ -245,6 +242,29 @@ describe('see-through things drawn in runs', () => {
     runs.regrouped(before);
     expect(arranged(runs, things, camera, [], 1)).toContain(before);
     expect(runs.counts().drawn).toBe(2);
+  });
+
+  it('write the list of a run where it changed, and nothing while its panes and their order stay', () => {
+    const material = glass();
+    const things = row('AAAA', { a: () => pane([0, 1, 0], material) });
+    const camera = eye();
+    const runs = new TransparentRuns();
+    const run = arranged(runs, things, camera)[0] as THREE.Mesh;
+    const index = run.geometry.index!;
+    const { version } = index;
+    index.clearUpdateRanges();
+    expect(arranged(runs, things, camera, [], 3)).toEqual([run]);
+    expect([index.version, index.updateRanges.length]).toEqual([version, 0]);
+    // The third is not seen: the fourth comes up to the second's end, and only there is anything written.
+    const three = things.filter((_, i) => i !== 2);
+    expect(arranged(runs, three, camera, [], 1)).toEqual([run]);
+    expect(names(drawn([run], things, camera))).toBe('A0 A1 A3');
+    expect(index.updateRanges).toEqual([{ start: 72, count: 36 }]);
+    // From behind they are drawn the other way round.
+    camera.position.set(0, 1.7, -60);
+    camera.rotation.y = Math.PI;
+    camera.updateMatrixWorld();
+    expect(names(drawn(arranged(runs, things, camera, [], 1), things, camera))).toBe('A3 A2 A1 A0');
   });
 
   it('find room as they come, a share a picture, and give it back with their material or when they go', () => {
