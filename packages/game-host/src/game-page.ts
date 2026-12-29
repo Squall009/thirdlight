@@ -122,7 +122,7 @@ import { socketTransport } from './net-socket';
 import { pageOnline, type PageOnlineOptions } from './online-page';
 
 // An exported game's start checks WebGPU before it loads anything (the bundle reaches three-adapter only through here).
-export { exportWebGpuCheck } from '@thirdlight/three-adapter';
+export { exportWebGpuCheck, installDrawThread } from '@thirdlight/three-adapter';
 export { showStartFailed } from './run-notice';
 export { pageVoxelWorlds, type PageVoxelKits } from './page-voxel-worlds';
 export type { GamePageManifest } from './game-content';

@@ -32,7 +32,7 @@
 import { canQuitFromOrigin, classifySystem, JOIN_QUERY, sha256HexAsync } from '@thirdlight/shared';
 import { NET_DEPLOY_FILE, parseNetDeployFile } from '@thirdlight/project-model';
 import { createStartTimings, openRuntimeContent, shippedVoxelPorts, type HostDom, type HostDomNode } from '@thirdlight/game-host';
-import { exportWebGpuCheck, showStartFailed, startGamePage, type GamePageManifest } from '@thirdlight/game-host/game-page';
+import { exportWebGpuCheck, installDrawThread, showStartFailed, startGamePage, type GamePageManifest } from '@thirdlight/game-host/game-page';
 import { SCRIPT_ERROR_PROBLEM, type RuntimeSnapshot, type SimulationModuleSpec } from '@thirdlight/runtime';
 // The simulation module specs this manifest names (generated per export; nothing else is linked).
 import { moduleSpecs } from 'thirdlight:export-modules';
@@ -95,6 +95,8 @@ async function main(): Promise<void> {
   (window as unknown as { __tlStartTimings?: () => unknown }).__tlStartTimings = () => timings.report();
   try {
     // The game draws only with WebGPU: without it the page says so, with the browser's reason, and starts nothing.
+    // Before anything asks for WebGPU: the page may draw through a thread of its own.
+    if (installDrawThread(location.search)) console.info('[thirdlight] drawing on a thread of its own');
     timings.begin('webgpuCheck');
     const noWebGpu = await exportWebGpuCheck((navigator as unknown as { gpu?: Parameters<typeof exportWebGpuCheck>[0] }).gpu, globalThis.isSecureContext === true);
     timings.end('webgpuCheck');

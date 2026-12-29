@@ -192,6 +192,13 @@ the stats overlay shows the cap. The page URL flag `?frameRateCap=none|30|60|120
 pins the pacing whatever the game sets (Play takes the editor's); the
 performance harness always runs with `none`.
 
+`?drawThread=on` (an exported game, off by default, a trial) makes the page's calls
+to the graphics card in a worker of their own: the page prepares every draw as
+before and hands the calls over as a list at the end of its frame. The picture
+appears later by the time the worker takes. `await __tlDrawThread()` in the page's console gives
+the lists played so far, the milliseconds spent playing them (`ms`) and those the
+lists waited for their turn (`waitMs`).
+
 ## Ambient occlusion, render scale and dynamic resolution
 
 Four render

@@ -527,3 +527,4 @@ export {
   type CopyShadowClass,
 } from './copy-merged-draws';
 export type { LevelCopyRenderer } from './region-texture';
+export { installDrawThread } from './remote-gpu';
