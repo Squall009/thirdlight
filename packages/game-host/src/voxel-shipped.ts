@@ -14,7 +14,7 @@
  * voxel workers (the sea job), where the frames are decoded anyway.
  */
 import type { VoxelWorldConnection, VoxelWorldOpenOptions, VoxelWorldPorts } from '@thirdlight/runtime';
-import { chunkGrid, farSeaSource, regionFilesColumns, decodeSeaMask, type SeaMask, type SeaSpec, pageVoxelWorkers, eventTargetWorker, gridChunkExtent, SEA_COMPOSE_JOB, SeaChunkSource, shippedChunkSource, shippedFarSource, shippedSeaMask, shippedVoxelWorldsProblem, STREAM_POOL_SETTINGS, WorkerPool, type ChunkSource, type PoolWorker, type RegionChunkRead, type SeaColumnInput, type ShippedVoxelWorld } from '@thirdlight/voxel';
+import { chunkGrid, farSeaSource, regionFilesColumns, decodeSeaMask, type SeaMask, type SeaSpec, pageVoxelWorkers, eventTargetWorker, gridChunkExtent, SEA_COMPOSE_JOB, SeaChunkSource, shippedChunkSource, shippedFarSource, shippedLightSource, shippedSeaMask, shippedVoxelWorldsProblem, STREAM_POOL_SETTINGS, WorkerPool, type ChunkSource, type FarLightSource, type PoolWorker, type RegionChunkRead, type SeaColumnInput, type ShippedVoxelWorld } from '@thirdlight/voxel';
 import { hexToBytes } from '@thirdlight/shared';
 import { bufferResolver, type SceneCatalogIo } from './scene-catalog';
 
@@ -71,6 +71,18 @@ export function shippedVoxelPorts(o: ShippedVoxelPortsOptions): VoxelWorldPorts 
       const grid = chunkGrid(w.edge);
       return { grid, worldId: hexToBytes(w.worldId), source, pool, columns: regionFilesColumns(grid, w.layout, w.footprint, w.files.map((f) => f.name)), ...(far !== null ? { far } : {}), ...(placements.length > 0 ? { placements, openGrid } : {}) };
     },
+  };
+}
+
+/** Where the page of an exported game reads its worlds' baked far light (null: a world ships none). */
+export function shippedVoxelLight(o: Pick<ShippedVoxelPortsOptions, 'worlds' | 'io'>): (world: string) => FarLightSource | null {
+  const read = bufferResolver(
+    o.worlds.flatMap((w) => (w.far?.files ?? []).map((f) => ({ digest: f.digest, byteLength: f.byteLength }))),
+    o.io,
+  );
+  return (world) => {
+    const w = o.worlds.find((x) => x.world === world);
+    return w === undefined ? null : shippedLightSource(w, async (f) => new Uint8Array(await read(f.digest)));
   };
 }
 

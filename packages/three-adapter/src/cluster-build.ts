@@ -100,6 +100,8 @@ export interface ClusterLightValue {
   unbounded?: boolean;
   /** The surface cache does not hold its light (an effect's light). */
   uncached?: boolean;
+  /** Its mode is baked or mixed: a bake may hold its bounce (default false; the draw does not read it). */
+  saved?: boolean;
   /** The light layers it lights (default every layer). */
   mask?: number;
   /** The room it lights alone (`light-layers.ts` room keys; absent or -1: every room). */
@@ -137,6 +139,8 @@ export class ClusterLights {
   shadow = new Int32Array(0);
   cookie = new Int32Array(0);
   visible = new Uint8Array(0);
+  /** 1: a lamp whose mode is baked or mixed. */
+  saved = new Uint8Array(0);
 
   clear(): void {
     this.count = 0;
@@ -166,6 +170,7 @@ export class ClusterLights {
     this.shadow[i] = l.shadow ?? -1;
     this.cookie[i] = l.cookie ?? -1;
     this.visible[i] = l.visible === false ? 0 : 1;
+    this.saved[i] = l.saved === true ? 1 : 0;
     if (k >= CLUSTER_RECT) this.orientArea(i, k === CLUSTER_LINE);
     return i;
   }
@@ -214,6 +219,7 @@ export class ClusterLights {
     this.shadow = grownArray(this.shadow, n);
     this.cookie = grownArray(this.cookie, n);
     this.visible = grownArray(this.visible, n);
+    this.saved = grownArray(this.saved, n);
   }
 }
 

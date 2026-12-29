@@ -46,6 +46,7 @@ import type { SceneAdapter } from '@thirdlight/three-adapter';
 import type { InputConfigLike } from '@thirdlight/input';
 import { playKeyOf } from '../session/play-keys';
 import { Bridge } from './bridge';
+import { routeFarLight } from '../voxel-world/far-light-read';
 import { PlayVoxelFeed, playVoxelPlantTiles, playVoxelPorts } from './voxel-ports';
 import { answerScreenshotRequest } from './screenshot-answer';
 import { profileAnswer } from './profile-answer';
@@ -259,7 +260,7 @@ export async function startM3Preview(cfg: M3PreviewConfig): Promise<M3PreviewHan
     ...(timings !== undefined ? { timings } : {}),
     // The project's voxel worlds, read by range under this play's locator (the worker opens them there, or this page).
     // Their large plants by tile within reach; the worlds streamed are told to the editor, which forwards their changes.
-    voxels: ((root: string) => ({ root, ports: (streams: (worlds: readonly string[]) => void) => playVoxelPorts(root, new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_VOXEL_WORKER_FILE}`, location.href).href, streams), plants: { tiles: playVoxelPlantTiles(root) }, ...(cfg.onVoxelStreams !== undefined ? { streams: cfg.onVoxelStreams } : {}) }))(new URL(`${cfg.contentRoot}voxels/`, location.href).href),
+    voxels: ((root: string) => ({ root, ports: (streams: (worlds: readonly string[]) => void) => playVoxelPorts(root, new URL(`${cfg.buildRoot ?? '/'}${PREVIEW_VOXEL_WORKER_FILE}`, location.href).href, streams), plants: { tiles: playVoxelPlantTiles(root) }, light: (world: string) => routeFarLight(world, `${root}${encodeURIComponent(world)}`), ...(cfg.onVoxelStreams !== undefined ? { streams: cfg.onVoxelStreams } : {}) }))(new URL(`${cfg.contentRoot}voxels/`, location.href).href),
   });
   if (handle.access === null) {
     handle.dispose();

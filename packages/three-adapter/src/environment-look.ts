@@ -11,6 +11,7 @@
 import { blendEnvironment, blendEnvironmentOver, blendTouchesLights, blendWinds, type EnvironmentBlendView } from '@thirdlight/runtime';
 
 import { layerEnvironment, environmentHasLook, type EnvironmentLayerLike, type EnvironmentLike, type EnvironmentRenderer } from './environment';
+import { shownPresetOf, type ShownLook } from './voxel-far-baked-light';
 import type { LightmapSet } from './lightmaps';
 import { DEFAULT_WIND_LIKE, type MaterialLibrary, type WindLike } from './material-library';
 import type { SceneLights } from './lights-shadows';
@@ -36,6 +37,8 @@ export interface EnvironmentLookDeps {
   materials: MaterialLibrary | null;
   /** The wind when the active scene's look sets none. */
   readonly defaultWind: WindLike | null;
+  /** Told which look is shown (the far field's baked light is a look's: voxel-far-baked-light.ts). */
+  shown?(look: ShownLook): void;
 }
 
 export class EnvironmentLook {
@@ -55,14 +58,21 @@ export class EnvironmentLook {
   /** The scene whose look is laid over the project environment now, and that look (null: none). */
   private layerScene: string | null;
   private layer: EnvironmentLayerLike | null;
+  /** The preset shown whole ('': none, the look as it is; null: on the way from one to another). */
+  private shownPreset: string | null = '';
 
   constructor(private readonly deps: EnvironmentLookDeps, value: EnvironmentLike | null, tags: readonly { bit: number; name: string }[]) {
     this.value = value;
     this.layerScene = deps.sceneLooks?.start ?? null;
     this.layer = this.layerScene !== null ? (deps.sceneLooks?.look(this.layerScene) ?? null) : null;
     this.readPresets();
+    this.tellShown();
     for (const t of tags) this.tagBits.set(t.name.toLowerCase(), t.bit);
     this.setWetness(this.plainWetness());
+  }
+
+  private tellShown(): void {
+    this.deps.shown?.({ sceneId: this.layerScene, presetId: this.shownPreset });
   }
 
   readPresets(): void {
@@ -109,6 +119,9 @@ export class EnvironmentLook {
     const key = plain ? '' : `${JSON.stringify(view.weights)}|${JSON.stringify(view.overrides)}|${JSON.stringify(view.scene ?? null)}|${lights.revision}|${JSON.stringify(this.layer)}`;
     if (key === this.appliedKey) return;
     this.appliedKey = key;
+    // A look on its way is no bake's.
+    this.shownPreset = plain ? '' : fading ? null : shownPresetOf(view);
+    this.tellShown();
     if (plain) {
       if (!this.blendActive) return;
       this.blendActive = false;
@@ -145,6 +158,7 @@ export class EnvironmentLook {
     if (active === this.layerScene || active === null) return;
     this.layerScene = active;
     this.layer = looks.look(active);
+    this.tellShown();
     this.deps.renderer()?.set(this.effective());
     this.deps.materials?.setWind(this.sceneWind());
     this.windKey = '\u0000scene';

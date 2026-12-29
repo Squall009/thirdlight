@@ -65,6 +65,8 @@ export interface ApiRoutes {
     readonly farInfo: Route<[projectId: string, world: string, settle: string | undefined]>;
     readonly farRegion: Route<[projectId: string, world: string, level: string, file: string]>;
     readonly farBake: Route<[projectId: string, world: string]>;
+    readonly lightInfo: Route<[projectId: string, world: string, file: string | undefined]>;
+    readonly lightBake: Route<[projectId: string, world: string]>;
     readonly layerFocus: Route<[projectId: string, world: string]>;
     readonly layerStack: Route<[projectId: string, world: string]>;
     readonly layerSelect: Route<[projectId: string, world: string]>;
@@ -269,6 +271,11 @@ export function makeApiRouter(r: ApiRoutes) {
     // POST /api/v1/projects/:projectId/voxels/:world/far/bake {run} | {cancel} — pause, resume or cancel the world's far build and fine bake
     if (parts.length === 8 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'far' && parts[7] === 'bake') {
       return only('POST', () => voxels.farBake(req, res, parts[3]!, decodeURIComponent(parts[5]!)));
+    }
+    // GET /api/v1/projects/:projectId/voxels/:world/light[/:file] — the world's baked far light and its tiles; POST …/light {looks} | {cancel} | {clear} — bake, stop, take away
+    if ((parts.length === 7 || parts.length === 8) && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'light') {
+      if (parts.length === 7 && method === 'POST') return only('POST', () => voxels.lightBake(req, res, parts[3]!, decodeURIComponent(parts[5]!)));
+      return only('GET', () => voxels.lightInfo(req, res, parts[3]!, decodeURIComponent(parts[5]!), parts[7] === undefined ? undefined : decodeURIComponent(parts[7])));
     }
     // POST /api/v1/projects/:projectId/voxels/:world/layers/focus {at} — where the Scene view looks over a layered world
     if (parts.length === 8 && parts[2] === 'projects' && parts[4] === 'voxels' && parts[6] === 'layers' && parts[7] === 'focus') {

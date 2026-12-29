@@ -131,7 +131,7 @@ export interface ClientCallbacks {
   /** A backend relay request for the running play (screenshot, diagnostics, input, game control/observe). */
   onRelayRequest?: (request: Record<string, unknown>) => void;
   /** The backend asks for "Bake lighting" of a scene (an agent's tl_bake_lighting); the editor answers with `lighting.bake.ack`. */
-  onLightingBakeRequest?: (relayId: string, sceneId: string) => void;
+  onLightingBakeRequest?: (relayId: string, sceneId: string, far: boolean) => void;
   /** A voxel world edit or undo was applied (by any client): the views drawing the world read its chunks again. */
   onVoxelsChanged?: (change: VoxelsChangedPayload) => void;
   /** A voxel kit was set or deleted, or the project settings changed (the piece seed is one): the views drawing kit pieces read them again. */
@@ -673,7 +673,7 @@ export class SessionClientCore extends SessionProjectState {
         this.cb.onRelayRequest?.(m);
         break;
       case 'lighting.bake.request':
-        this.cb.onLightingBakeRequest?.(String(m.relayId ?? ''), String(m.sceneId ?? ''));
+        this.cb.onLightingBakeRequest?.(String(m.relayId ?? ''), String(m.sceneId ?? ''), m.far === true);
         break;
       case 'voxelsChanged':
         this.cb.onVoxelsChanged?.(m as unknown as VoxelsChangedPayload);
