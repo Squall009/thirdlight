@@ -126,6 +126,9 @@ Read an image first as the import reads it: `queryVoxels {heightmap: {image,
 metresPerPixel?, origin?, heights?}}` answers its size and format, and with
 the placement the extent and heights it would write.
 
+A whole city, streets and tall buildings, comes from maps too:
+[Cities from maps](cities.md).
+
 ## Make one: `createVoxelWorld`
 
 A world is made by the `createVoxelWorld` command: in the Inspector, a

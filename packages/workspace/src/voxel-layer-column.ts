@@ -558,6 +558,14 @@ function foldLayersOver(src: StackSources, layers: readonly VoxelLayer[], box: F
   const g = src.grid;
   const e = g.edge;
   const cells = new Uint32Array(g.cellsPerChunk);
+  /** A store's cells over the box. */
+  const intoBoxFrom = (s: RangeStore, into: Uint32Array): void => {
+    for (let cx = Math.floor(box.ox / e); cx <= Math.floor((box.ox + box.sx - 1) / e); cx++) {
+      for (let cz = Math.floor(box.oz / e); cz <= Math.floor((box.oz + box.sz - 1) / e); cz++) {
+        for (const cy of s.chunksAt(cx, cz)) if (codec.values(s.read(cx, cy, cz), cells)) intoBox(box, g, cx, cy, cz, cells, into);
+      }
+    }
+  };
   for (const l of layers) {
     if (!l.on) continue;
     switch (l.kind) {
@@ -565,15 +573,15 @@ function foldLayersOver(src: StackSources, layers: readonly VoxelLayer[], box: F
         break;
       case 'sculpt': {
         const own = { cells: new Uint32Array(box.values.length), dug: new Uint32Array(box.values.length) };
-        for (const [prefix, into] of [['r', own.cells], ['d', own.dug]] as const) {
-          const s = src.store(l, prefix);
-          for (let cx = Math.floor(box.ox / e); cx <= Math.floor((box.ox + box.sx - 1) / e); cx++) {
-            for (let cz = Math.floor(box.oz / e); cz <= Math.floor((box.oz + box.sz - 1) / e); cz++) {
-              for (const cy of s.chunksAt(cx, cz)) if (codec.values(s.read(cx, cy, cz), cells)) intoBox(box, g, cx, cy, cz, cells, into);
-            }
-          }
-        }
+        intoBoxFrom(src.store(l, 'r'), own.cells);
+        intoBoxFrom(src.store(l, 'd'), own.dug);
         out.push({ id: l.id, kind: 'sculpt', ...own });
+        break;
+      }
+      case 'city': {
+        const own = new Uint32Array(box.values.length);
+        intoBoxFrom(src.store(l), own);
+        out.push({ id: l.id, kind: 'city', cells: own });
         break;
       }
       case 'height':
@@ -622,6 +630,7 @@ function columnRows(src: StackSources, layers: readonly VoxelLayer[], start: Ran
   for (const l of layers) {
     if (!l.on) continue;
     if (l.kind === 'sculpt') rows.push(...src.store(l, 'r').chunksAt(cx, cz), ...src.store(l, 'd').chunksAt(cx, cz));
+    if (l.kind === 'city') rows.push(...src.store(l).chunksAt(cx, cz));
     if (l.kind === 'heightmap') {
       const h = src.heightmapRows(l, cx, cz);
       if (h !== null) rows.push(Math.floor(h.lo / e), Math.floor(h.hi / e));
