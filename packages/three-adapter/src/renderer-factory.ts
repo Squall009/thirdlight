@@ -61,6 +61,7 @@ import { installInputRefresh } from './static-draws';
 import { installTexelReads } from './texel-reads';
 import { setPaintStreamDevice } from './vertex-paint-draw';
 import { installFrameParts } from './frame-parts';
+import { installValuesOnKeys } from './values-on-keys';
 import { drawsWithWebGl2, pageGpu, requestPageAdapter, WEBGPU_PROBE_TIMEOUT_MS, withTimeout, type GpuDeviceLike, type GpuLike } from './page-gpu';
 import { PROFILE_CAPTURE_QUERY } from '@thirdlight/shared';
 
@@ -558,6 +559,7 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
       () => {
         if (disposed || node !== r) return;
         initialised = true;
+        installValuesOnKeys(r);
         // Node programs and pipelines made from now on, as marks (what a changing scene still builds).
         installProgramKeys(r);
         installProgramText(r);
