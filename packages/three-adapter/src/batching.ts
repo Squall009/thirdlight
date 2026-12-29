@@ -744,6 +744,8 @@ function shown(m: Member): boolean {
 /** A batch's draw, and the members drawn in its place until its program is built (first-draws.ts; a sprite drawn by itself has another program to wait for). */
 function markBatch(g: Group, mesh: THREE.Object3D): void {
   mesh.userData['tlBatch'] = true;
+  // (It stands at the scene's origin for good: no walk has anything to work out for it.)
+  mesh.matrixWorldAutoUpdate = false;
   if (g.parts.sprite === null) mesh.userData[STAND_INS_KEY] = () => g.members.map((m) => m.mesh);
 }
 
@@ -1014,8 +1016,6 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       g.painted = painted;
       const inst = createAttributeInstancedMesh(g.parts.geometry, g.parts.material, batchCapacity(n), { painted, surfaceSlots: g.parts.surfaceRead === SURFACE_READ.model, ...kind });
       const mesh = inst.mesh;
-      // (It stands at the scene's origin for good: no walk has anything to work out for it.)
-      mesh.matrixWorldAutoUpdate = false;
       mesh.name = `tl-batch:${g.key}`;
       mesh.castShadow = g.parts.castShadow;
       mesh.receiveShadow = g.parts.receiveShadow;
