@@ -50,6 +50,8 @@ import { INSTANCE_MATRIX_FLOATS } from './attribute-instancing';
 import { disposeObjectTree } from './dispose';
 import { choosesWhatIsDrawn } from './draw-hooks';
 import { applyObjectDecalLayers } from './projected-decals';
+import { planesOf } from './pass-casters';
+import { lampPatchesOn } from './shadow-patch';
 import { PieceCasters, type CasterRun } from './voxel-piece-casters';
 import { PieceDraw, VOXEL_KIT_PIECE_KEY, type PieceDrawHost } from './voxel-piece-draw';
 import { TRIM_RUN_ATTRIBUTE } from './voxel-trim-u';
@@ -172,6 +174,20 @@ function reachesSide({ min, max }: THREE.Box3, { centre: [x, y, z], radius: r }:
   return x - r <= min.x || y - r <= min.y || z - r <= min.z || x + r >= max.x || y + r >= max.y || z + r >= max.z;
 }
 
+const NO_RUNS: readonly Run[] = [];
+/** Six planes, 4 numbers each. */
+const PLANE_NUMBERS = 24;
+
+/** `planes` (world, 4 numbers each) as they lie in what `m` places (turned and moved, not scaled), into `out`. */
+function planesWithin(planes: Float64Array, m: ArrayLike<number>, out: Float64Array): Float64Array {
+  for (let p = 0; p < planes.length; p += 4) {
+    const x = planes[p]!, y = planes[p + 1]!, z = planes[p + 2]!;
+    for (let a = 0; a < 3; a++) out[p + a] = x * m[a * 4]! + y * m[a * 4 + 1]! + z * m[a * 4 + 2]!;
+    out[p + 3] = x * m[12]! + y * m[13]! + z * m[14]! + planes[p + 3]!;
+  }
+  return out;
+}
+
 const point = new THREE.Vector3();
 const sphere = new THREE.Sphere();
 const nearestFirst = (p: Chunk, q: Chunk): number => p.depth - q.depth;
@@ -210,6 +226,9 @@ export class VoxelPieceBatches {
   private readonly caster = new CullView();
   private casterMeets: CasterRegionTest | null = null;
   private casterAt = -1;
+  /** Whether it is of a lamp's view, and what its camera then sees between, in metres from the anchor. */
+  private casterIsLamp = false;
+  private casterPlanes: Float64Array = new Float64Array(PLANE_NUMBERS);
   private readonly nearKinds: Batch[] = [];
   /** The spheres asked for ({@link kindsIn}), the question last answered and its answer. */
   private readonly reaches = new WeakMap<THREE.Sphere, Reach>();
@@ -722,7 +741,11 @@ export class VoxelPieceBatches {
     return kinds;
   }
 
-  /** A kind's runs in the chunks a shadow pass takes: found for every kind at once, when the first of them asks. */
+  /**
+   * A kind's runs in the chunks a shadow pass takes: found for every kind at once, when the first of them asks. A lamp's
+   * view (a perspective's) is told of none where it sees no copy of them: it is far smaller than a chunk, and each kind
+   * it is handed is a draw. (Of one it sees it takes all runs: the next view's are the same then, and need no writing.)
+   */
   private runsNear(b: Batch, camera: THREE.Camera, meets: CasterRegionTest | null): readonly Run[] {
     const moved = this.caster.set(camera);
     if (moved || this.casterMeets !== meets || this.casterAt !== this.flushes) {
@@ -740,7 +763,10 @@ export class VoxelPieceBatches {
           r.batch.near.push(r);
         }
       }
+      this.casterIsLamp = (camera as THREE.PerspectiveCamera).isPerspectiveCamera === true && lampPatchesOn();
+      if (this.casterIsLamp) this.casterPlanes = planesWithin(planesOf(camera), this.root.matrixWorld.elements, this.casterPlanes);
     }
+    if (this.casterIsLamp && b.near.length > 0 && !b.draw!.sees(b.near, this.casterPlanes)) return NO_RUNS;
     return b.near;
   }
 }

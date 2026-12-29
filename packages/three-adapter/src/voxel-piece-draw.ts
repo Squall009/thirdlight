@@ -32,6 +32,7 @@
 import * as THREE from 'three';
 import { columnsGeometry, CULLABLE_COPIES_KEY, CULLED_COPIES_ATTRIBUTE, INSTANCE_CULLER_KEY, INSTANCE_MATRIX_ATTRIBUTE, INSTANCE_MATRIX_FLOATS, installAttributeInstancing, type ColumnsGeometry, type CullableCopies, type InstanceCullerHost, type InstanceIndirect, type InstanceViewDraw, type Riders } from './attribute-instancing';
 import { BEFORE_PROGRAM_KEY } from './draw-hooks';
+import { sphereOutside } from './pass-casters';
 import { RangeAllocator } from './range-allocator';
 import { markStaticDraw } from './static-draws';
 import { PIECE_DATA_FLOATS, PIECE_RIDER_FLOATS } from './voxel-trim-u';
@@ -239,6 +240,16 @@ export class PieceDraw implements CullableCopies {
       }
     }
     if (n > 0) this.wrote(0, n);
+  }
+
+  /** Whether a copy in one of `runs` lies between `planes` (anchor metres, as `pass-casters.ts` has them), by its sphere. */
+  sees(runs: readonly { readonly slot: number; readonly n: number }[], planes: Float64Array): boolean {
+    const { local } = this;
+    for (let k = 0; k < runs.length; k++) {
+      const { slot, n } = runs[k]!;
+      for (let o = slot * 4, end = (slot + n) * 4; o < end; o += 4) if (!sphereOutside(planes, local[o]!, local[o + 1]!, local[o + 2]!, local[o + 3]!)) return true;
+    }
+    return false;
   }
 
   private wrote(slot: number, n: number): void {
