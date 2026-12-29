@@ -1,5 +1,5 @@
 /** A build's steps run in what drawn frames leave, on a clock of the test's own. */
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { BuildPacer } from './build-pacer';
 
@@ -13,6 +13,11 @@ function page() {
   let now = 1000;
   const tasks: (() => void)[] = [];
   const pacer = new BuildPacer(() => now, (fn) => void tasks.push(fn));
+  // What still waits looks for a frame on real timers for as long as this clock says one was just drawn: with the test
+  // over, that would be for good, and in the files this worker runs next.
+  onTestFinished(() => {
+    now = Infinity;
+  });
   let late = 0;
   let next = now;
   const steps: number[] = [];

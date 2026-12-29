@@ -41,6 +41,7 @@ import { ownBindsChanged, ownInputsChanged, ownNumbersChanged } from './node-inp
 import { collectsDraws } from './node-builds';
 import { decalVariant, projectedDecalsOf, receivesDecals, type ProjectedDecals } from './projected-decals';
 import { pageSearch } from './renderer-factory';
+import { sendSharedUniforms } from './draw-uniforms';
 import { geometryStamp, materialStamp, pollMark } from './static-draws';
 
 /** The page flag that has every draw handed to the card on its own (`?drawPacks=off`: a diagnostic comparison). */
@@ -614,7 +615,7 @@ class PassPacks {
     // What it did may have ended something the bundle names.
     if (pack.dissolved || pack.ended.size > 0) return false;
     if (first) {
-      r._bindings!.updateSharedForRender(record);
+      sendSharedUniforms(part.uniforms, r);
       part.monitor.renderId = renderId;
     }
     return true;

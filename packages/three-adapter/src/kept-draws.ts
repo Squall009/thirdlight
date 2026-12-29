@@ -45,6 +45,7 @@ import { collectsDraws } from './node-builds';
 import { CommonInputs, inputsOfProgram, ownBindsChanged, ownBindsOf, ownInputsChanged, ownNumbersChanged, sendWritten, sentAlways, type AimedFrame, type Buffered, type HeldBuffers, type Inputs, type InputsDraw, type OwnBind } from './node-inputs';
 import { buildWatchOf, hearRefreshes, type RefreshDraw, type RefreshWatch } from './observer-refresh';
 import { pageSearch } from './renderer-factory';
+import { runShared, sendOwnUniforms, sendSharedUniforms, uniformsOf, type DrawUniforms } from './draw-uniforms';
 import { environmentStamp, geometryLookOf, geometryStamp, lightsStamp, materialLookOf, materialStamp, pollMark, type GeometryLook, type MaterialLook } from './static-draws';
 
 /** The page flag that has three work every draw out anew (`?keptDraws=off`: a diagnostic comparison). */
@@ -106,13 +107,13 @@ export interface RendererParts {
   readonly _currentRenderContext?: RenderContext | null;
   readonly _currentRenderBundle?: object | null;
   readonly _pipelines?: { isReady(record: DrawRecord): boolean };
-  readonly _bindings?: { updateSharedForRender(record: DrawRecord): void };
   readonly _nodes?: {
     readonly nodeFrame: { readonly renderId: number };
     getNodeFrameForRender(record: DrawRecord): AimedFrame;
     getCacheKey(scene: THREE.Scene, lightsNode: LightsNode): number;
     updateBefore(record: DrawRecord): void;
     updateForRender(record: DrawRecord): void;
+    updateGroup(binding: object): boolean;
   };
   getRenderTarget(): object | null;
   getOutputRenderTarget(): object | null;
@@ -164,6 +165,8 @@ export interface Part {
   /** The buffers it is bound to that its program reads as storage, and which making of each. */
   readonly storage: readonly Storage[];
   readonly generations: readonly number[];
+  /** Its bindings that hold uniforms. */
+  readonly uniforms: DrawUniforms;
   /** The draw as it is recorded again (null: three draws it; undefined: not asked yet). */
   direct: DirectDraw | null | undefined;
   /** The program's first draw of this render: what its draws share is to be sent before it. */
@@ -262,27 +265,6 @@ const { FULL } = RenderObjectRefreshType;
 function plainlyDrawn(o: THREE.Object3D): boolean {
   const m = o as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; isBatchedMesh?: boolean };
   return m.isMesh === true && m.isInstancedMesh !== true && m.isBatchedMesh !== true && !((m.morphTargetInfluences?.length ?? 0) > 0) && drawsAsChosen(o);
-}
-
-/** A binding of three's that holds uniforms, sent when one of them changed. */
-interface UniformsBinding {
-  readonly isNodeUniformsGroup?: boolean;
-  readonly isNodeUniformBuffer?: boolean;
-  readonly groupNode: { readonly shared: boolean };
-  readonly updateRanges: readonly unknown[];
-  update(): boolean;
-  clearUpdateRanges(): void;
-}
-
-/** The uniforms of a draw that are not all draws' are sent if they changed (three's `Bindings.updateSharedForRender` sends the others). */
-function sendOwnUniforms(record: DrawRecord, r: RendererParts): void {
-  for (const { bindings } of record.getBindings()) {
-    for (const b of bindings as unknown as readonly UniformsBinding[]) {
-      if ((b.isNodeUniformsGroup !== true && b.isNodeUniformBuffer !== true) || b.groupNode.shared) continue;
-      if (b.update()) r.backend.updateBinding(b);
-      if (b.updateRanges.length > 0) b.clearUpdateRanges();
-    }
-  }
 }
 
 /** Whether the picture being drawn holds the motion of what is in it. */
@@ -537,12 +519,12 @@ export class KeptDraws {
     k.movedIn = k.moved && drawsMotion(r) ? motionFrame() : null;
     k.moved = false;
     for (let i = 0; i < k.parts.length; i += 1) {
-      const { record, inputs } = k.parts[i]!;
+      const { record, inputs, uniforms } = k.parts[i]!;
       record.camera = camera;
       const updateNodes: readonly object[] = inputs?.places ?? record.getNodeBuilderState().updateNodes;
       const frame = this.aim(nodes, record, k.material);
       for (let n = 0; n < updateNodes.length; n += 1) frame.updateNode(updateNodes[n]!);
-      sendOwnUniforms(record, r);
+      sendOwnUniforms(uniforms, r);
     }
   }
 
@@ -596,7 +578,7 @@ export class KeptDraws {
       return;
     }
     const frame = nodes.getNodeFrameForRender(record);
-    for (let i = 0; i < inputs.shared.length; i += 1) frame.updateNode(inputs.shared[i]!);
+    runShared(inputs.shared, frame);
   }
 
   /** three's frame aimed at a draw, with the material the object wears (a shadow pass's own material is lent its values draw by draw). */
@@ -660,7 +642,7 @@ export class KeptDraws {
       p.record.drawRange = drawRange;
       if (p.first) {
         p.first = false;
-        r._bindings!.updateSharedForRender(p.record);
+        sendSharedUniforms(p.uniforms, r);
         p.monitor.renderId = renderId;
       }
       this.sendStorage(p, renderId);
@@ -755,6 +737,7 @@ export class KeptDraws {
       values,
       binds,
       storage: bound.map((b) => this.storageOf(b.attribute!)),
+      uniforms: uniformsOf(record.getBindings()),
       generations: bound.map((b) => b.generation ?? Number.NaN),
       direct: undefined,
       first: false,
