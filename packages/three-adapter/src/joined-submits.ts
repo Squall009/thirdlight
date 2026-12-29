@@ -38,9 +38,21 @@ interface Part {
   readonly first: number;
   readonly end: number;
 }
+/** What a bind group names of a buffer from a place on that comes with each `setBindGroup` (bytes). */
+interface Moving {
+  readonly buffer: GpuBuffer;
+  readonly offset: number;
+  readonly size: number;
+}
 /** A bind group or a render bundle, and the encoder that records one. */
 interface Names extends Used {
   tlParts?: Part[];
+  /** In the order their offsets are given in. */
+  tlMoving?: Moving[];
+}
+/** A bind group layout: the bindings whose offsets come with the call, in order. */
+interface Layout {
+  tlMoving?: number[];
 }
 /** The canvas's texture, a view of it, and commands that draw on it. */
 interface OnCanvas {
@@ -48,7 +60,7 @@ interface OnCanvas {
 }
 /** A command encoder, the passes it begins and what it finishes: all that is used by what they record. */
 interface Recorded extends OnCanvas {
-  tlUses?: (GpuBuffer | Names)[];
+  tlUses?: (GpuBuffer | Names | Part)[];
 }
 interface Attachment {
   readonly view?: OnCanvas;
@@ -64,7 +76,8 @@ interface Queue {
 export interface JoinableDevice {
   readonly queue: Queue;
   createCommandEncoder(d?: object): Recorded;
-  createBindGroup(d: { entries: Iterable<{ resource: unknown }> }): Names;
+  createBindGroupLayout?(d: { entries: Iterable<{ binding: number; buffer?: { hasDynamicOffset?: boolean } }> }): Layout;
+  createBindGroup(d: { layout?: Layout; entries: Iterable<{ binding?: number; resource: unknown }> }): Names;
   pushErrorScope?(filter: string): void;
   popErrorScope?(): Promise<unknown>;
   addEventListener?(type: string, listener: () => void): void;
@@ -100,16 +113,35 @@ function atTaskEnd(): void {
 const ANY: GpuBuffer = { size: 0 };
 const ANY_PART: Part = { buffer: ANY, first: 0, end: Infinity };
 
+function usePart({ buffer, first, end }: Part): void {
+  if (end === Infinity) buffer.tlRun = run;
+  else (buffer.tlUnits ??= new Uint32Array(Math.ceil(buffer.size / UNIT))).fill(run, first, end);
+}
+
 /** Commands of this run use `it`. */
-function use(it: GpuBuffer | Names): void {
+function use(it: GpuBuffer | Names | Part): void {
+  if ('end' in it) {
+    usePart(it);
+    return;
+  }
   if (it.tlRun === run) return;
   it.tlRun = run;
   const parts = (it as Names).tlParts;
-  if (parts === undefined) return;
-  for (const { buffer, first, end } of parts) {
-    if (end === Infinity) buffer.tlRun = run;
-    else (buffer.tlUnits ??= new Uint32Array(Math.ceil(buffer.size / UNIT))).fill(run, first, end);
-  }
+  if (parts !== undefined) for (const p of parts) usePart(p);
+}
+
+/** The part of `size` bytes (undefined: to its end) from `offset` on. */
+function partOf(buffer: GpuBuffer, offset: number, size: number | undefined): Part {
+  if (offset === 0 && (size === undefined || size >= buffer.size)) return { buffer, first: 0, end: Infinity };
+  return { buffer, first: Math.floor(offset / UNIT), end: Math.ceil((offset + (size ?? buffer.size - offset)) / UNIT) };
+}
+
+/** Tell `to` the parts of `group` whose places come with the call: `offsets` from `start` on. */
+function moved(to: Part[] | Recorded['tlUses'], group: Names, offsets: ArrayLike<number> | undefined, start = 0): void {
+  if (to === undefined || offsets === undefined || offsets.length === 0) return;
+  // (Of a layout from before the page was prepared it is not known which they are.)
+  if (group.tlMoving === undefined) to.push(ANY_PART);
+  else for (let i = 0; i < group.tlMoving.length; i += 1) to.push(partOf(group.tlMoving[i]!.buffer, group.tlMoving[i]!.offset + offsets[start + i]!, group.tlMoving[i]!.size));
 }
 
 /** Whether commands of this run use one of `bytes` bytes of `buffer` from `at` on. */
@@ -134,11 +166,11 @@ function first(of: object, name: string, before: (this: object, ...a: unknown[])
 }
 
 /** `first` for what a pass calls thousands of times a frame: no list of arguments is made for the usual calls. */
-function firstOften(of: object, name: string, before: (this: object, a: never, b: never) => void): void {
+function firstOften(of: object, name: string, before: (this: object, a: never, b: never, c: never, d: never) => void): void {
   const methods = of as Record<string, (this: object, ...a: unknown[]) => void>;
   const was = methods[name]!;
-  methods[name] = function (this: object, a: unknown, b: unknown, c: unknown) {
-    before.call(this, a as never, b as never);
+  methods[name] = function (this: object, a: unknown, b: unknown, c: unknown, d: unknown) {
+    before.call(this, a as never, b as never, c as never, d as never);
     // A browser reads an argument that is there and undefined otherwise than one left out in some calls.
     if (arguments.length === 2) was.call(this, a, b);
     else if (arguments.length === 3) was.call(this, a, b, c);
@@ -159,9 +191,11 @@ function prepare(c: Classes): void {
   const note = (by: object, it: GpuBuffer | Names | null | undefined): void => {
     if (it !== null && it !== undefined) (by as Recorded).tlUses?.push(it);
   };
-  const noteGroup = function (this: object, _: unknown, group: Names | null): void {
-    if (group !== null && group !== undefined) group.tlParts ??= [ANY_PART];
+  const noteGroup = function (this: object, _: unknown, group: Names | null, offsets?: ArrayLike<number>, start?: number): void {
+    if (group === null || group === undefined) return;
+    group.tlParts ??= [ANY_PART];
     note(this, group);
+    moved((this as Recorded).tlUses, group, offsets, start);
   };
   const noteFirst = function (this: object, b: GpuBuffer): void {
     note(this, b);
@@ -181,8 +215,10 @@ function prepare(c: Classes): void {
 
   const bundle = c.GPURenderBundleEncoder.prototype;
   const recorded = (e: object): Part[] => ((e as Names).tlParts ??= []);
-  firstOften(bundle, 'setBindGroup', function (_, group: Names | null) {
-    if (group !== null) recorded(this).push(...(group.tlParts ?? [ANY_PART]));
+  firstOften(bundle, 'setBindGroup', function (_, group: Names | null, offsets?: ArrayLike<number>, start?: number) {
+    if (group === null) return;
+    recorded(this).push(...(group.tlParts ?? [ANY_PART]));
+    moved(recorded(this), group, offsets, start);
   });
   for (const name of ['setIndexBuffer', 'setVertexBuffer', 'drawIndirect', 'drawIndexedIndirect'])
     first(bundle, name, function (...a) {
@@ -253,15 +289,25 @@ class JoinedSubmits {
       e.tlUses = [];
       return e;
     };
+    const lay = device.createBindGroupLayout?.bind(device);
+    if (lay !== undefined)
+      device.createBindGroupLayout = (d) => {
+        const l = lay(d);
+        l.tlMoving = [...d.entries].filter((e) => e.buffer?.hasDynamicOffset === true).map((e) => e.binding).sort((a, b) => a - b);
+        return l;
+      };
     const bind = device.createBindGroup.bind(device);
     device.createBindGroup = (d) => {
       const g = bind(d);
       g.tlParts = [];
-      for (const { resource } of d.entries) {
+      const order = d.layout?.tlMoving;
+      if (order !== undefined) g.tlMoving = [];
+      for (const { binding = -1, resource } of d.entries) {
         const { buffer = resource, offset = 0, size } = (resource ?? {}) as { buffer?: unknown; offset?: number; size?: number };
         if (!isBuffer(buffer)) continue;
-        const whole = offset === 0 && (size === undefined || size >= buffer.size);
-        g.tlParts.push(whole ? { buffer, first: 0, end: Infinity } : { buffer, first: Math.floor(offset / UNIT), end: Math.ceil((offset + (size ?? buffer.size - offset)) / UNIT) });
+        const at = order?.indexOf(binding) ?? -1;
+        if (at < 0) g.tlParts.push(partOf(buffer, offset, size));
+        else g.tlMoving![at] = { buffer, offset, size: size ?? buffer.size - offset };
       }
       return g;
     };
