@@ -386,9 +386,18 @@ describe('a walk of a scene with objects at rest', () => {
     markOccludeeGroup(roots[0]!);
     markOccludeeGroup(roots[1]!);
     scene.add(...roots, make(), make());
+    // Children of the scene that belong to something outside of it, alone and with something below them (a model's levels do).
+    const elsewhere = new THREE.Group();
+    const guest = (o: THREE.Object3D): void => {
+      elsewhere.add(o);
+      scene.children.push(o);
+    };
+    for (let i = 0; i < 6; i += 1) guest(make());
+    guest(chunk(make));
     const list = new PassDrawList();
     let rested = 0;
     let closed = 0;
+    let guests = 0;
     let most = 0;
     const pick = <T>(of: readonly T[]): T => of[Math.floor(random() * of.length)]!;
     for (let step = 0; step < 1200; step += 1) {
@@ -397,6 +406,12 @@ describe('a walk of a scene with objects at rest', () => {
         const root = pick(roots);
         const g = pick(root.children) as THREE.Group | undefined;
         const m = g?.children.find((c) => (c as THREE.Mesh).isMesh === true) as THREE.Mesh | undefined;
+        if (random() < 0.05) {
+          const o = pick(elsewhere.children);
+          if (!scene.children.includes(o)) scene.children.push(o);
+          else if (random() < 0.5) scene.children.splice(scene.children.indexOf(o), 1);
+          else o.visible = !o.visible;
+        }
         const what = random();
         if (what < 0.1) root.add(chunk(make));
         else if (g === undefined) continue;
@@ -439,7 +454,7 @@ describe('a walk of a scene with objects at rest', () => {
       const { resting } = flat;
       // (Who reads those at rest from their table: against the same scene with none.)
       const plain = scene.clone();
-      registry.syncResting(occludeeCandidates(scene.children, [], flat), resting, scene);
+      registry.syncResting(occludeeCandidates(scene.children, [], flat), resting);
       const all = new OccludeeRegistry();
       all.sync(occludeeCandidates(plain.children, []));
       expect(names(registry), `step ${step}`).toEqual(names(all));
@@ -447,11 +462,13 @@ describe('a walk of a scene with objects at rest', () => {
       expect(asked(scene), `step ${step}`).toEqual(asks);
       most = Math.max(most, asks.length);
       rested = Math.max(rested, resting.count);
+      guests += elsewhere.children.filter((o) => atRest(o) && scene.children.includes(o)).length;
       scene.traverse((o) => {
         if (random() < 0.3 && mayRest(o, LONG)) resting.lay(o, rider());
       });
     }
     expect(rested).toBeGreaterThan(20);
+    expect(guests, 'those of elsewhere rest too').toBeGreaterThan(100);
     expect(closed).toBeGreaterThan(1000);
     expect(most).toBeGreaterThan(5);
   });

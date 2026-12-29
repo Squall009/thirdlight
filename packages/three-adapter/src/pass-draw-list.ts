@@ -160,6 +160,7 @@ export class PassDrawList {
   private frame = 0;
   /** What the view does not draw and stood for long: laid to rest after the walk. */
   private readonly idle: THREE.Object3D[] = [];
+  private idleOf: THREE.Object3D | null = null;
 
   /** Walk `scene` for a frame seen by `camera` (its world matrices are up to date); `drawn`: the draws in view it takes are drawn otherwise, and not listed. */
   collect(scene: THREE.Object3D, camera: THREE.Camera, drawn: DrawnOtherwise | null = null): void {
@@ -174,8 +175,9 @@ export class PassDrawList {
       planesOf(camera, this.planes);
     }
     this.frame += 1;
+    if (this.idle.length > 0) this.layIdle(scene);
+    this.idleOf = scene;
     this.walk(scene);
-    if (this.idle.length > 0) this.layIdle(flatSceneOf(scene).resting);
     drawing.set(scene, this);
   }
 
@@ -472,8 +474,10 @@ export class PassDrawList {
     } else if (this.idle.length < LAID_A_FRAME && mayRest(o, this.frame - sphere.stood)) this.idle.push(o);
   }
 
-  private layIdle(resting: Resting): void {
-    for (const o of this.idle) if (restOf(o) === null) resting.lay(o, NOBODY);
+  /** Those found idle in the last frame are laid to rest, before the walk that gives each its place in the scene's lists. */
+  private layIdle(scene: THREE.Object3D): void {
+    const { resting } = flatSceneOf(scene);
+    if (this.idleOf === scene) for (const o of this.idle) if (mayRest(o, Number.POSITIVE_INFINITY)) resting.lay(o, NOBODY);
     this.idle.length = 0;
   }
 

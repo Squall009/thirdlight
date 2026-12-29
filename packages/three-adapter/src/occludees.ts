@@ -30,7 +30,7 @@
 import * as THREE from 'three';
 import { occludeeScreenShare, OCCLUDEE_KINDS, OCCLUDER_ROLES, type OccludeeFacts, type OccludeeKind, type OccluderRole } from '@thirdlight/runtime';
 
-import { stillBelow, type FlatScene } from './flat-scene';
+import { rootOfRest, stillBelow, type FlatScene } from './flat-scene';
 import { isOccluderStandin, NOT_OCCLUDER_KEY, OCCLUDER_EARLY_RENDER_ORDER, occluderRoleOfDraw } from './occluders';
 import { restOf, type Rest, type Resting } from './resting';
 import { mergedMembersOf } from './static-merge';
@@ -111,13 +111,13 @@ function pushMarkedVisible(parent: THREE.Object3D, out: THREE.Object3D[], awake:
   }
 }
 
-/** Whether `o` is what {@link occludeeCandidates} lists of `scene`, wherever it hangs. */
-function isCandidate(o: THREE.Object3D, scene: THREE.Object3D): boolean {
-  if (o.parent === scene) return true;
-  if (!isMarked(o)) return false;
-  let root = o;
-  while (root.parent !== null && root.parent !== scene) root = root.parent;
-  return root.userData[OCCLUDEE_GROUP_KEY] === true;
+/** Whether {@link occludeeCandidates} lists one at rest were it awake (null: it is not known yet whether it is a child of the scene). */
+function isCandidate(rest: Rest): boolean | null {
+  const root = rootOfRest(rest);
+  if (root === rest.object) return true;
+  if (root !== null) return root.userData[OCCLUDEE_GROUP_KEY] === true && isMarked(rest.object);
+  for (let o = rest.object.parent; o !== null; o = o.parent) if (o.userData[OCCLUDEE_GROUP_KEY] === true) return isMarked(rest.object);
+  return null;
 }
 
 /**
@@ -245,10 +245,10 @@ export class OccludeeRegistry {
   private readonly roles: Record<OccluderRole, number> = Object.fromEntries(OCCLUDER_ROLES.map((r) => [r, 0])) as Record<OccluderRole, number>;
 
   /**
-   * The same as {@link sync} of `candidates` (those of `scene` that are awake; it is added to) and those at rest. They are slow to read, and what they
+   * The same as {@link sync} of `candidates` (those that are awake; it is added to) and those at rest. They are slow to read, and what they
    * are to this one changes only once they are awake: they are looked at when they come to rest, and once in a while.
    */
-  syncResting(candidates: THREE.Object3D[], resting: Resting, scene: THREE.Object3D): boolean {
+  syncResting(candidates: THREE.Object3D[], resting: Resting): boolean {
     if ((this.restingLooks += 1) % RESTING_LOOKS === 0 || this.restingHosts !== hostDrawings) this.restingSince = restingRounds += 1;
     this.restingHosts = hostDrawings;
     const { rests } = resting;
@@ -261,12 +261,12 @@ export class OccludeeRegistry {
         still += 1;
       }
     }
-    for (const { object } of fresh) if (isCandidate(object, scene)) candidates.push(object);
+    for (const rest of fresh) if (isCandidate(rest) ?? this.entries.has(rest.object)) candidates.push(rest.object);
     const changed = this.sync(candidates, still);
     for (const rest of fresh) {
       rest.occludee = this.entries.get(rest.object) ?? null;
       // (A stand-in is counted at every look.)
-      if (!isOccluderStandin(rest.object)) rest.occludeeAt = this.restingSince;
+      if (rest.placed && !isOccluderStandin(rest.object)) rest.occludeeAt = this.restingSince;
     }
     return changed;
   }

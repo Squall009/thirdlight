@@ -361,7 +361,7 @@ export class OcclusionCuller implements OcclusionSwitch {
     const { scene } = this.deps;
     const flat = knownFlatScene(scene);
     const candidates = occludeeCandidates(scene.children, this.candidates, flat);
-    const changed = flat === null ? this.registry.sync(candidates) : this.registry.syncResting(candidates, flat.resting, scene);
+    const changed = flat === null ? this.registry.sync(candidates) : this.registry.syncResting(candidates, flat.resting);
     P.end(OCCLUDEE_WALK_SPAN);
     return changed;
   }

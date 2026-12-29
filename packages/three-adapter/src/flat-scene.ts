@@ -236,6 +236,8 @@ function holds(b: Branch): boolean {
 /** How far ahead a child is looked for among those of the last look, and how often in one look. */
 const AHEAD = 16;
 const SHIFTS_A_LOOK = 32;
+/** More than so many laid down are looked for all at once. */
+const FEW = 4;
 /** So many that woke are looked for all at once. */
 const MANY = 32;
 
@@ -361,20 +363,29 @@ export class FlatScene {
   /** Those laid down since the last look get their place. */
   private placeFresh(scene: THREE.Object3D): void {
     const { fresh } = this.resting;
+    const { roots } = this;
+    // (By the lists, not by who its parent is: a child of the scene may belong to something that is not in it, a model's levels do.)
+    const places = fresh.length > FEW ? new Map(roots.map((o, i) => [o, i])) : null;
+    const placeOf = (o: THREE.Object3D): number => (places === null ? roots.indexOf(o) : (places.get(o) ?? -1));
     for (const rest of fresh) {
       if (rest.over) continue;
-      if (rest.object.parent === scene) {
+      const { object } = rest;
+      const i = placeOf(object);
+      if (i >= 0 || object.parent === scene) {
         // (One that came to another place since is found there.)
-        const i = this.roots.indexOf(rest.object);
         if (i >= 0) this.rests[i] = rest;
         rest.placed = true;
         continue;
       }
-      let root: THREE.Object3D = rest.object;
-      while (root.parent !== null && root.parent !== scene) root = root.parent;
       // (What hangs in something that left the scene is not in it, though its branch is known.)
-      const b = root.parent === scene ? this.known.get(root) : undefined;
-      const k = b === undefined ? undefined : placeIn(b, rest.object);
+      let b: Branch | undefined;
+      for (let root = object.parent; root !== null && root !== scene; root = root.parent) {
+        const known = this.known.get(root);
+        if (known === undefined || (root.parent !== scene && placeOf(root) < 0)) continue;
+        b = known;
+        break;
+      }
+      const k = b === undefined ? undefined : placeIn(b, object);
       if (b === undefined || k === undefined || b.kinds[k] !== FLAT.draw) continue;
       put(b, k, rest);
       rest.placed = true;
@@ -535,6 +546,11 @@ export class FlatScene {
     this.listings += 1;
     return b;
   }
+}
+
+/** The child of the scene that `rest` is of, or hangs below (null: its place is not known yet). */
+export function rootOfRest(rest: Rest): THREE.Object3D | null {
+  return !rest.placed ? null : rest.where === null ? rest.object : (rest.where as Branch).nodes[0]!;
 }
 
 const flats = new WeakMap<THREE.Object3D, FlatScene>();
