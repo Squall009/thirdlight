@@ -189,6 +189,8 @@ export interface Kept {
   /** Why it is in no recording (`draw-packs.ts`; null: nothing speaks against it, or it was not asked). Asked anew once it is kept anew. */
   unpacked: string | null;
   parts: readonly Part[];
+  /** Its bones are written for every draw of it, and with them all it works out from its object. */
+  readonly skinned: boolean;
   /** Where it is (16 numbers), whether that is still to be written for its draw, and the frame it was last written in for a picture with motion in it (null: what was written is of now). */
   readonly world: Float64Array;
   moved: boolean;
@@ -228,7 +230,7 @@ function newKept(d: Pick<Kept, 'object' | 'material' | 'over' | 'passId'>): Kept
   const later = null as never;
   return {
     object, material, over, passId, caster: null, geometry: later, scene: later, lightsNode: null, before: later, after: later, stale: false, redrawn: 0, unpacked: null, parts: [],
-    world: new Float64Array(16), moved: false, movedIn: null, receives: false, side: material.side, look: later, lookStamp: 0, buffers: later, buffersStamp: 0, writes: Number.NaN,
+    skinned: (object as { isSkinnedMesh?: boolean }).isSkinnedMesh === true, world: new Float64Array(16), moved: false, movedIn: null, receives: false, side: material.side, look: later, lookStamp: 0, buffers: later, buffersStamp: 0, writes: Number.NaN,
     columns: null, columnsVersion: 0, indirect: null, indirectVersion: 0, start: 0, count: 0, around: later, aroundStamp: 0, clipping: null, clippingKey: '', width: 0, height: 0,
     target: null, drawnFrom: [], disposed: 0, next: null,
   };
@@ -255,7 +257,7 @@ const { FULL } = RenderObjectRefreshType;
 /** Whether `o` is drawn from its geometry alone, with nothing done round its draw but choosing what of it is drawn. */
 function plainlyDrawn(o: THREE.Object3D): boolean {
   const m = o as THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; isBatchedMesh?: boolean };
-  return m.isMesh === true && m.isSkinnedMesh !== true && m.isInstancedMesh !== true && m.isBatchedMesh !== true && !((m.morphTargetInfluences?.length ?? 0) > 0) && drawsAsChosen(o);
+  return m.isMesh === true && m.isInstancedMesh !== true && m.isBatchedMesh !== true && !((m.morphTargetInfluences?.length ?? 0) > 0) && drawsAsChosen(o);
 }
 
 /** A binding of three's that holds uniforms, sent when one of them changed. */
@@ -370,7 +372,14 @@ export class KeptDraws {
   draw(r: RendererParts, object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, group: unknown, lightsNode: LightsNode, clipping: Clipping | null, passId: string | null): void {
     const context = r._currentRenderContext ?? null;
     if (context === null || (group ?? null) !== null || (r._currentRenderBundle ?? null) !== null || (camera as { isArrayCamera?: boolean }).isArrayCamera === true || collectsDraws(r)) {
-      this.base.call(r, object, scene, camera, geometry, material, group, lightsNode, clipping, passId);
+      // (Within another draw, one that is not kept is none of that one's records.)
+      const around = this.hearing;
+      this.hearing = null;
+      try {
+        this.base.call(r, object, scene, camera, geometry, material, group, lightsNode, clipping, passId);
+      } finally {
+        this.hearing = around;
+      }
       return;
     }
     if (context !== this.context) {
@@ -490,7 +499,7 @@ export class KeptDraws {
 
   /** Whether what the program of `k` works out from its object's place is to be written for a draw of now. */
   placeDue(k: Kept): boolean {
-    return k.moved || (k.movedIn !== null && k.movedIn !== motionFrame());
+    return k.moved || k.skinned || (k.movedIn !== null && k.movedIn !== motionFrame());
   }
 
   /** What the program of `k` works out from its object, its place too, is worked out and written. */
@@ -499,9 +508,9 @@ export class KeptDraws {
     k.movedIn = k.moved && drawsMotion(r) ? motionFrame() : null;
     k.moved = false;
     for (let i = 0; i < k.parts.length; i += 1) {
-      const { record } = k.parts[i]!;
+      const { record, inputs } = k.parts[i]!;
       record.camera = camera;
-      const { updateNodes } = record.getNodeBuilderState();
+      const updateNodes: readonly object[] = inputs?.places ?? record.getNodeBuilderState().updateNodes;
       const frame = this.aim(nodes, record, k.material);
       for (let n = 0; n < updateNodes.length; n += 1) frame.updateNode(updateNodes[n]!);
       sendOwnUniforms(record, r);
@@ -537,11 +546,12 @@ export class KeptDraws {
     const { common } = p;
     if (common !== null || other) {
       if (inputs === null) return false;
-      if (ownNumbersChanged(inputs, p.values, k.object)) return false;
-      const own = inputs.own.length > 0;
+      // (A skinned draw's own values are written with its bones, for every draw of it: only what it binds is asked for.)
+      if (!k.skinned && ownNumbersChanged(inputs, p.values, k.object)) return false;
+      const own = inputs.own.length > 0 && (!k.skinned || p.binds.length > 0);
       const frame = own || common?.due(renderId, at) === true ? this.aim(nodes, record, k.material) : null;
       if (common !== null && common.stamp(record, frame, renderId, at) !== p.commonStamp) return false;
-      if (own && (ownInputsChanged(inputs, p.values, frame!) || ownBindsChanged(p.binds))) return false;
+      if (own && ((ownInputsChanged(inputs, p.values, frame!) && !k.skinned) || ownBindsChanged(p.binds))) return false;
     }
     for (let i = 0; i < p.own.length; i += 1) if (!p.own[i]!()) return false;
     return true;
@@ -688,9 +698,10 @@ export class KeptDraws {
     const state = record.getNodeBuilderState();
     if (build === null || state.updateAfterNodes.length > 0) return null;
     const inputs = inputsOfProgram(state);
-    if (build.byInputs && inputs === null) return null;
+    const skinned = (record.object as { isSkinnedMesh?: boolean }).isSkinnedMesh === true;
+    if (inputs === null ? build.byInputs || skinned : skinned !== inputs.bones) return null;
     const rules = this.rulesOf(monitor, build.rules);
-    const common = build.byInputs ? this.commonOf(monitor, casterDrawn() ?? material, inputs!) : null;
+    const common = build.byInputs || skinned ? this.commonOf(monitor, casterDrawn() ?? material, inputs!) : null;
     const values = new Float64Array(inputs?.ownFloats ?? 0);
     const frame = this.aim(r._nodes!, record, material);
     const binds = inputs === null ? [] : ownBindsOf(inputs, frame);

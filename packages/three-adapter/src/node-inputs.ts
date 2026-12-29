@@ -34,6 +34,8 @@ interface InputNode {
   readonly scope?: string;
   /** The object a reference reads (null: the one drawn). */
   readonly object?: unknown;
+  /** What of it a reference reads. */
+  readonly property?: string;
   readonly isTextureNode?: boolean;
   value: unknown;
   readonly isUniformNode?: boolean;
@@ -139,6 +141,8 @@ export interface Inputs {
   readonly shared: readonly InputNode[];
   /** The nodes that work out a value for the object drawn. */
   readonly runs: readonly InputNode[];
+  /** Every node to run for an object that is elsewhere: `runs`, and where it was for motion. */
+  readonly places: readonly InputNode[];
   readonly uniforms: readonly InputUniform[];
   readonly floats: number;
   readonly textures: readonly { readonly value: THREE.Texture }[];
@@ -155,7 +159,12 @@ export interface Inputs {
   readonly commonFloats: number;
   /** Those of `common` that choose a texture: draws of other materials put theirs in the same node. */
   readonly commonTextures: readonly InputNode[];
+  /** Whether it reads the bones of the object drawn, which are written for every draw of it. */
+  readonly bones: boolean;
 }
+
+/** The places of a skeleton's matrices in the skinned object, as three's skinning refers to them. */
+const BONES = new Set(['skeleton.boneMatrices', 'skeleton.previousBoneMatrices']);
 
 /** What a draw was last given. */
 interface Given {
@@ -219,6 +228,8 @@ export function programInputs(state: ProgramState): Inputs | null {
   const own = new Map<InputNode, Kind>();
   const textures = new Set<{ readonly value: THREE.Texture }>();
   const buffers = new Set<{ readonly value: Buffered }>();
+  const skeleton = new Set<unknown>(state.updateNodes.filter((n) => n.type === 'ReferenceNode' && BONES.has(n.property ?? '')).map((n) => n.node));
+  let bones = false;
   for (const { bindings } of state.bindings) {
     for (const b of bindings) {
       const sharedGroup = b.groupNode?.shared === true;
@@ -233,7 +244,9 @@ export function programInputs(state: ProgramState): Inputs | null {
           }
         }
       } else if (b.isNodeUniformBuffer === true) {
-        if (!sharedGroup) return null;
+        if (sharedGroup) continue;
+        if (!skeleton.has(b.nodeUniform)) return null;
+        bones = true;
       } else if (b.isStorageBuffer === true) buffers.add(b.nodeUniform);
       else if ((b.isSampledTexture === true || b.isSampler === true) && b.store !== true) textures.add(b.textureNode);
       else return null;
@@ -259,10 +272,11 @@ export function programInputs(state: ProgramState): Inputs | null {
   const commonUniforms = uniforms.filter((u) => !byObject.has(u.node) && !byNumber.has(u.node) && !byPlace.has(u.node));
   const common = reading('common');
   return {
-    before: state.updateBeforeNodes, shared: state.updateNodes.filter((n) => !forObjects.has(n)), runs, uniforms, floats: floatsOf(uniforms), textures: [...textures], buffers: [...buffers],
+    before: state.updateBeforeNodes, shared: state.updateNodes.filter((n) => !forObjects.has(n)), runs, places: state.updateNodes.filter((n) => forObjects.has(n) || (n as unknown) === motion), uniforms, floats: floatsOf(uniforms), textures: [...textures], buffers: [...buffers],
     own: ownRuns, ownUniforms, ownFloats: floatsOf(ownUniforms) + ownNumbers.length, ownNumbers,
     common, commonUniforms, commonFloats: floatsOf(commonUniforms),
     commonTextures: common.filter((n) => n.isTextureNode === true || givesTo(n)?.isTextureNode === true),
+    bones,
   };
 }
 
@@ -535,9 +549,16 @@ export function setInputRefresh(value: boolean): void {
   on = value;
 }
 
+const skins = (builder: NodeBuilder): boolean => (builder as unknown as { object?: { isSkinnedMesh?: boolean } | null }).object?.isSkinnedMesh === true;
+
 /** Whether the draws of `builder` are asked what they read (a skinned draw changes every frame: three's own answer). */
 export function readsByInputs(builder: NodeBuilder): boolean {
-  return on && (builder as unknown as { object?: { isSkinnedMesh?: boolean } | null }).object?.isSkinnedMesh !== true;
+  return on && !skins(builder);
+}
+
+/** Whether three refreshes the draws of `builder` every time, and a kept one is given its bones and asked the rest (`kept-draws.ts`). */
+export function keptByInputs(builder: NodeBuilder): boolean {
+  return on && skins(builder);
 }
 
 /** `base` for the draws of one program with nodes: full too when something the program reads of its own changed. */
@@ -549,7 +570,7 @@ export function refreshOnInputChange(base: NeedsRefresh): NeedsRefresh {
     const refresh = base(renderObject, frame);
     const d = renderObject as InputsDraw;
     if (inputs === undefined) inputs = inputsOfProgram(d.getNodeBuilderState());
-    if (inputs === null) return FULL;
+    if (inputs === null || inputs.bones) return FULL;
     let g = given.get(d);
     if (g === undefined) given.set(d, (g = newGiven(inputs.floats, inputs)));
     if (refresh === FULL) {

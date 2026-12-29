@@ -3,8 +3,8 @@
  * renderer, programs and observers; only the graphics card is absent. Counts of draws, never time.
  */
 import * as THREE from 'three';
-import { attribute, attributeArray, instanceIndex, mrt, output, positionLocal, texture, uniform, vec3 } from 'three/tsl';
-import { MeshStandardNodeMaterial, NodeMaterial, NodeUpdateType, TextureNode } from 'three/webgpu';
+import { attribute, attributeArray, float, instanceIndex, mrt, output, positionLocal, texture, uniform, vec3 } from 'three/tsl';
+import { MeshStandardNodeMaterial, NodeMaterial, NodeUpdateType, TempNode, TextureNode } from 'three/webgpu';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createAttributeInstancedMesh } from './attribute-instancing';
@@ -588,6 +588,61 @@ describe('kept draws', () => {
     expect(card.drawn).toHaveLength(1);
   });
 
+  it('of what has bones stand while it moves: its bones and its place are sent with every draw, its material is asked as every other', () => {
+    const material = new THREE.MeshStandardMaterial({ map: pixel() });
+    const boned = (): THREE.SkinnedMesh => {
+      const geometry = new THREE.BoxGeometry();
+      const n = geometry.getAttribute('position').count;
+      geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(new Uint16Array(n * 4), 4));
+      geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n * 4 }, (_, i) => (i % 4 === 0 ? 1 : 0)), 4));
+      const mesh = new THREE.SkinnedMesh(geometry, material);
+      const bone = new THREE.Bone();
+      mesh.add(bone);
+      mesh.updateMatrixWorld(true);
+      mesh.bind(new THREE.Skeleton([bone]));
+      return mesh;
+    };
+    const [a, b] = [boned(), boned()];
+    // (Draws of one program hold their bones in one node: they are read as they are sent.)
+    let sent: { bones: boolean; floats: number[] }[] = [];
+    (card.r.backend as unknown as { updateBinding(x: { isNodeUniformBuffer?: boolean; buffer: Float32Array; groupNode: { shared: boolean } }): void }).updateBinding = (x) => {
+      if (!x.groupNode.shared) sent.push({ bones: x.isNodeUniformBuffer === true, floats: [...x.buffer] });
+    };
+    const step = (): number => {
+      for (const [i, m] of [a, b].entries()) {
+        m.skeleton.bones[0]!.position.x += 1 + i;
+        m.position.y += 1;
+        m.updateMatrixWorld(true);
+      }
+      sent = [];
+      return frame(a, b);
+    };
+    for (let i = 0; i < 6; i += 1) step();
+    for (let i = 0; i < 3; i += 1) {
+      expect(step()).toBe(2);
+      const [boneA, boneB] = [a, b].map((m) => m.skeleton.bones[0]!.matrixWorld.elements);
+      expect(sent.filter((x) => x.bones).map((x) => x.floats[12])).toEqual([boneA![12], boneB![12]]);
+      const own = sent.filter((x) => !x.bones);
+      expect(own).toHaveLength(2);
+      expect(own.every((x) => x.floats.includes(a.matrixWorld.elements[13]!))).toBe(true);
+    }
+    material.map = pixel();
+    expect(step()).toBe(0);
+    for (let i = 0; i < 4; i += 1) step();
+    expect(step()).toBe(2);
+    material.roughness = 0.25;
+    expect(step()).toBe(0);
+    // In a shadow pass, cut out by their picture, which three refreshes every time.
+    material.alphaTest = 0.5;
+    material.needsUpdate = true;
+    scene.overrideMaterial = withPlainShadow(Object.assign(new NodeMaterial(), { isShadowPassMaterial: true }));
+    for (let i = 0; i < 6; i += 1) step();
+    expect(step()).toBe(2);
+    expect(sent.filter((x) => x.bones).map((x) => x.floats[12])).toEqual([a, b].map((m) => m.skeleton.bones[0]!.matrixWorld.elements[12]));
+    material.map = pixel();
+    expect(step()).toBe(0);
+  });
+
   it('have what all draws of a program share sent once a render, kept or not', () => {
     const m = new MeshStandardNodeMaterial();
     const [a, b] = [still(m), still(m)];
@@ -603,6 +658,31 @@ describe('kept draws', () => {
     camera.updateMatrixWorld(true);
     frame(a);
     expect(card.sent.length).toBe(shared);
+  });
+
+  it('are made of their own draws alone, though a picture is drawn within one of them with a mesh drawn part by part', () => {
+    const inner = still(new THREE.MeshStandardMaterial());
+    const r = card.r as unknown as { renderObject(...a: unknown[]): void; _currentRenderContext: object | null; _renderContexts: { get(t: object): object }; lighting: { getNode(s: THREE.Scene): object } };
+    const target = new THREE.RenderTarget(8, 8);
+    class Within extends TempNode {
+      constructor() {
+        super('float');
+        this.updateBeforeType = NodeUpdateType.FRAME;
+      }
+      override setup(): never {
+        return float(1) as never;
+      }
+      override updateBefore(): undefined {
+        const outer = r._currentRenderContext;
+        r._currentRenderContext = Object.assign(r._renderContexts.get(target), { width: 8, height: 8, camera });
+        r.renderObject(inner, scene, camera, inner.geometry, inner.material, { start: 0, count: 6, materialIndex: 0 }, r.lighting.getNode(scene), null, undefined);
+        r._currentRenderContext = outer;
+      }
+    }
+    const material = new MeshStandardNodeMaterial();
+    material.roughnessNode = new Within() as never;
+    const mesh = settled(material);
+    expect(card.drawn.map((d) => (d.object === inner ? 'within' : 'itself'))).toEqual(['within', 'itself']);
   });
 
   it('are not made of what runs other code round its draw', () => {
