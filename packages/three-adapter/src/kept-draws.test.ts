@@ -126,7 +126,7 @@ describe('kept draws', () => {
     }
   });
 
-  it('go through three again when what their program reads changes: a uniform, a value worked out for the object, a texture, a buffer', () => {
+  it('go through three again when what their program reads changes: a uniform, a texture, a buffer', () => {
     const shade = uniform(0.5);
     const lift = uniform(0).onObjectUpdate(({ object }) => (object as THREE.Object3D).userData['lift'] as number);
     const map = texture(pixel());
@@ -143,10 +143,9 @@ describe('kept draws', () => {
       for (let i = 0; i < 4; i += 1) frame(a, b);
       expect(frame(a, b)).toBe(2);
     };
-    // One object's own value: the other is kept.
+    // One object's own value is written, and both are kept.
     b.userData['lift'] = 3;
-    expect(frame(a, b)).toBe(1);
-    settle();
+    expect(frame(a, b)).toBe(2);
     shade.value = 0.7;
     expect(frame(a, b)).toBe(0);
     settle();
@@ -267,7 +266,7 @@ describe('kept draws', () => {
     settle();
   });
 
-  it('are given another number of their own object as they stand, and go through three when a node of its own says another', () => {
+  it('are given another number of their own object as they stand, whoever finds it', () => {
     const lift = objectNumber(0, 'float', (o) => (o.userData['lift'] as number | undefined) ?? 0);
     const other = uniform(0).onObjectUpdate(({ object }) => ((object as THREE.Object3D).userData['other'] as number | undefined) ?? 0);
     const m = new MeshStandardNodeMaterial();
@@ -285,19 +284,18 @@ describe('kept draws', () => {
       return groupNode?.shared === false && buffer !== undefined ? [...buffer] : [];
     });
     settle();
-    for (const lift of [37.5, 38.5]) {
-      b.userData['lift'] = lift;
-      card.sent.length = 0;
-      expect(frame(a, b)).toBe(2);
-      expect(ownSent()).toContain(lift);
+    for (const by of ['lift', 'other']) {
+      for (const value of [37.5, 38.5]) {
+        b.userData[by] = value;
+        card.sent.length = 0;
+        expect(frame(a, b)).toBe(2);
+        expect(ownSent()).toContain(value);
+      }
     }
     settle();
     card.sent.length = 0;
     expect(frame(a, b)).toBe(2);
     expect(ownSent()).toEqual([]);
-    a.userData['other'] = 1;
-    expect(frame(a, b)).toBe(1);
-    settle();
   });
 
   it('are told by the texture their own object chooses, whichever the last draw of their program was given', () => {

@@ -804,7 +804,8 @@ class PassPacks {
     if (inputs !== null && inputs.own.length > 0 && (part.common !== null || written)) {
       const frame = kept.aim(r._nodes!, part.record, k.material);
       frame.object = object;
-      if (ownInputsChanged(inputs, part.values, frame) || ownBindsChanged(part.binds)) return false;
+      if (ownInputsChanged(inputs, part.values, frame)) k.moved = true;
+      if (ownBindsChanged(part.binds)) return false;
     }
     for (let i = 0; i < part.own.length; i += 1) if (!part.own[i]!()) return false;
     if (kept.placeDue(k)) {

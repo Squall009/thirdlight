@@ -561,12 +561,15 @@ export class KeptDraws {
     if (common !== null || other) {
       if (inputs === null) return false;
       // (A skinned draw's own values are written with its bones, for every draw of it: only what it binds is asked for.)
-      // Another number of its own is written as its place is: nothing it is drawn with hangs on one.
+      // Another value of its own is written as its place is: nothing it is drawn with hangs on one, but for what its nodes bind.
       if (!k.skinned && ownNumbersChanged(inputs, p.values, k.object)) k.moved = true;
       const own = inputs.own.length > 0 && (!k.skinned || p.binds.length > 0);
       const frame = own || common?.due(renderId, at) === true ? this.aim(nodes, record, k.material) : null;
       if (common !== null && common.stamp(record, frame, renderId, at) !== p.commonStamp) return false;
-      if (own && ((ownInputsChanged(inputs, p.values, frame!) && !k.skinned) || ownBindsChanged(p.binds))) return false;
+      if (own) {
+        if (ownInputsChanged(inputs, p.values, frame!) && !k.skinned) k.moved = true;
+        if (ownBindsChanged(p.binds)) return false;
+      }
     }
     for (let i = 0; i < p.own.length; i += 1) if (!p.own[i]!()) return false;
     return true;

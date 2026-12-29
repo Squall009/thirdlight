@@ -199,13 +199,14 @@ describe('draw packs', () => {
 
   it('keep a draw when a number of its own is another, which is sent before the recording is executed', () => {
     const lift = objectNumber(0, 'float', (o) => (o.userData['lift'] as number | undefined) ?? 0);
+    const other = uniform(0).onObjectUpdate(({ object }) => ((object as THREE.Object3D).userData['other'] as number | undefined) ?? 0);
     const material = new MeshStandardNodeMaterial();
-    material.positionNode = positionLocal.add(vec3(0, lift, 0));
+    material.positionNode = positionLocal.add(vec3(0, lift.add(other), 0));
     const [a, b] = [still(material), still(material)];
     settle(a, b);
     packs.takeCounts();
-    for (const value of [37.5, 38.5]) {
-      a.userData['lift'] = value;
+    for (const [by, value] of [['lift', 37.5], ['lift', 38.5], ['other', 39.5], ['other', 40.5]] as const) {
+      a.userData[by] = value;
       card.sent.length = 0;
       expect(frame(a, b)).toEqual([]);
       expect(recorded()).toHaveLength(2);
@@ -670,7 +671,7 @@ describe('draw packs', () => {
     });
   });
 
-  it('have three work a draw out anew whose program was given something else, though it said so once', () => {
+  it('write what a node of its own says for it once it says something else, and work nothing out anew', () => {
     const material = new MeshStandardNodeMaterial();
     const tint = uniform(0);
     (tint as unknown as { onObjectUpdate(f: (d: { object: THREE.Object3D }) => number): void }).onObjectUpdate(({ object }) => object.userData['tint'] as number);
@@ -681,9 +682,12 @@ describe('draw packs', () => {
     const { counts } = keptDrawsOf(card.r)!;
     counts.asked = 0;
     a.userData['tint'] = 2;
-    expect(frame(a, b)).toEqual([a]);
-    // (A draw handed on as it was would show what it was given before.)
-    expect(counts.asked).toBe(1);
+    card.sent.length = 0;
+    expect(frame(a, b)).toEqual([]);
+    const own = card.sent.filter((g) => !(g as { groupNode: { shared: boolean } }).groupNode.shared) as { buffer: Float32Array }[];
+    expect(own).toHaveLength(1);
+    expect([...own[0]!.buffer]).toContain(2);
+    expect(counts.asked).toBe(0);
   });
 
   it('take a draw back soon when its recording ended through no change of its own', () => {
