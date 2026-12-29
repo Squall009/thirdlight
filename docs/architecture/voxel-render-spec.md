@@ -827,9 +827,9 @@ the background like the pool's; until it is there everything is drawn flat. A ch
 whole. **Flat**: one with a see-through subject behind it, one whose patches have not come; beside it the carving comes
 to rest over 25 cm.
 
-**Marks.** A surface a projected decal reaches is a draw of its own, as everywhere (the shared draws take none), and
-stays carved: its mesh draws what is not carved of it, as a structure's does, and the carved draw takes the world's
-decals while such a surface is in view. A carved pixel looks its marks up at the place on its flat face that it lies
+**Marks.** A surface a projected decal reaches is drawn by the shared draw that wears the decals (a draw of its own
+until that one's program is built, as a structure's always is) and stays carved: only what is not carved of it is drawn
+there, and the carved draw takes the world's decals while such a surface is in view. A carved pixel looks its marks up at the place on its flat face that it lies
 below, and by that face's facing (`DECAL_PLACE`, `DECAL_FACING`, which the program's context answers): a mark lies over
 the stones and through the joints as it was put on the wall. By its own place a mark would end where a joint is deeper
 than its box reaches, and by its own facing fade on a joint's sides. A clipped decal, a mesh cut from the flat surface,

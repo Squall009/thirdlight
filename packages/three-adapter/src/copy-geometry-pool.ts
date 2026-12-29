@@ -131,6 +131,11 @@ export interface CopyGeometryPoolOptions {
   /** Index capacity for standard chunks (default {@link COPY_POOL_CHUNK_INDICES}). */
   readonly chunkIndices?: number;
   /**
+   * How many times the standard capacity a chunk may have (default 1). What draws a pool takes a draw a chunk, so a pool
+   * that grows large does it in few steps: a new chunk holds as much as its standard chunks do together, up to that.
+   */
+  readonly grows?: number;
+  /**
    * Each pool keeps one standard chunk that fell empty for the next mesh that finds no room in the others. Where large
    * meshes are made again and again one after another, the new one comes before the old one goes: without a spare each
    * would have the whole chunk made and sent.
@@ -460,6 +465,7 @@ export class CopyGeometryPool {
   readonly key: string;
   readonly vertexCapacity: number;
   readonly indexCapacity: number;
+  private readonly grows: number;
   private readonly spare: boolean;
   readonly chunks: CopyGeometryChunk[] = [];
   private readonly placements = new Map<THREE.BufferGeometry, InternalPlacement>();
@@ -477,6 +483,7 @@ export class CopyGeometryPool {
     this.key = layout.key;
     this.vertexCapacity = Math.max(1, Math.floor(options?.chunkVertices ?? COPY_POOL_CHUNK_VERTICES));
     this.indexCapacity = Math.max(1, Math.floor(options?.chunkIndices ?? COPY_POOL_CHUNK_INDICES));
+    this.grows = Math.max(1, Math.floor(options?.grows ?? 1));
     this.spare = options?.spare === true;
     this.onEmpty = onEmpty;
   }
@@ -549,8 +556,9 @@ export class CopyGeometryPool {
     }
 
     if (chunk === null || alloc === null) {
-      const capV = dedicated ? slice.vertexCount : this.vertexCapacity;
-      const capI = slice.indexed ? (dedicated ? slice.indexCount : this.indexCapacity) : 0;
+      const times = dedicated ? 1 : this.nextTimes();
+      const capV = dedicated ? slice.vertexCount : times * this.vertexCapacity;
+      const capI = slice.indexed ? (dedicated ? slice.indexCount : times * this.indexCapacity) : 0;
       chunk = new CopyGeometryChunk(this, geometry, this.layout, capV, capI, dedicated);
       alloc = chunk.tryAlloc(slice.vertexCount, slice.indexCount);
       if (alloc === null) {
@@ -577,6 +585,13 @@ export class CopyGeometryPool {
       refCount: 1,
       indexAllocCount: slice.indexCount,
     };
+  }
+
+  /** How many times the standard capacity the next chunk has: as many as there are, within what is allowed. */
+  private nextTimes(): number {
+    let have = 0;
+    for (const c of this.chunks) if (!c.dedicated) have += c.vertexCapacity / this.vertexCapacity;
+    return Math.min(this.grows, Math.max(1, have));
   }
 
   private releasePlacement(placement: InternalPlacement): void {

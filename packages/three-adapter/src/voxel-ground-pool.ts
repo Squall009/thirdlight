@@ -7,9 +7,11 @@
  *
  * A pooled surface is hidden from the view ({@link HIDDEN_BY_POOL}) and stays what it was to everything else: rays hit
  * it, and shadow cameras draw it until the program for their shared casters is built (`voxel-ground-casters.ts`). It
- * draws on its own again while something reads it as an object of its own: a decal over it, a see-through subject
- * behind it ({@link OwnDraws}). Nothing is pooled until the pooled programs are built ({@link VoxelGroundPool.ready}),
- * nor from when the device refuses one on: the same surfaces drawn alone need less of it.
+ * draws on its own again while something reads it as an object of its own: a see-through subject behind it, say
+ * ({@link OwnDraws}). Those that decals lie on have a shared draw beside the others', which wears the decals: a pixel
+ * under none pays for none. Until that one's program is built each of them draws on its own, with its own decals.
+ * Nothing is pooled until the pooled programs are built ({@link VoxelGroundPool.ready}), nor from when the device
+ * refuses one on: the same surfaces drawn alone need less of it.
  *
  * What was built ahead may be of no use when a draw comes (the scene's lights are others by then), and a live frame
  * leaves out a draw without its program (`first-draws.ts`). The ground is in every picture all the same: the surfaces
@@ -20,7 +22,7 @@
  * camera (a probe's) draws every surface.
  *
  * The near chunks' bodies may be drawn carved instead (`voxel-relief-draw.ts`): those surfaces are drawn here without
- * them, by a second set of arguments, and so does one that draws itself for a decal's sake. One that a see-through subject
+ * them, by a second set of arguments, and so does one that draws itself while its decals have no shared draw. One that a see-through subject
  * stands behind is drawn whole. The world's structure grids have theirs carved with them ({@link VoxelGroundPool.grid});
  * all else of a grid's surfaces they draw themselves.
  */
@@ -31,8 +33,9 @@ import { CopyGeometryPools, type CopyGeometryPoolLease } from './copy-geometry-p
 import { disposeObjectTree, disposeSharingGeometry, liveRenderers, releaseStorage } from './dispose';
 import { choosesWhatIsDrawn } from './draw-hooks';
 import { mayBeLeftOut, STAND_INS_KEY } from './first-draws';
+import { decalProgramsOf } from './decal-programs';
 import { drawnLive, programRefused } from './node-builds';
-import { DECAL_LAYERS_KEY, DRAWS_SURFACES_KEY } from './projected-decals';
+import { DECAL_LAYERS_KEY, DECALS_REACH_KEY, DRAWS_SURFACES_KEY } from './projected-decals';
 import { EYE, SphereSide, type CullView } from './view-cull';
 import { HIDDEN_BY_ISOLATION, HIDDEN_BY_POOL, hiddenFromView, hideFromView, hidingStamp, mayBeShown, viewNumberOf, viewsLeftOut } from './view-hidden';
 import { GroundCasters } from './voxel-ground-casters';
@@ -42,9 +45,13 @@ import { reliefPlaceKey, reliefSurface, type OwnReason, type ReliefLines, type R
 import { ReliefGrid, type AskedSurface, type NearSurfaces, type SurfaceBodies } from './voxel-relief-grid';
 import { VOXEL_SURFACE_KEY, type VoxelSurface, type VoxelSurfaceObject } from './voxel-surface';
 
-/** A shared buffer's room: a few hold a world's near field, so its draws are a few. */
+/**
+ * A shared buffer's room, and how many times that a later one may have: a few hold a world's near field, so its draws
+ * are a few. (Surfaces take about three and a half indices a vertex.)
+ */
 const CHUNK_VERTICES = 1 << 18;
-const CHUNK_INDICES = 1 << 19;
+const CHUNK_INDICES = CHUNK_VERTICES * 3.5;
+const CHUNK_GROWS = 4;
 /** An indexed indirect draw's arguments (index count, instances, first index, base vertex, first instance). */
 const ARGS = 5;
 
@@ -90,14 +97,26 @@ interface Seen {
   readonly offsets: number[];
 }
 
-interface Group {
-  readonly key: string;
+/** One draw of many surfaces. */
+interface SharedDraw {
   readonly mesh: THREE.Mesh;
-  readonly members: Set<Member>;
   readonly views: Seen[];
   /** The byte offsets of the arguments drawn for a camera that is no picture's. */
   readonly all: number[];
 }
+
+/** The surfaces of one program and one buffer. */
+interface Group {
+  readonly key: string;
+  readonly members: Set<Member>;
+  /** Draws those no decal lies on. */
+  readonly plain: SharedDraw;
+  /** Draws those that decals lie on, with these (null: there was none yet), and whether its program is there: until then it draws nothing. */
+  marked: SharedDraw | null;
+  marks: boolean;
+}
+
+const drawsOf = (g: Group): readonly SharedDraw[] => (g.marked === null ? [g.plain] : [g.plain, g.marked]);
 
 interface Member {
   readonly mesh: THREE.Mesh;
@@ -106,10 +125,12 @@ interface Member {
   group: Group | null;
   lease: CopyGeometryPoolLease | null;
   row: number;
-  /** Why it must draw itself, as last asked ({@link OwnDraws}). */
+  /** Why it is none of the plain ones, as last asked ({@link OwnDraws}). */
   why: OwnReason;
-  /** That, or that it is hidden for another reason, as the lists have it (null: the shared draw has it). */
+  /** That, or that it is hidden for another reason, as the lists have it. */
   now: OwnReason | 'hidden';
+  /** A shared draw has it, as they have it (else it draws itself, unless it is hidden). */
+  shared: boolean;
   /** It came or changed since it was asked about. */
   fresh: boolean;
   readonly sphere: THREE.Sphere;
@@ -167,7 +188,7 @@ function reasonOf(own: OwnDraws, mesh: THREE.Mesh, view: CullView): OwnReason {
 export class VoxelGroundPool implements NearSurfaces {
   /** The pooled programs are built and the device draws them: surfaces are pooled from the next frame on. */
   ready = false;
-  private readonly pools = new CopyGeometryPools({ chunkVertices: CHUNK_VERTICES, chunkIndices: CHUNK_INDICES, spare: true });
+  private readonly pools = new CopyGeometryPools({ chunkVertices: CHUNK_VERTICES, chunkIndices: CHUNK_INDICES, grows: CHUNK_GROWS, spare: true });
   private readonly args = new IndirectStorageBufferAttribute(new Uint32Array(2 * GROUND_ROWS * ARGS), 1);
   private readonly members = new Map<THREE.Mesh, Member>();
   /** The chunks' surfaces with bodies, by place, those of the world's structure grids, and what carves them (null: nothing does). */
@@ -217,8 +238,8 @@ export class VoxelGroundPool implements NearSurfaces {
   }
 
   add(mesh: THREE.Mesh, bodies: SurfaceBodies | null = null): void {
-    const relief = bodies === null ? null : reliefSurface(mesh, bodies, false, () => m.now);
-    const m: Member = { mesh, material: null, group: null, lease: null, row: -1, why: null, now: 'hidden', fresh: true, sphere: relief?.sphere ?? new THREE.Sphere(), distance: 0, relief };
+    const relief = bodies === null ? null : reliefSurface(mesh, bodies, false, () => m.now, () => m.now === 'marks' && !m.shared);
+    const m: Member = { mesh, material: null, group: null, lease: null, row: -1, why: null, now: 'hidden', shared: false, fresh: true, sphere: relief?.sphere ?? new THREE.Sphere(), distance: 0, relief };
     if (relief !== null) this.bodied.set(reliefPlaceKey(...relief.at), relief);
     this.members.set(mesh, m);
     this.came.add(m);
@@ -295,9 +316,9 @@ export class VoxelGroundPool implements NearSurfaces {
     this.relook = this.relist = true;
   }
 
-  /** A mask was put on everything below the root: the shared draws take no decal all the same, and what the surfaces take is asked again. */
+  /** A mask was put on everything below the root: the plain shared draws take no decal all the same, and what the surfaces take is asked again. */
   decalLayersSet(): void {
-    for (const g of this.groups.values()) g.mesh.userData[DECAL_LAYERS_KEY] = 0;
+    for (const g of this.groups.values()) g.plain.mesh.userData[DECAL_LAYERS_KEY] = 0;
     this.asked = null;
     this.relook = this.relist = true;
   }
@@ -306,11 +327,16 @@ export class VoxelGroundPool implements NearSurfaces {
   update(view: CullView, own: OwnDraws | null): void {
     if (!this.ready || view.camera === null) return;
     for (const g of this.groups.values()) {
-      if (!programRefused(g.mesh.material as THREE.Material)) continue;
-      this.ready = false;
-      for (const m of this.members.values()) this.leave(m);
-      this.relief?.list([], []);
-      return;
+      if (programRefused(g.plain.mesh.material as THREE.Material)) {
+        this.ready = false;
+        for (const m of this.members.values()) this.leave(m);
+        this.relief?.list([], []);
+        return;
+      }
+      const marks = g.marked !== null && this.drawsMarks(g.marked.mesh);
+      if (marks === g.marks) continue;
+      g.marks = marks;
+      this.relook = this.relist = true;
     }
     // One that comes while a player walks is one among thousands: the others stay as they are.
     const came = this.changed ? this.followChanged() : NOTHING;
@@ -337,10 +363,12 @@ export class VoxelGroundPool implements NearSurfaces {
       if (!asks) m.why = null;
       else if (ask) m.why = reasonOf(own, mesh, view);
       const { why } = m;
-      hideFromView(mesh, HIDDEN_BY_POOL, why === null);
+      const shared = why === null || (why === 'marks' && this.marksOf(m.group, mesh));
+      hideFromView(mesh, HIDDEN_BY_POOL, shared);
       const now = mayBeShown(mesh) ? why : 'hidden';
-      if (now === m.now) continue;
+      if (now === m.now && shared === m.shared) continue;
       m.now = now;
+      m.shared = shared;
       this.relist = true;
     }
     if (!this.relist && this.relief?.outdated === true) this.relist = true;
@@ -382,13 +410,14 @@ export class VoxelGroundPool implements NearSurfaces {
 
   /** The draws made now, the surfaces in them and in view, and the shared buffers' bytes (diagnostics). */
   stats(): { readonly draws: number; readonly surfaces: number; readonly inView: number; readonly bytes: number } {
+    const draws = [...this.groups.values()].flatMap(drawsOf);
     let surfaces = 0;
     let inView = 0;
-    for (const g of this.groups.values()) {
-      surfaces += g.all.length;
-      for (const v of g.views) inView += v.offsets.length;
+    for (const d of draws) {
+      surfaces += d.all.length;
+      for (const v of d.views) inView += v.offsets.length;
     }
-    return { draws: this.groups.size, surfaces, inView, bytes: this.pools.stats().poolBytes };
+    return { draws: draws.length, surfaces, inView, bytes: this.pools.stats().poolBytes };
   }
 
   dispose(): void {
@@ -472,6 +501,7 @@ export class VoxelGroundPool implements NearSurfaces {
     m.lease = null;
     m.row = -1;
     m.now = 'hidden';
+    m.shared = false;
     if (m.relief !== null) {
       this.relief?.flatten(m.relief);
       m.relief.row = -1;
@@ -479,9 +509,11 @@ export class VoxelGroundPool implements NearSurfaces {
     this.relist = true;
     if (g.members.size > 0) return;
     this.groups.delete(g.key);
-    g.mesh.removeFromParent();
-    disposeObjectTree(g.mesh);
-    disposeSharingGeometry(g.mesh.geometry, []);
+    for (const { mesh } of drawsOf(g)) {
+      mesh.removeFromParent();
+      disposeObjectTree(mesh);
+      disposeSharingGeometry(mesh.geometry, []);
+    }
   }
 
   /** The arguments at `at` (a row, or as far past the rows): `lease`'s first `count` indices, drawn by row `row`. */
@@ -495,7 +527,36 @@ export class VoxelGroundPool implements NearSurfaces {
     const key = `${material.uuid}|${lease.chunk.id}`;
     const known = this.groups.get(key);
     if (known !== undefined) return known;
-    const from = lease.chunk.geometry;
+    const g: Group = { key, members: new Set(), plain: this.sharedDraw(lease.chunk.geometry, material, like), marked: null, marks: false };
+    // Those that decals lie on have a draw of their own: nothing drawn here takes one.
+    g.plain.mesh.userData[DECAL_LAYERS_KEY] = 0;
+    this.groups.set(key, g);
+    return g;
+  }
+
+  /** Whether a draw is there for the surfaces of `g` that decals lie on, `like` one of them. The first one has it made; it is there once its program is. */
+  private marksOf(g: Group, like: THREE.Mesh): boolean {
+    if (g.marked === null) {
+      const { mesh } = g.plain;
+      g.marked = this.sharedDraw(mesh.geometry, mesh.material as THREE.Material, like);
+      g.marked.mesh.name = 'voxel ground marked';
+      // Each of its surfaces was asked for itself, and all of them are in the same layers.
+      g.marked.mesh.userData[DECALS_REACH_KEY] = true;
+      const layers = like.userData[DECAL_LAYERS_KEY] as number | undefined;
+      if (layers !== undefined) g.marked.mesh.userData[DECAL_LAYERS_KEY] = layers;
+      this.relist = true;
+    }
+    return g.marks;
+  }
+
+  /** Whether `mesh` draws its decals: a live frame leaves them out while their program is being built, and asks for it so. */
+  private drawsMarks(mesh: THREE.Mesh): boolean {
+    const with_ = this.scene === null ? null : (decalProgramsOf(this.scene)?.shownWith(mesh) ?? null);
+    return with_ !== null && !programRefused(with_);
+  }
+
+  /** A draw of surfaces that lie in `from`'s buffers. */
+  private sharedDraw(from: THREE.BufferGeometry, material: THREE.Material, like: THREE.Mesh): SharedDraw {
     const geometry = new THREE.BufferGeometry() as IndirectGeometry;
     for (const [name, a] of Object.entries(from.attributes)) geometry.setAttribute(name, a);
     geometry.setIndex(from.index);
@@ -510,8 +571,6 @@ export class VoxelGroundPool implements NearSurfaces {
     mesh.matrixAutoUpdate = false;
     mesh.receiveShadow = like.receiveShadow;
     mesh.renderOrder = GROUND_RENDER_ORDER;
-    // A surface a decal reaches draws on its own: nothing drawn here takes one.
-    mesh.userData[DECAL_LAYERS_KEY] = 0;
     mesh.userData[DRAWS_SURFACES_KEY] = true;
     mesh.userData[STAND_INS_KEY] = () => new Set(views.flatMap((v) => v.inView.map((m) => m.mesh)));
     // Picking runs against the surfaces themselves.
@@ -523,39 +582,50 @@ export class VoxelGroundPool implements NearSurfaces {
     });
     this.root.add(mesh);
     mesh.updateMatrixWorld(true);
-    const g: Group = { key, mesh, members: new Set(), views, all };
-    this.groups.set(key, g);
-    return g;
+    return { mesh, views, all };
   }
 
   /** What each picture draws of a group; the surfaces of it that are drawn carved go into `carved`, by picture. */
   private list(g: Group, view: CullView, carved: readonly ReliefSurface[][]): void {
-    g.all.length = 0;
-    for (const m of g.members) if (m.now === null) g.all.push(offsetOf(m));
-    while (g.views.length < view.count) g.views.push({ inView: [], alone: [], offsets: [] });
-    g.views.length = view.count;
-    let any = g.all.length > 0;
+    const { plain, marked } = g;
+    const draws = drawsOf(g);
+    for (const d of draws) {
+      d.all.length = 0;
+      while (d.views.length < view.count) d.views.push({ inView: [], alone: [], offsets: [] });
+      d.views.length = view.count;
+      for (const v of d.views) v.inView.length = v.alone.length = v.offsets.length = 0;
+    }
+    /** The shared draw that has `m`. */
+    const drawOf = (m: Member): SharedDraw => (m.now === null ? plain : marked!);
+    for (const m of g.members) if (m.shared && m.now !== 'hidden') drawOf(m).all.push(offsetOf(m));
+    let alone = false;
     for (let i = 0; i < view.count; i += 1) {
-      const { inView, alone, offsets } = g.views[i]!;
       const picture = 1 << viewNumberOf(view.cameraOf(i)!);
-      inView.length = alone.length = 0;
       const ex = view.eyes[i * EYE]!, ey = view.eyes[i * EYE + 1]!, ez = view.eyes[i * EYE + 2]!;
       for (const m of g.members) {
         if (m.now === 'hidden' || (viewsLeftOut(m.mesh) & picture) !== 0) continue;
         const { center: c, radius } = m.sphere;
         if (view.sideOf(i, c.x, c.y, c.z, radius) === SphereSide.Outside) continue;
         m.distance = Math.hypot(c.x - ex, c.y - ey, c.z - ez) - radius;
-        (m.now === null ? inView : alone).push(m);
+        // (What stands in for one whose own program is missing is the plain draw.)
+        if (m.shared) drawOf(m).views[i]!.inView.push(m);
+        else plain.views[i]!.alone.push(m);
       }
-      inView.sort(nearFirst);
-      offsets.length = 0;
-      for (const m of inView) {
-        const rest = restOf(m);
-        if (rest !== null) offsets.push(rest);
+      const seen = plain.views[i]!.alone.slice();
+      alone ||= seen.length > 0;
+      for (const d of draws) {
+        const { inView, offsets } = d.views[i]!;
+        inView.sort(nearFirst);
+        for (const m of inView) {
+          const rest = restOf(m);
+          if (rest !== null) offsets.push(rest);
+          seen.push(m);
+        }
       }
-      for (const m of [...inView, ...alone].sort(nearFirst)) if (m.relief?.carved === true) carved[i]!.push(m.relief);
-      any ||= alone.length > 0;
+      for (const m of seen.sort(nearFirst)) if (m.relief?.carved === true) carved[i]!.push(m.relief);
     }
-    g.mesh.visible = any;
+    plain.mesh.visible = plain.all.length > 0 || alone;
+    // (Drawn without a surface until its program is there: so it is asked for.)
+    if (marked !== null) marked.mesh.visible = marked.all.length > 0 || !g.marks;
   }
 }

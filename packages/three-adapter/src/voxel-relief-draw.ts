@@ -47,7 +47,7 @@ const TSL: N = TSLTyped;
 /** Metres past its reach a surface keeps its patches on the GPU, so one at the edge does not send them again and again. */
 const KEEP_M = 8;
 
-/** Why a surface must be a draw of its own: something has to find it `whole` and flat, or decals leave `marks` on it (null: it need not). */
+/** Why a surface is not drawn with all the others: something has to find it `whole` and flat, as a draw of its own, or decals leave `marks` on it (null: it is). */
 export type OwnReason = 'whole' | 'marks' | null;
 
 /** A chunk's surface as the carving sees it. */
@@ -59,8 +59,10 @@ export interface ReliefSurface {
   readonly part: ReliefPart | null;
   /** It always draws itself, and has a row only while its patches are on the GPU (else the pool draws it where it need not, by the row it gave it). */
   readonly own: boolean;
-  /** Why it must draw itself now, or that no picture shows it (`hidden`). It may be carved unless it is that or must be `whole`. */
+  /** Whether decals lie on it now or something must find it whole, or that no picture shows it (`hidden`). It may be carved unless it is that or must be `whole`. */
   readonly now: () => OwnReason | 'hidden';
+  /** Whether the view draws it by its own mesh, all of it that is not carved. */
+  readonly alone: () => boolean;
   /** In the world. */
   readonly sphere: THREE.Sphere;
   /** Its row in the world's table (−1: none), and where it stands in its frame (metres). */
@@ -75,12 +77,9 @@ export interface ReliefSurface {
   cut: boolean;
 }
 
-export function reliefSurface(mesh: THREE.Mesh, bodies: SurfaceBodies, own: boolean, now: () => OwnReason | 'hidden'): ReliefSurface {
-  return { mesh, at: bodies.at, part: bodies.part, own, now, sphere: new THREE.Sphere(), row: -1, place: new THREE.Vector3(), lease: null, away: 0, carved: false, cut: false };
+export function reliefSurface(mesh: THREE.Mesh, bodies: SurfaceBodies, own: boolean, now: () => OwnReason | 'hidden', alone: () => boolean = () => own): ReliefSurface {
+  return { mesh, at: bodies.at, part: bodies.part, own, now, alone, sphere: new THREE.Sphere(), row: -1, place: new THREE.Vector3(), lease: null, away: 0, carved: false, cut: false };
 }
-
-/** Whether the view draws `s` by its own mesh, all of it that is not carved. */
-const drawsItself = (s: ReliefSurface): boolean => s.own || s.now() === 'marks';
 
 /** The surfaces that stand in one frame: a world's own, or those of a structure grid in it. */
 export interface ReliefFrame {
@@ -364,7 +363,7 @@ export class VoxelReliefDraw {
   /** `s` is carved from now on, or drawn flat. Where it draws itself, it leaves its bodies out of the pictures they are carved in. */
   private carve(s: ReliefSurface, on: boolean): void {
     s.carved = on;
-    const cut = on && drawsItself(s);
+    const cut = on && s.alone();
     if (s.cut === cut) return;
     s.cut = cut;
     const { mesh } = s;

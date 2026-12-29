@@ -1023,10 +1023,13 @@ page in the same commit.
   a mesh of its own (picking, decals, occlusion), but the view draws them from shared geometry buffers, one
   draw a program and buffer: a list of indirect draws, nearest first, each surface's own values in a storage row its
   first instance names (read in the vertex stage, so the fragment stage binds no more). A city's ground is about ten
-  draws in place of over a hundred. The shared draw comes after every other opaque draw but the kit pieces: it has no
+  draws in place of over a hundred: the buffers grow with the world, each later one as large as all before it, up to
+  four times the first. The shared draw comes after every other opaque draw but the kit pieces: it has no
   place of its own by distance, and drawn first or among the props it shades what they hide (a quarter more GPU time
-  in the first pass). A surface draws alone where a decal reaches it, where a see-through subject fades it, and until
-  the shared programs are built in the background. A live frame
+  in the first pass). Surfaces that decals reach have a shared draw beside it, a program and buffer too, which wears the
+  decals: only their pixels look for any. A surface draws alone where a see-through subject fades it, and until
+  the shared programs are built in the background (the one with the decals is asked for with the first surface that
+  one reaches). A live frame
   leaves out a draw without its program (`first-draws.ts`), never the ground: the surfaces are drawn in place of their
   shared draw until it has one, and that goes on drawing a surface that is to draw alone and has none yet. They cast
   from the same buffers (`voxel-ground-casters.ts`): one static caster a buffer, of which each pass picks the surfaces

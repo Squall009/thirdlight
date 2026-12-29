@@ -277,6 +277,27 @@ describe('copy geometry pools', () => {
     expect([...chunks].every((c) => c.disposed)).toBe(true);
   });
 
+  it('grows in ever larger chunks where it may: as large as all it has, up to so many times the standard one', () => {
+    const pools = new CopyGeometryPools({ chunkVertices: 8, chunkIndices: 12, grows: 4 });
+    const fill = (from: number, n: number): number[] => {
+      const seen = new Set<number>();
+      const sizes: number[] = [];
+      for (let seed = from; seed < from + n; seed += 1) {
+        const { chunk } = pools.acquire(makeIndexedGeo(8, 12, { seed }));
+        if (seen.has(chunk.id)) continue;
+        seen.add(chunk.id);
+        sizes.push(chunk.vertexCapacity / 8);
+        expect(chunk.indexCapacity / 12).toBe(sizes.at(-1));
+      }
+      return sizes;
+    };
+    expect(fill(1, 12)).toEqual([1, 1, 2, 4, 4]);
+    // One of its own size is no measure of the others'.
+    pools.acquire(makeIndexedGeo(80, 12, { seed: 50 }));
+    expect(fill(51, 1)).toEqual([4]);
+    pools.dispose();
+  });
+
   it('places an oversized mesh in a dedicated chunk of its own and disposes it when released', () => {
     const pools = new CopyGeometryPools({ chunkVertices: 8, chunkIndices: 12 });
     const small = makeIndexedGeo(4, 6, { seed: 1 });
