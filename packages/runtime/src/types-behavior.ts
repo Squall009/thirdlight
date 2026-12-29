@@ -200,15 +200,17 @@ export interface BehaviorSpawnControl {
    * (keys its declaration has, each as the Inspector would take it; an object
    * property names a live object id), over the prefab's values; a save's
    * `spawned` section keeps them.
-   * Returns the new root id (`spawn-<n>`), or `null` when an
-   * engine limit refuses it (`MAX_SPAWNS_PER_STEP` a step, `MAX_LIVE_SPAWNED` alive).
-   * An unknown prefab or bad options throw.
+   * A prefab with a collider takes any rotation and scale too; a round one
+   * (sphere, capsule, cylinder) one scale for all three axes.
+   * Returns the new root id (`spawn-<n>`), or `null` when it is refused: an
+   * engine limit (`MAX_SPAWNS_PER_STEP` a step, `MAX_LIVE_SPAWNED` alive), an
+   * unknown prefab or bad options. The Console says why; the script runs on.
    */
   spawn(prefabId: string, options: { position: readonly number[]; rotation?: readonly number[]; scale?: number | readonly number[]; keepLoaded?: boolean; properties?: Readonly<Record<string, unknown>> }): string | null;
   /**
    * Remove a spawned entity and its children at the next step boundary.
-   * `false` when it is already gone (or queued). An authored entity throws:
-   * hide it with `ctx.game.setVisible` instead.
+   * `false` when it is already gone (or queued), and for an authored entity
+   * (the Console says so): hide that with `ctx.game.setVisible` instead.
    */
   destroy(entityId: string): boolean;
 }

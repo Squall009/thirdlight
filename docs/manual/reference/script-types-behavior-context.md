@@ -114,7 +114,7 @@ export interface BehaviorContext {
    */
   readonly water?: BehaviorWater;
   /**
-   * Copy a project prefab into the running game; returns the new root id (or null at an engine limit).
+   * Copy a project prefab into the running game; returns the new root id (or null when it is refused; the Console says why).
    * @graphNode Spawn prefab
    * @graphLabel prefabId prefab
    */
