@@ -1041,6 +1041,10 @@ pixel once: its texel, the hit on the pixel's ray at that depth, normal and colo
 standard material (the scene's lights and environment), the scene's fog at the hit's depth, the far depth (behind
 the near field in its edge ring) and the hit's own motion for the temporal upscale.
 
+**Baked light (owner note 2026-12-29):** `docs/plan-far-light.md`. A second page store beside the atlas holds a kept
+node's traced irradiance and its share of the sun, four bytes a sample, and the far shade reads it in place of the
+flat fill and the marched sun shadow where the shown look has a bake. No stored far format changes.
+
 **Visibility feedback** (46d.20b; WebGPU with the visibility pass, the default there; `voxel-far-feedback.ts`,
 `@thirdlight/voxel` `far-seen.ts`; `?farFeedback=off` makes none, and WebGL 2 and `?farPass=direct` have none: their
 far field selects by screen error alone). Every `FAR_FEEDBACK_EVERY_FRAMES` (4) passes, while no round is out, two

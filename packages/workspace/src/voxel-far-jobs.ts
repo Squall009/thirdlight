@@ -5,7 +5,7 @@
  * milliseconds) never hold its event loop; from source all run in this
  * thread.
  */
-import { chunkGrid, type GridPlacement } from '@thirdlight/voxel';
+import { chunkGrid, type FarLightManifest, type GridPlacement } from '@thirdlight/voxel';
 import { readVoxelWorldManifest } from './voxel-world-manifest';
 import { readFarCacheManifest, rebuildFarCache, writeFarCacheManifest, type FarRebuildPart, type FarRebuildReport, type FarSea } from './voxel-far-cache';
 import { buildFarCacheInto, forgetFarColumns, yieldingFarRunner, type FarBuildReport } from './voxel-far-build';
@@ -15,6 +15,7 @@ import { rebuildFarGas } from './voxel-far-gas-build';
 import type { FarChannelChunks } from './voxel-far-follow';
 import { inThreadFarFine, rebakeFarFine, type FarFineResult, type FarFineTask } from './voxel-far-fine';
 import { inThreadPlantTiles, type PlantTileResult, type PlantTileTask } from './voxel-plants';
+import { bakeFarLight, type FarLightAsk, type FarLightBakeOptions } from './voxel-far-light';
 import type { LayerResult, LayerTask } from './voxel-layer-column';
 import { runLayerTask } from './voxel-layer-column';
 
@@ -30,6 +31,18 @@ export type FarBuildSummary = Pick<FarBuildReport, 'columns' | 'bricks' | 'held'
 /** A build's report cut to what crosses a thread. */
 export function farBuildSummary(r: FarBuildReport): FarBuildSummary {
   return { columns: r.columns, bricks: r.bricks, held: r.held, ms: r.ms, bakeMs: r.bakeMs };
+}
+
+/** A light bake as a far job takes it: the world's folders, the looks, and what it is told besides. */
+export interface FarLightJob {
+  readonly worldDir: string;
+  readonly farDir: string;
+  /** Where the light is kept (`farLightDir`). */
+  readonly dir: string;
+  readonly asks: readonly FarLightAsk[];
+  readonly grids: readonly GridPlacement[];
+  readonly sea: FarSea | null;
+  readonly stop?: Int32Array;
 }
 
 export interface FarCacheJobs {
@@ -53,6 +66,8 @@ export interface FarCacheJobs {
   layers?(task: LayerTask): Promise<LayerResult>;
   /** Fold jobs it runs at once (its threads; absent: one). */
   readonly layerThreads?: number;
+  /** The far light of a world's looks baked and written ({@link bakeFarLight}), its squares told as they land; throws once stopped. */
+  light?(job: FarLightJob, progress: NonNullable<FarLightBakeOptions['progress']>): Promise<FarLightManifest>;
   /** Stops what it started (its worker threads). */
   close(): void;
 }
@@ -106,6 +121,7 @@ export function inProcessFarJobs(): FarCacheJobs {
     plants: (tasks) => inThreadPlantTiles(tasks),
     layers: runLayerTaskHere,
     layerThreads: 1,
+    light: ({ worldDir, farDir, dir, asks, ...rest }, progress) => bakeFarLight(worldDir, farDir, dir, asks, { ...rest, progress }),
     close: () => undefined,
   };
 }

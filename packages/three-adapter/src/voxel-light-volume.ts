@@ -1274,7 +1274,7 @@ function cellOf(c: readonly number[]): number {
 }
 
 /** The scene's key light: the first shadow-casting directional light at its top, else the first directional one. */
-function keyLight(scene: THREE.Scene): THREE.DirectionalLight | null {
+export function keyLight(scene: THREE.Scene): THREE.DirectionalLight | null {
   let first: THREE.DirectionalLight | null = null;
   for (const o of scene.children) {
     const l = o as THREE.DirectionalLight;

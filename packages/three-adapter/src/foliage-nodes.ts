@@ -31,6 +31,7 @@ import { copyBend, copyPoint, copyRoot, copySurface, ROOT_COLOUR_KEY } from './n
 import { FOLIAGE_FALLBACK_HEIGHT_M, PLANT_STEM_ATTRIBUTE } from './plant-stems';
 import type { EyeNodes } from './view-eyes';
 import type { WindField } from './wind-field';
+import { TRIM_DATA_ATTRIBUTE } from './trim-data-attribute';
 import { WIND_REACH_KEY, WIND_STILL_ATTRIBUTE } from './wind-reach';
 
 /**
@@ -94,8 +95,8 @@ interface FoliageNodes {
   readonly position: N;
   readonly normal: N;
   readonly emissive: N;
-  /** Null: the material's own colour. */
-  readonly color: N | null;
+  readonly color: N;
+  readonly ao: N;
 }
 
 /** What differs between two foliage materials' programs' inputs: read from the drawn material, never written in a shader. */
@@ -137,7 +138,8 @@ export function installFoliage(m: THREE.MeshStandardMaterial, p: Readonly<Record
   nm.positionNode = nodes.position as unknown as MeshStandardNodeMaterial['positionNode'];
   nm.normalNode = nodes.normal as unknown as MeshStandardNodeMaterial['normalNode'];
   nm.emissiveNode = nodes.emissive as unknown as MeshStandardNodeMaterial['emissiveNode'];
-  if (nodes.color !== null) nm.colorNode = nodes.color as unknown as MeshStandardNodeMaterial['colorNode'];
+  nm.colorNode = nodes.color as unknown as MeshStandardNodeMaterial['colorNode'];
+  nm.aoNode = nodes.ao as unknown as MeshStandardNodeMaterial['aoNode'];
   drawThroughBank(m, nodes.bank, [], values);
   carryGraphOnClone(m);
   // The most the sway moves a vertex now (occlusion culling grows the draw's bounds by it): every factor at
@@ -229,7 +231,32 @@ function foliageNodes(g: FoliageGlobals, windField: WindField, field: Interactio
     position,
     normal: keepFrontNormal(),
     emissive: TSL.materialEmissive.add(TSL.diffuseColor.rgb.mul(subsurface).mul(thin).mul(0.25)),
-    color: rooted ? rootColourNode(bank) : null,
+    ...bakedShade(rooted ? rootColourNode(bank) : (TSL.materialColor as unknown as N)),
+  };
+}
+
+/** How much of the direct light a vertex loses that sees no sky: a crown's own shadow map darkens it too. */
+const SHADE_DIRECT = 0.7;
+
+/**
+ * Occlusion baked into a plant's vertices (trim data's R, 0 open to 1 hidden; COLOR_0 is the wind): the ambient light
+ * goes by all of it, the direct light by a part. A mesh without it draws as it did.
+ */
+function bakedShade(color: N): { color: N; ao: N } {
+  const hidden = (builder: NodeBuilder): N | null =>
+    (builder as unknown as { geometry: THREE.BufferGeometry }).geometry.hasAttribute(TRIM_DATA_ATTRIBUTE) ? (TSL.varying(TSL.attribute(TRIM_DATA_ATTRIBUTE, 'vec4').x) as unknown as N) : null;
+  return {
+    color: TSL.Fn((builder: NodeBuilder) => {
+      const h = hidden(builder);
+      if (h === null) return color;
+      const own = TSL.vec4(color);
+      return TSL.vec4(own.rgb.mul(h.mul(SHADE_DIRECT).oneMinus()), own.a);
+    })() as unknown as N,
+    ao: TSL.Fn((builder: NodeBuilder) => {
+      const h = hidden(builder);
+      const own = TSL.materialAO as unknown as N;
+      return h === null ? own : own.mul(h.oneMinus().div(h.mul(SHADE_DIRECT).oneMinus()));
+    })() as unknown as N,
   };
 }
 

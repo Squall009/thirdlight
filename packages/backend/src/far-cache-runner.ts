@@ -11,7 +11,7 @@
  */
 import { Worker } from 'node:worker_threads';
 
-import { inProcessFarJobs, type FarBuildSummary, type FarCacheJobs, type FarFineResult, type FarFineTask, type FarChannelChunks, type FarRebuildReport, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
+import { inProcessFarJobs, type FarBuildSummary, type FarCacheJobs, type FarFineResult, type FarFineTask, type FarLightJob, type FarLightManifest, type FarChannelChunks, type FarRebuildReport, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
 
 /** Where a world's structure grids stand, as the far jobs take them. */
 type GridPlacement = NonNullable<Parameters<FarCacheJobs['build']>[2]>[number];
@@ -52,6 +52,15 @@ export interface FarRebuildTask {
   readonly stop?: Int32Array;
 }
 
+/** A light bake as posted to a thread of its own. */
+export interface FarLightBakeTask {
+  readonly kind: 'lightBake';
+  readonly job: FarLightJob;
+}
+
+/** What a light bake's thread says: squares done, then the manifest or why not. */
+export type FarLightAnswer = { readonly done: number; readonly total: number } | { readonly manifest: FarLightManifest } | { readonly error: string };
+
 type FarChunk = Parameters<FarCacheJobs['rebuild']>[2][number];
 
 /** What a rebuild's thread answers. */
@@ -75,6 +84,24 @@ function buildThread(url: URL, task: FarBuildTask): { readonly built: Promise<Fa
     worker.on('error', reject);
     worker.on('exit', (code) => reject(new Error(`far cache worker stopped (exit ${code})`)));
     worker.postMessage(task);
+  }).finally(stop);
+  return { built, stop };
+}
+
+/** A light bake on a thread of its own (its squares on more of them), and how to end it at once. */
+function lightThread(url: URL, job: FarLightJob, progress: (done: number, total: number) => void): { readonly built: Promise<FarLightManifest>; stop(): void } {
+  const worker = new Worker(url);
+  worker.unref();
+  const stop = (): void => void worker.terminate();
+  const built = new Promise<FarLightManifest>((resolve, reject) => {
+    worker.on('message', (a: FarLightAnswer) => {
+      if ('done' in a) progress(a.done, a.total);
+      else if ('manifest' in a) resolve(a.manifest);
+      else reject(new Error(a.error));
+    });
+    worker.on('error', reject);
+    worker.on('exit', (code) => reject(new Error(`far light worker stopped (exit ${code})`)));
+    worker.postMessage({ kind: 'lightBake', job } satisfies FarLightBakeTask);
   }).finally(stop);
   return { built, stop };
 }
@@ -139,7 +166,7 @@ class LayerThreads {
 /** The far cache jobs on worker threads at `workerUrl` (null: in this thread). */
 export function createFarCacheJobs(workerUrl: URL | null): FarCacheJobs {
   if (workerUrl === null) return inProcessFarJobs();
-  const builds = new Set<ReturnType<typeof buildThread>>();
+  const builds = new Set<{ stop(): void }>();
   const rebuilds = createWorkerPool<FarRebuildAnswer>(workerUrl, { threads: REBUILD_THREADS, idleMs: IDLE_MS, lost: (reason) => ({ ok: false, error: `far cache worker stopped${reason === undefined ? '' : `: ${reason}`}` }) });
   const layerThreads = new LayerThreads(workerUrl);
   const plain = (chunks: readonly FarChunk[]): FarChunk[] => chunks.map(({ cx, cy, cz }) => ({ cx, cy, cz }));
@@ -164,6 +191,15 @@ export function createFarCacheJobs(workerUrl: URL | null): FarCacheJobs {
     },
     plants(tasks) {
       return threadPoolRun<PlantTileTask, PlantTileResult>(workerUrl, 'plants', tasks);
+    },
+    async light(job, progress) {
+      const b = lightThread(workerUrl, job, progress);
+      builds.add(b);
+      try {
+        return await b.built;
+      } finally {
+        builds.delete(b);
+      }
     },
     layers: (task) => layerThreads.run(task),
     layerThreads: FAR_BAKE_THREADS,

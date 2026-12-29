@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { cubeRenderer } from './cube-renderer-fixture';
 import type { SkyLike } from './environment';
 import { SkyLight, type SkySource } from './sky-light';
+import { isSkyLightDue } from './surface-probe-sky';
 
 const DAY: SkyLike = { mode: 'procedural', turbidity: 6, sunFromLight: false, sunElevation: 30 };
 const DUSK: SkyLike = { mode: 'gradient', topColor: '#402060', horizonColor: '#ff8040', bottomColor: '#201010' };
@@ -128,6 +129,25 @@ describe('the light of a sky', () => {
       expect(Math.max(...reads)).toBeLessThanOrEqual(Math.max(FRAME_READS, all / 60 + 1));
       expect(frames).toBeLessThan(width === 1024 ? 30 : 110);
     }
+  });
+
+  it('is due from the time a sky is wanted until the scene is lit by it, also while its picture loads', () => {
+    const l = lit();
+    l.light.follow(from(PICTURE), null, null);
+    for (let n = 0; n < 20; n += 1) l.frame();
+    expect(isSkyLightDue(l.scene)).toBe(true);
+    l.light.follow(from(PICTURE, pictureOf(1024)), null, null);
+    l.frame();
+    expect(isSkyLightDue(l.scene)).toBe(true);
+    l.until();
+    expect([isSkyLightDue(l.scene), l.scene.environmentIntensity]).toEqual([false, 1]);
+    // Another sky is due while the scene is still lit by the one before; a colour's is its own light.
+    l.light.follow(from(DAY), null, null);
+    l.frame();
+    expect(isSkyLightDue(l.scene)).toBe(true);
+    l.light.follow(from(COLOUR), null, null);
+    l.frame();
+    expect(isSkyLightDue(l.scene)).toBe(false);
   });
 
   it('is made ahead for the sky that gains while two fade, and is there in the frame that sky is the heavier one', () => {

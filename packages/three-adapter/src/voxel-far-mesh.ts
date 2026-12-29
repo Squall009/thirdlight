@@ -56,6 +56,7 @@ import { disposeObjectTree } from './dispose';
 import type { N } from './effects-tsl';
 import { FarBrickTextures } from './voxel-far-brick-field';
 import { FarBrickAtlas, FarBrickMaterial, farNodeGeometry } from './voxel-far-bricks';
+import { FarBakedLight, FarLightUniforms } from './voxel-far-baked-light';
 import { FarAtlasTrimmer } from './voxel-far-trim';
 import { FarNodeCopies } from './voxel-far-cull';
 import { FarBrickPalette, type FarLooks, type FarPaletteRenderer } from './voxel-far-palette';
@@ -225,6 +226,16 @@ export class VoxelFarView {
     },
     () => this.opts.renderer !== undefined,
   );
+  /** The light baked for the look shown (voxel-far-baked-light.ts; drawn by the visibility pass's shade). */
+  readonly light = new FarBakedLight({ atlas: () => this.atlas, renderer: () => this.uploader(), page: (key) => this.pages.get(key), colours: async () => {
+    const p = this.palette;
+    while (p.busy) await nextFrame();
+    if (p.stale || p.palette === null) {
+      p.busy = true;
+      await this.refreshPalette(p);
+    }
+    return p.palette === null ? null : { palette: p.palette, glow: p.glow };
+  } }, new FarLightUniforms());
   triangles = 0;
   /** Bricks drawn (the bricks mode). */
   bricks = 0;
@@ -264,9 +275,8 @@ export class VoxelFarView {
   private unresident: (() => void) | null = null;
   /** ms the last batch's group rebuilds took. */
   lastBuildMs = 0;
-  /** The fine nodes' GPU build (made with the first fine node; null before, or on WebGL 2). */
-  private fine: FineBrickBuilder | null = null;
-  private fineTried = false;
+  /** The fine nodes' GPU build (made with the first fine node: undefined before; null: none, as on WebGL 2). */
+  private fine: FineBrickBuilder | null | undefined = undefined;
   /** Far changes waiting for their fine nodes' builds, oldest first. */
   private readonly held: Array<{ readonly far: FarDrawWire; readonly results: Map<number, FineBrickResult>; pending: number }> = [];
   /** Fine builds still to check against the CPU build ({@link checkFine}). */
@@ -435,8 +445,8 @@ export class VoxelFarView {
 
   /** The fine build on the renderer's WebGPU device (null on WebGL 2: fine nodes draw nothing there, said once). */
   private fineBuilder(): FineBrickBuilder | null {
-    if (this.fine !== null || this.fineTried) return this.fine;
-    this.fineTried = true;
+    if (this.fine !== undefined) return this.fine;
+    this.fine = null;
     const device = fineDeviceOf(this.uploader());
     if (device === null) {
       console.warn('far bricks: fine nodes need WebGPU; on WebGL 2 the near field draws past the detail ring instead');
@@ -456,7 +466,7 @@ export class VoxelFarView {
   /** The fine build's counts (null: none made). */
   get fineState(): (FineBrickBuilder['stats'] & { readonly pending: number; readonly held: number; readonly heldChanges: number; readonly drawn: readonly number[]; readonly gpuBytes: number; readonly checks: readonly FineBrickCheck[]; readonly texture: FarFineTexture | null; readonly fadeM: readonly [number, number] | null }) | null {
     const f = this.fine;
-    return f === null ? null : { ...f.stats, latencyMs: [...f.stats.latencyMs], pending: f.pending, held: this.held.length, heldChanges: this.heldChanges, drawn: [...this.fineDrawn], gpuBytes: f.gpuBytes, checks: [...f.checks], texture: this.fineShade === null ? null : this.fineShade.textured ? this.fineShade.texture : 'off', fadeM: this.fineFade };
+    return f == null ? null : { ...f.stats, latencyMs: [...f.stats.latencyMs], pending: f.pending, held: this.held.length, heldChanges: this.heldChanges, drawn: [...this.fineDrawn], gpuBytes: f.gpuBytes, checks: [...f.checks], texture: this.fineShade === null ? null : this.fineShade.textured ? this.fineShade.texture : 'off', fadeM: this.fineFade };
   }
 
   private applyFar(far: FarDrawWire, fine: ReadonlyMap<number, FineBrickResult> | null): void {
@@ -525,6 +535,7 @@ export class VoxelFarView {
       }
       const g = this.group(a.bricks !== undefined ? 'bricks' : 'mesh', a.level, a.nx, a.nz);
       g.nodes.set(key, a);
+      if (a.bricks !== undefined) this.light.add(key, a, a.bricks);
       g.dirty = true;
       this.groupOf.set(key, g.key);
     });
@@ -577,6 +588,7 @@ export class VoxelFarView {
   private dropRegions(key: string): void {
     const r = this.regions.get(key);
     if (r === undefined) return;
+    this.light.remove(key);
     this.owners.take(r);
     this.atlas!.remove(r);
     this.regions.delete(key);
@@ -612,7 +624,7 @@ export class VoxelFarView {
     if (want === (this.vis !== null)) return;
     if (want) {
       this.brickAtlas();
-      this.vis = new FarVisibility(this.textures!, this.cover, this.root, this.opts.origin, this.fineShade!);
+      this.vis = new FarVisibility(this.textures!, this.cover, this.root, this.opts.origin, this.fineShade!, this.light.uniforms);
       this.vis.root.visible = !this.rings.all;
       this.root.add(this.vis.shade);
       if (this.opts.onSeen !== undefined) {
@@ -889,6 +901,7 @@ export class VoxelFarView {
       g.mesh?.geometry.dispose();
       disposeObjectTree(g.mesh);
     }
+    this.light.clear();
     this.groups.clear();
     this.groupOf.clear();
     this.regions.clear();

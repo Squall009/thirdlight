@@ -83,6 +83,15 @@ const TILES_SPAN = threadProfiler.span('voxel sun tiles', 'lighting');
 
 /** A material's own world normal for the march (`material.userData[SUN_FIELD_NORMAL_KEY]`; absent: the geometry's, three's `normalWorldGeometry`). */
 export const SUN_FIELD_NORMAL_KEY = 'tlSunFieldNormal';
+/**
+ * A material's baked share of the sun (`material.userData[SUN_BAKED_KEY]`, {@link SunBaked}): taken in place of the maps
+ * and the march by its weight, and where that is whole the march is not walked.
+ */
+export const SUN_BAKED_KEY = 'tlSunBaked';
+export interface SunBaked {
+  readonly share: N;
+  readonly weight: N;
+}
 /** The same for one read at its vertices, whose normal says nothing of what it stands on (a picture that turns with the view). */
 export const SUN_FIELD_VERTEX_NORMAL_KEY = 'tlSunFieldVertexNormal';
 /**
@@ -742,6 +751,12 @@ class SunShadowedNode extends (THREE.Node as unknown as new (type?: string | nul
   }
 
   private shade(builder: N): N {
+    const baked = builder.material?.userData?.[SUN_BAKED_KEY] as SunBaked | undefined;
+    const live = this.live(builder, baked);
+    return baked === undefined ? live : mix(live, baked.share, baked.weight);
+  }
+
+  private live(builder: N, baked: SunBaked | undefined): N {
     const field = sunFieldOf(builder);
     if (field === null || builder.renderer?.backend?.isWebGPUBackend !== true) return this.inner;
     const m = builder.material ?? {};
@@ -754,7 +769,7 @@ class SunShadowedNode extends (THREE.Node as unknown as new (type?: string | nul
     // field's one shade, which reads at each pixel): with the read in their fragment stage the voxel draws flickered
     // frame to frame in the Play test, the values unused or not (D-row in the audit; the vertex stage binds few
     // textures). A line's edge is then as fine as the near mesh's vertices.
-    const v = own !== undefined ? this.litFor(field)(at, vec3(own)) : varying(this.litInline(field, positionWorld, vertexNormal(builder, normalWorldGeometry)), 'tlSunLit');
+    const v = own !== undefined ? this.litFor(field)(at, vec3(own), baked?.weight ?? float(0)) : varying(this.litInline(field, positionWorld, vertexNormal(builder, normalWorldGeometry)), 'tlSunLit');
     const rel = at.sub(this.centre);
     const edge = max(abs(rel.dot(this.right)), abs(rel.dot(this.up))).div(max(this.half, 1e-6));
     // The hand-over's weight: 0 well inside the square, 1 past it (and everywhere before the square is known).
@@ -775,18 +790,18 @@ class SunShadowedNode extends (THREE.Node as unknown as new (type?: string | nul
   }
 
   /**
-   * The field's read as a function of one program (vec2: over every caster's line, over those past the map's). Made
+   * The field's read as a function of one program (vec2: over every caster's line, over those past the map's; `baked` 1: not walked). Made
    * again for each program: a function's code names the uniforms and buffers as that program does.
    */
-  private litFor(field: SunField): (p: N, n: N) => N {
-    const fn = Fn(([p, n]: N[]) => {
+  private litFor(field: SunField): (p: N, n: N, baked: N) => N {
+    const fn = Fn(([p, n, baked]: N[]) => {
       const r = vec2(1, 1).toVar();
       // A point whose place is not a finite number (some draws' edge pixels give one) reads nothing: the map alone
       // tests such a place out of its frustum, the field would answer not a number. Tested on the bits (a compiler
       // may take x == x as always true).
       const bad = (v: N): N => floatBitsToUint(v).bitAnd(0x7f800000).equal(0x7f800000);
       const finite = bad(p!.x).or(bad(p!.y)).or(bad(p!.z)).not();
-      If(field.steps.greaterThan(0.5).and(finite), () => {
+      If(field.steps.greaterThan(0.5).and(finite).and(baked!.lessThan(1)), () => {
         // A receiver whose normal is not at hand (zero, or not a number) is offset straight up.
         const nn = vec3(n!).toVar();
         const unit = select(bad(nn.x).or(bad(nn.y)).or(bad(nn.z)).or(nn.length().lessThan(0.5)), vec3(0, 1, 0), nn.normalize());
@@ -794,8 +809,8 @@ class SunShadowedNode extends (THREE.Node as unknown as new (type?: string | nul
         r.assign(vec2(v.all, v.past));
       });
       return r;
-    }).setLayout({ name: 'tlSunLit', type: 'vec2', inputs: [{ name: 'p', type: 'vec3' }, { name: 'n', type: 'vec3' }] });
-    return (p, n) => fn(p, n);
+    }).setLayout({ name: 'tlSunLit', type: 'vec2', inputs: [{ name: 'p', type: 'vec3' }, { name: 'n', type: 'vec3' }, { name: 'baked', type: 'float' }] });
+    return (p, n, baked) => fn(p, n, baked);
   }
 
   /** The key light's square this frame: its centre, the direction it shines (unit), half side and the light's distance before the centre. */

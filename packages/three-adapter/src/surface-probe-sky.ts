@@ -54,6 +54,16 @@ export function lightByColour(scene: THREE.Scene, strength: number | null): void
   if (strength === null) COLOUR_LIGHT.delete(scene);
   else COLOUR_LIGHT.set(scene, strength);
 }
+/** The scenes whose sky's light is still to come: its picture loads, or its map is being made (`sky-light.ts`). */
+const LIGHT_DUE = new WeakSet<THREE.Scene>();
+
+/** Whether the scene's sky will light it but does not yet: until then the probe sees no light of it. */
+export const isSkyLightDue = (scene: THREE.Scene): boolean => LIGHT_DUE.has(scene);
+
+export function skyLightDue(scene: THREE.Scene, due: boolean): void {
+  if (due) LIGHT_DUE.add(scene);
+  else LIGHT_DUE.delete(scene);
+}
 /** How far above the map's typical irradiance (the mean of its darker nine tenths) a direction's is held. */
 const SKY_SPIKE = 3;
 

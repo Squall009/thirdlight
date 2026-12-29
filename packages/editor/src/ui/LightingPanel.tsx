@@ -12,6 +12,8 @@
  * earlier bakers (lightmaps, probe grids) draws until then and reads as
  * stale. Clear removes the scene's bake.
  *
+ * Under it, for a scene with voxel worlds, their far view's light (FarLightSection.tsx).
+ *
  * Above the bake, the Scene view's lighting: the quality level it previews
  * (each level's lighting tier; "as Play" is the project's level, else the
  * device's), live lighting on or held to the saved light (both view only,
@@ -63,6 +65,8 @@ interface Props {
   levels: readonly QualityLevelConfig[];
   /** Set (or with undefined, clear) a level's lighting fields: `setEnvironment` on the project's levels. */
   onEditLevel: (levelId: string, edit: LevelLightingEdit) => void;
+  /** The scene's voxel worlds' far light (null: the scene has none). */
+  far: JSX.Element | null;
   /** The last refused edit (null: none). */
   levelError: string | null;
 }
@@ -182,6 +186,7 @@ export function LightingPanel(p: Props): JSX.Element {
           Clear bake
         </button>
       </div>
+      {p.far}
       {p.busy !== null && (
         <div className="tl-lighting__progress" role="progressbar" aria-label="bake progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p.busy.fraction * 100)}>
           <div className="tl-lighting__bar" style={{ width: `${Math.round(p.busy.fraction * 100)}%` }} />

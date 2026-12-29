@@ -188,6 +188,8 @@ export { buildHeightmapTile, HEIGHTMAP_CHUNKS_BELOW, heightmapBox, newWriteCount
 export { landscapeJobsHere, runLandscapeJob, type LandscapeJobInput, type LandscapeJobName, type LandscapeJobResult, type LandscapeJobs } from './landscape-jobs';
 export { StructureCommands, type StructureCommandOutcome } from './structure-commands';
 export { STRUCTURE_OVERRIDES_FILE, type StructureChange, type StructureChangeReport } from './voxel-structure-writes';
+export { bakeFarLight, clearFarLight, farLightDir, FAR_LIGHT_SEGMENTS, readFarLightManifest, runFarLightTask, type FarLightAsk, type FarLightTask, type FarLightTaskResult } from './voxel-far-light';
+export type { FarLightManifest } from '@thirdlight/voxel';
 export {
   FAR_CACHE_MANIFEST,
   FAR_CACHE_SEGMENTS,
@@ -224,7 +226,8 @@ export {
 } from './voxel-far-cache';
 export { buildFarCache, buildFarCacheInto, decodeFarColumn, encodeFarColumn, FAR_COLUMN_FILE_VERSION, FAR_COLUMNS_FOLDER, farColumnFileName, farColumnKeys, farColumnsWritten, forgetFarColumns, inThreadFarColumns, yieldingFarRunner, type FarBuildOptions, type FarBuildReport, type FarColumnFile, type FarColumnRunner } from './voxel-far-build';
 export { farBuildStop, FarBuildStopped, farBuildStopped, farGoOn, stopFarBuild } from './voxel-far-stop';
-export { farBuildSummary, inProcessFarJobs, rebuildFarWorldCache, runLayerTaskHere, type FarBuildControl, type FarBuildSummary, type FarCacheJobs } from './voxel-far-jobs';
+export { farBuildSummary, inProcessFarJobs, rebuildFarWorldCache, runLayerTaskHere, type FarBuildControl, type FarBuildSummary, type FarCacheJobs, type FarLightJob } from './voxel-far-jobs';
+export { farLightAsksProblem, VoxelLightBakes, type VoxelLightInfo, type VoxelLightJob } from './voxel-light-bakes';
 export { foldLayerCache, foldLayerColumn, LayerKindNotBuilt, probeLayerBiome, runLayerTask, type LayerCacheResult, type LayerCacheTask, type LayerColumnResult, type LayerColumnTask, type LayerProbeResult, type LayerProbeTask, type LayerResult, type LayerTask, type LayerWorldInfo } from './voxel-layer-column';
 export { LAYER_COMPILE_BATCH_COLUMNS, LAYER_COMPILE_BATCH_MS, LAYER_COMPILE_IN_COMMAND_COLUMNS, LAYER_COMPILE_RING, LayerCompiler, type LayerCompiled, type LayerRunnerHost, type LayerRunnerStats } from './voxel-layer-runner';
 export { compiledLayers, layerDirtyColumns, regionColumnKey, SourceDigests } from './voxel-layer-keys';

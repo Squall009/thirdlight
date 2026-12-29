@@ -198,7 +198,7 @@ export const SHADER_TYPE_WGSL: Readonly<Record<string, string>> = {
   blended: '578668ab956f02bf',
   // The foliage's vertex stage reads the wind field (its map round the view and the gust pattern) and, at the foot of
   // the vertex's stem, the interaction field; its normal is the model's on both faces (not turned round on a back face).
-  foliage: '4065e0fc36a77746',
+  foliage: '05106be541d0687e',
   kit: '839966bc7fe880c6',
   // Water draws the fluid shader (fluid-shader.ts): its waves, the scene's depth and colour copies, the flow's detail, the ripples.
   water: '1fc1b7d0b354f925',

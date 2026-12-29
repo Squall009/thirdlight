@@ -42,6 +42,8 @@ export interface PreviewRoutesContext {
     farInfo(res: ServerResponse, projectId: string, world: string, settle: string | undefined): Promise<void>;
     farFile(req: IncomingMessage, res: ServerResponse, projectId: string, world: string, level: string, file: string): Promise<void>;
     plants(res: ServerResponse, projectId: string, world: string, tiles: string | undefined): void;
+    lightInfo(res: ServerResponse, projectId: string, world: string): Promise<void>;
+    lightFile(req: IncomingMessage, res: ServerResponse, projectId: string, world: string, file: string): Promise<void>;
   };
 }
 
@@ -50,11 +52,11 @@ export interface PreviewRoutesContext {
  * manifest and file list) and `…/voxels/<world>/regions/<file>` (read by range; a structure grid's under
  * `…/voxels/<world>/grids/<id>/regions/<file>`), and its far cache under
  * `…/voxels/<world>/far[?settle=…]` (manifest) and `…/far/L<level>/<file>` (its nodes; `B<level>`: their baked bricks; `sea/sea.bin`: the sea mask), and
- * `…/voxels/<world>/plants[?tiles=tx,tz;…]` (its large plants by tile, overrides applied: the page draws them). Play's simulation streams the worlds its
+ * `…/voxels/<world>/plants[?tiles=tx,tz;…]` (its large plants by tile, overrides applied: the page draws them), and `…/voxels/<world>/light[/<file>]` (its baked far light, read by the page). Play's simulation streams the worlds its
  * scenes name from there as the backend has them now; another world of the project is not served under the
  * locator.
  */
-const PLAY_VOXELS_RE = /^\/play-content\/([^/]+)\/voxels\/([^/]+)(?:\/(regions|props)\/([^/]+)|\/(far)(?:\/([LBQG]\d{1,2}|sea)\/([^/]+))?|\/grids\/(\d{1,10})\/(regions|props)\/([^/]+)|\/(plants))?$/;
+const PLAY_VOXELS_RE = /^\/play-content\/([^/]+)\/voxels\/([^/]+)(?:\/(regions|props)\/([^/]+)|\/(far)(?:\/([LBQG]\d{1,2}|sea)\/([^/]+))?|\/grids\/(\d{1,10})\/(regions|props)\/([^/]+)|\/(plants)|\/(light)(?:\/([^/]+))?)?$/;
 
 export function makePreviewRoutes(ctx: PreviewRoutesContext) {
   const { config, logStartup, playContent, sendJson, parseQuery, serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders, playBuild, openFile, onFileChanged, voxels, editorFiles, previewFiles } = ctx;
@@ -229,15 +231,21 @@ export function makePreviewRoutes(ctx: PreviewRoutesContext) {
       voxels!.plants(res, set.projectId, world, query.get('tiles'));
       return;
     }
+    const failed = (e: unknown): void => {
+      logStartup(`play voxels: ${e instanceof Error ? e.message : String(e)}`);
+      if (!res.headersSent) sendJson(res, 500, { ok: false, error: sessionError('invalid_request', 'internal', 'internal error') });
+      else res.destroy();
+    };
+    if (m[12] !== undefined) {
+      // Its file names are plain ASCII: one that needs decoding is none of them.
+      (m[13] === undefined ? voxels!.lightInfo(res, set.projectId, world) : voxels!.lightFile(req, res, set.projectId, world, m[13])).catch(failed);
+      return;
+    }
     const far = m[5] !== undefined;
     // A lattice's prop overlay file (`…/props/<file>`, a grid's `…/grids/<id>/props/<file>`) beside its region files.
     const props = (m[3] ?? m[9]) === 'props';
     const sent = far ? (farFile === undefined ? voxels!.farInfo(res, set.projectId, world, query.get('settle')) : voxels!.farFile(req, res, set.projectId, world, m[6]!, farFile)) : file === undefined ? voxels!.info(res, set.projectId, world) : voxels!.region(req, res, set.projectId, world, file, m[8] !== undefined ? Number(m[8]) : undefined, props);
-    sent.catch((e: unknown) => {
-      logStartup(`play voxels: ${e instanceof Error ? e.message : String(e)}`);
-      if (!res.headersSent) sendJson(res, 500, { ok: false, error: sessionError('invalid_request', 'internal', 'internal error') });
-      else res.destroy();
-    });
+    sent.catch(failed);
   };
 
   const dispatchPreview = (req: IncomingMessage, res: ServerResponse): void => {
