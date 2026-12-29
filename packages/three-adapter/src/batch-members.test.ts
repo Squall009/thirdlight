@@ -10,6 +10,7 @@ import { batchMembersOf, LOOK_FRAMES, membersAreOthers, SIDE_BY_SIDE_KEY } from 
 import { lookOf, thingLook, thingOf } from './caster-looks';
 import { LOD_OWNER_KEY } from './lod-switch';
 import { STATIC_CASTER_KEY } from './shadow-casters';
+import { CullView } from './view-cull';
 
 const wood = new THREE.MeshStandardMaterial();
 const box = new THREE.BoxGeometry();
@@ -139,6 +140,82 @@ describe('the members of a scene\'s batches', () => {
     }
     expect(Math.min(found.standing, found.moving, found.mixed)).toBeGreaterThan(100);
     expect(batches.length).toBeGreaterThan(10);
+  });
+
+  it('put each batch in order for a view as it would itself, however the view goes on and its members change', () => {
+    const scene = new THREE.Scene();
+    const list = batchMembersOf(scene);
+    const own = new THREE.Scene();
+    let s = 5;
+    const next = (): number => ((s = (Math.imul(s, 1664525) + 1013904223) | 0) >>> 0) / 2 ** 32;
+    const below = (n: number): number => Math.floor(next() * n);
+    const camera = new THREE.PerspectiveCamera(60, 1.5, 0.1, 60);
+    const [view, other] = [new CullView(), new CullView()];
+    interface Pair { readonly ours: ReturnType<typeof batchIn>; readonly twin: AttributeInstancedMesh }
+    const pairs: Pair[] = [];
+    /** What a batch draws in the view: how many, their copies in order, and where it is sorted. */
+    const drawnBy = ({ mesh, inView }: AttributeInstancedMesh, whole: number): unknown => {
+      const g = mesh.geometry as THREE.InstancedBufferGeometry;
+      mesh.onBeforeRender(null as never, scene as never, camera, g, wood, null as never);
+      const { array } = (g.getAttribute('tlInstanceMatrix3') as THREE.InterleavedBufferAttribute).data;
+      const { center: c, radius } = g.boundingSphere!;
+      const copies = Array.from(array.subarray(0, (inView === 0 ? whole : g.instanceCount) * 16));
+      // (With none in view the order says nothing: all there are.)
+      return { inView, count: g.instanceCount, copies: inView === 0 ? copies.sort((x, y) => x - y) : copies, at: inView === 0 ? 0 : [c.x, c.y, c.z, radius] };
+    };
+    const seen = { some: 0, none: 0, all: 0, held: 0 };
+    let [yaw, before] = [0, 0];
+    for (let frame = 0; frame < 2000; frame += 1) {
+      const what = next();
+      if (pairs.length < 12 || what < 0.01) {
+        const ours = batchIn(scene, 48);
+        for (let i = below(6) + 1; i > 0; i -= 1) ours.members.push(made(below(80) - 40, below(80) - 40));
+        const twin = createAttributeInstancedMesh(box, wood, 48);
+        own.add(twin.mesh);
+        pairs.push({ ours, twin });
+        ours.write();
+      } else if (what < 0.3) {
+        const { ours } = pairs[below(pairs.length)]!;
+        if (what < 0.05 && ours.members.length > 1) ours.members.pop();
+        else if (what < 0.15 && ours.members.length < 48) ours.members.push(made(below(80) - 40, below(80) - 40));
+        else ours.members[below(ours.members.length)]!.matrixWorld.makeTranslation(below(80) - 40, 0, below(80) - 40);
+        ours.write();
+      } else if (what < 0.31 && pairs.length > 12) {
+        const [gone] = pairs.splice(below(pairs.length), 1);
+        gone!.ours.inst.dispose();
+        gone!.twin.dispose();
+      }
+      // It stands, walks, turns, jumps, or is another's view for once.
+      const goes = next();
+      if (goes < 0.02) camera.position.set(below(60) - 30, 1, below(60) - 30);
+      else if (goes < 0.5) camera.position.x += next() * 0.3;
+      if (goes > 0.7) yaw += next() * 0.05;
+      camera.rotation.set(0, yaw, 0);
+      camera.updateMatrixWorld();
+      const now = goes > 0.99 ? other : view;
+      now.set(camera);
+      for (const { ours, twin } of pairs) {
+        if (twin.count !== ours.inst.count || twin.array.some((x, i) => x !== ours.inst.array[i])) {
+          twin.array.set(ours.inst.array);
+          twin.count = ours.inst.count;
+          twin.markChanged();
+        }
+        twin.cull(now);
+      }
+      list.cull(now);
+      let changed = 0;
+      for (const { ours: { inst }, twin } of pairs) {
+        expect(drawnBy(inst, inst.count), `frame ${frame}`).toEqual(drawnBy(twin, inst.count));
+        expect(inst.viewDraw()).not.toBeNull();
+        seen[inst.inView === 0 ? 'none' : inst.inView === inst.count ? 'all' : 'some'] += 1;
+        changed += inst.viewDraw()!.version;
+      }
+      if (changed === before) seen.held += 1;
+      before = changed;
+    }
+    // (Each case was met often, and most frames wrote nothing.)
+    expect(Math.min(seen.some, seen.none, seen.all)).toBeGreaterThan(200);
+    expect(seen.held).toBeGreaterThan(700);
   });
 
   it('are asked once while they stand, and in turns whether anything nobody told of is another', () => {

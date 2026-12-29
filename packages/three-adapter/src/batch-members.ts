@@ -1,21 +1,24 @@
 /**
- * The members of a scene's batches side by side: where each is, and whether it stands.
+ * The members of a scene's batches side by side: where each is, whether the view sees it, and whether it stands.
  *
- * A batch keeps its members in arrays of its own, which suits whoever draws it. A lamp asks all batches of the scene
- * which of their members it reaches and which of those stand (`pass-draw-list.ts`), for each light a frame draws. In a
- * level whose things are drawn in thousands of groups of three it went from one such array to the next, and from each
- * member to all that tells whether it stands: nearly all of that time went into finding them in memory. Here it goes
- * along one list of numbers, and touches only what is another than it was.
+ * A batch keeps its members in arrays of its own, which suits whoever draws it. The view asks all batches of the scene
+ * which of their members it sees, and each lamp a frame draws which it reaches and which of those stand
+ * (`pass-draw-list.ts`). In a level whose things are drawn in thousands of groups of three they went from one such array
+ * to the next, and from each member to all that tells whether it stands: nearly all of that time went into finding them
+ * in memory. Here they go along one list of numbers, and touch only what is another than it was.
  *
- * A batch tells when copies of it were written, and when what its members wear or who they are is another. That a member
- * stands is asked once and holds while its copy stays where it is. What nobody tells is found in turns: each batch is
- * looked at anew once in {@link LOOK_FRAMES} frames.
+ * A batch tells when copies of it were written, and when what its members wear or who they are is another. What the view
+ * was found to see of a member holds until it went far enough for another answer (`view-slack.ts`): only the batches in
+ * which that changed are put in order again. That a member stands is asked once and holds while its copy stays where it
+ * is. What nobody tells is found in turns: each batch is looked at anew once in {@link LOOK_FRAMES} frames.
  */
 import * as THREE from 'three';
 
 import { INSTANCE_MATRIX_FLOATS, type AttributeInstancedMesh } from './attribute-instancing';
 import { lookOf, NONE_STANDS, thingLook, thingOf, type StandsSince } from './caster-looks';
 import { isStaticCaster, shadowMovesWithin } from './shadow-casters';
+import type { CullView, ViewCullable } from './view-cull';
+import { SeenSpheres, SPHERE_NUMBERS } from './view-slack';
 
 /** The frames in which every batch is looked at anew once. */
 export const LOOK_FRAMES = 32;
@@ -23,8 +26,6 @@ export const LOOK_FRAMES = 32;
 /** `object.userData[SIDE_BY_SIDE_KEY]`: a batch whose members are in its scene's {@link BatchMembers}: who asks those need not come by it in the scene. */
 export const SIDE_BY_SIDE_KEY = '__tlSideBySide';
 
-/** The numbers of a member's sphere (centre, radius). */
-const SPHERE = 4;
 /** Rows there are at first, and rows a batch is given at least. */
 const FIRST_ROWS = 256;
 const LEAST_ROOM = 4;
@@ -42,6 +43,8 @@ interface Entry {
   /** Its copies were written since the last look, and whether who they are, or what they wear, may be another. */
   written: boolean;
   others: boolean;
+  /** What the view sees of it, or where it is, is another than it was put in order for. */
+  disordered: boolean;
 }
 
 /** Whether the `i`-th `n` numbers of `a` are the `k`-th of `b`. */
@@ -50,7 +53,7 @@ function sameNumbers(a: Float32Array, i: number, b: Float32Array, k: number, n: 
   return true;
 }
 
-export class BatchMembers {
+export class BatchMembers implements ViewCullable {
   /** By the place of a batch among them: what is drawn of it, whether it casts now and is static, its first row and how many it has. */
   private readonly entries: Entry[] = [];
   private readonly meshes: THREE.Mesh[] = [];
@@ -60,11 +63,16 @@ export class BatchMembers {
   private readonly counts: number[] = [];
   private readonly byMesh = new Map<THREE.Object3D, Entry>();
   private readonly written: Entry[] = [];
+  private readonly disordered: Entry[] = [];
   /** By row: the member, the thing it is of, its sphere, its copy as it was written last (what turns where it is keeps its sphere). */
   private readonly members: (THREE.Object3D | undefined)[] = [];
   private readonly things: (THREE.Object3D | undefined)[] = [];
-  private spheres = new Float32Array(FIRST_ROWS * SPHERE);
+  private spheres = new Float32Array(FIRST_ROWS * SPHERE_NUMBERS);
   private copies = new Float32Array(FIRST_ROWS * INSTANCE_MATRIX_FLOATS);
+  /** The batch each row is of, and what the view sees of the rows. */
+  private readonly batchOf: (Entry | undefined)[] = [];
+  private readonly inView = new SeenSpheres();
+  private view: CullView | null = null;
   /** Whether it is known to stand, until something is told of it; else the frame it was asked in last, and the answer. */
   private known = new Uint8Array(FIRST_ROWS);
   private asked = new Int32Array(FIRST_ROWS);
@@ -83,7 +91,7 @@ export class BatchMembers {
 
   /** `batch` (in the scene from now on, for as long as it is there) draws in each slot the object `memberIn` says. */
   add(batch: AttributeInstancedMesh, memberIn: Entry['memberIn']): void {
-    const entry: Entry = { batch, memberIn, at: this.entries.length, room: 0, written: true, others: true };
+    const entry: Entry = { batch, memberIn, at: this.entries.length, room: 0, written: true, others: true, disordered: false };
     this.entries.push(entry);
     this.meshes.push(batch.mesh);
     this.casts.push(false);
@@ -113,7 +121,7 @@ export class BatchMembers {
     inList.delete(mesh);
     delete mesh.userData[SIDE_BY_SIDE_KEY];
     const { at } = entry;
-    for (let i = this.from[at]!, to = i + this.counts[at]!; i < to; i += 1) this.members[i] = this.things[i] = undefined;
+    this.leave(this.from[at]!, this.from[at]! + this.counts[at]!);
     const last = this.entries.length - 1;
     if (at !== last) {
       this.entries[at] = this.entries[last]!;
@@ -132,12 +140,38 @@ export class BatchMembers {
     this.tell(entry);
   }
 
-  /** A frame's lamps are about to ask: what was told since the last one is taken over. `standsSince`: which members stand though they are not marked static. */
+  /** Every batch in which the view sees another member than it did, or fewer, or whose copies were written, is put in order for `view`; true when there was one. */
+  cull(view: CullView): boolean {
+    this.takeWritten();
+    if (view !== this.view) {
+      this.view = view;
+      for (const e of this.entries) this.disorder(e);
+    }
+    this.inView.look(view, this.turned);
+    let some = false;
+    for (const e of this.disordered) {
+      e.disordered = false;
+      if (e.at >= 0 && e.batch.arrange(view, this.inView.seen, this.from[e.at]!)) some = true;
+    }
+    this.disordered.length = 0;
+    view.settled = view.stamp;
+    return some;
+  }
+
+  private readonly turned = (i: number): void => this.disorder(this.batchOf[i]!);
+
+  private disorder(e: Entry): void {
+    // (The first view puts all of them in order.)
+    if (e.disordered || this.view === null) return;
+    e.disordered = true;
+    this.disordered.push(e);
+  }
+
+  /** A frame's lamps are about to ask. `standsSince`: which members stand though they are not marked static. */
   look(standsSince: StandsSince): void {
     this.frame += 1;
     this.standsSince = standsSince;
-    for (const e of this.written) if (e.at >= 0) this.take(e);
-    this.written.length = 0;
+    this.takeWritten();
     const { meshes, casts, entries } = this;
     for (let b = 0; b < meshes.length; b += 1) casts[b] = meshes[b]!.visible && meshes[b]!.castShadow;
     for (let b = this.frame % LOOK_FRAMES; b < entries.length; b += LOOK_FRAMES) this.lookAnew(b);
@@ -192,7 +226,7 @@ export class BatchMembers {
   private nextIn({ center: { x, y, z }, radius }: THREE.Sphere, i: number, to: number): number {
     const { spheres } = this;
     for (; i < to; i += 1) {
-      const p = i * SPHERE;
+      const p = i * SPHERE_NUMBERS;
       const dx = spheres[p]! - x;
       const dy = spheres[p + 1]! - y;
       const dz = spheres[p + 2]! - z;
@@ -224,6 +258,12 @@ export class BatchMembers {
     return true;
   }
 
+  /** What was told since the last time is taken over. */
+  private takeWritten(): void {
+    for (const e of this.written) if (e.at >= 0) this.take(e);
+    this.written.length = 0;
+  }
+
   private tell(e: Entry): void {
     if (e.written || e.at < 0) return;
     e.written = true;
@@ -236,23 +276,34 @@ export class BatchMembers {
     const n = batch.count;
     e.written = e.others = false;
     if (n > e.room) this.moveTo(e, n);
-    const { spheres, copies, members, known, asked } = this;
+    this.disorder(e);
+    const { spheres, copies, members, known, asked, inView, batchOf } = this;
     const { array } = batch;
     const now = batch.slotSpheres();
     const first = this.from[at]!;
     for (let k = 0; k < n; k += 1) {
       const i = first + k;
       const o = memberIn(k);
-      if (!others && members[i] === o && sameNumbers(copies, i, array, k, INSTANCE_MATRIX_FLOATS) && sameNumbers(spheres, i, now, k, SPHERE)) continue;
+      if (!others && members[i] === o && sameNumbers(copies, i, array, k, INSTANCE_MATRIX_FLOATS) && sameNumbers(spheres, i, now, k, SPHERE_NUMBERS)) continue;
       for (let c = 0; c < INSTANCE_MATRIX_FLOATS; c += 1) copies[i * INSTANCE_MATRIX_FLOATS + c] = array[k * INSTANCE_MATRIX_FLOATS + c]!;
-      for (let c = 0; c < SPHERE; c += 1) spheres[i * SPHERE + c] = now[k * SPHERE + c]!;
+      for (let c = 0; c < SPHERE_NUMBERS; c += 1) spheres[i * SPHERE_NUMBERS + c] = now[k * SPHERE_NUMBERS + c]!;
+      inView.put(i, now[k * SPHERE_NUMBERS]!, now[k * SPHERE_NUMBERS + 1]!, now[k * SPHERE_NUMBERS + 2]!, now[k * SPHERE_NUMBERS + 3]!);
+      batchOf[i] = e;
       members[i] = o;
       known[i] = 0;
       asked[i] = -1;
     }
-    for (let i = first + n, to = first + this.counts[at]!; i < to; i += 1) members[i] = this.things[i] = undefined;
+    this.leave(first + n, first + this.counts[at]!);
     this.counts[at] = n;
     if (others) this.statics[at] = isStaticCaster(batch.mesh);
+  }
+
+  /** Nobody is in the rows `from` to `to` any more. */
+  private leave(from: number, to: number): void {
+    for (let i = from; i < to; i += 1) {
+      this.members[i] = this.things[i] = this.batchOf[i] = undefined;
+      this.inView.empty(i);
+    }
   }
 
   /** What nobody may have told of the batch at `b`. */
@@ -265,6 +316,7 @@ export class BatchMembers {
   private moveTo(e: Entry, n: number): void {
     const room = Math.max(LEAST_ROOM, e.room === 0 ? n : 2 * n);
     if (this.end + room > this.known.length) this.makeRoom(room);
+    this.inView.reach(this.end + room);
     const { at } = e;
     const first = this.from[at]!;
     for (let k = 0; k < this.counts[at]!; k += 1) this.copyRow(first + k, this.end + k);
@@ -290,12 +342,14 @@ export class BatchMembers {
   }
 
   private copyRow(from: number, to: number): void {
-    const { spheres, copies, members, things, known, asked, stood, looks, thingLooks } = this;
-    spheres.copyWithin(to * SPHERE, from * SPHERE, (from + 1) * SPHERE);
+    const { spheres, copies, members, things, batchOf, inView, known, asked, stood, looks, thingLooks } = this;
+    spheres.copyWithin(to * SPHERE_NUMBERS, from * SPHERE_NUMBERS, (from + 1) * SPHERE_NUMBERS);
     copies.copyWithin(to * INSTANCE_MATRIX_FLOATS, from * INSTANCE_MATRIX_FLOATS, (from + 1) * INSTANCE_MATRIX_FLOATS);
     members[to] = members[from];
     things[to] = things[from];
-    members[from] = things[from] = undefined;
+    batchOf[to] = batchOf[from];
+    members[from] = things[from] = batchOf[from] = undefined;
+    inView.move(from, to);
     known[to] = known[from]!;
     asked[to] = asked[from]!;
     stood[to] = stood[from]!;
@@ -305,7 +359,7 @@ export class BatchMembers {
 
   private grow(rows: number): void {
     const { spheres, copies, known, asked, stood, looks, thingLooks } = this;
-    (this.spheres = new Float32Array(rows * SPHERE)).set(spheres);
+    (this.spheres = new Float32Array(rows * SPHERE_NUMBERS)).set(spheres);
     (this.copies = new Float32Array(rows * INSTANCE_MATRIX_FLOATS)).set(copies);
     (this.known = new Uint8Array(rows)).set(known);
     (this.asked = new Int32Array(rows)).set(asked);

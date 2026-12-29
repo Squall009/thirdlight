@@ -1502,10 +1502,16 @@ what a frame asks holds until something it reads changed:
   to do rests (one waiting for the shared table too): it is looked at one frame in four, at once when it moved, changed
   or the guard was taken again.
 - *An answer that stands while the view goes on* (`view-slack.ts`): a draw whose own list is what the view sees (a set's
-  copies, a merged draw's parts, the wall pieces' chunks) is culled by the exact view, but its members are not asked on
+  copies, a merged draw's parts, the wall pieces' chunks, a batch's copies) is culled by the exact view, but its members are not asked on
   every frame. The view counts how far its eye went and its planes turned (`CullView.gone`), each member is noted with how
   much of both its answer can bear, and it is asked again once that is used up: the same lists as with every member asked
   each frame, and no band. Only for one perspective camera; after a cut, or for another set of cameras, all are asked.
+- *The copies of all batches in one list* (`batch-members.ts`): the view goes through the copies of all of a scene's
+  batches in one go, and only a batch in which one came into the view or left it, or was written, is put in order again
+  (nearest first) and sent to the GPU, once a frame. A batch in which nothing changed is not touched: that the list was
+  gone through for this view (`CullView.settled`) says for all of them that their order holds. Which batches are worth
+  testing copy by copy for what hides them is asked when the scene's draws change, and a material changed in place is
+  found by the materials worn, not by the groups that wear them (`batching.ts` `Groups`). The lamps read the same list.
 - *Levels of detail* are picked again only once the camera has come far enough to reach an object's nearest switch
   (`lodSwitchGap`): exact, nothing changes level later than it did. All of them are gone through once every 2 m of
   travel; between, only those that come due before the next time.

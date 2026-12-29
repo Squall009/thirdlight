@@ -601,8 +601,6 @@ interface Group {
   inst: AttributeInstancedMesh | null;
   /** Stops listening to the batch material's `dispose`. */
   unlisten: () => void;
-  /** The material's `version` when the members were last grouped (a change may make them unbatchable). */
-  materialVersion: number;
   /** Every member casts into the static shadow map, so the batch does too. */
   staticCaster: boolean;
   /** The batch draws its members' paint (made so: a draw of its own program), and the stream it reads. */
@@ -610,6 +608,48 @@ interface Group {
   stream: PaintStream | null;
   /** A skinned group's character sphere (the batch reads it; null: not skinned). */
   readonly sphere: THREE.Sphere | null;
+}
+
+/** The groups by their key, and by the material they wear: one changed in place is found without a look at each group. */
+class Groups extends Map<string, Group> {
+  /** Each material's `version` when its members were last grouped (a change may make them unbatchable), and its groups. */
+  private readonly worn = new Map<THREE.Material, { version: number; readonly groups: Set<Group> }>();
+
+  override set(key: string, g: Group): this {
+    const { material } = g.parts;
+    let of = this.worn.get(material);
+    if (of === undefined) this.worn.set(material, (of = { version: material.version, groups: new Set() }));
+    of.groups.add(g);
+    return super.set(key, g);
+  }
+
+  override delete(key: string): boolean {
+    const g = this.get(key);
+    if (g === undefined) return false;
+    const { material } = g.parts;
+    const { groups } = this.worn.get(material)!;
+    groups.delete(g);
+    if (groups.size === 0) this.worn.delete(material);
+    return super.delete(key);
+  }
+
+  override clear(): void {
+    this.worn.clear();
+    super.clear();
+  }
+
+  /** Each member whose material was changed in place (`needsUpdate`: transparency, visibility, maps) since the last time. */
+  eachChanged(see: (m: Member) => void): void {
+    for (const [material, of] of this.worn) {
+      if (material.version === of.version) continue;
+      of.version = material.version;
+      for (const { inst, members } of of.groups) {
+        // (The lamps that keep its shadow are to see what it looks like now.)
+        if (inst !== null) membersAreOthers(inst.mesh);
+        for (const m of members) see(m);
+      }
+    }
+  }
 }
 
 /** The groups drawn instanced, and the members they draw. */
@@ -624,12 +664,13 @@ function countGroups(groups: Iterable<Group>): { groups: number; batched: number
   return { groups: n, batched, single: 0 };
 }
 
-/** What a group's draw is made with for its kind: a skinned group's character sphere, joined anew from its members, and whether they morph; the rows of sprites; any other's last places. */
-function kindDrawOptions(g: Group): Pick<AttributeInstancingOptions, 'paletteBases' | 'morphBases' | 'sphere' | 'rowNumbers' | 'lastPlaces'> {
+/** What a group's draw is made with for its kind: a skinned group's character sphere, joined anew from its members, and whether they morph; the rows of sprites; any other's last places. All but sprites are culled together. */
+function kindDrawOptions(scene: THREE.Scene, g: Group): Pick<AttributeInstancingOptions, 'paletteBases' | 'morphBases' | 'sphere' | 'rowNumbers' | 'lastPlaces' | 'group'> {
   if (g.parts.sprite !== null) return { rowNumbers: true };
-  if (g.sphere === null) return { lastPlaces: true };
+  const group = batchMembersOf(scene);
+  if (g.sphere === null) return { lastPlaces: true, group };
   characterSphereOf(g.members, g.sphere);
-  return { paletteBases: true, morphBases: morphTableOf(g.parts.geometry) !== null, sphere: g.sphere };
+  return { paletteBases: true, morphBases: morphTableOf(g.parts.geometry) !== null, sphere: g.sphere, group };
 }
 
 /**
@@ -780,7 +821,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
   const detailedTriangles = splitFrom(options);
   const members = new Map<THREE.Mesh, Member>();
   const byRoot = new Map<THREE.Object3D, Member[]>();
-  const groups = new Map<string, Group>();
+  const groups = new Groups();
   /** Members to group again, members whose matrix was written, groups whose members changed. */
   const dirty = new Set<Member>();
   const movedNow = new Set<Member>();
@@ -997,7 +1038,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     leave(m);
     let g = groups.get(key);
     if (g === undefined) {
-      g = { key, parts, detailed, members: [], inst: null, unlisten: () => undefined, materialVersion: parts.material.version, staticCaster: false, painted: false, stream: null, sphere: parts.skinned ? new THREE.Sphere() : null };
+      g = { key, parts, detailed, members: [], inst: null, unlisten: () => undefined, staticCaster: false, painted: false, stream: null, sphere: parts.skinned ? new THREE.Sphere() : null };
       groups.set(key, g);
     }
     join(g, m, parts.scale);
@@ -1022,7 +1063,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     }
     // A batch draws paint once a member is painted: made again (its own program) when that changes.
     const painted = g.members.some((m) => m.paint !== null);
-    const kind = kindDrawOptions(g);
+    const kind = kindDrawOptions(scene, g);
     if (g.inst === null || g.inst.capacity < n || painted !== g.painted) {
       release(g);
       g.painted = painted;
@@ -1168,13 +1209,8 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       }
       const t = now();
       moves.begin(writtenGroups);
-      // A material changed in place (`needsUpdate`: transparency, visibility, maps): its members are grouped again.
-      for (const g of groups.values()) {
-        const v = g.parts.material.version;
-        if (v === g.materialVersion) continue;
-        g.materialVersion = v;
-        for (const m of g.members) dirty.add(m);
-      }
+      // Those whose material was changed in place are grouped again.
+      groups.eachChanged((m) => dirty.add(m));
       // Moved members: their matrix, or (detailed geometry leaving its cell) a new group.
       for (const m of movedNow) {
         const g = m.group;

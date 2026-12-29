@@ -113,6 +113,7 @@ export class SeenSpheres {
   private limits = new Float64Array(64 * LIMITS);
   private readonly free: number[] = [];
   private end = 0;
+  private view: CullView | null = null;
   private cuts = -1;
   /** How many were asked in the last {@link look} (diagnostics, tests). */
   asked = 0;
@@ -126,9 +127,23 @@ export class SeenSpheres {
   }
 
   give(i: number): void {
-    this.at[i * SPHERE_NUMBERS + 3] = Number.NaN;
-    this.seen[i] = 0;
+    this.empty(i);
     this.free.push(i);
+  }
+
+  /** No sphere is at place `i` until one is {@link put} there. */
+  empty(i: number): void {
+    this.at[i * SPHERE_NUMBERS + 3] = Number.NaN;
+    this.limits[i * LIMITS] = Infinity;
+    this.limits[i * LIMITS + 1] = Infinity;
+    this.limits[i * LIMITS + 2] = Infinity;
+    this.seen[i] = 0;
+  }
+
+  /** There are places 0 to `n`, whose owner says itself what is at each (and takes none). */
+  reach(n: number): void {
+    while (n > this.seen.length) this.grow();
+    for (; this.end < n; this.end += 1) this.empty(this.end);
   }
 
   /** The sphere at place `i` is this one now: it is asked at the next {@link look}. */
@@ -139,6 +154,14 @@ export class SeenSpheres {
     this.at[o + 2] = z;
     this.at[o + 3] = r;
     this.limits[i * LIMITS] = -1;
+  }
+
+  /** What is at place `from` goes to place `to`, as the view last saw it. */
+  move(from: number, to: number): void {
+    this.at.copyWithin(to * SPHERE_NUMBERS, from * SPHERE_NUMBERS, (from + 1) * SPHERE_NUMBERS);
+    this.limits.copyWithin(to * LIMITS, from * LIMITS, (from + 1) * LIMITS);
+    this.seen[to] = this.seen[from]!;
+    this.empty(from);
   }
 
   clear(): void {
@@ -153,7 +176,9 @@ export class SeenSpheres {
     const { way, turned: angle } = gone;
     const range = way + gone.ranged;
     const told = tells(view);
-    if (!told || gone.cuts !== this.cuts) for (let i = 0; i < end; i += 1) limits[i * LIMITS] = -1;
+    // (Each view counts its own way.)
+    if (!told || view !== this.view || gone.cuts !== this.cuts) for (let i = 0; i < end; i += 1) limits[i * LIMITS] = -1;
+    this.view = view;
     this.cuts = gone.cuts;
     let asked = 0;
     for (let i = 0, l = 0, o = 0; i < end; i += 1, l += LIMITS, o += SPHERE_NUMBERS) {

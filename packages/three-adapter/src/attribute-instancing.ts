@@ -664,6 +664,12 @@ export interface AttributeInstancedMesh extends ViewCullable, CullableCopies {
   readonly lastPlaces: Float32Array | null;
   /** Instance `i`'s matrix (mesh space). */
   getMatrixAt(i: number, out: THREE.Matrix4): THREE.Matrix4;
+  /**
+   * Put in order for `view` by what a list of many draws' instances found it to see (`sees[from + slot]`: 1), in place of
+   * a cull of its own. That stands for as long as the list says so ({@link CullView.settled}) and nothing is written
+   * here. (Of a draw without a filter.) True when it was put in order again.
+   */
+  arrange(view: CullView, sees: Uint8Array, from: number): boolean;
   /** Each slot's world sphere now (centre xyz, radius; the first `count`): what a pass picks its instances by. */
   slotSpheres(): Float32Array;
   /** Bumped whenever a slot's matrix, rider or sphere changes. */
@@ -893,6 +899,45 @@ function placeSpheres(array: Float32Array, n: number, src: THREE.Sphere, w: Arra
 }
 
 /**
+ * Into `order`: those of the `m` slots (of `slots`, or the first `m`) in view (`seen`: 1) first, nearest first (each pixel
+ * is shaded once where they overlap), then the rest drawn (2: the shadow passes draw them all). Returns how many.
+ */
+function orderSeen(order: Uint32Array, seen: Uint8Array, slots: ArrayLike<number> | null, m: number, view: CullView, spheres: Float32Array, depths: Float32Array, scratch: Uint32Array): number {
+  let k = 0;
+  for (let j = 0; j < m; j += 1) {
+    const i = slots !== null ? slots[j]! : j;
+    if (seen[i] !== 1) continue;
+    order[k] = i;
+    depths[i] = view.depth(spheres[i * 4]!, spheres[i * 4 + 1]!, spheres[i * 4 + 2]!);
+    k += 1;
+  }
+  orderByDepth(order, k, depths, scratch);
+  for (let j = 0; j < m; j += 1) {
+    const i = slots !== null ? slots[j]! : j;
+    if (seen[i] === 2) order[k++] = i;
+  }
+  return k;
+}
+
+/** The first `len` slots of `order` as a drawn buffer holds them: their matrices, and each one's paint and surface slots with it. */
+function writeInOrder(drawn: Float32Array, array: Float32Array, order: Uint32Array, len: number, riders: Riders): void {
+  // Sixteen floats a copy by hand: a view of each slot would be an allocation per copy per cull.
+  for (let at = 0; at < len; at += 1) {
+    const from = order[at]! * INSTANCE_MATRIX_FLOATS;
+    const to = at * INSTANCE_MATRIX_FLOATS;
+    for (let k = 0; k < INSTANCE_MATRIX_FLOATS; k += 1) drawn[to + k] = array[from + k]!;
+  }
+  writeRiders(drawn, 0, len, riders, order);
+}
+
+/** The first `len` instances are all that goes to the GPU of `buffer` (a large group's view moves every frame); `whole`: nor is anything written before still to go. */
+function sendFirst(buffer: THREE.InterleavedBuffer, len: number, whole: boolean): void {
+  if (whole) buffer.clearUpdateRanges();
+  buffer.addUpdateRange(0, len * INSTANCE_MATRIX_FLOATS);
+  buffer.needsUpdate = true;
+}
+
+/**
  * A mesh drawing `capacity` instances of `source` with `material` through
  * instance-matrix columns ({@link columnsGeometry}).
  */
@@ -916,6 +961,11 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
   /** The view and its stamp the order was made for (null: not culled since the last change: all are drawn). */
   let culledFor: CullView | null = null;
   let culledStamp = -1;
+  /** The order is that of a list ({@link AttributeInstancedMesh.arrange}): it holds for each view the list is settled for. */
+  let byList = false;
+  /** The matrices changed and a list is about to put them in order: nothing is written into the drawn buffer yet. */
+  let unwritten = false;
+  const culledNow = (): boolean => culledFor !== null && (culledStamp === culledFor.stamp || (byList && culledFor.settled === culledFor.stamp));
   /** Each slot at the last cull: in view (1), drawn but out of view (2), or left out by the filter (0); and the world matrix it was made with. */
   const seen = new Uint8Array(capacity);
   const world = new Float64Array(16);
@@ -941,7 +991,6 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     slotsVersion += 1;
     spheresStale = false;
   };
-  /** Drawn at least once (its render objects exist: a new program needs the material's version bumped). */
   /** A program of it was looked for: three may keep one from here on. */
   let asked = false;
   /**
@@ -962,10 +1011,6 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     sphere.radius = bounds.radius + sphere.center.distanceTo(bounds.center);
   };
   /**
-   * Write the drawn buffer in `order`: its first `drawnCount` slots, or only those drawn at all where no pass
-   * draws the others (a filter not drawn whole in the cached static shadow map).
-   */
-  /**
    * Whether the drawn buffer holds every instance, those the filter leaves out
    * last: only where a cached static shadow map draws the whole group (its
    * filter's first level, a mesh that casts). Else the rest are never
@@ -974,28 +1019,21 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
   const holdsAll = (): boolean => filter === undefined || (filter.full && mesh.castShadow);
   /** What the drawn buffer held when it was last written. */
   let wroteAll = false;
+  /** Write the drawn buffer in `order`: all of it, or only those drawn at all where no pass draws the others. */
   const writeOrder = (): void => {
     wroteAll = holdsAll();
     const len = wroteAll ? drawnCount : includedCount;
-    // Sixteen floats a copy by hand: a view of each slot would be an allocation per copy per cull.
-    for (let at = 0; at < len; at += 1) {
-      const from = order[at]! * INSTANCE_MATRIX_FLOATS;
-      const to = at * INSTANCE_MATRIX_FLOATS;
-      for (let k = 0; k < INSTANCE_MATRIX_FLOATS; k += 1) drawn[to + k] = array[from + k]!;
-    }
-    // Each instance's paint and surface slots travel with it in the order.
-    writeRiders(drawn, 0, len, riders, order);
-    // Only what was written goes to the GPU (a large group's view moves every frame).
-    buffer.addUpdateRange(0, len * INSTANCE_MATRIX_FLOATS);
-    buffer.needsUpdate = true;
+    writeInOrder(drawn, array, order, len, riders);
+    sendFirst(buffer, len, filter === undefined);
+    unwritten = false;
     version += 1;
   };
   const copySlotOrder = (): void => {
     if (filter === undefined) {
       drawn.set(array.subarray(0, drawnCount * INSTANCE_MATRIX_FLOATS));
       writeRiders(drawn, 0, drawnCount, riders);
-      buffer.addUpdateRange(0, drawnCount * INSTANCE_MATRIX_FLOATS);
-      buffer.needsUpdate = true;
+      sendFirst(buffer, drawnCount, true);
+      unwritten = false;
       version += 1;
       includedCount = drawnCount;
       wroteAll = true;
@@ -1017,6 +1055,15 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     writeOrder();
     showIfDrawn();
   };
+  /** What was {@link seen} of the `m` slots ({@link orderSeen}), then those the filter leaves out (no pass draws them; written only where the cached static shadow map draws the whole group). */
+  const putInOrder = (view: CullView, slots: ArrayLike<number> | null, m: number): void => {
+    let k = (includedCount = orderSeen(order, seen, slots, m, view, spheres, depths, sortScratch));
+    if (holdsAll()) for (let i = 0; i < drawnCount; i += 1) if (seen[i] === 0) order[k++] = i;
+    writeOrder();
+    showIfDrawn();
+    sortAt(inView > 0 ? order[0]! : -1);
+    stirred(mesh);
+  };
   // A culler on the GPU takes the draw before a program is first looked for (its build reads the copies by list).
   const meetCuller: BeforeProgram = (scene) => {
     if (asked) return;
@@ -1027,7 +1074,9 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
   // Per pass: the view draws those in view, any other camera (a shadow map) all that are drawn.
   mesh.onBeforeRender = choosesWhatIsDrawn((_r, scene, camera) => {
     meetCuller(scene);
-    const view = culledFor !== null && culledStamp === culledFor.stamp && culledFor.is(camera);
+    // (Drawn before the list came to it.)
+    if (unwritten) copySlotOrder();
+    const view = culledNow() && culledFor!.is(camera);
     if (view) geometry.instanceCount = inView;
     else if (filter !== undefined && camera.userData[STATIC_SHADOW_CAMERA_KEY] === true) geometry.instanceCount = filter.full && wroteAll ? drawnCount : 0;
     else geometry.instanceCount = includedCount;
@@ -1065,12 +1114,13 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     ...riders,
     count: 0,
     get inView() {
-      return culledFor !== null && culledStamp === culledFor.stamp ? inView : includedCount;
+      return culledNow() ? inView : includedCount;
     },
     get included() {
       return includedCount;
     },
     cull(view) {
+      byList = false;
       const n = drawnCount;
       const w = mesh.matrixWorld.elements;
       let sameWorld = true;
@@ -1141,28 +1191,35 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       }
       inView = count;
       if (!changed) return false;
-      // Those in view first, nearest first (each pixel is shaded once where they overlap), then the rest drawn (the
-      // shadow passes draw them all), then those the filter leaves out (no pass draws them; written only where the
-      // cached static shadow map draws the whole group).
-      let k = 0;
-      for (let j = 0; j < m; j += 1) {
-        const i = slots !== null ? slots[j]! : j;
-        if (seen[i] !== 1) continue;
-        order[k] = i;
-        depths[i] = view.depth(spheres[i * 4]!, spheres[i * 4 + 1]!, spheres[i * 4 + 2]!);
-        k += 1;
+      putInOrder(view, slots, m);
+      return true;
+    },
+    arrange(view, sees, from) {
+      const n = drawnCount;
+      const wasFor = culledFor;
+      byList = true;
+      culledFor = view;
+      culledStamp = view.stamp;
+      let count = 0;
+      let changed = wasFor === null;
+      for (let i = 0; i < n; i += 1) {
+        const v = sees[from + i] === 1 ? 1 : 2;
+        if (v === 1) count += 1;
+        if (seen[i] === v) continue;
+        seen[i] = v;
+        changed = true;
       }
-      orderByDepth(order, k, depths, sortScratch);
-      for (let j = 0; j < m; j += 1) {
-        const i = slots !== null ? slots[j]! : j;
-        if (seen[i] === 2) order[k++] = i;
+      if (count === 0) {
+        // Nothing in view, every pass but the view's draws all: the order does not matter.
+        if (inView !== 0) stirred(mesh);
+        inView = 0;
+        if (unwritten) copySlotOrder();
+        return false;
       }
-      includedCount = k;
-      if (holdsAll()) for (let i = 0; i < n; i += 1) if (seen[i] === 0) order[k++] = i;
-      writeOrder();
-      showIfDrawn();
-      sortAt(count > 0 ? order[0]! : -1);
-      stirred(mesh);
+      inView = count;
+      if (!changed) return false;
+      if (spheresStale) spheresNow();
+      putInOrder(view, null, n);
       return true;
     },
     markChanged(known) {
@@ -1171,7 +1228,8 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       drawnCount = inView = n;
       slotsVersion += 1;
       // Matrices or the count changed: drawn in slot order (all of them) until the view culls them again; one left empty is not culled.
-      copySlotOrder();
+      if (byList) unwritten = true;
+      else copySlotOrder();
       culledFor = null;
       spheresStale = true;
       stirred(mesh);
@@ -1202,7 +1260,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       return slotsVersion;
     },
     viewDraw() {
-      if (culledFor === null || culledStamp !== culledFor.stamp) return null;
+      if (!culledNow()) return null;
       // One object, refreshed: asked for every draw every frame.
       viewDrawn.version = version;
       viewDrawn.count = inView;

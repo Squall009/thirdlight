@@ -48,9 +48,11 @@ export interface ViewCullable {
   cull(view: CullView): boolean;
   /**
    * Culled through this one instead of on its own (an instance-set chunk culls its draws: one check a frame for
-   * all of them while neither the view nor the chunk changed).
+   * all of them while neither the view nor the chunk changed; a batch goes with all others of its scene).
    */
   readonly group?: ViewCullable;
+  /** The draws it culls, one that culls several (absent: it is one). */
+  readonly size?: number;
   /**
    * Kept by a draw culled for the guarded view alone: once it says it is `still`, it is asked again only in its turn
    * (one frame in {@link VIEW_REST_TURNS}), when the guarded view was taken again, or when it moved.
@@ -206,6 +208,8 @@ export class CullView {
   count = 0;
   /** Changes whenever the view changes (a draw culled at another stamp is out of date). */
   stamp = 0;
+  /** The stamp at which every draw whose instances lie in one list of many draws' (batch-members.ts) was in order: it need not note that itself. */
+  settled = -1;
   /** The six planes of what each camera sees (normal xyz, constant), pointing inwards (a compute pass tests copies against them too). */
   readonly planes = new Float64Array(PLANES * MOST_VIEWS);
   protected readonly taken = Array.from({ length: MOST_VIEWS }, () => new TakenCamera());
@@ -539,8 +543,9 @@ export class ViewCuller implements BatchMembership {
   private reorders = 0;
   private lastReorders = 0;
 
+  /** (Culled through its {@link ViewCullable.group}, which stays, where it has one.) */
   add(c: ViewCullable): void {
-    this.items.add(c);
+    this.items.add(c.group ?? c);
   }
 
   remove(c: ViewCullable): void {
@@ -611,7 +616,9 @@ export class ViewCuller implements BatchMembership {
   }
 
   diagnostics(): ViewCullDiagnostics {
-    return { draws: this.items.size, reorders: this.lastReorders };
+    let draws = 0;
+    for (const c of this.items) draws += c.size ?? 1;
+    return { draws, reorders: this.lastReorders };
   }
 
   dispose(): void {

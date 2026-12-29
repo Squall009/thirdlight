@@ -309,6 +309,43 @@ describe('auto batcher', () => {
     expect(meshes.every(drawnAlone)).toBe(true);
   });
 
+  it('a material changed in place groups the members of each group that wears it again, and of no other', () => {
+    const scene = new THREE.Scene();
+    const changed = new THREE.MeshStandardMaterial();
+    const same = new THREE.MeshStandardMaterial();
+    const add = (g: THREE.BufferGeometry, m: THREE.Material): THREE.Mesh => {
+      const mesh = new THREE.Mesh(g, m);
+      mesh.userData[BATCH_KEY] = true;
+      scene.add(mesh);
+      return mesh;
+    };
+    const two = (m: THREE.Material): THREE.Mesh[] => {
+      const g = new THREE.BoxGeometry();
+      return [add(g, m), add(g, m)];
+    };
+    const wearing = [...two(changed), ...two(changed)];
+    const others = two(same);
+    const b = batcherOf(scene, { minGroup: 2 });
+    b.update(camera());
+    expect(b.diagnostics()).toMatchObject({ groups: 3, batched: 6 });
+    changed.transparent = true;
+    changed.needsUpdate = true;
+    b.update(camera());
+    expect(wearing.every(drawnAlone)).toBe(true);
+    expect(others.some(drawnAlone)).toBe(false);
+    expect(b.diagnostics()).toMatchObject({ groups: 1, batched: 2 });
+    // One that nothing wore while it changed is what it is once something wears it again.
+    changed.transparent = false;
+    changed.needsUpdate = true;
+    for (const m of wearing) b.touch(m);
+    b.update(camera());
+    expect(wearing.some(drawnAlone)).toBe(false);
+    changed.transparent = true;
+    changed.needsUpdate = true;
+    b.update(camera());
+    expect(wearing.every(drawnAlone)).toBe(true);
+  });
+
   it('box hints: one draw for boxes of every size, each instance scaled by its size', () => {
     const scene = new THREE.Scene();
     const unit = unitBoxGeometry(addBoxLightmapUv);

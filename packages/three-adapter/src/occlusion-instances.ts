@@ -645,6 +645,26 @@ export class InstanceOcclusion implements InstanceCullerHost {
   }
 
   /**
+   * Those of `meshes` whose copies are worth testing, which are adopted: the others need not be handed to {@link update}
+   * until they wear something else.
+   */
+  worthTesting(meshes: Iterable<THREE.Object3D>): THREE.Object3D[] {
+    const worth: THREE.Object3D[] = [];
+    for (const o of meshes) if (this.drawOf(o) !== null) worth.push(o);
+    return worth;
+  }
+
+  /** The culled draw that draws `o` (null: its copies are not tested one by one). */
+  private drawOf(o: THREE.Object3D): Draw | null {
+    // Draws through instance-matrix columns carry their handle as their view culling (batches' and chunks' draws),
+    // terrain pages theirs on its own.
+    const handle = (o.userData[VIEW_CULL_KEY] ?? o.userData[CULLABLE_COPIES_KEY]) as Partial<CullableCopies> | undefined;
+    if (handle === undefined || handle.mesh !== o || typeof handle.viewDraw !== 'function') return null;
+    if (!this.draws.has(handle as CullableCopies)) this.adopt(handle as CullableCopies);
+    return this.draws.get(handle as CullableCopies) ?? null;
+  }
+
+  /**
    * Once a frame, after the view's culling (for the view's `camera`, or all those of `view`): the
    * draws in the scene (`meshes`: the scene's drawables) are adopted, given ranges, copied where their
    * drawn buffers changed, and listed in the table the dispatches read.
@@ -663,17 +683,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.mergedDraws.beginFrame();
     asked += 1;
     for (const o of meshes) {
-      // Draws through instance-matrix columns carry their handle as their view culling (batches' and chunks' draws),
-      // terrain pages theirs on its own.
-      const handle = (o.userData[VIEW_CULL_KEY] ?? o.userData[CULLABLE_COPIES_KEY]) as Partial<CullableCopies> | undefined;
-      if (handle === undefined || handle.mesh !== o || typeof handle.viewDraw !== 'function') continue;
-      let d = this.draws.get(handle as CullableCopies);
-      if (d === undefined) {
-        this.adopt(handle as CullableCopies);
-        d = this.draws.get(handle as CullableCopies);
-        if (d === undefined) continue;
-      }
-      this.list(d);
+      const d = this.drawOf(o);
+      if (d !== null) this.list(d);
     }
     // Draws below the scene's drawables (a voxel world's kit pieces, inside its chunk view) are no occludees of the
     // scene's own: they were adopted at their first draw and are listed while they are in the scene and shown.
