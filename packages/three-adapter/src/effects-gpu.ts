@@ -24,8 +24,8 @@
  *    same order), so a particle starts where the CPU starts it (to float
  *    precision).
  *
- * Draw order for alpha-blended outputs comes from a bitonic sort pass over
- * the slots by view distance (back to front; dead slots last), up to
+ * Draw order for alpha-blended outputs comes from a sort of the slots by
+ * view distance (list-sort.ts; back to front, dead slots last), up to
  * `GPU_SORT_LIMIT` slots.
  *
  * What this executor does not run: events between systems (they need
@@ -56,13 +56,14 @@ import {
 
 import { releaseStorage } from './dispose';
 import { GpuFlock } from './effects-gpu-flock';
+import { listSort, type ListSort } from './list-sort';
 import { curveNode, gradientNode, hash32, hashFloat, hexLinear, normalize0, permutationTable, rotate, toLocalPoint, toLocalVector, toWorldDirection, toWorldPoint, toWorldVector, TslNoise, TslRng, type N, type OriginNodes } from './effects-tsl';
 
 /** TSL untyped (see effects-tsl.ts). */
 const TSL: N = TSLTyped;
 const { Fn, If, Loop, float, int, uint, vec2, vec3, vec4, select, instanceIndex, uniform, instancedArray } = TSL;
 
-/** Engine limit: slots sorted for alpha blending (bitonic, power of two); beyond it alpha particles draw unsorted. */
+/** Engine limit: slots sorted for alpha blending (a power of two); beyond it alpha particles draw unsorted. */
 export const GPU_SORT_LIMIT = 65536;
 /** Origin spawn blocks one system may have on the GPU (their runs are rows of the slot table). */
 export const MAX_RUNS = 4;
@@ -394,6 +395,8 @@ export interface GpuSlotReader {
   spawn(slot: N, gpuIndex: number): { count: N; serialBase: N; runs: N[] };
 }
 
+const NONE: readonly N[] = [];
+
 /** The passes, each run for its first `threads` threads: a batch has room for dozens of plays and mostly holds one or two. */
 function over(passes: N[], threads: number): N[] {
   for (const pass of passes) pass.count = threads;
@@ -409,16 +412,13 @@ export class GpuSystem {
   readonly capacity: number;
   readonly slots: number;
   readonly buffers: GpuParticleBuffers;
-  readonly sortSize: number;
   readonly sorted: boolean;
   /** The pass that moves its particles on, and the first of a step that reads their plays' slots for certain. */
   readonly updatePass: N;
   private readonly spawnPass: N;
-  private readonly sortFill: N | null;
-  private readonly sortSteps: N[];
-  readonly cameraPosition: N;
-  readonly sortKeys: N | null;
-  readonly sortIdx: N | null;
+  /** What puts each slot's particles into the order they are drawn in (null: they have none). */
+  private readonly sort: ListSort | null;
+  private readonly sortSize: number;
   /** What its particles read of those near them (its Flock block; null: none). */
   private readonly flock: GpuFlock | null;
   /** The slot and its values in the pass being built (set at the start of each pass's function). */
@@ -433,6 +433,8 @@ export class GpuSystem {
     effectSeed: number,
     sorted: boolean,
     slots: number,
+    /** Where the particles are seen from that are sorted next (a buffer of one vec4). */
+    eye: N,
   ) {
     const C = program.capacity;
     this.capacity = C;
@@ -460,9 +462,6 @@ export class GpuSystem {
     };
     this.sorted = sorted && C <= GPU_SORT_LIMIT;
     this.sortSize = this.sorted ? 2 ** Math.ceil(Math.log2(Math.max(2, C))) : 0;
-    this.sortKeys = this.sortSize > 0 ? instancedArray(this.sortSize * slots, 'float') : null;
-    this.sortIdx = this.sortSize > 0 ? instancedArray(this.sortSize * slots, 'uint') : null;
-    this.cameraPosition = uniform(new THREE.Vector3());
     const b = this.buffers;
     this.flock =
       program.flock === null
@@ -470,11 +469,7 @@ export class GpuSystem {
         : new GpuFlock(program.flock, C, slots, { alive: (i) => b.massRand.element(i).z.greaterThan(0.5), position: (i) => b.posAge.element(i).xyz, velocity: (i) => b.velLife.element(i).xyz }, { stepping: (slot) => this.stepping(reader.flags(slot).toVar()), step: (slot) => reader.step(slot) });
     this.updatePass = this.buildUpdate(effectSeed)().compute(T);
     this.spawnPass = this.buildSpawn(effectSeed)().compute(T);
-    this.sortFill = this.sortSize > 0 ? this.buildSortFill()().compute(this.sortSize * slots) : null;
-    this.sortSteps = [];
-    for (let k = 2; k <= this.sortSize; k *= 2) {
-      for (let j = k >> 1; j > 0; j >>= 1) this.sortSteps.push(this.buildSortStep(k, j)().compute(this.sortSize * slots));
-    }
+    this.sort = this.sorted ? listSort(this.sortSize, slots, (slot, local) => this.nearness(slot, local, eye)) : null;
   }
 
   /** A pass's thread → its slot and the particle's index in the slot (`per` threads a slot). */
@@ -490,7 +485,7 @@ export class GpuSystem {
    */
   gatherInto(draw: { posAge: N; velLife: N; color: N; sizeRot: N }, slot: number): N {
     const b = this.buffers;
-    const idx = this.sortIdx;
+    const idx = this.sort?.order ?? null;
     const C = this.capacity;
     const base = uniform(slot * C, 'uint');
     const sortBase = uniform(slot * this.sortSize, 'uint');
@@ -1051,82 +1046,41 @@ export class GpuSystem {
     }
   }
 
-  /** Sort keys: the view distance of living particles (negated: farthest first), dead slots last; each slot sorts its own segment. */
-  private buildSortFill(): N {
+  /** What particle `local` of a slot is sorted by: how far it is from the eye, the farthest first, and dead ones last. */
+  private nearness(slot: N, local: N, eye: N): N {
     const b = this.buffers;
     const C = this.capacity;
-    const keys = this.sortKeys!;
-    const idx = this.sortIdx!;
-    return Fn(() => {
-      const i = instanceIndex;
-      const { slot, local } = this.slotOf(this.sortSize);
-      this.shared = this.reader.shared(slot);
-      idx.element(i).assign(local);
-      If(local.lessThan(uint(C)), () => {
-        const g = slot.mul(uint(C)).add(local);
-        const alive = b.massRand.element(g).z.greaterThan(0.5);
-        const world = this.worldPointOf(b.posAge.element(g).xyz);
-        keys.element(i).assign(select(alive, TSL.length(world.sub(this.cameraPosition)).negate(), float(3.0e38)));
-      }).Else(() => {
-        keys.element(i).assign(float(3.4e38));
-      });
+    this.shared = this.reader.shared(slot);
+    const key = float(3.4e38).toVar();
+    If(local.lessThan(uint(C)), () => {
+      const g = slot.mul(uint(C)).add(local);
+      const alive = b.massRand.element(g).z.greaterThan(0.5);
+      const world = this.worldPointOf(b.posAge.element(g).xyz);
+      key.assign(select(alive, TSL.length(world.sub(eye.element(uint(0)).xyz)).negate(), float(3.0e38)));
     });
+    return key;
   }
 
-  /**
-   * One bitonic compare-exchange step in every slot's segment (j < the
-   * segment: partners stay in it). Each step is a node of its own with its
-   * own k and j (the same shader), so a whole sort is one compute call: a
-   * uniform changed between dispatches of one call would reach the GPU only
-   * with its last value.
-   */
-  private buildSortStep(sortK: number, sortJ: number): N {
-    const keys = this.sortKeys!;
-    const idx = this.sortIdx!;
-    const mask = this.sortSize - 1;
-    const k = uniform(sortK, 'uint');
-    const j = uniform(sortJ, 'uint');
-    return Fn(() => {
-      const i = instanceIndex;
-      const l = i.bitXor(j).toVar();
-      If(l.greaterThan(i), () => {
-        // The direction from the index in the segment: a whole segment (k = its size) sorts ascending in every slot.
-        const ascending = i.bitAnd(uint(mask)).bitAnd(k).equal(uint(0));
-        const ki = keys.element(i).toVar();
-        const kl = keys.element(l).toVar();
-        If(ascending.and(ki.greaterThan(kl)).or(ascending.not().and(ki.lessThan(kl))), () => {
-          const ii = idx.element(i).toVar();
-          keys.element(i).assign(kl);
-          keys.element(l).assign(ki);
-          idx.element(i).assign(idx.element(l));
-          idx.element(l).assign(ii);
-        });
-      });
-    });
+  /** The step's passes over the first `slots` slots: the flock's neighbours added up, update (and clears), then the planned births (none are planned: `births` false). */
+  stepPasses(slots: number, births: boolean): N[] {
+    return [...(this.flock?.stepPasses(slots) ?? []), ...over(births ? [this.updatePass, this.spawnPass] : [this.updatePass], slots * this.capacity)];
   }
 
-  /** The step's passes over the first `slots` slots: the flock's neighbours added up, update (and clears), then the planned births. */
-  stepPasses(slots: number): N[] {
-    return [...(this.flock?.stepPasses(slots) ?? []), ...over([this.updatePass, this.spawnPass], slots * this.capacity)];
-  }
-
-  /** The passes that sort the first `slots` slots back to front for this camera (alpha-blended outputs; null: unsorted): the one that reads it, then the steps of the sort, in order. */
-  sortPasses(camera: THREE.Vector3, slots: number): { readonly fill: N; readonly steps: readonly N[] } | null {
-    if (this.sortFill === null) return null;
-    (this.cameraPosition.value as THREE.Vector3).copy(camera);
-    over([this.sortFill, ...this.sortSteps], slots * this.sortSize);
-    return { fill: this.sortFill, steps: this.sortSteps };
+  /** The passes that sort the first `slots` slots back to front (alpha-blended outputs; none: unsorted), in order. */
+  sortPasses(slots: number): readonly N[] {
+    this.sort?.over(slots);
+    return this.sort?.passes ?? NONE;
   }
 
   /** Every pass the system can run (its draws' gathers aside). */
   passes(): N[] {
-    return [...(this.flock?.passes() ?? []), this.updatePass, this.spawnPass, ...(this.sortFill !== null ? [this.sortFill, ...this.sortSteps] : [])];
+    return [...(this.flock?.passes() ?? []), this.updatePass, this.spawnPass, ...(this.sort?.passes ?? NONE)];
   }
 
   dispose(renderer?: THREE.WebGPURenderer | null): void {
     for (const n of this.passes()) n.dispose?.();
     this.flock?.dispose(renderer);
-    const buffers = [this.buffers.state, this.buffers.serial, this.buffers.dead, this.buffers.deadCount, this.sortKeys, this.sortIdx].map((b) => (b as N | null)?.value ?? null);
+    const buffers = [this.buffers.state, this.buffers.serial, this.buffers.dead, this.buffers.deadCount, ...(this.sort?.buffers ?? NONE)].map((b) => (b as N | null)?.value ?? null);
     for (const b of buffers) b?.dispose?.();
     releaseStorage(renderer, buffers);
   }

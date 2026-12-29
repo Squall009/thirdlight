@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { CachedShadowNode, type ShadowParams } from './cached-shadow';
 import { ShadowStandIn, ShadowUnderlay } from './cached-shadow-pass';
+import { wgslOf, wgslRenderer } from './test-wgsl';
 import { snapToLightGrid } from './cached-shadow-schedule';
 import { STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
 import { recordingRenderer, shadowInside } from './shadow-renderer-fixture';
@@ -159,6 +160,39 @@ describe('the static depths under the moving map', () => {
     // (Clip space is two units wide.)
     return area / 4;
   };
+
+  /** What the copy's program writes over a texel of the moving map where the static one holds `stored` (forward depths; null: it is left as it is). */
+  const written = (u: ShadowUnderlay, reversed: boolean): ((stored: number) => number | null) => {
+    const scene = new THREE.Scene();
+    scene.add(u.mesh);
+    const code = wgslOf(wgslRenderer(), scene, u.mesh).split('@fragment')[1]!;
+    const texel = /(\w+) = textureLoad\(/.exec(code)![1]!;
+    const lets = [...code.slice(0, code.indexOf('output.depth')).matchAll(/let (\w+) = (.+);/g)].map((m) => [m[1]!, m[2]!] as const);
+    const [, scale, shift] = /\* object\.(\w+) \) \+ object\.(\w+)/.exec(code)!;
+    // The texel lies inside the map; the program's other values are worked out as it does.
+    const given = (e: string): string => (e.includes('fragCoord') ? '({ x: 4, y: 4 })' : e.startsWith('i32(') ? '7' : e);
+    const run = new Function(texel, 'object', 'max', `${lets.map(([n, e]) => `const ${n} = ${given(e)};`).join(' ')} return ${/if \( (.+) \) \{/.exec(code)![1]!} ? null : ${/output\.depth = (.+);/.exec(code)![1]!};`) as (stored: number, object: object, max: typeof Math.max) => number | null;
+    return (stored) => {
+      const out = run(reversed ? 1 - stored : stored, { [scale!]: u.scale.value, [shift!]: u.shift.value }, Math.max);
+      return out === null || !reversed ? out : 1 - out;
+    };
+  };
+
+  it.each([false, true])('hold what is before the near end at that end: what stands behind it would be in neither map (depth reversed: %s)', (reversed) => {
+    const depths = [0.05, 0.1, 0.5, 0.95, 1];
+    const through = (pressed: boolean): (number | null)[] => {
+      const u = new ShadowUnderlay(new THREE.DepthTexture(8, 8), 8, reversed, pressed);
+      // The static map begins a tenth of the moving one's range nearer to the light, and ends as much past it.
+      u.scale.value = 1.2;
+      u.shift.value = -0.1;
+      const at = depths.map(written(u, reversed)).map((d) => (d === null ? null : Math.round(d * 1000) / 1000));
+      u.dispose();
+      return at;
+    };
+    expect(through(true)).toEqual([0, 0.02, 0.5, null, null]);
+    // From one static map into the next it is left out, as a whole drawing would clip it.
+    expect(through(false)).toEqual([null, 0.02, 0.5, null, null]);
+  });
 
   it('are copied where each picture reads the map, or all over it', () => {
     const u = new ShadowUnderlay(new THREE.DepthTexture(8, 8), 8, false);

@@ -12,7 +12,10 @@
  *   longer static), its region stepped, the light turned past the quality
  *   tier's `staticShadowTurnDeg` (a moving sun redraws it at each such
  *   step, not every frame: {@link StaticMapSchedule}), or a new renderer
- *   draws it;
+ *   draws it. Where the maps reach past the houses (`sunReachesFar`), what may
+ *   move and has stood for a while is in it as well (a furnished town has
+ *   hundreds of doors, crates and panes), until it moves: the place it stood
+ *   in is then drawn again without it;
  * - the **dynamic map** is drawn every frame: first the static map's depths
  *   copied in (`ShadowUnderlay`), then every other caster on top, so the map
  *   holds the nearer of the two at each texel. Both only where the views the
@@ -55,7 +58,7 @@
  * The targets are depth alone, in 16 bits: three's own shadow targets carry a
  * colour buffer that only coloured shadows read (none are drawn here), as
  * large as the depth and cleared, written and stored with it; and a light's
- * depth range is at most some 120 m, 2 mm a step, a twentieth of the default
+ * depth range is at most some 200 m, 3 mm a step, a tenth of the default
  * bias.
  */
 import * as THREE from 'three/webgpu';
@@ -201,7 +204,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     if (!sameMaps(params, was) || params.bias !== was.bias || params.normalBias !== was.normalBias) {
       this.shared.params = params;
       this.sizeDynamic();
-      if (this.shared.dynamicNode !== null) this.shared.dynamicNode.casts = castFilter(params);
+      if (this.shared.dynamicNode !== null) this.shared.dynamicNode.casters.allows = castFilter(params);
     }
     for (const q of this.used) q.take(direction);
     return true;
@@ -383,7 +386,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     return {
       static: this.last.static,
       dynamic: this.last.dynamic,
-      waiting: this.shared.dynamicNode?.waiting ?? 0,
+      waiting: this.shared.dynamicNode?.casters.waiting ?? 0,
       staticTotal: total.static,
       dynamicTotal: total.dynamic,
       staticBy: this.first.schedule.drawsBy(),
@@ -403,11 +406,11 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     first.make(builder);
     for (const f of this.further.values()) f.square.make(builder);
     const d = (shared.dynamicNode ??= new PassShadowNode(shared.dynamicLight, shared.dynamicLight.shadow, false));
-    d.casts = castFilter(shared.params);
+    d.casters.allows = castFilter(shared.params);
     if (shared.underlay === null) {
       const target = first.staticNode!.shadowMap!;
       shared.reversedDepth = builder.renderer.reversedDepthBuffer === true;
-      shared.underlay = new ShadowUnderlay(target.depthTexture as THREE.DepthTexture, target.width, shared.reversedDepth);
+      shared.underlay = new ShadowUnderlay(target.depthTexture as THREE.DepthTexture, target.width, shared.reversedDepth, this.revision.standing !== null);
     }
     return Fn((b: N) => {
       this.setupShadowPosition(b);

@@ -368,6 +368,8 @@ describe('what pooled ground casts', () => {
       return casterMeetsRegion(shared!, (part) => part.intersectsSphere(region), new THREE.Sphere(), region);
     };
     expect([-40, -25, 60].map(near)).toEqual([true, false, true]);
+    // A region that is no sphere (a part of the sun's map) is asked of each surface.
+    expect([-40, -25, 60].map((z) => casterMeetsRegion(shared!, (part) => Math.abs(part.center.z - z) < part.radius, new THREE.Sphere(), null))).toEqual([true, false, true]);
   });
 
   it('is what is shown of it, wherever it stands now; what a room hides from the view casts all the same', () => {

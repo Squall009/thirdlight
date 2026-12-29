@@ -227,7 +227,15 @@ export interface GpuExecutorOptions {
 
 type EffectDef = import('@thirdlight/effects').EffectInstance['effect'];
 
-const NO_PASSES: { readonly passes: readonly N[]; readonly fixed: readonly N[] } = { passes: [], fixed: [] };
+/** What a batch has the graphics card do in a step. */
+interface BatchStep {
+  /** The passes that read what changed otherwise than in `table`, and those about which nothing else changes. */
+  readonly passes: readonly N[];
+  readonly fixed: readonly N[];
+  /** The slot table, which goes up before them (null: nothing stepped). */
+  readonly table: THREE.BufferAttribute | null;
+}
+const NO_STEP: BatchStep = { passes: [], fixed: [], table: null };
 
 /** Where what has no order is seen from. */
 const NO_EYE = new THREE.Vector3();
@@ -245,6 +253,8 @@ export class GpuEffectBatch {
   /** Bumped by every dispatch: a read-back issued since the last one can be shared. */
   private generation = 0;
   private reading: { generation: number; counts: Promise<Int32Array[]> } | null = null;
+  /** The systems some slot has births for in the next dispatch. */
+  private readonly births = new Set<GpuSystem>();
 
   /** The options its buffers and passes were built for ({@link batchOptionsKey}): a play with others joins another batch. */
   readonly optionsKey: string;
@@ -255,6 +265,8 @@ export class GpuEffectBatch {
     cpuSystems: ReadonlySet<number>,
     options: GpuExecutorOptions,
     slots: number,
+    /** Where the particles are seen from that are sorted next (a buffer of one vec4). */
+    eye: N,
   ) {
     this.optionsKey = batchOptionsKey(options);
     const gpuPrograms = program.systems.filter((s) => !cpuSystems.has(s.index));
@@ -268,7 +280,7 @@ export class GpuEffectBatch {
     const usesDepth = program.systems.some((s) => s.chains.update.some((b) => b.type === 'update.collide.depth'));
     this.depth = { viewProj: uniform(new THREE.Matrix4()), view: uniform(new THREE.Matrix4()), near: uniform(0.1), far: uniform(100), texture: usesDepth ? (options.depthTexture ?? null) : null, size: uniform(new THREE.Vector2(1, 1)), enabled: usesDepth };
     const reader = this.reader(effect.duration);
-    this.systems = gpuPrograms.map((s, j) => new GpuSystem(s, reader, j, effect.seed, options.sortedSystems.has(s.systemId), slots));
+    this.systems = gpuPrograms.map((s, j) => new GpuSystem(s, reader, j, effect.seed, options.sortedSystems.has(s.systemId), slots, eye));
   }
 
   /** The slot table as the passes read it: each value a var declared where the pass asks for it (in scope for the whole pass). */
@@ -327,31 +339,26 @@ export class GpuEffectBatch {
     (d.size.value as THREE.Vector2).set(width, height);
   }
 
-  /** A slot was written for the next dispatch. */
-  markStepped(slot: number): void {
+  /** A slot was written for the next dispatch, with these births of each GPU system. */
+  markStepped(slot: number, plans: readonly (SpawnPlan | undefined)[] = []): void {
     this.stepped.add(slot);
+    for (const s of this.systems) if ((plans[s.program.index]?.count ?? 0) > 0) this.births.add(s);
   }
 
-  /**
-   * The passes of the next dispatch (none when no slot stepped); `fixed`: those after them, about which nothing
-   * changes from one dispatch to the next. The table's used rows go up with the first that reads them.
-   */
-  takeStep(): { readonly passes: readonly N[]; readonly fixed: readonly N[] } {
-    if (this.stepped.size === 0) return NO_PASSES;
-    const attr = this.tableNode.value as THREE.BufferAttribute;
-    attr.clearUpdateRanges();
-    attr.addUpdateRange(0, this.pool.extent * this.table.layout.rows * 4);
-    attr.needsUpdate = true;
-    const passes = this.systems.flatMap((s) => s.stepPasses(this.pool.extent));
+  /** The next dispatch (nothing when no slot stepped). */
+  takeStep(): BatchStep {
+    if (this.stepped.size === 0) return NO_STEP;
+    const table = this.tableNode.value as THREE.BufferAttribute;
+    table.clearUpdateRanges();
+    table.addUpdateRange(0, this.pool.extent * this.table.layout.rows * 4);
+    const passes = this.systems.flatMap((s) => s.stepPasses(this.pool.extent, this.births.has(s)));
     // (What collides with the picture's depth reads the camera it was drawn with.)
-    const looked = this.depth.enabled ? passes.length : passes.indexOf(this.systems[0]?.updatePass) + 1;
-    return { passes: passes.slice(0, looked), fixed: passes.slice(looked) };
+    return this.depth.enabled ? { passes, fixed: [], table } : { passes: [], fixed: passes, table };
   }
 
-  /** What sorts its sorted systems back to front for this camera: how far each particle is from it, then the steps of the sort, in order (the same whatever the camera). */
-  sortPasses(camera: THREE.Vector3): { readonly fills: readonly N[]; readonly steps: readonly N[] } {
-    const sorts = this.systems.flatMap((s) => s.sortPasses(camera, this.pool.extent) ?? []);
-    return { fills: sorts.map((s) => s.fill), steps: sorts.flatMap((s) => s.steps) };
+  /** What puts the particles of its sorted systems in order, back to front as the eye sees them. */
+  sortPasses(): readonly N[] {
+    return this.systems.flatMap((s) => s.sortPasses(this.pool.extent));
   }
 
   /** After the dispatch: the stepped slots idle until written again. */
@@ -359,6 +366,7 @@ export class GpuEffectBatch {
     if (this.stepped.size === 0) return;
     clearSlotSteps(this.table, this.stepped);
     this.stepped.clear();
+    this.births.clear();
     this.generation += 1;
   }
 
@@ -403,6 +411,8 @@ export class GpuEffectBatches {
   private readonly dispatches = new KeptDispatches();
   /** The batches with a play whose particles are to be sorted. */
   private readonly unordered = new Set<GpuEffectBatch>();
+  /** Where what is sorted next is seen from: in a buffer the sorts share, so that nothing of their own changes from one eye to the next. */
+  readonly eye: N = instancedArray(1, 'vec4');
 
   /** `single`: one slot a batch (a play of its own). */
   constructor(private readonly single = false) {}
@@ -437,7 +447,11 @@ export class GpuEffectBatches {
   flushStep(renderer: THREE.WebGPURenderer): void {
     const batches = [...this.byEffect.values()].flat();
     const steps = batches.map((b) => b.takeStep());
-    this.dispatches.run(renderer, steps.flatMap((s) => s.passes), steps.flatMap((s) => s.fixed));
+    this.dispatches.run(renderer, {
+      passes: steps.flatMap((s) => s.passes),
+      fixed: steps.flatMap((s) => s.fixed),
+      written: steps.flatMap((s) => s.table ?? []),
+    });
     for (const b of batches) b.stepDone();
   }
 
@@ -454,8 +468,9 @@ export class GpuEffectBatches {
    * one place of its batch's buffers to its own, the same each time).
    */
   flushDraw(renderer: THREE.WebGPURenderer, camera: THREE.Vector3): void {
-    const sorts = Array.from(this.unordered, (b) => b.sortPasses(camera));
-    this.dispatches.run(renderer, sorts.flatMap((s) => s.fills), sorts.flatMap((s) => s.steps), this.gathers);
+    const at = this.eye.value as THREE.BufferAttribute;
+    at.setXYZ(0, camera.x, camera.y, camera.z);
+    this.dispatches.run(renderer, { fixed: Array.from(this.unordered, (b) => b.sortPasses()).flat(), last: this.gathers, written: this.unordered.size > 0 ? [at] : [] });
     this.unordered.clear();
     this.gathers.clear();
   }
@@ -473,6 +488,7 @@ export class GpuEffectBatches {
 
   dispose(renderer?: THREE.WebGPURenderer | null): void {
     for (const list of this.byEffect.values()) for (const b of list) b.dispose(renderer);
+    releaseStorage(renderer, [this.eye.value]);
     this.byEffect.clear();
     this.gathers.clear();
     this.unordered.clear();
@@ -517,7 +533,7 @@ export class GpuEffectExecutor {
     this.own = options.batches === undefined;
     this.batches = options.batches ?? new GpuEffectBatches(true);
     const perPlay = program.systems.reduce((n, s) => n + (this.cpuSystems.has(s.index) ? 0 : s.capacity), 0);
-    const { batch, slot } = this.batches.acquire(effect, batchOptionsKey(options), (slots) => new GpuEffectBatch(effect, program, this.cpuSystems, options, slots), perPlay);
+    const { batch, slot } = this.batches.acquire(effect, batchOptionsKey(options), (slots) => new GpuEffectBatch(effect, program, this.cpuSystems, options, slots, this.batches.eye), perPlay);
     this.batch = batch;
     this.slot = slot;
     writeSlotConstants(batch.table, slot, (key) => this.planner.parameter(key), this.planner.windConfig());
@@ -587,7 +603,7 @@ export class GpuEffectExecutor {
     this.needsReset = false;
     const plans = this.planner.plans();
     this.batch.systems.forEach((s, j) => writeSlotSpawn(t, this.slot, j, s.capacity, plans[s.program.index]));
-    this.batch.markStepped(this.slot);
+    this.batch.markStepped(this.slot, plans);
     if (this.own) this.batches.flushStep(renderer);
   }
 

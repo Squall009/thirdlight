@@ -16,6 +16,10 @@
  * part itself, has gone {@link MOVED_M} from where it was when it last did: a
  * shadow is as fine as a lamp's texels, not finer.
  *
+ * Cloth that hangs (hanging-cloth.ts) is posed only as it swings, so the graph
+ * says when that is, as it does of what it places: a curtain in a still room
+ * stands, and nobody looks at its joints.
+ *
  * How far each went is told with it (`movedBy`, `changedBy`): a sleeve in the
  * wind changes a lamp's view less than a runner does, and waits longer for it.
  *
@@ -28,13 +32,16 @@
  * Another level of detail of what stands is neither a move nor something new:
  * it stands for as long as the level before it did, and is told apart from
  * what changed (`relevelled`), for its shadow is nearly the same.
+ *
+ * The key light's kept map may take in what stands as well ({@link StandingCasters}),
+ * and is told at once when one of those moves, goes or is changed.
  */
 import * as THREE from 'three';
 
 import type { BatchMembership } from './batching';
 import { CharacterSkeleton, PLACE_FLOATS } from './character-skeleton';
 import { LOD_OWNER_KEY } from './lod-switch';
-import { castsWithin, isStaticCaster, MOVING_CASTER_KEY, shadowMovesByMaterial } from './shadow-casters';
+import { castsForMany, castsWithin, HANGING_CASTER_KEY, isStaticCaster, MOVING_CASTER_KEY, shadowMovesByMaterial, type StandingCasters, type StaticShadowRevision } from './shadow-casters';
 import { SPRITE_ROW_KEY } from './sprite-rows';
 
 /** How far a part goes before it counts as moved (m): about a texel of a lamp's largest tile, a metre or two from the lamp. */
@@ -93,8 +100,10 @@ interface Levelled {
   rest: number;
   /** The meshes of it in the scene. */
   readonly meshes: Set<THREE.Object3D>;
-  /** Spheres of those that left it since the last drawn frame. */
+  /** Spheres of those that left it since the last drawn frame, one of them, and whether they did because the thing is a speck from where it is seen. */
   readonly left: number[];
+  one: THREE.Object3D | null;
+  speck: boolean;
 }
 
 /** What a mesh draws of its geometry, as a number: another one once its vertices were written again. */
@@ -176,7 +185,7 @@ function placeSphere(o: THREE.Object3D): boolean {
   return true;
 }
 
-export class SceneMovers implements BatchMembership {
+export class SceneMovers implements BatchMembership, StandingCasters {
   private readonly tracked = new Set<THREE.Object3D>();
   /** The listed meshes posed every frame, whether they move or not. */
   private readonly posed = new Set<THREE.Object3D>();
@@ -206,23 +215,38 @@ export class SceneMovers implements BatchMembership {
   private readonly looked = new Set<THREE.Object3D>();
   private readonly skeletons = new Map<THREE.Skeleton, number>();
 
+  /** `statics`: what the key light's kept maps hear (null: there are none). */
+  constructor(private readonly statics: Pick<StaticShadowRevision, 'strayed' | 'relevelled'> | null = null) {}
+
   listed(o: THREE.Object3D): void {
     const m = o as THREE.Mesh;
     if (m.isMesh !== true || (m as THREE.InstancedMesh).isInstancedMesh === true) return;
     this.tracked.add(o);
-    if ((o as THREE.SkinnedMesh).isSkinnedMesh === true || o.userData[MOVING_CASTER_KEY] === true || o.matrixWorldAutoUpdate || o.matrixAutoUpdate) this.posed.add(o);
+    this.isPosed(o);
     this.noteMover(o, true);
   }
 
-  unlisted(o: THREE.Object3D): void {
+  unlisted(o: THREE.Object3D, byLevel = false): void {
     if (!this.tracked.delete(o)) return;
-    this.noteMover(o);
+    this.noteMover(o, false, byLevel);
     this.posed.delete(o);
     this.told.delete(o);
   }
 
   moved(o: THREE.Object3D): void {
-    if (this.tracked.has(o) && !this.posed.has(o)) this.noteMover(o);
+    if (this.tracked.has(o) && !this.isPosed(o)) this.noteMover(o);
+  }
+
+  /** Whether the listed mesh `o` is posed every frame. (One that hung may be played on from now on, and the other way round.) */
+  private isPosed(o: THREE.Object3D): boolean {
+    const posed = o.userData[HANGING_CASTER_KEY] !== true && ((o as THREE.SkinnedMesh).isSkinnedMesh === true || o.userData[MOVING_CASTER_KEY] === true || o.matrixWorldAutoUpdate || o.matrixAutoUpdate);
+    if (posed === this.posed.has(o)) return posed;
+    if (posed) {
+      this.posed.add(o);
+      this.told.delete(o);
+      this.statics?.strayed(o);
+    } else this.posed.delete(o);
+    return posed;
   }
 
   dropped(o: THREE.Object3D): void {
@@ -290,6 +314,32 @@ export class SceneMovers implements BatchMembership {
     return this.frame - t.frame < t.rest ? 0 : t.frame;
   }
 
+  stands(o: THREE.Object3D): boolean {
+    // A draw of many objects tells the static maps of them itself.
+    if (castsForMany(o)) return false;
+    if (this.tracked.has(o)) return this.standsSince(o) !== 0;
+    // It left the scene for another level of detail of its thing, which casts nearly the same.
+    const lod = o.userData[LOD_OWNER_KEY] as THREE.Object3D | undefined;
+    const thing = lod === undefined ? undefined : this.levelled.get(lod);
+    return thing !== undefined && thing.meshes.size > 0 && this.frame - thing.frame >= thing.rest;
+  }
+
+  stirs(o: THREE.Object3D): void {
+    const lod = o.userData[LOD_OWNER_KEY] as THREE.Object3D | undefined;
+    for (const t of [this.told.get(o), lod === undefined ? undefined : this.levelled.get(lod)]) {
+      if (t === undefined) continue;
+      t.rest = restAfter(this.frame - t.frame, t.rest);
+      t.frame = this.frame;
+    }
+  }
+
+  /** What the mesh `o` draws or wears was changed where it stands: it casts otherwise from now on. */
+  changedInPlace(o: THREE.Object3D): void {
+    if (!this.tracked.has(o) || isStaticCaster(o)) return;
+    this.stirs(o);
+    this.statics?.strayed(o);
+  }
+
   /** What moved since the last drawn frame, and what could have and did not, within the spheres `lamps` (x, y, z, r each). */
   movers(lamps: ArrayLike<number>): FrameMovers {
     for (const o of this.posed) {
@@ -355,16 +405,21 @@ export class SceneMovers implements BatchMembership {
    * `o` came into the scene (`came`), left it or was moved. A static caster is not a mover: what changes of it is
    * reported to the static shadows, which the lamps hear too.
    */
-  private noteMover(o: THREE.Object3D, came = false): void {
+  private noteMover(o: THREE.Object3D, came = false, byLevel = false): void {
     if (!o.castShadow || isStaticCaster(o) || !placeSphere(o)) return;
     const posed = this.posed.has(o);
+    const here = this.tracked.has(o);
+    // What hangs was posed again: it moved if its joints did.
+    const swung = here && o.userData[HANGING_CASTER_KEY] === true ? this.left(o, _sphere.radius) : null;
+    if (swung === 0 && !came && this.told.has(o)) return;
     const lod = posed ? undefined : (o.userData[LOD_OWNER_KEY] as THREE.Object3D | undefined);
-    if (lod !== undefined && this.noteLevel(o, lod, came)) return;
+    if (lod !== undefined && this.noteLevel(o, lod, came, byLevel)) return;
+    if (!posed) this.statics?.strayed(o);
     this.noteSphere(this.changedFrame);
     const was = posed ? undefined : this.told.get(o);
     const { elements } = o.matrixWorld;
     const { center: c, radius } = _sphere;
-    const by = was === undefined || came || !this.tracked.has(o) ? Number.POSITIVE_INFINITY : Math.sqrt(partStep(elements, 0, MATRIX_COLUMN, was.place, 0, 2 * radius));
+    const by = was === undefined || came || !here ? Number.POSITIVE_INFINITY : (swung ?? Math.sqrt(partStep(elements, 0, MATRIX_COLUMN, was.place, 0, 2 * radius)));
     this.changedByFrame.push(by);
     if (posed) return;
     if (was === undefined) {
@@ -397,13 +452,15 @@ export class SceneMovers implements BatchMembership {
    * The same (`_sphere` round it) of a mesh of `lod`. True: it is a level that comes or goes of what stands there
    * (whether one that goes leaves another behind is known once the frame's have come: {@link noteLeft}).
    */
-  private noteLevel(o: THREE.Object3D, lod: THREE.Object3D, came: boolean): boolean {
+  private noteLevel(o: THREE.Object3D, lod: THREE.Object3D, came: boolean, byLevel: boolean): boolean {
     let thing = this.levelled.get(lod);
-    if (thing === undefined) this.levelled.set(lod, (thing = { world: new Float64Array(16).fill(Number.NaN), frame: 0, rest: STANDS_AFTER, meshes: new Set(), left: [] }));
+    if (thing === undefined) this.levelled.set(lod, (thing = { world: new Float64Array(16).fill(Number.NaN), frame: 0, rest: STANDS_AFTER, meshes: new Set(), left: [], one: null, speck: false }));
     const { center: c, radius } = _sphere;
     if (!this.tracked.has(o)) {
       thing.meshes.delete(o);
       thing.left.push(c.x, c.y, c.z, radius);
+      thing.one = o;
+      thing.speck = byLevel;
       this.leaving.add(thing);
       return true;
     }
@@ -418,6 +475,7 @@ export class SceneMovers implements BatchMembership {
     }
     this.told.set(o, this.toldNow(o, thing.frame, thing.rest));
     this.noteSphere(this.relevelledFrame);
+    this.statics?.relevelled(o);
     return true;
   }
 
@@ -426,8 +484,12 @@ export class SceneMovers implements BatchMembership {
     const gone = thing.meshes.size === 0;
     const into = gone ? this.changedFrame : this.relevelledFrame;
     for (let i = 0; i < thing.left.length; i += 1) into.push(thing.left[i]!);
-    if (gone) for (let i = 0; i < thing.left.length; i += 4) this.changedByFrame.push(Number.POSITIVE_INFINITY);
+    if (gone) {
+      for (let i = 0; i < thing.left.length; i += 4) this.changedByFrame.push(Number.POSITIVE_INFINITY);
+      this.statics?.strayed(thing.one!, thing.speck);
+    }
     thing.left.length = 0;
+    thing.one = null;
   }
 
   private noteSphere(into: number[]): void {

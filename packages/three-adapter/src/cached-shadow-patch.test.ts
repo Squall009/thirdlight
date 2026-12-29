@@ -6,16 +6,15 @@
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
-import { CachedShadowNode, type ShadowParams } from './cached-shadow';
 import { StaticPatcher, type PatchedMap, type StaticPatchPlan } from './cached-shadow-patch';
-import { snapToLightGrid } from './cached-shadow-schedule';
 import type { TexelRect } from './cached-shadow-shift';
+import { keyLightStage, staticBox, SUN } from './key-light-stage-fixture';
 import { LOD_OWNER_KEY } from './lod-switch';
-import { STATIC_CASTER_KEY, StaticShadowRevision, type StaticChangeSource } from './shadow-casters';
-import { rasterizeBoxes, recordingRenderer, shadowInside } from './shadow-renderer-fixture';
+import { StaticShadowRevision, type StaticChangeSource } from './shadow-casters';
+import { rasterizeBoxes } from './shadow-renderer-fixture';
 
-const SUN = new THREE.Vector3(0.3, -1, 0.2).normalize();
 const EVERYWHERE = (): boolean => true;
+const NEVER = (): boolean => false;
 
 /** A static map of 128 texels over 64 m (half a metre each), and its camera. */
 function map(): PatchedMap & { readonly camera: THREE.OrthographicCamera } {
@@ -25,17 +24,6 @@ function map(): PatchedMap & { readonly camera: THREE.OrthographicCamera } {
   camera.updateMatrixWorld(true);
   camera.updateProjectionMatrix();
   return { size: 128, halfExtent: 32, near: 1, far: 90, viewMatrixInverse: camera.matrixWorldInverse, camera };
-}
-
-/** A static box of a metre at (x, z). */
-function thing(name: string, x: number, z: number, y = 0): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
-  m.name = name;
-  m.position.set(x, y, z);
-  m.castShadow = true;
-  m.userData[STATIC_CASTER_KEY] = true;
-  m.updateMatrixWorld();
-  return m;
 }
 
 /** The places of a static map to draw, asked of a patcher whose clock the test sets. */
@@ -57,9 +45,9 @@ function patching() {
       revision.changedWithin(x, 0, z, (size * Math.sqrt(3)) / 2, 'voxel node', box);
     },
     /** What stands at (x, z) is drawn in another level of detail. */
-    level: (x: number, z: number): void => revision.levelled(thing('chair', x, z)),
+    level: (x: number, z: number): void => revision.levelled(staticBox('chair', x, z, 0)),
     wait: (ms: number): void => void (now += ms),
-    next: (from = new Set<StaticChangeSource>()): StaticPatchPlan | 'whole' | null => patcher.next(at, EVERYWHERE, eye, from),
+    next: (from = new Set<StaticChangeSource>(), later = NEVER): StaticPatchPlan | 'whole' | null => patcher.next(at, EVERYWHERE, eye, from, later),
     /** The texel (x, z) on the ground falls in. */
     texel: (x: number, z: number): { x: number; y: number } => {
       const p = new THREE.Vector3(x, 0, z).applyMatrix4(at.viewMatrixInverse);
@@ -69,9 +57,9 @@ function patching() {
 }
 
 const covers = (r: TexelRect, t: { x: number; y: number }): boolean => t.x >= r.x && t.x < r.x + r.width && t.y >= r.y && t.y < r.y + r.height;
-const rectsOf = (plan: StaticPatchPlan | 'whole' | null): readonly TexelRect[] => {
-  if (plan === null || plan === 'whole') throw new Error(`no places: ${plan}`);
-  return plan.rects;
+const rectOf = (plan: StaticPatchPlan | 'whole' | null): TexelRect => {
+  if (plan === null || plan === 'whole') throw new Error(`no place: ${plan}`);
+  return plan.rect;
 };
 
 describe('the places of the static map to draw again', () => {
@@ -97,12 +85,12 @@ describe('the places of the static map to draw again', () => {
         revision.changedWithin(s.center.x, s.center.y, s.center.z, s.radius, 'mesh', i % 2 === 0 ? b : undefined);
       }
       wait(1000);
-      const plan = next();
-      if (plan === 'whole') throw new Error('two boxes are no whole map');
       // (Both may stand beside the map.)
-      for (const [k, r] of (plan?.rects ?? []).entries()) {
+      for (let plan = next(); plan !== null; wait(1000), plan = next()) {
+        if (plan === 'whole') throw new Error('two boxes are no whole map');
+        const { rect: r, boxMeets } = plan;
         for (let y = r.y; y < r.y + r.height; y += 1) drawn.fill(1, y * at.size + r.x, y * at.size + r.x + r.width);
-        const meets = stands.filter((b) => plan!.boxMeets(b, k));
+        const meets = stands.filter(boxMeets);
         expect(meets.length).toBeLessThan(stands.length);
         rasterizeBoxes(meets, at.camera, at.size, r, drawn);
         rounds += 1;
@@ -115,14 +103,15 @@ describe('the places of the static map to draw again', () => {
   it('are one where changes lie close, else each its own; what lies beside the map is none', () => {
     const { change, next, texel, wait } = patching();
     change(0, 0);
-    change(2, 1);
     change(20, -15);
+    change(2, 1);
     const from = new Set<StaticChangeSource>();
-    const rects = rectsOf(next(from));
-    expect(rects).toHaveLength(2);
-    expect(covers(rects[0]!, texel(0, 0)) && covers(rects[0]!, texel(2, 1))).toBe(true);
-    expect(covers(rects[1]!, texel(20, -15))).toBe(true);
-    for (const r of rects) expect(r.width * r.height).toBeLessThan(200);
+    const near = rectOf(next(from));
+    expect([covers(near, texel(0, 0)), covers(near, texel(2, 1)), covers(near, texel(20, -15))]).toEqual([true, true, false]);
+    wait(50);
+    const far = rectOf(next());
+    expect(covers(far, texel(20, -15))).toBe(true);
+    for (const r of [near, far]) expect(r.width * r.height).toBeLessThan(200);
     expect([...from]).toEqual(['voxel node']);
     change(200, 0);
     wait(1000);
@@ -132,20 +121,45 @@ describe('the places of the static map to draw again', () => {
     expect(next()).toBeNull();
   });
 
-  it('are a few at once and rest in between: what is left over or came meanwhile is drawn next', () => {
+  it('are drawn one after the other, the nearest to the eye first; one that was drawn rests while others are', () => {
     const { change, next, texel, wait } = patching();
-    const where = [[-18, -18], [18, 18], [-18, 18], [18, -18], [0, 0]] as const;
+    const where = [[-18, 18], [12, 14], [-2, -9], [1, 0], [22, -20]] as const;
     for (const [x, z] of where) change(x, z);
-    const first = rectsOf(next());
-    expect(first.length).toBeLessThan(where.length);
-    wait(10);
-    change(1, 0);
+    const order: number[] = [];
+    const draw = (): void => {
+      const r = rectOf(next());
+      order.push(where.findIndex(([x, z]) => covers(r, texel(x, z))));
+    };
+    draw();
+    // It is shot at again and again.
+    for (let i = 0; i < 3; i += 1) {
+      change(1.5, 0);
+      wait(10);
+      expect(next()).toBeNull();
+      wait(25);
+      draw();
+    }
+    wait(35);
+    draw();
+    wait(35);
+    draw();
+    expect(order).toEqual([3, 2, 1, 0, 3, 4]);
+    wait(1000);
     expect(next()).toBeNull();
-    wait(200);
-    const second = rectsOf(next());
-    for (const [x, z] of [...where, [1, 0] as const]) expect([...first, ...second].some((r) => covers(r, texel(x, z)))).toBe(true);
-    wait(200);
-    expect(next()).toBeNull();
+  });
+
+  it('wait for another frame while this one has enough to do, and are kept until then', () => {
+    const { change, next, texel, wait } = patching();
+    change(3, 4);
+    const from = new Set<StaticChangeSource>();
+    let asked = 0;
+    const busy = (): boolean => ((asked += 1), true);
+    for (let i = 0; i < 3; i += 1) expect(next(from, busy)).toBeNull();
+    expect([asked, from.size]).toEqual([3, 0]);
+    expect(covers(rectOf(next(from)), texel(3, 4))).toBe(true);
+    // Nothing to draw: nobody is asked.
+    wait(1000);
+    expect([next(from, busy), asked]).toEqual([null, 3]);
   });
 
   it('take another level of detail along with a change over it, and by itself only near the eye, a good while later and one place at a time', () => {
@@ -160,16 +174,13 @@ describe('the places of the static map to draw again', () => {
     expect(next()).toBeNull();
     wait(1200);
     level(-9.5, 0);
-    const first = rectsOf(next());
-    expect(first).toHaveLength(1);
+    const first = rectOf(next());
     // Those beside it go along, the one that came just now too.
-    for (const [x, z] of [[-9, 0], [-8, 1], [-9.5, 0]] as const) expect(covers(first[0]!, texel(x, z))).toBe(true);
+    for (const [x, z] of [[-9, 0], [-8, 1], [-9.5, 0]] as const) expect(covers(first, texel(x, z))).toBe(true);
     wait(200);
     expect(next()).toBeNull();
     wait(1000);
-    const second = rectsOf(next());
-    expect(second).toHaveLength(1);
-    expect(covers(second[0]!, texel(9, 0))).toBe(true);
+    expect(covers(rectOf(next()), texel(9, 0))).toBe(true);
     wait(5000);
     expect(next()).toBeNull();
     // A wall changes over the ones that are left.
@@ -180,7 +191,7 @@ describe('the places of the static map to draw again', () => {
     };
     expect(left()).toBe(2);
     change(25, 0, 8);
-    expect(rectsOf(next())).toHaveLength(1);
+    expect(covers(rectOf(next()), texel(25, 0))).toBe(true);
     expect(left()).toBe(1);
   });
 
@@ -195,6 +206,8 @@ describe('the places of the static map to draw again', () => {
 
   it('leave what the map lacks to be added a few times a second, and with any place that is drawn', () => {
     const { patcher, wait } = patching();
+    expect(patcher.adds(false)).toBe(false);
+    patcher.lacking.add(new THREE.Object3D());
     expect([patcher.adds(false), patcher.adds(false)]).toEqual([true, false]);
     wait(100);
     expect([patcher.adds(true), patcher.adds(false)]).toEqual([true, false]);
@@ -203,55 +216,14 @@ describe('the places of the static map to draw again', () => {
   });
 });
 
-const PARAMS: ShadowParams = { mapSize: 256, halfExtent: 16, near: 1, far: 100, distance: 40, bias: 0, normalBias: 0, turnDegrees: 0.25 };
-const TEXEL = (2 * PARAMS.halfExtent) / PARAMS.mapSize;
-
-const box = (name: string, x: number, z: number): THREE.Mesh => thing(name, x, z, 0.5);
-
-/** The key light's maps over `casters`, seen from above, a frame at a time. */
-function stage(casters: THREE.Mesh[]) {
-  const { renderer, renders } = recordingRenderer();
-  const scene = new THREE.Scene();
-  scene.add(...casters);
-  let now = 0;
-  const revision = new StaticShadowRevision(() => now);
-  const node = new CachedShadowNode(new THREE.DirectionalLight(), revision, PARAMS);
-  const builder = { renderer, camera: { coordinateSystem: THREE.WebGPUCoordinateSystem }, createRenderTarget: (w: number, h: number) => new THREE.RenderTarget(w, h) };
-  const inside = shadowInside<{ dynamicNode: { shadowMap: THREE.RenderTarget; ensureTarget(b: unknown): void }; staticNode: { shadowMap: THREE.RenderTarget; drawn: number; drawnWith: { has(o: THREE.Object3D): boolean } } }>(node);
-  node.setup(builder);
-  inside.dynamicNode.ensureTarget(builder);
-  const camera = new THREE.PerspectiveCamera(90, 1, 0.1, 200);
-  let frameId = 0;
-  /** A frame with the view over (x, z): what is drawn into the static map (a place of it, or all: null) and into the moving one. */
-  const frame = (x = 0, z = 0) => {
-    renders.length = 0;
-    camera.position.set(x, 30, z);
-    camera.rotation.set(-Math.PI / 2, 0, 0);
-    camera.updateMatrixWorld();
-    const at = new THREE.Vector3(x, 0, z);
-    node.roll();
-    node.follow(at, snapToLightGrid(at, SUN, TEXEL, new THREE.Vector3()), SUN);
-    node.updateBefore({ renderer, scene, camera, frameId: (frameId += 1) });
-    const names = (r: (typeof renders)[number]): string[] => r.drawn.map((o) => o.name);
-    const moving = inside.dynamicNode.shadowMap;
-    return {
-      still: renders.filter((r) => r.target !== moving && (r.target?.width ?? 0) > 1).map((r) => ({ place: r.scissor, drawn: names(r) })),
-      moving: renders.filter((r) => r.target === moving).flatMap(names).filter((n) => n !== 'static shadow underlay'),
-      by: node.diagnostics().staticBy,
-    };
-  };
-  frame();
-  return { scene, revision, inside, frame, wait: (ms: number): void => void (now += ms) };
-}
-
 describe('the sun\'s static map, a place of it changed', () => {
   it('has that place emptied and what meets it drawn there, and is as it was elsewhere', () => {
-    const [near, beside, far] = [box('near', 0, 0), box('beside', 1.2, 0), box('far', 9, -6)];
-    const s = stage([near, beside, far]);
+    const [near, beside, far] = [staticBox('near', 0, 0), staticBox('beside', 1.2, 0), staticBox('far', 9, -6)];
+    const s = keyLightStage([near, beside, far]);
     expect(s.frame()).toMatchObject({ still: [], moving: [] });
     // A piece of wall is made anew: another draw in the old one's place.
     s.scene.remove(near);
-    const anew = box('anew', 0, 0);
+    const anew = staticBox('anew', 0, 0);
     s.scene.add(anew);
     s.revision.changedWithin(0, 0.5, 0, 0.9, 'voxel node', new THREE.Box3().setFromObject(anew));
     const f = s.frame();
@@ -267,8 +239,8 @@ describe('the sun\'s static map, a place of it changed', () => {
   });
 
   it('is empty there once nothing stands there any more', () => {
-    const only = box('only', 0, 0);
-    const s = stage([only, box('far', 9, -6)]);
+    const only = staticBox('only', 0, 0);
+    const s = keyLightStage([only, staticBox('far', 9, -6)]);
     s.scene.remove(only);
     s.revision.touched(only);
     expect(s.frame().still.map((r) => r.drawn).flat()).toEqual(['static shadow wipe']);
@@ -276,8 +248,8 @@ describe('the sun\'s static map, a place of it changed', () => {
   });
 
   it('has what it lacks drawn over what is in it, a few at once, wherever it stands: the moving map has it until then', () => {
-    const s = stage([box('wall', -6, 3)]);
-    const [chair, banner] = [box('chair', 4, 0), box('banner', -5, 3)];
+    const s = keyLightStage([staticBox('wall', -6, 3)]);
+    const [chair, banner] = [staticBox('chair', 4, 0), staticBox('banner', -5, 3)];
     // Nobody knows where this one casts.
     banner.frustumCulled = false;
     s.scene.add(chair);
@@ -295,8 +267,8 @@ describe('the sun\'s static map, a place of it changed', () => {
   });
 
   it('holds all of what comes into a place of it that is drawn, though it reaches out of there', () => {
-    const s = stage([box('wall', -6, 3), box('step', 3, 2)]);
-    const long = box('long', 0, 2);
+    const s = keyLightStage([staticBox('wall', -6, 3), staticBox('step', 3, 2)]);
+    const long = staticBox('long', 0, 2);
     long.scale.set(9, 1, 1);
     long.updateMatrixWorld();
     s.scene.add(long);
@@ -305,9 +277,9 @@ describe('the sun\'s static map, a place of it changed', () => {
   });
 
   it('has nothing drawn into it while changes are held back', () => {
-    const s = stage([box('wall', -6, 3)]);
+    const s = keyLightStage([staticBox('wall', -6, 3)]);
     s.revision.hold(true);
-    s.scene.add(box('chair', 4, 0));
+    s.scene.add(staticBox('chair', 4, 0));
     for (let i = 0; i < 4; i += 1) {
       s.wait(300);
       expect(s.frame()).toMatchObject({ still: [], moving: ['chair'] });
@@ -318,9 +290,9 @@ describe('the sun\'s static map, a place of it changed', () => {
 
   it('keeps the level of detail a thing was drawn into it at: its other levels cast from there too', () => {
     const lod = new THREE.LOD();
-    const levels = ['coarse', 'fine'].map((name) => box(name, 9, 4));
+    const levels = ['coarse', 'fine'].map((name) => staticBox(name, 9, 4));
     for (const l of levels) l.userData[LOD_OWNER_KEY] = lod;
-    const s = stage([levels[0]!, box('wall', -6, 3)]);
+    const s = keyLightStage([levels[0]!, staticBox('wall', -6, 3)]);
     const take = (from: THREE.Mesh, to: THREE.Mesh): void => {
       s.scene.remove(from);
       s.revision.levelled(from);
@@ -341,8 +313,8 @@ describe('the sun\'s static map, a place of it changed', () => {
   });
 
   it('is shifted with a step of the view first, and changed there in the next frame', () => {
-    const near = box('near', 6, 0);
-    const s = stage([near, box('wall', 7, 5)]);
+    const near = staticBox('near', 6, 0);
+    const s = keyLightStage([near, staticBox('wall', 7, 5)]);
     s.scene.remove(near);
     s.revision.touched(near);
     // Straight across the light: its depths stay as they are.

@@ -8,8 +8,9 @@ import * as TSLTyped from 'three/tsl';
 import { threadProfiler } from '@thirdlight/shared';
 
 import { INSTANCE_CULLER_KEY, withEmptyInstanceDraws } from './attribute-instancing';
+import { isAdded, MapCasters, type AddedCasters } from './cached-shadow-casters';
 import type { StaticPatchPlan } from './cached-shadow-patch';
-import { targetDepthBytes, worldBoxOf, type StaticShiftPlan, type StaticWholeSlicePlan, type TexelRect } from './cached-shadow-shift';
+import { casterReaches, targetDepthBytes, type StaticShiftPlan, type StaticWholeSlicePlan, type TexelRect } from './cached-shadow-shift';
 import type { CopyMergedDraws, CopyMergedPass } from './copy-merged-draws';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { depthOnlyTarget, sizeDepthOnly } from './depth-only-target';
@@ -19,10 +20,11 @@ import { frameParts } from './frame-parts';
 import { LeftOutDraws, notingLeftOut } from './left-out-draws';
 import type { InstanceOcclusion } from './occlusion-instances';
 import { buildingAhead } from './node-builds';
+import { LOD_OWNER_KEY } from './lod-switch';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { passCastersOf } from './pass-casters';
 import { passDrawListOf, type PassDrawList } from './pass-draw-list';
-import { casterMeetsRegion, casterSphereOf, DrawnCasters, isStaticCaster, type CasterRegionTest } from './shadow-casters';
+import { DrawnCasters, isStaticCaster, type CasterRegionTest } from './shadow-casters';
 import { withPlainShadow, withShadowSources } from './shadow-source';
 import { FOOTPRINT_MAX_CORNERS, type ViewFootprint } from './shadow-view-footprint';
 import { MOST_VIEWS, STATIC_SHADOW_CAMERA_KEY } from './view-cull';
@@ -42,8 +44,8 @@ const DYNAMIC_MAP_SPAN = threadProfiler.span('key light dynamic shadow map', 're
 export type StaticSliceJob =
   | { readonly kind: 'whole'; readonly plan: StaticWholeSlicePlan; readonly sliceIndex: number; readonly clear: boolean }
   | { readonly kind: 'shift'; readonly plan: StaticShiftPlan; readonly underlay: ShadowUnderlay; readonly stripIndex: number; readonly drawOverlap: boolean }
-  | { readonly kind: 'patch'; readonly plan: StaticPatchPlan; readonly index: number; readonly wipe: DepthQuad }
-  | { readonly kind: 'added'; readonly casters: ReadonlySet<THREE.Object3D> };
+  | { readonly kind: 'patch'; readonly plan: StaticPatchPlan; readonly wipe: DepthQuad }
+  | { readonly kind: 'added'; readonly casters: AddedCasters };
 
 /** What a capture calls the pass that draws one. */
 const PART_NAMES: Readonly<Record<StaticSliceJob['kind'], string>> = { whole: 'Slice', shift: 'Shift', patch: 'Patch', added: 'Added' };
@@ -65,8 +67,8 @@ function regionOf(job: Exclude<StaticSliceJob, { kind: 'added' }>): MapRegion {
     const { plan, sliceIndex: i } = job;
     return { rect: plan.slices[i]!, sphere: (sp) => plan.sphereMeetsSlice(sp, i), box: (b) => plan.boxMeetsSlice(b, i) };
   }
-  const { plan, index: i } = job;
-  return { rect: plan.rects[i]!, sphere: (sp) => plan.sphereMeets(sp, i), box: (b) => plan.boxMeets(b, i) };
+  const { plan } = job;
+  return { rect: plan.rect, sphere: (sp) => plan.sphereMeets(sp), box: (b) => plan.boxMeets(b) };
 }
 
 /** What a pass over a part of the map uses of three's frame. */
@@ -105,38 +107,22 @@ export class PassShadowNode extends ShadowNodeBase {
   private sourced: RenderObjectFn | null = null;
   private base: RenderObjectFn | null = null;
   private filtered: RenderObjectFn | null = null;
+  /** Which casters it takes. */
+  readonly casters: MapCasters;
   /** Casters drawn into the map by its last pass. */
   drawn = 0;
   /** Drawn before the first caster of each pass (the dynamic map's copy of the static one); null: none. */
   underlay: THREE.Mesh | null = null;
-  /** The dynamic pass: what the views that read the map read of it (a moving caster that can shade none of that is left out); null: all of it. */
-  views: readonly ViewFootprint[] | null = null;
   /** The frame's list whose casters three looks through for this pass (null: the scene). */
   private list: PassDrawList | null = null;
   private underlaid = false;
   /** The static pass: what each caster was drawn with (a change made in place draws the map again). */
   drawnWith = new DrawnCasters();
-  /**
-   * The dynamic pass: whether the static map holds a static caster. One it
-   * does not (it turned static since the map was drawn) is drawn here this
-   * frame, and `missed` asks for the static map again.
-   */
-  staticHolds: ((o: THREE.Object3D) => boolean) | null = null;
-  /**
-   * Whether the static map reaches a caster (its pass shows the hidden ones it reaches; the dynamic pass leaves out a
-   * static one it does not, which casts nowhere in either map). Null: every caster.
-   */
-  staticReach: ((o: THREE.Object3D) => boolean) | null = null;
-  /** The dynamic pass: static casters drawn into the static map and those already found outside its reach. */
+  /** The dynamic pass: the casters drawn into the static map. */
   staticDrawnWith: DrawnCasters | null = null;
-  staticOutside: Set<THREE.Object3D> | null = null;
   private readonly hiddenScratch: THREE.Object3D[] = [];
-  missed = false;
-  /** The dynamic pass: static casters it drew because the static map lacks them (waiting for its next drawing), and which. */
-  waiting = 0;
-  readonly lacking: THREE.Object3D[] = [];
-  /** The casters the light's shadow caster mask lets in (null: every caster). */
-  casts: ((o: THREE.Object3D) => boolean) | null = null;
+  /** What stands for now and lies in a strip of the last shift in part, but was not in the map before: a part of it is there, and it is to be drawn whole. */
+  readonly partly: THREE.Object3D[] = [];
   /** The warm pass's stand-in of the map's target (one texel, the map's formats), made at the first warm. */
   private warmTarget: THREE.RenderTarget | null = null;
   /** A warm pass runs: three's own function draws (no bookkeeping), into the stand-in. */
@@ -147,25 +133,20 @@ export class PassShadowNode extends ShadowNodeBase {
   private spareTarget: THREE.RenderTarget | null = null;
   private spareDrawnWith = new DrawnCasters();
   private activeDrawnWith: DrawnCasters | null = null;
-  private pendingShiftCasters: THREE.Object3D[] | null = null;
+  /** The casters of the part of the map drawn now ({@link drawPart}). */
+  private partCasters: THREE.Object3D[] | null = null;
   /** Active shift state during one `updateShadow` call (null for whole draws). */
   private activeShift: { readonly plan: StaticShiftPlan; readonly underlay: ShadowUnderlay } | null = null;
   private activeSliceJob: StaticSliceJob | null = null;
   /** Reusable scene holding only the shift overlap quad during the first render of a shift. */
   private shiftScene: THREE.Scene | null = null;
-  private readonly viewSphere = new THREE.Sphere();
-  private readonly meetsView = (sp: THREE.Sphere): boolean => {
-    for (const v of this.views!) if (v.meetsSphere(sp)) return true;
-    return false;
-  };
   /** What the drawing at hand asks of the parts of a draw cast part by part: the strip or slice drawn, or what the views read (null: the whole map); one function a drawing. */
   private meetsPart: CasterRegionTest | null = null;
-  /** The casters three walks for the dynamic map: a static one is the filter's to judge (the map it is missing from is told). */
-  private readonly walked = (o: THREE.Object3D): boolean => isStaticCaster(o) || this.shadesView(o);
-  /** Scratch bounds for per-strip reach tests during a shift. */
+  /** Scratch bounds for per-strip reach tests during a shift, and of what leaves. */
   private readonly shiftSphere = new THREE.Sphere();
+  private readonly leftAt = new THREE.Sphere();
   private readonly shiftBox = new THREE.Box3();
-  /** When true (bench-only whole comparison), skip mutating `drawnWith`, `drawn`, and `missed`. */
+  /** When true (bench-only whole comparison), skip mutating `drawnWith` and `drawn`. */
   private checkPass = false;
   /** Static caster submissions drawn across the strips of the last shift. */
   shiftCasters = 0;
@@ -178,6 +159,7 @@ export class PassShadowNode extends ShadowNodeBase {
     private readonly staticPass: boolean,
   ) {
     super(light, shadow);
+    this.casters = new MapCasters(staticPass);
     if (staticPass) shadow.camera.userData[STATIC_SHADOW_CAMERA_KEY] = true;
     // Drawn by the cached node (which decides when), never by the frame on its own.
     this.updateBeforeType = NodeUpdateType.NONE;
@@ -206,30 +188,20 @@ export class PassShadowNode extends ShadowNodeBase {
           this.underlaid = true;
           base(u, rest[0], rest[1], u.geometry, u.material, null, ...rest.slice(5));
         }
+        const { casters } = this;
         // A caster outside the light's shadow caster mask is in neither map.
-        if (this.casts !== null && !this.casts(object)) return;
+        if (casters.allows !== null && !casters.allows(object)) return;
         const isStatic = isStaticCaster(object);
-        if (isStatic !== want) {
-          if (!isStatic || this.staticHolds === null || this.staticHolds(object)) return;
-          if (this.staticReach !== null && !this.staticReach(object)) {
-            this.staticOutside?.add(object);
-            return;
-          }
-          if (!this.checkPass) {
-            this.missed = true;
-            this.waiting += 1;
-            this.lacking.push(object);
-          }
-        } else if (want && this.staticReach !== null && !this.staticReach(object)) {
-          return;
-        } else if (!want && !this.shadesView(object)) return;
+        const cast = passCastersOf(object);
+        const takes = casters.of(object, isStatic, cast);
+        if (takes === 'nothing') return;
         // A draw cast part by part draws what this map takes of it (none of it now: the map is not without it).
-        if (passCastersOf(object)?.pick(rest[1] as THREE.Camera, this.meetsPart) === 0) {
-          if (want && !this.checkPass) this.recordDrawn(object);
+        if (cast?.pick(rest[1] as THREE.Camera, this.meetsPart, takes) === 0) {
+          if (want && takes === null && !this.checkPass) this.recordDrawn(object);
           return;
         }
         const merged = this.mergedDraws;
-        if (merged !== null && merged.mergedPath === 'first-instance') {
+        if (merged !== null && merged.mergedPath === 'first-instance' && (isStatic || !want)) {
           if (want && !this.checkPass) this.recordDrawn(object);
           const pass: CopyMergedPass = want ? 'static' : 'other';
           const taken = merged.takeForPass(object, pass);
@@ -240,35 +212,18 @@ export class PassShadowNode extends ShadowNodeBase {
             return;
           }
         }
-        if (want && !this.checkPass) this.recordDrawn(object);
+        if (want && !this.checkPass) {
+          if (isStatic) this.recordDrawn(object);
+          else for (let i = 0; i < casters.standing.length; i += 1) this.recordDrawn(casters.standing[i]!);
+        }
         if (!this.checkPass) this.drawn += 1;
         base(object, ...rest);
       };
     }
     return this.filtered!;
   }
-  /** Whether a moving caster's shadow may fall where a view reads the map (its bounds not known: yes). */
-  private shadesView(o: THREE.Object3D): boolean {
-    if (this.views === null) return true;
-    const region = casterMeetsRegion(o, this.meetsView, this.viewSphere);
-    if (region !== null) return region;
-    if (casterSphereOf(o, this.viewSphere) !== null) return this.meetsView(this.viewSphere);
-    // The sphere three's own frustum test of the draw takes.
-    const m = o as THREE.SkinnedMesh;
-    if (m.isMesh !== true || !m.frustumCulled) return true;
-    let sphere = m.boundingSphere as THREE.Sphere | null | undefined;
-    if (sphere === null) {
-      m.computeBoundingSphere();
-      sphere = m.boundingSphere;
-    } else if (sphere === undefined) {
-      if (m.geometry.boundingSphere === null) m.geometry.computeBoundingSphere();
-      sphere = m.geometry.boundingSphere;
-    }
-    return this.meetsView(this.viewSphere.copy(sphere!).applyMatrix4(m.matrixWorld));
-  }
-
   private recordDrawn(object: THREE.Object3D): void {
-    if (this.pendingShiftCasters !== null) this.pendingShiftCasters.push(object);
+    if (this.partCasters !== null) this.partCasters.push(object);
     else (this.activeDrawnWith ?? this.drawnWith).add(object);
   }
 
@@ -309,20 +264,9 @@ export class PassShadowNode extends ShadowNodeBase {
       super.renderShadow(frame);
       return;
     }
-    // Hide static leaf casters already in the static map (or proven outside its reach) so three skips traversing them.
-    const hidden = this.hiddenScratch;
-    const hideLeaf = (o: THREE.Object3D): void => {
-      if (o.visible && o.children.length === 0 && isStaticCaster(o)) {
-        o.visible = false;
-        hidden.push(o);
-      }
-    };
-    this.staticDrawnWith.forEachObject(hideLeaf);
-    if (this.staticOutside !== null) {
-      for (const o of this.staticOutside) hideLeaf(o);
-    }
     const list = passDrawListOf((frame as { scene: THREE.Object3D }).scene);
-    list?.beginCasters(this.views === null ? null : this.walked);
+    if (list === null) this.hideHeld(this.staticDrawnWith);
+    else list.beginCasters(this.casters.walked);
     this.list = list;
     try {
       super.renderShadow(frame);
@@ -347,9 +291,25 @@ export class PassShadowNode extends ShadowNodeBase {
     } finally {
       list?.end();
       this.list = null;
+      const hidden = this.hiddenScratch;
       for (let i = 0; i < hidden.length; i += 1) hidden[i]!.visible = true;
       hidden.length = 0;
     }
+  }
+
+  /** Where three walks the scene itself for the dynamic map: hide what is in the static map, and the static casters found out of its reach, so that it passes them by. */
+  private hideHeld(held: DrawnCasters): void {
+    const hide = (o: THREE.Object3D): void => {
+      if (!o.visible || o.children.length > 0) return;
+      o.visible = false;
+      this.hiddenScratch.push(o);
+    };
+    const hideStatic = (o: THREE.Object3D): void => {
+      if (isStaticCaster(o)) hide(o);
+    };
+    held.forEachObject(hideStatic);
+    if (this.casters.stands !== null) held.forEachStanding(hide);
+    this.casters.outside?.forEach(hideStatic);
   }
 
   /** Allocate (or resize) the spare ping-pong target matching `shadowMap`. */
@@ -397,7 +357,12 @@ export class PassShadowNode extends ShadowNodeBase {
       if (job.kind === 'added') {
         const { width, height } = this.shadowMap!;
         f.renderer.autoClear = false;
-        this.drawCasters(f, { x: 0, y: 0, width, height }, (o) => job.casters.has(o), null);
+        this.casters.adding = job.casters;
+        try {
+          this.drawCasters(f, { x: 0, y: 0, width, height }, (o) => isAdded(job.casters, o), null);
+        } finally {
+          this.casters.adding = null;
+        }
         return;
       }
       if (job.kind === 'shift' && job.drawOverlap) this.drawOverlap(f, job.plan, job.underlay);
@@ -461,12 +426,7 @@ export class PassShadowNode extends ShadowNodeBase {
 
   /** Whether a static caster meets a part of the map (its bounds not known: yes). */
   private meetsRegion(o: THREE.Object3D, { sphere, box }: MapRegion): boolean {
-    const region = casterMeetsRegion(o, sphere, this.shiftSphere);
-    if (region !== null) return region;
-    const own = casterSphereOf(o, this.shiftSphere);
-    if (own !== null) return sphere(own);
-    const bounds = worldBoxOf(o, this.shiftBox);
-    return bounds === null || box(bounds);
+    return casterReaches(o, sphere, box, this.shiftSphere, this.shiftBox, true);
   }
 
   /** Draw the static casters that meet `region` into its rectangle, over what is there; `drawn` counts them. */
@@ -478,10 +438,12 @@ export class PassShadowNode extends ShadowNodeBase {
   private drawCasters({ renderer, scene }: PartFrame, rect: TexelRect, takes: (o: THREE.Object3D) => boolean, meets: CasterRegionTest | null): void {
     const host = scene.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
     const merged = host?.mergedPath === 'first-instance' && host.mergedDraws !== undefined ? host.mergedDraws : null;
-    const baseReach = this.staticReach;
-    const reach = (o: THREE.Object3D): boolean => (baseReach === null || baseReach(o)) && takes(o);
+    const { casters } = this;
+    const baseReach = casters.reach;
+    // (What is drawn is mostly a small part of what the map reaches.)
+    const reach = (o: THREE.Object3D): boolean => takes(o) && (baseReach === null || baseReach(o));
     this.shadowMap!.scissor.set(rect.x, rect.y, rect.width, rect.height);
-    this.staticReach = reach;
+    casters.reach = reach;
     this.meetsPart = meets;
     this.drawn = 0;
     const list = passDrawListOf(scene);
@@ -492,31 +454,31 @@ export class PassShadowNode extends ShadowNodeBase {
             row.mesh.visible &&
             row.mesh.castShadow &&
             isStaticCaster(row.mesh) &&
-            (this.casts === null || this.casts(row.mesh)) &&
+            (casters.allows === null || casters.allows(row.mesh)) &&
             reach(row.mesh),
           );
           this.mergedDraws = merged;
         }
-        list?.beginCasters((o) => isStaticCaster(o) && reach(o), shown);
+        list?.beginCasters((o) => casters.mayStand(o, reach), shown);
         this.list = list;
         renderer.render(scene, this.shadow.camera);
       }, reach);
     } finally {
       list?.end();
       this.list = this.mergedDraws = null;
-      this.staticReach = baseReach;
+      casters.reach = baseReach;
       this.meetsPart = null;
     }
   }
 
   /**
-   * Draw rectangle `index` of `plan` again in the map as it is: what it held goes (`wipe` writes the far depth), and
-   * the static casters that meet it are drawn. What met it before and is none of them is in the map no more. Returns
+   * Draw the rectangle of `plan` again in the map as it is: what it held goes (`wipe` writes the far depth), and the
+   * static casters that meet it are drawn. What met it before and is none of them is in the map no more. Returns
    * those the map held nothing of before: it holds a part of each.
    */
-  drawPatch(frame: unknown, plan: StaticPatchPlan, index: number, wipe: DepthQuad): readonly THREE.Object3D[] {
+  drawPatch(frame: unknown, plan: StaticPatchPlan, wipe: DepthQuad): readonly THREE.Object3D[] {
     const { underlay } = this;
-    const job = { kind: 'patch', plan, index, wipe } as const;
+    const job = { kind: 'patch', plan, wipe } as const;
     this.underlay = wipe.mesh;
     let casters: readonly THREE.Object3D[];
     try {
@@ -529,9 +491,11 @@ export class PassShadowNode extends ShadowNodeBase {
     return this.drawnWith.drawnAgain(casters, (o) => this.meetsRegion(o, region));
   }
 
-  /** Draw `casters`, static ones the map lacks, over what is in it: it holds them from now on, unless one of them cannot be drawn yet. */
+  /** Draw `casters`, which the map lacks, over what is in it: it holds them from now on, unless one of them cannot be drawn yet. What of them does not stand any more is left out. */
   drawAdded(frame: unknown, casters: ReadonlySet<THREE.Object3D>): void {
-    const drawn = this.drawPart(frame, { kind: 'added', casters });
+    const things = new Set<unknown>();
+    if (this.casters.stands !== null) for (const o of casters) if (!isStaticCaster(o) && o.userData[LOD_OWNER_KEY] !== undefined) things.add(o.userData[LOD_OWNER_KEY]);
+    const drawn = this.drawPart(frame, { kind: 'added', casters: { casters, things } });
     if (this.spareLeftOut.any()) this.spareLeftOut.clear();
     else for (const o of drawn) this.drawnWith.add(o);
   }
@@ -539,7 +503,7 @@ export class PassShadowNode extends ShadowNodeBase {
   /** Draw a part of the map as it is, by itself. Returns the casters drawn (what cannot be drawn yet is noted in `spareLeftOut`). */
   private drawPart(frame: unknown, job: StaticSliceJob): readonly THREE.Object3D[] {
     const before = this.drawn;
-    const casters: THREE.Object3D[] = (this.pendingShiftCasters = []);
+    const casters: THREE.Object3D[] = (this.partCasters = []);
     this.underlaid = false;
     threadProfiler.begin(STATIC_MAP_SPAN);
     const at = frameParts.on ? performance.now() : 0;
@@ -548,7 +512,7 @@ export class PassShadowNode extends ShadowNodeBase {
       this.updateShadow(frame);
     } finally {
       this.activeSliceJob = null;
-      this.pendingShiftCasters = null;
+      this.partCasters = null;
       this.underlaid = false;
       threadProfiler.end(STATIC_MAP_SPAN);
       if (frameParts.on) frameParts.nested(performance.now() - at);
@@ -559,8 +523,31 @@ export class PassShadowNode extends ShadowNodeBase {
 
   /** What the map was drawn with and does not reach where it is now is let go. */
   private letGo(): void {
-    const reach = this.staticReach;
+    const { reach } = this.casters;
     if (reach !== null) this.drawnWith.drop((o) => !reach(o));
+  }
+
+  /**
+   * What the strips of `plan` were drawn with is in the map from now on. One that only stands for now, was not in the
+   * map before and lies in the part of it that is kept as well is not whole there: it is still to be drawn ({@link partly}).
+   */
+  private takeStrips(plan: StaticShiftPlan): void {
+    const strips = this.spareDrawnWith;
+    strips.forEachObject((o) => this.drawnWith.add(o));
+    strips.forEachStanding((o, at) => {
+      if (this.drawnWith.has(o) || plan.changeWhollyInStrips(at, null)) this.drawnWith.add(o);
+      else this.partly.push(o);
+    });
+    strips.clear();
+  }
+
+  /** `o`, which stood, is not where or as it was drawn: the map is without it from now on, and so is one being drawn beside it ({@link DrawnCasters.leaves}). */
+  leaves(o: THREE.Object3D, out: THREE.Sphere): boolean {
+    const held = this.drawnWith.leaves(o, out);
+    if (!this.spareDrawnWith.leaves(o, this.leftAt)) return held;
+    if (held) out.union(this.leftAt);
+    else out.copy(this.leftAt);
+    return true;
   }
 
   /** Have what `quad` takes to be drawn in this map made, the pipeline by the driver meanwhile: it is drawn into one texel of the map's formats. What it lacks until then is noted in `lacks`. */
@@ -585,8 +572,7 @@ export class PassShadowNode extends ShadowNodeBase {
     const spare = this.ensureSpareTarget();
     this.shadowMap = spare;
     this.spareTarget = live;
-    if (job.kind === 'whole') this.activeDrawnWith = this.spareDrawnWith;
-    else this.pendingShiftCasters ??= [];
+    this.activeDrawnWith = this.spareDrawnWith;
     this.drawn = 0;
     let sliceDrawn = 0;
     const span = STATIC_MAP_SPAN;
@@ -624,13 +610,11 @@ export class PassShadowNode extends ShadowNodeBase {
     return this.drawnWith;
   }
 
-  commitShiftSpare(prevDrawn: number, shiftCasters: number): void {
+  commitShiftSpare(plan: StaticShiftPlan, prevDrawn: number, shiftCasters: number): void {
     const prev = this.shadowMap!;
     this.shadowMap = this.spareTarget!;
     this.spareTarget = prev;
-    const casters = this.pendingShiftCasters;
-    this.pendingShiftCasters = null;
-    if (casters !== null) for (let i = 0; i < casters.length; i += 1) this.drawnWith.add(casters[i]!);
+    this.takeStrips(plan);
     // What the map lacked it lacks in the part it keeps.
     this.leftOut.take(this.spareLeftOut);
     this.shiftCasters = shiftCasters;
@@ -642,7 +626,6 @@ export class PassShadowNode extends ShadowNodeBase {
   resetSpareSlice(): void {
     this.spareDrawnWith.clear();
     this.spareLeftOut.clear();
-    this.pendingShiftCasters = null;
   }
 
   /**
@@ -667,14 +650,17 @@ export class PassShadowNode extends ShadowNodeBase {
     threadProfiler.begin(span);
     const at = frameParts.on ? performance.now() : 0;
     this.activeShift = { plan, underlay: shiftUnderlay };
+    this.activeDrawnWith = this.spareDrawnWith;
     try {
       this.updateShadow(frame);
     } finally {
       this.activeShift = null;
+      this.activeDrawnWith = null;
       this.mergedDraws = null;
       threadProfiler.end(span);
       if (frameParts.on) frameParts.nested(performance.now() - at);
     }
+    this.takeStrips(plan);
     this.drawn = prevDrawn + this.shiftCasters;
     this.letGo();
   }
@@ -686,7 +672,7 @@ export class PassShadowNode extends ShadowNodeBase {
     if (shifted === null) return null;
     const host = (frame as { scene?: THREE.Scene }).scene?.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
     const merged = host?.mergedPath === 'first-instance' && host.mergedDraws !== undefined ? host.mergedDraws : null;
-    const reach = this.staticReach;
+    const { allows, reach } = this.casters;
     this.shadowMap = spare;
     this.spareTarget = shifted;
     this.checkPass = true;
@@ -697,7 +683,7 @@ export class PassShadowNode extends ShadowNodeBase {
             row.mesh.visible &&
             row.mesh.castShadow &&
             isStaticCaster(row.mesh) &&
-            (this.casts === null || this.casts(row.mesh)) &&
+            (allows === null || allows(row.mesh)) &&
             (reach === null || reach(row.mesh)),
           );
           this.mergedDraws = merged;
@@ -739,18 +725,18 @@ export class PassShadowNode extends ShadowNodeBase {
   /** Draw the map now (its casters, after the underlay if one is set). */
   draw(frame: unknown): void {
     this.drawn = 0;
-    this.waiting = this.lacking.length = 0;
+    this.casters.begin();
     this.underlaid = false;
     this.drawnWith.clear();
     this.leftOut.clear();
-    this.meetsPart = this.views === null ? null : (sp) => this.meetsView(sp);
+    this.meetsPart = this.casters.views === null ? null : (sp) => this.casters.meetsView(sp);
     const span = this.staticPass ? STATIC_MAP_SPAN : DYNAMIC_MAP_SPAN;
     threadProfiler.begin(span);
     const at = frameParts.on ? performance.now() : 0;
     const host = (frame as { scene?: THREE.Scene }).scene?.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
     const merged = host?.mergedPath === 'first-instance' && host.mergedDraws !== undefined ? host.mergedDraws : null;
     try {
-      const reach = this.staticReach;
+      const { allows, reach, held, outside } = this.casters;
       if (this.staticPass) {
         withEmptyInstanceDraws(() => {
           if (merged !== null) {
@@ -758,7 +744,7 @@ export class PassShadowNode extends ShadowNodeBase {
               row.mesh.visible &&
               row.mesh.castShadow &&
               isStaticCaster(row.mesh) &&
-              (this.casts === null || this.casts(row.mesh)) &&
+              (allows === null || allows(row.mesh)) &&
               (reach === null || reach(row.mesh)),
             );
             this.mergedDraws = merged;
@@ -773,8 +759,8 @@ export class PassShadowNode extends ShadowNodeBase {
         if (merged !== null) {
           merged.beginPass('other', (row) =>
             row.mesh.castShadow &&
-            (this.casts === null || this.casts(row.mesh)) &&
-            (!isStaticCaster(row.mesh) || (!(this.staticHolds?.(row.mesh) ?? false) && !(this.staticOutside?.has(row.mesh) ?? false) && (reach === null || reach(row.mesh)))),
+            (allows === null || allows(row.mesh)) &&
+            (!isStaticCaster(row.mesh) || (!(held?.(row.mesh) ?? false) && !(outside?.has(row.mesh) ?? false) && (reach === null || reach(row.mesh)))),
           );
           this.mergedDraws = merged;
         }
@@ -831,9 +817,12 @@ const WHOLE_MAP = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0];
  * The static map's depths drawn into the dynamic map: a polygon over the part
  * each view reads (or the whole map), each texel reading the static texel at
  * the same place (`offset` texels away) and writing its depth moved into the
- * dynamic range (`depth × scale + shift`). Texels where the static map holds nothing, or a
- * caster outside the dynamic map's depth range (the single map would have
- * clipped it), are left as they are.
+ * dynamic range (`depth × scale + shift`). Texels where the static map holds
+ * nothing, or a caster outside that range, are left as they are: a single map
+ * would have clipped it. Where the static map holds what stands for now as well
+ * (`pressed`), one before the range's near end is written at that end: the
+ * static map begins some metres nearer to the light, so what stands right
+ * behind such a caster is in neither map, and has to be under its shade.
  */
 export class ShadowUnderlay {
   readonly mesh: THREE.Mesh;
@@ -847,7 +836,7 @@ export class ShadowUnderlay {
   private readonly source: N;
   /** The static map's last texel (a uniform: a resized map builds no program). */
   private readonly last = uniform(0);
-  constructor(staticDepth: THREE.DepthTexture, staticSize: number, reversed: boolean) {
+  constructor(staticDepth: THREE.DepthTexture, staticSize: number, reversed: boolean, pressed = false) {
     this.setSize(staticSize);
     const m = new THREE.MeshBasicNodeMaterial();
     m.name = 'static shadow underlay';
@@ -865,7 +854,8 @@ export class ShadowUnderlay {
     const stored = textureLoad(staticDepth, texel);
     this.source = stored;
     const forward = reversed ? float(1).sub(stored) : stored;
-    const moved = forward.mul(this.scale).add(this.shift);
+    const along = forward.mul(this.scale).add(this.shift);
+    const moved = pressed ? along.max(0) : along;
     m.depthNode = Fn(() => {
       const outside = raw.x.lessThan(0).or(raw.y.lessThan(0)).or(raw.x.greaterThan(last)).or(raw.y.greaterThan(last));
       If(outside.or(forward.greaterThanEqual(1)).or(moved.lessThan(0)).or(moved.greaterThanEqual(1)), () => {

@@ -76,6 +76,7 @@ describe('the decal index changing in place', () => {
     const seq = boxes.map((_, i) => i);
     const grid = new DecalGrid(DECAL_CELL_BUDGET);
     grid.build(boxes, seq);
+    const whole = new DecalGrid(DECAL_CELL_BUDGET);
     let rebuilds = 0;
     for (let k = 0; k < 60; k++) {
       const x = 20 + (k % 12) * 0.2 + r() * 0.05;
@@ -87,9 +88,10 @@ describe('the decal index changing in place', () => {
         rebuilds += 1;
         grid.build(boxes, seq);
       }
+      // No hole is left out that a whole build would hold.
+      whole.build(boxes, seq);
+      expect(grid.dropped, `${k}`).toBeLessThanOrEqual(whole.dropped);
     }
-    const whole = new DecalGrid(DECAL_CELL_BUDGET);
-    whole.build(boxes, seq);
     // Sized as a whole build sizes them (within the quarter octave the counts tell apart), dropping what it drops.
     const near = (a: readonly number[], b: readonly number[]): boolean => a.every((v, k) => Math.abs(Math.log2(v / b[k]!)) <= 0.25 + 1e-9);
     expect(near(grid.cell, whole.cell), `${grid.cell} vs ${whole.cell}`).toBe(true);
@@ -110,6 +112,41 @@ describe('the decal index changing in place', () => {
     const puddles = new DecalGrid(DECAL_CELL_BUDGET);
     puddles.build(boxes, seq);
     expect(near(grid.cell, puddles.cell), `${grid.cell} vs ${puddles.cell}`).toBe(true);
+  });
+
+  it('decals of two sizes, about as many of the one as of the other, come and go without a build', () => {
+    // The median extent is the one or the other by which came or went last.
+    const r = mulberry32(5);
+    const at = (side: number): DecalBox => box(-40 + r() * 80, -1 + r() * 2, -40 + r() * 80, side);
+    const boxes: (DecalBox | undefined)[] = Array.from({ length: 200 }, (_, i) => at(i % 2 === 0 ? 0.4 : 1.2));
+    const grid = new DecalGrid(DECAL_CELL_BUDGET);
+    grid.build(boxes);
+    for (let round = 0; round < 60; round++) {
+      const small = round % 4 < 2;
+      const i = small ? 2 * (round % 50) : 2 * (round % 50) + 1;
+      boxes[i] = undefined;
+      expect(grid.set(i, undefined), `${round} goes`).toBe(true);
+      boxes[i] = at(small ? 1.2 : 0.4);
+      expect(grid.set(i, boxes[i]), `${round} comes`).toBe(true);
+    }
+    const whole = new DecalGrid(DECAL_CELL_BUDGET);
+    whole.build(boxes);
+    for (const p of probes(boxes, r)) {
+      const holds = (g: DecalGrid): number[] => decalRowsAt(g.view(), p).filter((k) => [0, 1, 2].every((a) => boxes[k]!.min[a]! <= [p.x, p.y, p.z][a]! && [p.x, p.y, p.z][a]! <= boxes[k]!.max[a]!));
+      expect(holds(grid), JSON.stringify(p)).toEqual(holds(whole));
+    }
+    // Once nearly all are of the one size, the cells are too.
+    let builds = 0;
+    for (let i = 0; i < boxes.length; i++) {
+      boxes[i] = at(0.4);
+      if (!grid.set(i, boxes[i])) {
+        builds += 1;
+        grid.build(boxes);
+      }
+    }
+    whole.build(boxes);
+    expect(grid.cell.every((v, a) => Math.abs(Math.log2(v / whole.cell[a]!)) <= 0.25 + 1e-9), `${grid.cell} vs ${whole.cell}`).toBe(true);
+    expect(builds).toBeLessThan(3);
   });
 
   it('a moved decal leaves its old cells and enters its new ones, keeping the drawing order', () => {

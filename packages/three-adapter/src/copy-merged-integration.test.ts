@@ -18,6 +18,7 @@ import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 
 import { CULLED_COPIES_KEY, INSTANCE_CULLER_KEY, showForStaticPass } from './attribute-instancing';
 import { CachedShadowNode } from './cached-shadow';
+import type { MapCasters } from './cached-shadow-casters';
 import { buildGpuCopySet, installGpuCopies } from './copies-gpu';
 import { COPY_DRAW_STRIDE, type CopyDrawTable } from './copy-draw-table';
 import { COPY_MERGED_GROUP_KEY, type CopyMergedGroup } from './copy-merged-draws';
@@ -341,8 +342,8 @@ describe('copy merged draws integration', () => {
     // Wire PassShadowNode directly via setup() and override target/updateShadow to run mockRenderer.render.
     const builder = { renderer: mockRenderer, camera };
     const priv = shadowInside<{
-      staticNode: { shadowMap: THREE.RenderTarget; staticReach: ((o: THREE.Object3D) => boolean) | null; drawn: number; drawnWith: { has(o: THREE.Object3D): boolean }; updateShadow: (f: unknown) => void; draw: (f: unknown) => void };
-      dynamicNode: { shadowMap: THREE.RenderTarget; staticReach: ((o: THREE.Object3D) => boolean) | null; drawn: number; missed: boolean; updateShadow: (f: unknown) => void; draw: (f: unknown) => void };
+      staticNode: { shadowMap: THREE.RenderTarget; casters: MapCasters; drawn: number; drawnWith: { has(o: THREE.Object3D): boolean }; updateShadow: (f: unknown) => void; draw: (f: unknown) => void };
+      dynamicNode: { shadowMap: THREE.RenderTarget; casters: MapCasters; drawn: number; updateShadow: (f: unknown) => void; draw: (f: unknown) => void };
       underlay: { mesh: THREE.Mesh; offset: { value: THREE.Vector2 }; scale: { value: number }; shift: { value: number } };
     }>(cached);
     const origSetup = cached.setup.bind(cached);
@@ -365,8 +366,8 @@ describe('copy merged draws integration', () => {
     try {
       origSetup(builder as never);
       const reachFn = (o: THREE.Object3D) => !outReachSet.has(o);
-      priv.staticNode.staticReach = reachFn;
-      priv.dynamicNode.staticReach = reachFn;
+      priv.staticNode.casters.reach = reachFn;
+      priv.dynamicNode.casters.reach = reachFn;
 
       currentPass = 'static';
       priv.staticNode.draw({ renderer: mockRenderer, scene, camera, frameId: 1 });
@@ -395,7 +396,7 @@ describe('copy merged draws integration', () => {
     for (const m of outReachSet) expect(priv.staticNode.drawnWith.has(m)).toBe(false);
 
     // Dynamic pass: leaves ALL static rows out; draws the 3 moving rows as 1 merged group with 3 offsets.
-    expect(priv.dynamicNode.missed).toBe(false);
+    expect(priv.dynamicNode.casters.missed).toBe(false);
     expect(dynamicDraws.length).toBe(1);
     expect(dynamicDraws[0]!.obj.userData[COPY_MERGED_GROUP_KEY]).toBeDefined();
     expect(dynamicDraws[0]!.offsets.length).toBe(3);

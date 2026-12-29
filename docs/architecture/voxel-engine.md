@@ -1047,7 +1047,7 @@ page in the same commit.
   kit pieces cast and receive like any lit draw, as static casters of the key light's cached map and the shadow
   atlas, casting with their faces toward the sun (`shadowSide` front: with three's default, back faces, a wall's
   inner face shades the floor at its foot from within the shadow's bias, a lit line inside a shut room): each chunk, node or seam shown, replaced or taken away is reported where it stands (its sphere, and the box of its drawn meshes, which the cached map tests), and only that place of the cached map
-  (`cached-shadow-patch.ts`) and the lamp faces it reaches are drawn again (the cached map once the followed square takes texels there: a change under the static map's rim waits for the square or the next drawing; the whole map where the changes are a good part of it), once a frame whatever the count (a part that casts no shadow reports
+  (`cached-shadow-patch.ts`) and the lamp faces it reaches are drawn again (the cached map once the followed square takes texels there: a change under the static map's rim waits for the square or the next drawing; one place at a time, the nearest to the eye first, and not in a frame that has no time left; the whole map where a place is a good part of it or many wait), once a frame whatever the count (a part that casts no shadow reports
   nothing); a lamp's view keeps the depth of the casters that stand in a second layer at its place in the atlas and
   draws only those that move over it (`shadow-atlas-draw.ts`, `scene-movers.ts`); a moving sun draws the cached map again each time it has turned past the lighting tier's
   `staticShadowTurnDeg` (0.25° at low, where a fast day's far shadows move in small steps; 0.05° at medium and high);
@@ -1064,7 +1064,10 @@ page in the same commit.
   `?staticShift=off` draws whole maps, `?staticShift=check` (bench-only) compares shifted against whole depths
   (`shadowMaps.staticBy.shift`, `shiftStrips`, `shiftCasters`, `shiftTexelsOff`, `shiftRunOff`); the sun's square is
   centred on the voxel ground under the camera
-  (sky heights). Past the square, and in the far field, the **sun heights** shade: the top of what is solid in each
+  (sky heights), and its maps take what stands up to 20 m from there toward the sun (`SHADOW_PROFILE.distance`); with
+  `?sunReach=far` (a comparison) up to 100 m (`SUN_FAR_REACH_M`): houses farther up the street shade it then, what
+  stands still for now is in the static map as well, and what that map holds from before the dynamic one's near end is
+  pressed onto that end. Past the square, and in the far field, the **sun heights** shade: the top of what is solid in each
   column round the camera (the sky heights, 0.5 m columns over 512 m; the far field's drawn bricks, 4 m columns over
   4 km), marched toward the sun in compute into two shade lines a column (every caster's; those past the map's reach),
   read by the key light's shadow node (near draws at their vertices, the far field's one shade at its pixels), the map

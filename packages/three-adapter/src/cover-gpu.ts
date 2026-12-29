@@ -223,6 +223,8 @@ interface RuleDraws {
   readonly parts: InstanceSetPlan['parts'][];
   /** A point source's rule as rows of the scene's culled-instance table (WebGPU; its rings are not drawn then). */
   rows: CoverRows | null;
+  /** From where, in which frame, and after how many changes the chunks a rule drawn from rows reaches were last gone through (null: not yet). */
+  asked: { readonly eyes: readonly (readonly [number, number])[]; readonly frame: number; readonly changes: number } | null;
 }
 
 interface SourceBase {
@@ -247,6 +249,8 @@ interface PointSource extends SourceBase {
   /** A chunk's width and depth (m), and the chunks there are ("cx,cz"). */
   chunk: [number, number];
   chunks: ReadonlySet<string>;
+  /** Bumped when a chunk may want its sets asked for: chunks came or went, or a set is made again. */
+  changes: number;
   /** Each rule's point sets, by rule id, and the node its draws read their texture through (a grown one is swapped in). */
   readonly atlases: Map<string, CoverPointAtlas>;
   readonly pointNodes: Map<string, N>;
@@ -318,6 +322,14 @@ export function sourceChunkBox(origin: readonly number[], yaw: number, x: number
   return box;
 }
 
+/**
+ * How far ahead of its reach (m) a rule drawn from rows has its chunks' sets asked for: until an eye went that far they
+ * need not be gone through again. And the frames after which they are all the same: a set nobody asks for is forgotten
+ * after some hundreds.
+ */
+const ASKS_AHEAD_M = 1;
+const ASKS_EVERY_FRAMES = 30;
+
 /** The chunks (`w` by `d` metres) that the squares of `reach` round the eyes meet, each once. */
 export function chunksNear(eyes: readonly (readonly [number, number])[], reach: number, w: number, d: number): [number, number][] {
   const out: [number, number][] = [];
@@ -373,6 +385,7 @@ export class CoverGpu {
     src.yaw = yaw;
     src.chunk = [chunk[0], chunk[1]];
     src.chunks = chunks;
+    src.changes += 1;
     if (!moved) return;
     // The draws place their points from the source's origin: they stand where it stands now (the sets are made again for it).
     for (const rd of src.draws ?? []) {
@@ -393,7 +406,7 @@ export class CoverGpu {
     if (src !== undefined) this.remove(id);
     if (rules.length === 0) return null;
     const base = { id, rules, rulesKey: key, hidden: false, draws: null, eyes: new EyeNodes(true), planned: '' };
-    src = { ...base, kind, origin: [0, 0, 0], yaw: 0, chunk: [1, 1], chunks: new Set(), atlases: new Map(), pointNodes: new Map() };
+    src = { ...base, kind, origin: [0, 0, 0], yaw: 0, chunk: [1, 1], chunks: new Set(), changes: 0, atlases: new Map(), pointNodes: new Map() };
     this.sources.set(id, src);
     this.deps.changed?.();
     return src;
@@ -440,6 +453,7 @@ export class CoverGpu {
   invalidatePoints(id: string, rect: readonly [number, number, number, number] | null): void {
     const src = this.sources.get(id);
     if (src?.kind !== 'points') return;
+    src.changes += 1;
     const [w, d] = src.chunk;
     for (const atlas of src.atlases.values()) {
       for (const e of atlas.entries.values()) {
@@ -459,6 +473,7 @@ export class CoverGpu {
   dropPoints(id: string, cx: number, cz: number): void {
     const src = this.sources.get(id);
     if (src?.kind !== 'points') return;
+    src.changes += 1;
     let any = false;
     for (const atlas of src.atlases.values()) any = atlas.drop(cx, cz) || any;
     if (any) this.deps.changed?.();
@@ -519,9 +534,15 @@ export class CoverGpu {
         this.dropPage(pp);
         byPage.delete(page);
       }
+      if (this.frame % 60 === 0) {
+        atlas.forget(this.frame);
+        points.value = atlas.texture;
+      }
+      if (rows && !this.goesThrough(rd, src, eyes)) continue;
       // The chunks the rule's reach meets: their sets asked for (again where their ground changed).
+      const asks = rows ? reach + ASKS_AHEAD_M : reach;
       const near: { e: ReturnType<CoverPointAtlas['entry']>; dmin: number; dmax: number }[] = [];
-      for (const [cx, cz] of chunksNear(eyes, reach, W, D)) {
+      for (const [cx, cz] of chunksNear(eyes, asks, W, D)) {
         if (!src.chunks.has(`${cx},${cz}`)) continue;
         // From the eye nearest to it, as its points are drawn.
         let dmin = Infinity;
@@ -534,7 +555,7 @@ export class CoverGpu {
           const fz = Math.max(Math.abs(cz * D - ez), Math.abs((cz + 1) * D - ez));
           dmax = Math.min(dmax, Math.hypot(fx, fz));
         }
-        if (dmin >= reach) continue;
+        if (dmin >= asks) continue;
         const e = atlas.entry(cx, cz, this.frame);
         if (e.stale && !e.asked) this.askPoints(src, rd.rule, atlas, e);
         if (rows || e.set === null || e.set.count === 0) continue;
@@ -544,10 +565,6 @@ export class CoverGpu {
         const lz = (cz + 0.5) * D;
         if (view.side(o[0] + c * lx + sn * lz, o[1] + (e.set.low + e.set.high + rise) / 2, o[2] - sn * lx + c * lz, Math.sqrt((W * W + D * D) / 4 + half * half)) === SphereSide.Outside) continue;
         near.push({ e, dmin, dmax });
-      }
-      if (this.frame % 60 === 0) {
-        atlas.forget(this.frame);
-        points.value = atlas.texture;
       }
       if (rows) continue;
       rd.plan.rings.forEach((ring, k) => {
@@ -563,6 +580,18 @@ export class CoverGpu {
         this.write(src, pp, n);
       });
     }
+  }
+
+  /**
+   * Whether the chunks a rule drawn from rows reaches are gone through in this frame: the eyes (in the source's frame)
+   * went on since the last time, something changed, or it was a while ago (what nobody asks for is forgotten).
+   */
+  private goesThrough(rd: RuleDraws, src: PointSource, eyes: readonly (readonly [number, number])[]): boolean {
+    const last = rd.asked;
+    const near = (a: readonly [number, number], b: readonly [number, number]): boolean => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 < ASKS_AHEAD_M ** 2;
+    if (last !== null && last.changes === src.changes && this.frame - last.frame < ASKS_EVERY_FRAMES && last.eyes.length === eyes.length && last.eyes.every((e, i) => near(e, eyes[i]!))) return false;
+    rd.asked = { eyes, frame: this.frame, changes: src.changes };
+    return true;
   }
 
   /** A point source's rule as rows of the scene's culled-instance table (taken once the scene has one). */
@@ -692,7 +721,7 @@ export class CoverGpu {
           return p.lod === 0 ? p.level === ring.level : p.level === level;
         }),
       );
-      out.push({ rule, plan, model, rings: plan.rings.map(() => new Map()), parts, rows: null });
+      out.push({ rule, plan, model, rings: plan.rings.map(() => new Map()), parts, rows: null, asked: null });
     }
     src.draws = out;
     return true;

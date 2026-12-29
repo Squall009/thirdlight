@@ -30,7 +30,7 @@ import { InteractorView } from './interactors';
 import type { CameraView } from './scene-picture';
 import { SeeThroughView, seeThroughEntitiesOf } from './see-through';
 import type { SeeThroughAbout } from './see-through-picture';
-import type { StaticShadowRevision } from './shadow-casters';
+import { sunReachesFar, type StaticShadowRevision } from './shadow-casters';
 import { SplineView } from './spline-view';
 import { ProgramWarmer, warmSetShadowsFromUrl } from './program-warmer';
 import type { SceneAdapterDiagnostics } from './adapter-types';
@@ -105,7 +105,8 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   };
   const place = (root: THREE.Object3D, shown: boolean): void => (shown ? graph.listStatic(root) : graph.unlistStatic(root));
   const changed = (): void => opts.onChange?.();
-  const movers = new SceneMovers();
+  const movers = new SceneMovers(staticShadows);
+  if (staticShadows !== null && sunReachesFar(pageSearch())) staticShadows.standing = movers;
   const warmer = new ProgramWarmer({
     idle: () => d.precompile().idle(),
     generation: () => d.precompile().generation(),

@@ -63,7 +63,7 @@ class BufferCaster implements CastersOfPass {
     });
     this.mesh = mesh;
     setPassCasters(mesh, this);
-    setCasterBoundsTest(mesh, (meets, _scratch, region) => (region === undefined ? this.anyMeets(meets) : this.anyNear(region)));
+    setCasterBoundsTest(mesh, (meets, _scratch, region) => (region === undefined || region === null ? this.anyMeets(meets) : this.anyNear(region)));
   }
 
   get size(): number {

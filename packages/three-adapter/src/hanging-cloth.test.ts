@@ -5,12 +5,15 @@ import type { ClothBodyDeps } from './cloth-bodies';
 import { curtain, deepestIn, somebody, strandsOf, type Curtain, type CurtainShape } from './curtain-fixture';
 import { HangingCloth } from './hanging-cloth';
 import type { PoseViews } from './pose-seen';
+import { HANGING_CASTER_KEY } from './shadow-casters';
 import { SpringBones, type SpringView, type SpringWind } from './spring-bones';
 
 /** A scene: what hangs in it, where its players look from, and who walks about. */
 class Game {
   readonly nodes = new Map<string, Curtain>();
   readonly posedFromNow: string[] = [];
+  /** Which of their meshes were marked as hanging by then. */
+  readonly markedAsPosed: boolean[][] = [];
   readonly components = new Map<string, Record<string, unknown>>();
   readonly parents = new Map<string, string>();
   /** Where who presses stands. */
@@ -36,7 +39,12 @@ class Game {
     graph: {
       node: (id: string) => this.nodes.get(id)?.scene,
       isHidden: () => false,
-      ensureAnimated: (id: string) => void this.posedFromNow.push(id),
+      ensureAnimated: (id: string) => {
+        this.posedFromNow.push(id);
+        const marks: boolean[] = [];
+        this.nodes.get(id)?.scene.traverse((o) => void ((o as THREE.Mesh).isMesh === true && marks.push(o.userData[HANGING_CASTER_KEY] === true)));
+        this.markedAsPosed.push(marks);
+      },
       world: { parentOf: (id: string) => this.parents.get(id) ?? null },
     } as never,
     pressing: { subjects: () => this.subjects, deps: this.deps },
@@ -120,6 +128,17 @@ describe('hanging cloth', () => {
     g.hanging.attached('table', plain.root);
     expect(['curtain', 'person', 'door', 'table'].filter((id) => g.hanging.has(id))).toEqual(['curtain']);
     expect(g.posedFromNow).toEqual(['curtain']);
+  });
+
+  it('its meshes say that they are posed only as it swings, when they are taken in as posed and for as long as it hangs', () => {
+    const g = new Game();
+    const c = g.hang('curtain');
+    const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1, 2));
+    c.root.add(cloth);
+    g.hanging.attached('curtain', c.root);
+    expect(g.markedAsPosed.at(-1)).toEqual([true]);
+    g.hanging.detached('curtain');
+    expect(cloth.userData[HANGING_CASTER_KEY]).toBeUndefined();
   });
 
   it('gives way to who walks through, and falls asleep again', () => {

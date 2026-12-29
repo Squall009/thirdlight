@@ -42,15 +42,18 @@
  * chosen when the grid is built, with room to spare; a change it cannot take
  * (the table past {@link DECAL_SLOTS_FULL} full, the lists out of room, a
  * decal reaching into far more cells than the cells were sized for) asks for
- * a new build. So does a change after which a whole build would size the
- * cells otherwise (the decals' median extent moved to another quarter
- * octave, or the average reach crossed the doubling rule either way): a level of
- * 4 m puddles that then takes many 0.15 m bullet holes must not keep cells
- * sized for the puddles, where the holes would pile into one cell's list past
- * the overlap budget and be dropped. The sizes are kept as per-axis counts of
+ * a new build. So does a change after which the cells no longer suit the
+ * decals: two thirds of them smaller, or larger, than the extent the cells
+ * were sized by, the average reach well past the doubling rule either way, or
+ * one more left out over the overlap budget where a build would make the
+ * cells smaller. A level of 4 m puddles that then takes many 0.15 m bullet holes
+ * must not keep cells sized for the puddles, where the holes would pile into
+ * one cell's list and be dropped. The median alone does not decide it: where
+ * half the decals are small and half large, each that comes or goes may tip
+ * it from the one size to the other. The sizes are kept as per-axis counts of
  * extents by quarter octave and the reach sums at the cell size and at half of
- * it, so the test costs a few dozen reads a change, not a pass over the
- * decals. Pure: no three.js.
+ * it, so the test costs a few reads a change, not a pass over the decals.
+ * Pure: no three.js.
  */
 
 /** Texels a line of the table and index textures. */
@@ -170,6 +173,10 @@ const CELL_MIN_LOG2 = -4;
 const EXTENT_STEPS = 4;
 /** Extents are counted from {@link CELL_MIN_LOG2} up 32 octaves (2^27 m: past any level). */
 const EXTENT_BUCKETS = 32 * EXTENT_STEPS;
+/** The cells stay while no more than this share of the decals is smaller, or larger, than the extent they were sized by. */
+const SIZED_SHARE = 2 / 3;
+/** How far the average reach may pass the doubling rule, up or down, before the cells are sized again. */
+const REACH_SLACK = 1.25;
 
 /** The step (from {@link CELL_MIN_LOG2}) nearest an extent. */
 const extentBucket = (e: number): number => Math.min(EXTENT_BUCKETS - 1, Math.max(0, Math.round((Math.log2(Math.max(e, 1e-9)) - CELL_MIN_LOG2) * EXTENT_STEPS)));
@@ -225,10 +232,14 @@ export class DecalGrid {
   private readonly free = new Map<number, number[]>();
   /** The decals the budget leaves out of a cell: in how many cells. */
   private readonly cutCounts = new Map<number, number>();
-  /** Live decals' extents per axis, counted by step; the median step the last build sized the cells by. */
+  /** Live decals' extents per axis, counted by step; the median step the last build sized the cells by, and how many are smaller and larger than it. */
   private readonly extents = [new Int32Array(EXTENT_BUCKETS), new Int32Array(EXTENT_BUCKETS), new Int32Array(EXTENT_BUCKETS)];
   private live = 0;
   private medianAtBuild: [number, number, number] = [0, 0, 0];
+  private readonly smaller = [0, 0, 0];
+  private readonly larger = [0, 0, 0];
+  /** Entries the last build left out over the overlap budget. */
+  private droppedAtBuild = 0;
   /** Doublings past the median the last build took, and how many of them only kept coordinates exact. */
   private doublings = 0;
   private doublingsForCoords = 0;
@@ -282,6 +293,11 @@ export class DecalGrid {
     for (const i of live) this.count(boxes[i]!, 1);
     if (live.length === 0) return;
     this.medianAtBuild = this.medians();
+    for (let a = 0; a < 3; a++) {
+      const at = this.medianAtBuild[a]!;
+      this.smaller[a] = this.extents[a]!.subarray(0, at).reduce((n, v) => n + v, 0);
+      this.larger[a] = this.live - this.smaller[a]! - this.extents[a]![at]!;
+    }
     let far = 0;
     const lo = [Infinity, Infinity, Infinity];
     for (const i of live) for (let a = 0; a < 3; a++) lo[a] = Math.min(lo[a]!, boxes[i]!.min[a]!);
@@ -331,6 +347,7 @@ export class DecalGrid {
       this.write(c);
       for (const i of l.rows) (this.rowCells[i] ??= []).push(c);
     }
+    this.droppedAtBuild = this.dropped;
     this.markDirty(0, this.height * DECAL_TEXTURE_WIDTH);
   }
 
@@ -389,27 +406,32 @@ export class DecalGrid {
       next.push(c);
     }
     this.rowCells[i] = next;
-    return true;
+    return this.dropped <= this.droppedAtBuild || !this.wouldShrink();
   }
 
-  /**
-   * Whether a whole build of the live decals would size the cells as they
-   * are: the same median step per axis, and the same number of
-   * doublings (the reach at this size within the average, at half of it
-   * past it).
-   */
+  /** Whether a whole build would make the cells smaller than they are: they may then hold what is left out over the overlap budget. */
+  private wouldShrink(): boolean {
+    if (this.doublings > this.doublingsForCoords && this.sumBelow <= DECAL_INDEX_ENTRIES_PER_DECAL * this.live) return true;
+    return this.medians().some((b, a) => b < this.medianAtBuild[a]!);
+  }
+
+  /** Whether the cells still suit the live decals: their size among the decals' extents, and their number a decal reaches into. */
   private sized(): boolean {
-    if (this.live === 0) return true;
-    const m = this.medians();
-    if (m.some((b, a) => b !== this.medianAtBuild[a])) return false;
     const most = DECAL_INDEX_ENTRIES_PER_DECAL * this.live;
-    return this.sumHere <= most && (this.doublings === this.doublingsForCoords || this.sumBelow > most);
+    if (this.sumHere > most * REACH_SLACK || (this.doublings > this.doublingsForCoords && this.sumBelow * REACH_SLACK < most)) return false;
+    for (let a = 0; a < 3; a++) if (Math.max(this.smaller[a]!, this.larger[a]!) > SIZED_SHARE * this.live) return false;
+    return true;
   }
 
   /** Count `b`'s extents in (or, `by` −1, out of) the live decals'. */
   private count(b: DecalBox, by: 1 | -1): void {
     this.live += by;
-    for (let a = 0; a < 3; a++) this.extents[a]![extentBucket(b.max[a]! - b.min[a]!)]! += by;
+    for (let a = 0; a < 3; a++) {
+      const k = extentBucket(b.max[a]! - b.min[a]!);
+      this.extents[a]![k]! += by;
+      if (k < this.medianAtBuild[a]!) this.smaller[a]! += by;
+      else if (k > this.medianAtBuild[a]!) this.larger[a]! += by;
+    }
   }
 
   /** The median extent's step per axis, the element a sort would put at half the count. */
@@ -435,6 +457,8 @@ export class DecalGrid {
     this.cells.clear();
     this.rowCells = [];
     for (const h of this.extents) h.fill(0);
+    this.smaller.fill(0);
+    this.larger.fill(0);
     this.live = 0;
     this.reachHere = [];
     this.reachBelow = [];
@@ -447,6 +471,7 @@ export class DecalGrid {
     this.cutCounts.clear();
     this.entries = 0;
     this.dropped = 0;
+    this.droppedAtBuild = 0;
     this.probes = 1;
     this.layout(1, 2);
     this.mask = 0;

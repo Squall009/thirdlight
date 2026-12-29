@@ -51,10 +51,10 @@ describe('the cached static shadow map', () => {
     fence.userData[STATIC_KEY] = 'scene-main';
     const wall = box();
     wall.userData[STATIC_KEY] = 'scene-main';
+    /** The map drawn again: it takes the static ones. */
     const record = (): void => {
       drawn.clear();
-      drawn.add(fence);
-      drawn.add(wall);
+      for (const o of [fence, wall]) if (isStaticCaster(o)) drawn.add(o);
     };
     record();
     expect(drawn.has(fence)).toBe(true);
@@ -71,10 +71,11 @@ describe('the cached static shadow map', () => {
     fence.material = swaying;
     expect(drawn.changed()).toBe(true);
     record();
-    // Its graph compiled again without the wind: in place, and static again.
+    expect(drawn.has(fence)).toBe(false);
+    // Its graph compiled again without the wind: in place, and static again. The map is without it, which asks for no other drawing of it: the dynamic pass meets it, and has it drawn over what is there.
     swaying.positionNode = null;
     swaying.needsUpdate = true;
-    expect(drawn.changed()).toBe(true);
+    expect([isStaticCaster(fence), drawn.has(fence), drawn.changed()]).toEqual([true, false, false]);
     record();
     // Posed from now on (an animator gained).
     wall.userData[MOVING_CASTER_KEY] = true;

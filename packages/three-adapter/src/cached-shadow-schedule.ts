@@ -2,9 +2,10 @@
  * When the key light's static shadow map is drawn again, and why
  * (`cached-shadow.ts` draws it): where it was last placed and along what, the
  * step and the turn it waits for, what changed in it, and the draws counted by
- * cause.
+ * cause. And when a draw of it is left to a later frame.
  */
 import * as THREE from 'three/webgpu';
+import { FRAME_SHADOW_RESERVE_MS, frameArbiter } from '@thirdlight/shared';
 
 import type { DrawnCasters, StaticChangeSource, StaticShadowRevision } from './shadow-casters';
 
@@ -30,6 +31,38 @@ export function snapToLightGrid(point: THREE.Vector3, direction: THREE.Vector3, 
   const v = Math.round(point.dot(_y) / step) * step;
   const w = Math.round(point.dot(_z) / step) * step;
   return out.set(0, 0, 0).addScaledVector(_x, u).addScaledVector(_y, v).addScaledVector(_z, w);
+}
+
+/** Frames in a row a draw of the static map waits at most. */
+const MAX_STATIC_DEFER_FRAMES = 4;
+
+/**
+ * A kind of draw of the static map that can wait: it is left to a later frame where this one has no time left for what
+ * the last of its kind took, a few times at most. Several things change where a city streams in, in the frames that
+ * take it in.
+ */
+export class LaterFrame {
+  /** What the last one took. */
+  ms = 0;
+  private putOff = 0;
+
+  /** `leastMs`: what one takes at the least. */
+  constructor(private readonly leastMs = 0) {}
+
+  /** Whether it waits for the next frame (asked where it would be drawn, once a frame). */
+  readonly waits = (): boolean => {
+    if (!frameArbiter.inFrame || this.putOff >= MAX_STATIC_DEFER_FRAMES) return false;
+    const left = frameArbiter.remainingMs(performance.now(), FRAME_SHADOW_RESERVE_MS);
+    if (left === null || left >= Math.max(this.leastMs, this.ms)) return false;
+    this.putOff += 1;
+    return true;
+  };
+
+  /** It was drawn, in `ms`. */
+  drawn(ms: number): void {
+    this.ms = ms;
+    this.putOff = 0;
+  }
 }
 
 /** Why the static map was drawn again: the light turned, its region stepped, a caster changed, or anything else (a new renderer, settings, the first draw). */

@@ -1196,13 +1196,13 @@ export class RenderGraph {
 
   private unlistObject(o: THREE.Object3D): void {
     if (this.parked.delete(o)) {
-      this.membership?.unlisted(o);
+      this.membership?.unlisted(o, this.lodPick.switching);
       this.noteStatic(o);
       return;
     }
     if (!this.inScene.has(o)) return;
     this.detach(o);
-    this.membership?.unlisted(o);
+    this.membership?.unlisted(o, this.lodPick.switching);
     this.noteStatic(o);
   }
 
