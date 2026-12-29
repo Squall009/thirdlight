@@ -4,7 +4,7 @@
  * first of a kind is derived, the others take its result: each is what a derive of its own gives, byte for byte, and a
  * chunk is announced with all its sections or not at all. Counts and bytes only, never a time.
  */
-import { createWorldStore, deriveSectionFromStore, encodeDerived, jobRadius, sectionsOfChunk, valueOf, VoxelStreamer, WORLD_RULES, type DeriveInput, type WorkerPool } from '@thirdlight/voxel';
+import { BRICK_EDGE, createWorldStore, deriveSectionFromStore, encodeDerived, jobRadius, sectionsOfChunk, valueOf, VoxelStreamer, WORLD_RULES, type DeriveInput, type WorkerPool } from '@thirdlight/voxel';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DiskRegions } from './stream-node';
@@ -14,17 +14,17 @@ useStreamWorld();
 
 const EDGE = 16;
 
-/** Whether a section's cells and those the rules look at round it are one voxel, read cell by cell. */
-function oneVoxel(sx: number, sy: number, sz: number): boolean {
-  const reach = jobRadius(WORLD_RULES);
+/** The voxel a section's cells and those the rules look at round it all are, read cell by cell (null: they are not one). The streamer tells by whole bricks, so as far as those reach. */
+function oneVoxel(sx: number, sy: number, sz: number): number | null {
+  const reach = Math.ceil(jobRadius(WORLD_RULES) / BRICK_EDGE) * BRICK_EDGE;
   const v = { material: 0, role: 0, shape: 0, wetness: 0 };
   let value = -1;
   for (let x = sx * EDGE - reach; x < (sx + 1) * EDGE + reach; x++) for (let z = sz * EDGE - reach; z < (sz + 1) * EDGE + reach; z++) for (let y = sy * EDGE - reach; y < (sy + 1) * EDGE + reach; y++) {
     const here = valueOf(oracle.voxelAt(x, y, z, v));
     if (value === -1) value = here;
-    else if (value !== here) return false;
+    else if (value !== here) return null;
   }
-  return true;
+  return value;
 }
 
 describe('sections of one voxel through and round about', () => {
@@ -32,14 +32,22 @@ describe('sections of one voxel through and round about', () => {
     const disk = new DiskRegions(join(dir, 'world'));
     disks.push(disk);
     const p = pool(4);
-    /** The sections sent to be derived whole. */
-    const sent: Array<{ sx: number; sy: number; sz: number }> = [];
+    /** The sections sent to be derived whole, each with the voxels whose first result was back by then. */
+    const sent: Array<{ sx: number; sy: number; sz: number; back: ReadonlySet<number> }> = [];
+    let back: ReadonlySet<number> = new Set();
     const submit = p.submit.bind(p);
     (p as { submit: WorkerPool['submit'] }).submit = ((job: Parameters<WorkerPool['submit']>[0]) => {
       const input = job.input as DeriveInput;
       if (job.kind === 'derive' && (input.level ?? 0) === 0 && input.sections !== undefined && input.parts === undefined) {
         const all = sectionsOfChunk(grid, s.sections, input.chunk.cx, input.chunk.cy, input.chunk.cz);
-        for (const id of input.sections.ids) sent.push(all[id]!);
+        const mine = [...input.sections.ids].map((id) => all[id]!);
+        for (const { sx, sy, sz } of mine) sent.push({ sx, sy, sz, back });
+        const outcome = submit(job);
+        // The streamer has the result once its own turn at the answer is over.
+        void outcome.then((o) => setImmediate(() => {
+          if (o.status === 'done') back = new Set([...back, ...mine.map(({ sx, sy, sz }) => oneVoxel(sx, sy, sz)).filter((v) => v !== null)]);
+        }));
+        return outcome;
       }
       return submit(job);
     }) as WorkerPool['submit'];
@@ -67,13 +75,14 @@ describe('sections of one voxel through and round about', () => {
       expect(Buffer.from(encodeDerived(result.assembly)).equals(Buffer.from(encodeDerived(own))), `section (${sx}, ${sy}, ${sz})`).toBe(true);
       compared++;
     }
-    const alike = sent.filter(({ sx, sy, sz }) => oneVoxel(sx, sy, sz)).length;
-    process.stdout.write(`one value: ${sent.length} sections sent, ${alike} of them one voxel; ${s.counters.oneValueDerives} given another's result; ${compared} compared, ${announced} announcements\n`);
+    const alike = sent.map((x) => ({ ...x, value: oneVoxel(x.sx, x.sy, x.sz) })).filter((x) => x.value !== null);
+    process.stdout.write(`one value: ${sent.length} sections sent, ${alike.length} of them one voxel; ${s.counters.oneValueDerives} given another's result; ${compared} compared, ${announced} announcements\n`);
     expect(announced).toBeGreaterThan(20);
     expect(missing).toBe(0);
     expect(compared).toBeGreaterThan(s.counters.oneValueDerives);
     expect(s.counters.oneValueDerives).toBeGreaterThan(100);
-    // Of the one-voxel sections only those sent before the first of their kind was back.
-    expect(alike).toBeLessThan(s.counters.oneValueDerives / 5);
+    // Of the one-voxel sections only those sent before the first of their kind was back (how many goes by the workers' speed).
+    expect(alike.length).toBeGreaterThan(0);
+    expect(alike.filter((x) => x.back.has(x.value!))).toEqual([]);
   }, 120_000);
 });

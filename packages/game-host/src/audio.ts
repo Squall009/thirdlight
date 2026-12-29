@@ -18,9 +18,12 @@
  *  2. Decode is bounded and asynchronous — decodeAudioData on a COPY of the
  *     supplied bytes; a failure is a bounded per-cue diagnostic, never a
  *     throw across the host boundary; bytes are never mutated.
- *  3. Voice cap — at most AUDIO_MAX_VOICES = 8 concurrent voices; a new cue
- *     when all 8 are busy is dropped with a bounded `voice_cap` diagnostic,
- *     never queued; every voice is released on ended/stop.
+ *  3. Voice cap — at most AUDIO_MAX_VOICES = 8 concurrent voices; with all 8
+ *     busy the loudest play (audio-voices.ts): a new sound clearly louder
+ *     than the quietest effect takes its voice, else it is dropped, never
+ *     queued — either way with a bounded `voice_cap` diagnostic. A script's
+ *     loop without a voice waits for one. Every voice is released on
+ *     ended/stop.
  *  4. Dedupe by run/event identity — each id plays at most once per owner;
  *     the current runId's ids are kept; a runId change clears them
  *     (an event never refires on re-entry).
@@ -60,7 +63,9 @@ import { AUDIO_VOICE_CAP, AUDIO_VOICES_DEFAULT } from '@thirdlight/runtime';
 
 import { makeMixerGraph, type MixerGraph } from './audio-buses';
 import { createAudioLoader, type AudioAssetSource, type AudioLoadType, type LoaderContextLike, type MediaElementLike, type Playable, type StreamValue } from './audio-loading';
-import { AudioSpace, AUDIO_PANNING_MODEL, r4, UNHEARD, type ListeningView, type PlacedSound } from './audio-space';
+import { LoopVoices } from './audio-loops';
+import { fadeAway, ramp, voiceToTake, type HandleVoice } from './audio-voices';
+import { AudioSpace, AUDIO_PANNING_MODEL, r4, UNHEARD, type ListeningView } from './audio-space';
 
 export type { AudioAssetSource, AudioLoadType, MediaElementLike } from './audio-loading';
 
@@ -144,7 +149,7 @@ export interface BufferSourceLike {
   buffer: AudioBufferLike | null;
   onended: (() => void) | null;
   connect(target: AudioNodeLike): void;
-  start(): void;
+  start(when?: number, offset?: number): void;
   stop(when?: number): void;
   /** Music loops. */
   loop?: boolean;
@@ -334,10 +339,12 @@ export interface AudioReport {
   readonly playing: {
     /** The wanted track, whether it sounds, and what it waits for when it does not. */
     readonly music: { readonly assetId: string | null; readonly playing: boolean; readonly waitingFor?: 'unlock' | 'muted' | 'file' };
-    /** Sounding now: one-shots and script sounds (by bus), loops. */
+    /** Sounding now: one-shots and script sounds (by bus), loops (audio sources). */
     readonly voices: number;
     readonly byBus: Readonly<Record<AudioBusName, number>>;
     readonly loops: number;
+    /** Audio sources without a voice: louder ones have them all, or their file is not ready. */
+    readonly loopsWaiting: number;
     /** Script sounds waiting to start (their file, or the unlock). */
     readonly pending: number;
     /** The first `AUDIO_REPORT_LISTED` of them. */
@@ -394,6 +401,7 @@ export interface GameAudioOwnerConfig {
 
 interface Voice {
   readonly source: PlaySource;
+  readonly gain: GainNodeLike;
   readonly assetId: string;
   readonly bus: 'sfx' | 'ui';
   /** True once the source fired onended (stop() must not be called again —
@@ -480,12 +488,13 @@ export interface GameAudioOwner {
  * One playing sound in the graph: a buffer source, or a streamed file's
  * element (its node in the graph; start/stop/loop/rate on the element).
  */
-interface PlaySource {
+export interface PlaySource {
   readonly node: AudioNodeLike;
   onended: (() => void) | null;
   loop: boolean;
   rate: number;
-  start(): void;
+  /** Start, `into` seconds after its beginning (a loop that lost its voice for a while; absent: at the beginning). */
+  start(into?: number): void;
   /** Stop now, or at the context time `when` (after a fade). */
   stop(when?: number): void;
   /**
@@ -519,7 +528,7 @@ function bufferPlay(ctx: AudioContextLike, buffer: AudioBufferLike): PlaySource 
     set rate(v) {
       if (s.playbackRate !== undefined) s.playbackRate.value = v;
     },
-    start: () => s.start(),
+    start: (into = 0) => (into > 0 && buffer.duration > 0 ? s.start(0, (into * (s.playbackRate?.value ?? 1)) % buffer.duration) : s.start()),
     stop: (when) => (when === undefined ? s.stop() : s.stop(when)),
   };
 }
@@ -560,7 +569,9 @@ function streamPlay(ctx: AudioContextLike, v: StreamValue): PlaySource {
     set rate(x) {
       el.playbackRate = x;
     },
-    start: () => {
+    start: (into = 0) => {
+      const { duration } = el;
+      if (into > 0 && duration !== undefined && Number.isFinite(duration) && duration > 0) el.currentTime = (into * el.playbackRate) % duration;
       // After the unlock gesture the page has the user activation the autoplay policy asks for.
       void el.play().catch(() => ended?.());
     },
@@ -572,7 +583,11 @@ function streamPlay(ctx: AudioContextLike, v: StreamValue): PlaySource {
         return;
       }
       if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(() => el.pause(), (when - now) * 1000);
+      timer = setTimeout(() => {
+        el.pause();
+        // A pause ends nothing by itself: whoever stopped it is told, as a buffer source tells.
+        ended?.();
+      }, (when - now) * 1000);
     },
   };
 }
@@ -659,55 +674,28 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     return buses;
   }
 
-  function ramp(g: GainNodeLike, to: number, seconds: number, ctx: AudioContextLike): void {
-    const t = ctx.currentTime;
-    if (t === undefined || g.gain.linearRampToValueAtTime === undefined || seconds <= 0) {
-      g.gain.value = to;
-      return;
-    }
-    g.gain.cancelScheduledValues?.(t);
-    g.gain.setValueAtTime?.(g.gain.value, t);
-    g.gain.linearRampToValueAtTime(to, t + seconds);
-  }
-
   /** A playing source for what `playable` gave. */
   const sourceOf = (ctx: AudioContextLike, p: Exclude<Playable, 'wait' | 'failed'>): PlaySource => (p.kind === 'buffer' ? bufferPlay(ctx, p.buffer as AudioBufferLike) : streamPlay(ctx, p.stream));
 
-  // Looping emitters (audio sources) by key.
-  const loopVoices = new Map<string, { assetId: string; source: PlaySource; gain: GainNodeLike }>();
-  const loopGains = new Map<string, number>();
-  /** Positional loops' panners and places (key → ...). */
-  const loopSpatial = new Map<string, PlacedSound & { position: [number, number, number]; spatial: AudioSpatialLike }>();
+  const space = new AudioSpace();
+  /** The looping emitters (audio sources) by key. */
+  const loops = new LoopVoices({
+    space,
+    context: () => (unlocked ? context : null),
+    sourceFor: (ctx, assetId, holder) => {
+      const p = playable(assetId, holder);
+      return p === 'wait' || p === 'failed' ? null : sourceOf(ctx, p);
+    },
+    out: (ctx) => ensureBuses(ctx).sfx,
+    letGo: (holder) => letGo(holder),
+    onStart: () => {
+      startedBy.sfx += 1;
+    },
+  });
 
   // ---- Script sounds by handle ----------------------------------
-  interface HandleVoice extends PlacedSound {
-    readonly handle: number;
-    readonly assetId: string;
-    readonly bus: AudioBusName;
-    readonly stinger: boolean;
-    loop: boolean;
-    pitch: number;
-    /** The volume the simulation has now (applied as is when a pending voice starts). */
-    volume: number;
-    fadeIn: number;
-    source: PlaySource | null;
-    gain: GainNodeLike | null;
-    readonly entityId: string | null;
-    /** The offset from the entity, or the world position. */
-    readonly offset: readonly [number, number, number] | null;
-    readonly spatial: AudioSpatialLike | null;
-    /** Where it is now (positional). */
-    world: [number, number, number] | null;
-    stopping: boolean;
-    /** When its play command arrived (the owner's clock, ms) and how late it may start. */
-    readonly askedAt: number;
-    readonly maxLateMs: number;
-    /** How late it started (ms). */
-    lateMs: number;
-  }
   const handleVoices = new Map<number, HandleVoice>();
   let audioUsed = false;
-  const space = new AudioSpace();
   const late = { started: 0, dropped: 0, recent: [] as AudioLateOutcome[] };
   const noteLate = (o: AudioLateOutcome): void => {
     if (o.outcome === 'started') late.started += 1;
@@ -716,6 +704,8 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     if (late.recent.length > AUDIO_OBSERVED_LATE) late.recent.shift();
   };
 
+  /** What a script's sound holds its file as. */
+  const voiceHolder = (v: HandleVoice): string => `voice:${v.handle}/${v.turn}`;
   const clamp01 = (v: number): number => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
 
   function startedHandleVoices(): number {
@@ -724,19 +714,68 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     return n;
   }
 
+  /** Where an object is, as the last frame had it (null: gone, or nothing drew yet). */
+  let placeOf: (entityId: string) => readonly number[] | null = () => null;
+
+  /** A placed voice is `offset` from `at` (null: it stays where it was). */
+  function moveTo(v: HandleVoice, at: readonly number[] | null): void {
+    if (at !== null && v.offset !== null) v.world = [at[0]! + v.offset[0], at[1]! + v.offset[1], at[2]! + v.offset[2]];
+  }
+
+  /** How loud a script's sound is where it is heard. */
+  const levelOf = (v: HandleVoice): number => v.volume * (v.spatial !== null && v.world !== null ? space.gainAt(v.spatial, v.world) : 1);
+
+  /**
+   * Whether a new sound as loud as `level` has a voice: a free one, or that of
+   * the quietest effect when it is clearly quieter (it fades out; a script's
+   * loop waits for another). Menu sounds, dialogue and music keep theirs.
+   * `quiet`: a refusal was told before.
+   */
+  function freeVoice(what: string, assetId: string, level: number, quiet = false): boolean {
+    if (voices.size + startedHandleVoices() < maxVoices) return true;
+    const effects: (Voice | HandleVoice)[] = [...[...voices].filter((o) => o.bus === 'sfx'), ...[...handleVoices.values()].filter((o) => o.bus === 'sfx' && o.source !== null)];
+    const taken = voiceToTake(effects, (o) => ('handle' in o ? (o.stopping ? 0 : levelOf(o)) : o.gain.gain.value), level);
+    if (taken === undefined) {
+      if (!quiet) diag('voice_cap', assetId, `${what} dropped: ${maxVoices} voices busy (voice_cap — never queued)`, 'voice_cap');
+      return false;
+    }
+    diag('voice_cap', taken.assetId, `${'handle' in taken ? `sound ${taken.handle} (${taken.assetId})` : taken.assetId} cut short: ${maxVoices} voices busy and ${what} is louder`, 'voice_cap');
+    if (!('handle' in taken)) {
+      voices.delete(taken);
+      taken.released = true;
+      const { holder } = taken;
+      fadeAway(context, taken.source, taken.gain, null, () => holder !== undefined && letGo(holder));
+      return true;
+    }
+    const { source, gain, panner } = taken;
+    taken.source = null;
+    taken.gain = null;
+    taken.panner = null;
+    const holder = voiceHolder(taken);
+    fadeAway(context, source!, gain!, panner, () => letGo(holder));
+    if (taken.loop && !taken.stopping) {
+      taken.turn += 1;
+      taken.waitsForVoice = true;
+    } else handleVoices.delete(taken.handle);
+    return true;
+  }
+
   /** Start a pending voice when it can (unlocked, its file ready, a free voice). */
   function tryStart(v: HandleVoice, atOnce = false): 'started' | 'wait' | 'drop' {
     if (disposed || context === null || !unlocked || context.state === 'closed') return 'wait';
-    const p = playable(v.assetId, `voice:${v.handle}`);
+    const p = playable(v.assetId, voiceHolder(v));
     if (p === 'failed') {
       diag('cue_skipped', v.assetId, `sound ${v.handle} (${v.assetId}) skipped: its file could not be read or decoded`, 'decode_failed');
       return 'drop';
     }
     if (p === 'wait') return 'wait';
-    if (voices.size + startedHandleVoices() >= maxVoices) {
-      diag('voice_cap', v.assetId, `sound ${v.handle} (${v.assetId}) dropped: ${maxVoices} voices busy`, 'voice_cap');
-      return 'drop';
+    moveTo(v, v.entityId === null ? null : placeOf(v.entityId));
+    if (!freeVoice(`sound ${v.handle} (${v.assetId})`, v.assetId, v.bus === 'sfx' ? levelOf(v) : Infinity, v.loop && v.waitsForVoice)) {
+      // A loop waits (it is told once): it plays on when it is among the loudest again.
+      v.waitsForVoice = v.loop;
+      return v.loop ? 'wait' : 'drop';
     }
+    v.waitsForVoice = false;
     const ctx = context;
     const source = sourceOf(ctx, p);
     source.loop = v.loop;
@@ -761,12 +800,14 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     source.onended = () => {
       if (handleVoices.get(v.handle) === v) releaseHandle(v, false);
     };
-    source.start();
+    const at = ctx.currentTime ?? 0;
+    source.start(v.since === null ? 0 : at - v.since);
+    v.since ??= at;
     v.source = source;
     v.gain = gain;
     if (v.bus === 'sfx' || v.bus === 'ui') played[v.bus] += 1;
     startedBy[v.bus] += 1;
-    if (v.lateMs > 0) noteLate({ handle: v.handle, assetId: v.assetId, outcome: 'started', lateMs: v.lateMs, maxLateMs: v.maxLateMs });
+    if (v.lateMs > 0 && v.since === at) noteLate({ handle: v.handle, assetId: v.assetId, outcome: 'started', lateMs: v.lateMs, maxLateMs: v.maxLateMs });
     return 'started';
   }
 
@@ -789,7 +830,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
   /** A handle's voice is gone (ended, stopped or dropped): its file is no longer held for it. */
   function forgetHandle(v: HandleVoice): void {
     if (handleVoices.get(v.handle) === v) handleVoices.delete(v.handle);
-    letGo(`voice:${v.handle}`);
+    letGo(voiceHolder(v));
   }
 
   /** Start the voices whose file became ready; drop a one-shot later than its bound (a loop waits: it plays on). */
@@ -868,6 +909,9 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
           askedAt: now(),
           maxLateMs: typeof c.maxLateMs === 'number' && Number.isFinite(c.maxLateMs) ? Math.max(0, c.maxLateMs) : AUDIO_MAX_LATE_MS_DEFAULT,
           lateMs: 0,
+          since: null,
+          turn: 0,
+          waitsForVoice: false,
         };
         handleVoices.set(v.handle, v);
         const r = tryStart(v, true);
@@ -953,22 +997,6 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     return { ...base, ...space.infoOf(v, v.spatial, v.world) };
   }
 
-  function stopLoop(key: string): void {
-    letGo(`loop:${key}`);
-    const v = loopVoices.get(key);
-    if (v === undefined) return;
-    loopVoices.delete(key);
-    try {
-      v.source.stop();
-    } catch {
-      // already stopped
-    }
-    v.gain.disconnect?.();
-    const sp = loopSpatial.get(key);
-    sp?.panner?.disconnect?.();
-    if (sp !== undefined) sp.panner = null;
-  }
-
   function stopTrack(fadeSeconds: number): void {
     const t = track;
     track = null;
@@ -1035,7 +1063,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     if (why === 'voice_cap' && skippedBy.voice_cap === 1) {
       config.onProblem?.(
         'voice_cap',
-        `${clipMessage(message)}. More sounds play at once than the project's Sound voices setting (audio_voices, ${maxVoices}) allows, so later sounds are dropped: stop sounds that are no longer needed (loops a scene started stop with their object), or raise the setting. Further drops in this Play are only counted (Play diagnostics: audio.skipped.voice_cap).`,
+        `${clipMessage(message)}. More sounds play at once than the project's Sound voices setting (audio_voices, ${maxVoices}) allows, so the quietest are left out: stop sounds that are no longer needed (loops a scene started stop with their object), or raise the setting. Further drops in this Play are only counted (Play diagnostics: audio.skipped.voice_cap).`,
       );
     }
     diagnostics.push({ code, assetId, message: clipMessage(message) });
@@ -1073,7 +1101,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     gain.gain.value = Math.max(0, Math.min(1, volume));
     source.node.connect(gain);
     gain.connect(ensureBuses(ctx)[bus]);
-    const voice: Voice = { source, assetId, bus, ended: false, released: false, holder };
+    const voice: Voice = { source, gain, assetId, bus, ended: false, released: false, holder };
     startedBy[bus] += 1;
     source.onended = () => {
       voice.ended = true;
@@ -1118,7 +1146,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       else byBus[v.bus] += 1;
       add({ assetId: v.assetId, bus: v.bus, kind: v.loop ? 'loop' : 'sound', state: v.source === null ? 'pending' : v.stopping ? 'stopping' : 'playing' });
     }
-    for (const v of loopVoices.values()) add({ assetId: v.assetId, bus: 'sfx', kind: 'loop', state: 'playing' });
+    for (const v of loops.playing()) add({ assetId: v.assetId, bus: 'sfx', kind: 'loop', state: 'playing' });
     const musicPlaying = track !== null && track.assetId === wantedMusic;
     const waitingFor = wantedMusic === null || musicPlaying ? undefined : context === null || !unlocked ? 'unlock' : muted ? 'muted' : 'file';
     return {
@@ -1127,7 +1155,8 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
         music: { assetId: wantedMusic, playing: musicPlaying, ...(waitingFor !== undefined ? { waitingFor } : {}) },
         voices: voices.size + startedHandleVoices(),
         byBus,
-        loops: loopVoices.size,
+        loops: loops.playingCount,
+        loopsWaiting: loops.waitingCount,
         pending,
         list,
       },
@@ -1224,9 +1253,8 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
           diag('cue_skipped', event.assetId, `cue ${event.id} (${event.assetId}) skipped: asset ${p === 'failed' ? 'decode failed' : 'still decoding'}`, p === 'failed' ? 'decode_failed' : 'not_ready');
           continue;
         }
-        if (voices.size >= maxVoices) {
+        if (!freeVoice(`cue ${event.id} (${event.assetId})`, event.assetId, 1)) {
           letGo(holder);
-          diag('voice_cap', event.assetId, `cue ${event.id} (${event.assetId}) dropped: ${maxVoices} voices busy (voice_cap — never queued)`, 'voice_cap');
           continue;
         }
         startOneShot(ctx, p, event.assetId, 1, 'sfx', holder);
@@ -1308,7 +1336,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       hidden = next;
       const ctx = context;
       if (ctx && unlocked) {
-        for (const src of [...[...voices].map((x) => x.source), ...[...handleVoices.values()].map((x) => x.source), ...[...loopVoices.values()].map((x) => x.source), track?.source ?? null]) src?.hold?.(next);
+        for (const src of [...[...voices].map((x) => x.source), ...[...handleVoices.values()].map((x) => x.source), ...loops.playing().map((x) => x.source), track?.source ?? null]) src?.hold?.(next);
         if (next) {
           ctx.suspend().catch(() => diag('suspend_failed', null, 'suspend (hidden) rejected; no sound while hidden is best-effort'));
         } else {
@@ -1340,7 +1368,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       stopAllVoices();
       stopTrack(0);
       for (const v of [...handleVoices.values()]) releaseHandle(v, true);
-      for (const key of [...loopVoices.keys()]) stopLoop(key);
+      loops.stopAll();
       // Every file this owner held goes (a manager of its own with it).
       loader.dispose();
       if (config.resources === undefined) resources.dispose();
@@ -1397,16 +1425,13 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
         diag('cue_skipped', assetId, `sound ${assetId} skipped: ${off === 'locked' ? 'sound is off until the player’s first key or click' : off.replace('_', ' ')}`, off);
         return false;
       }
-      if (voices.size >= maxVoices) {
-        diag('voice_cap', assetId, `sound ${assetId} dropped: ${maxVoices} voices busy`, 'voice_cap');
-        return false;
-      }
       // A sound not ready is not played now; its load goes on for the next ask.
       const p = playable(assetId, `decode:${assetId}`);
       if (p === 'wait' || p === 'failed') {
         diag('cue_skipped', assetId, `sound ${assetId} skipped: ${p === 'failed' ? 'its file could not be read or decoded' : 'its file was still loading'}`, p === 'failed' ? 'decode_failed' : 'not_ready');
         return false;
       }
+      if (!freeVoice(`sound ${assetId}`, assetId, bus === 'ui' ? Infinity : Math.max(0, Math.min(1, volume)))) return false;
       soundSerial += 1;
       const holder = `sound:${soundSerial}`;
       if (p.kind === 'buffer') {
@@ -1419,61 +1444,11 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     },
 
     setLoop(key, assetId, gain) {
-      if (disposed) return;
-      const g = Math.max(0, Math.min(1, Number.isFinite(gain) ? gain : 0));
-      if (assetId === null) {
-        stopLoop(key);
-        loopGains.delete(key);
-        loopSpatial.delete(key);
-        return;
-      }
-      loopGains.set(key, g);
-      const live = loopVoices.get(key);
-      if (live !== undefined && live.assetId === assetId) {
-        live.gain.gain.value = g;
-        return;
-      }
-      if (live !== undefined) stopLoop(key);
-      if (context === null || !unlocked || loopVoices.size >= 16) return;
-      // A loop waits as long as its file takes (the next frame's call starts it).
-      const p = playable(assetId, `loop:${key}`);
-      if (p === 'wait' || p === 'failed') return;
-      const ctx = context;
-      const source = sourceOf(ctx, p);
-      source.loop = true;
-      const gainNode = ctx.createGain();
-      gainNode.gain.value = g;
-      source.node.connect(gainNode);
-      // A positional loop (the panner model) goes through its panner.
-      const sp = loopSpatial.get(key);
-      if (sp !== undefined) {
-        const panner = space.pannerFor(sp, ctx, sp.spatial, sp.position);
-        if (panner !== null) {
-          gainNode.connect(panner);
-          panner.connect(ensureBuses(ctx).sfx);
-        } else gainNode.connect(ensureBuses(ctx).sfx);
-      } else gainNode.connect(ensureBuses(ctx).sfx);
-      source.start();
-      startedBy.sfx += 1;
-      loopVoices.set(key, { assetId, source, gain: gainNode });
+      if (!disposed) loops.set(key, assetId, gain);
     },
 
     setSpatialLoop(key, assetId, gain, position, spatial) {
-      if (disposed) return;
-      if (assetId === null) {
-        this.setLoop!(key, null, 0);
-        return;
-      }
-      const at: [number, number, number] = [position[0] ?? 0, position[1] ?? 0, position[2] ?? 0];
-      const sp = loopSpatial.get(key);
-      if (sp === undefined) loopSpatial.set(key, { panner: null, by: UNHEARD, position: at, spatial });
-      else {
-        sp.position = at;
-        sp.spatial = spatial;
-        space.put(sp, at);
-        if (sp.panner !== null) space.fade(sp.panner, spatial);
-      }
-      this.setLoop!(key, assetId, gain);
+      if (!disposed) loops.set(key, assetId, gain, { position, spatial });
     },
 
     command(c) {
@@ -1488,10 +1463,11 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     spatialFrame(views, positionOf) {
       if (disposed) return;
       space.listen(views, context);
+      placeOf = positionOf;
+      loops.choose();
       for (const v of handleVoices.values()) {
         if (v.world === null || v.offset === null) continue;
-        const p = v.entityId === null ? null : positionOf(v.entityId);
-        if (p !== null) v.world = [p[0]! + v.offset[0], p[1]! + v.offset[1], p[2]! + v.offset[2]];
+        moveTo(v, v.entityId === null ? null : positionOf(v.entityId));
         space.put(v, v.world);
       }
       pumpPending();
@@ -1500,11 +1476,10 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     },
 
     observeAudio() {
-      if (!audioUsed && loopSpatial.size === 0) return null;
+      if (!audioUsed && !loops.placed) return null;
       const out: AudioVoiceInfo[] = [...handleVoices.values()].map(voiceInfo);
-      for (const [key, sp] of loopSpatial) {
-        const live = loopVoices.get(key);
-        if (live === undefined) continue;
+      for (const { key, place: sp, ...live } of loops.playing()) {
+        if (sp === null) continue;
         out.push({
           handle: 0,
           key,
@@ -1541,7 +1516,7 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
     },
 
     loops() {
-      return Object.fromEntries([...loopVoices.entries()].map(([k, v]) => [k, v.gain.gain.value]));
+      return Object.fromEntries(loops.playing().map((v) => [v.key, v.gain.gain.value]));
     },
 
     musicStatus() {
