@@ -11,6 +11,9 @@ import { Worker } from 'node:worker_threads';
 /** Threads a bake runs on: the host's cores but one (the backend's), at most four. */
 export const FAR_BAKE_THREADS = Math.max(1, Math.min(4, availableParallelism() - 1));
 
+/** Threads a light bake runs on: the host's cores but one, at most twelve (each reads its own square of the world, about 200 MB). */
+export const FAR_LIGHT_THREADS = Math.max(1, Math.min(12, availableParallelism() - 1));
+
 /** A job as posted to a thread: its kind (what the worker runs), its id and its task. */
 export interface ThreadJob<T> {
   readonly kind: string;
@@ -21,11 +24,11 @@ export interface ThreadJob<T> {
 /** A thread's answer to a job. */
 export type ThreadAnswer<R> = { id: number; ok: true; result: R } | { id: number; ok: false; error: string };
 
-/** Runs `tasks` as `kind` jobs on up to {@link FAR_BAKE_THREADS} threads of the script at `url`. */
-export function threadPoolRun<T, R>(url: URL, kind: string, tasks: readonly T[]): AsyncIterable<R> {
+/** Runs `tasks` as `kind` jobs on up to `most` threads (default {@link FAR_BAKE_THREADS}) of the script at `url`. */
+export function threadPoolRun<T, R>(url: URL, kind: string, tasks: readonly T[], most = FAR_BAKE_THREADS): AsyncIterable<R> {
   return {
     async *[Symbol.asyncIterator]() {
-      const threads = Array.from({ length: Math.min(FAR_BAKE_THREADS, Math.max(1, tasks.length)) }, () => new Worker(url));
+      const threads = Array.from({ length: Math.min(most, Math.max(1, tasks.length)) }, () => new Worker(url));
       const done: R[] = [];
       let failed: Error | null = null;
       let wake: (() => void) | null = null;

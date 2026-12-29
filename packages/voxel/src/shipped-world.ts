@@ -22,6 +22,7 @@ import { RegionChunkSource } from './region-source';
 import { FAR_BAKED_LEVELS, FAR_GAS_LEVELS, FAR_LIQUID_LEVELS, regionFarSource, type FarNodeSource } from './far-field';
 import { FAR_MAX_LEVEL } from './far-tree';
 import { SEA_MASK_FILE } from './far-liquid';
+import { FAR_LIGHT_FILE_RE, FAR_LIGHT_FOLDER, FAR_LIGHT_MANIFEST, farLightManifestProblem, type FarLightManifest, type FarLightSource } from './far-light';
 import { gridBoxProblem } from './grid-place';
 import type { CellBox } from './stroke';
 import { hexToBytes } from '@thirdlight/shared';
@@ -170,6 +171,28 @@ export function shippedSeaMask(w: ShippedVoxelWorld): ShippedVoxelFile | null {
   return w.far?.files.find((f) => f.name === SEA_MASK_FILE) ?? null;
 }
 
+/** Whether a shipped far file is its light's (far-light.ts): read by the page, never by the far source. */
+function isLightFile(name: string): boolean {
+  return name.startsWith(FAR_LIGHT_FOLDER) && (name === `${FAR_LIGHT_FOLDER}${FAR_LIGHT_MANIFEST}` || FAR_LIGHT_FILE_RE.test(name.slice(FAR_LIGHT_FOLDER.length)));
+}
+
+/** A shipped world's baked far light (null: none ships). */
+export function shippedLightSource(w: ShippedVoxelWorld, readFile: (file: ShippedVoxelFile) => Promise<Uint8Array>): FarLightSource | null {
+  const files = new Map((w.far?.files ?? []).filter((f) => isLightFile(f.name)).map((f) => [f.name.slice(FAR_LIGHT_FOLDER.length), f]));
+  const list = files.get(FAR_LIGHT_MANIFEST);
+  if (list === undefined) return null;
+  return {
+    manifest: async () => {
+      const v = JSON.parse(new TextDecoder().decode(await readFile(list))) as unknown;
+      return farLightManifestProblem(v) === null ? (v as FarLightManifest) : null;
+    },
+    file: async (name) => {
+      const f = files.get(name);
+      return f === undefined ? null : readFile(f);
+    },
+  };
+}
+
 /**
  * Why a list of shipped worlds is not one (null: it is): each world once,
  * in name order, with exactly its fields; its files in name order, each a
@@ -202,11 +225,11 @@ export function shippedVoxelWorldsProblem(v: unknown): string | null {
       if (typeof lo !== 'number' || typeof hi !== 'number' || !Number.isInteger(lo) || !Number.isInteger(hi) || lo < 1 || hi < lo || hi > FAR_MAX_LEVEL) return `voxelWorlds[${i}].far levels are whole numbers 1 ≤ minLevel ≤ maxLevel ≤ ${FAR_MAX_LEVEL}`;
       if (bake !== undefined && (typeof bake !== 'number' || !Number.isInteger(bake) || bake < 0 || bake >= lo)) return `voxelWorlds[${i}].far.bakeLevel is a whole number 0 ≤ bakeLevel < minLevel`;
       const levelOk = (name: string): boolean => {
-        if (name === SEA_MASK_FILE) return true;
+        if (name === SEA_MASK_FILE || isLightFile(name)) return true;
         const at = shippedFarFile(name);
         return at !== null && at.level <= hi && (at.level >= lo || (at.bricks && typeof bake === 'number' && at.level >= bake));
       };
-      const p = filesProblem(`voxelWorlds[${i}].far.files`, f.files, levelOk, `L<level>/, B<level>/ or Q<level>/<stacked region file name> of a kept level, B<level>/ of a baked fine level, or ${SEA_MASK_FILE}`);
+      const p = filesProblem(`voxelWorlds[${i}].far.files`, f.files, levelOk, `L<level>/, B<level>/ or Q<level>/<stacked region file name> of a kept level, B<level>/ of a baked fine level, ${SEA_MASK_FILE}, or ${FAR_LIGHT_FOLDER}<light file>`);
       if (p !== null) return p;
     }
     if (w.grids !== undefined) {

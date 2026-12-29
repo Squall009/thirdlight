@@ -94,6 +94,7 @@ import { FAR_EXPORT_WAIT_MS, farCacheBuildDir, farCacheCut, farCacheDir, farCach
 import { farFineComplete, farFinePending, farFineProgress, rebakeFarFine, startFarFine, writeFarFineColumn, type FarFineResult } from './voxel-far-fine';
 import { farColumnsWritten, forgetFarColumns } from './voxel-far-build';
 import { farBuildStop, farBuildStopped, stopFarBuild } from './voxel-far-stop';
+import { VoxelLightBakes } from './voxel-light-bakes';
 import { FarFollow, type FarChannelChunks, type FarChannelsOnly, type FarFollowLanded, type FarRun, type FarTurn } from './voxel-far-follow';
 import { farSnapshotDir, snapshotWorld } from './voxel-far-snapshot';
 import { inProcessFarJobs, type FarCacheJobs } from './voxel-far-jobs';
@@ -244,6 +245,8 @@ export class VoxelWorlds {
   private readonly farJobs: FarCacheJobs;
   /** Layered worlds: their stacks' changes and the compile, the one writer of their world grids (voxel-world-layer-ops.ts). */
   readonly layers: VoxelWorldLayers;
+  /** The worlds' far light, baked a look at a time (voxel-light-bakes.ts). */
+  readonly light: VoxelLightBakes;
   /** The next stroke id: unique in this process, so a stroke named after its world was read again is never another's. */
   private nextStroke = 1;
   /** The generator structure grids are written with. */
@@ -271,6 +274,18 @@ export class VoxelWorlds {
     this.farGather = new FarFollow((...run) => this.farFollowRun(...run), opts.farFollowSettleMs, opts.farFollowBatch);
     this.farJobs = opts.farJobs ?? inProcessFarJobs();
     this.generator = opts.structureGenerator ?? BUILDING_GENERATOR;
+    this.light = new VoxelLightBakes({
+      projectDir: (projectId) => opts.projectDir(projectId),
+      jobs: this.farJobs,
+      load: (projectId, name) => this.worlds.load(projectId, name),
+      farCurrent: async (w) => {
+        await this.farGather.settle(worldKey(w));
+        if (this.farStale(w) !== null) await this.buildFar(w).then(() => this.farGather.settle(worldKey(w)));
+        return farCacheStale(w.farDir, w.manifest);
+      },
+      placements: (w) => placementsOf(this.opts, w),
+      sea: (w) => this.seaWhole(w),
+    });
     this.layers = new VoxelWorldLayers({ opts, farJobs: this.farJobs, load: (projectId, name) => this.worlds.load(projectId, name), openOf: (projectId) => this.worlds.openOf(projectId), refresh: (w) => this.refresh(w), save: (w, layerFiles, layerParts) => this.save(w, undefined, undefined, undefined, layerFiles, layerParts), nextStroke: () => this.nextStroke++, waterWorld: (w) => this.waterWorld(w), waterTable: (w) => (this.opts.scenes === undefined ? null : voxelWorldWaterTable(this.opts.scenes(w.projectId), w.name)), farAfter: (w, before, chunks, batch) => this.farAfter(w, before, chunks, null, true, batch === true), farFlush: (w) => this.farGather.flush(worldKey(w)), splines: (w) => (this.opts.scenes === undefined ? [] : worldSplineChanges(this.opts.scenes(w.projectId), w.name).map((c) => ({ entityId: c.entityId, definition: c.definition! }))), media: async (w) => {
       const lattices = latticeGridsOf(this.opts, w, this.generator);
       return { water: await this.waterWorld(w), bodies: waterBodiesOf(this.opts, w), lattices, fog: placeFogBodies(fogBodiesOf(this.opts, w), lattices) };
@@ -892,7 +907,7 @@ export class VoxelWorlds {
           return { name: f, path, digest: this.farTag(w, f), byteLength: statSync(path).size };
         });
       const shipped = { world: name, worldId: m.worldId, edge: m.edge, layout: m.layout, footprint: m.footprint, revision: m.revision };
-      const farOut = { minLevel: far.minLevel, maxLevel: far.maxLevel, files: farFiles, ...(fine.length > 0 ? { bakeLevel: Math.min(...fine) } : {}) };
+      const farOut = { minLevel: far.minLevel, maxLevel: far.maxLevel, files: [...farFiles, ...this.light.shipped(w)], ...(fine.length > 0 ? { bakeLevel: Math.min(...fine) } : {}) };
       if (want < FAR_MIN_LEVEL && fine.length === 0) {
         void this.bakeFine(w);
         return { ok: true, world: shipped, files, ...withGrids, far: farOut, farNote: `voxel world ${name} ships without its baked fine levels (bake level ${VOXEL_SIZE_M * 2 ** want} m): they are still being baked; until an export ships them the game draws its mesh rings past the detail ring (or builds fine bricks on WebGPU where the world's fine build is compute): export again once the bake is done` };
@@ -1875,6 +1890,7 @@ export class VoxelWorlds {
       });
     }
     this.fineBakes.delete(key);
+    await this.light.release(key);
     this.layers.compiler.stop(key);
     this.worlds.forgetNamed(projectId, name);
     this.water.forget(key);
@@ -1911,6 +1927,7 @@ export class VoxelWorlds {
   close(projectId?: string): void {
     // The process ends: what waits for a far rebuild is not built any more (a project's is, held or not).
     if (projectId === undefined) this.farGather.close();
+    if (projectId === undefined) this.light.close();
     for (const id of projectId === undefined ? [...this.farHeld.keys()] : [projectId]) this.farHold(id, null);
     this.layers.compiler.stopProject(projectId);
     this.worlds.close(projectId);
