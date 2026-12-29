@@ -1,10 +1,11 @@
 /**
  * A voxel world's kit pieces drawn across its chunks: one instanced draw a
- * piece kind (a mesh, its material, its mirror or flush cut: what a chunk
- * view's `VoxelKitDraw` key and flush faces name) for every chunk drawn,
- * instead of one a kind a chunk. The render CPU then follows the kinds in
- * view, not the chunks: a town of ~600 chunks drew ~1,500 piece draws a pass,
- * and the shadow pass drew them all again.
+ * piece kind for every chunk drawn, instead of one a kind a chunk. A kind is
+ * a mesh with its material: a mirrored or flush cut copy of a mesh is a mesh
+ * of its own, and a mesh that a kit, or several, names in many slots is one
+ * kind. The render CPU then follows the kinds in view, not the chunks: a town
+ * of ~600 chunks drew ~1,500 piece draws a pass, and the shadow pass drew
+ * them all again.
  *
  * - **Chunk runs.** Each chunk gives, per kind, its instances' matrices and
  *   data (`pieceU`: trim U offset and factor, wetness) as one run, which has
@@ -82,7 +83,7 @@ export const PIECE_RENDER_ORDER = 1;
 
 /** One kind of piece: what its draw draws with. */
 export interface PieceKind {
-  /** Equal for runs that share a draw (the same geometry, material and cut). */
+  /** Equal for runs that share a draw (the same geometry and material). */
   readonly key: string;
   readonly geometry: THREE.BufferGeometry;
   readonly material: THREE.Material;

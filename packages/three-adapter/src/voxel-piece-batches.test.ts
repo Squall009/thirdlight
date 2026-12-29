@@ -10,6 +10,7 @@ import {
   buildApron,
   chunkGrid,
   createWorldStore,
+  CUBE_ROTATION_X90,
   deriveWithApron,
   FloatingOrigin,
   jobRadius,
@@ -59,18 +60,23 @@ function world(wet = 0): PaletteStore {
 
 const renderer = (): VoxelGridRenderer => ({ backend: { isWebGLBackend: true, get: () => ({}), copyTextureToTexture: () => undefined }, initTexture: () => undefined, copyTextureToTexture: () => undefined });
 
+interface TestKits {
+  readonly meshes: VoxelKitMeshes;
+  readonly kits: VoxelKitRecordLike[];
+}
+
 /** `segments`: the boxes' segments a side (more triangles a piece: copies worth culling one by one). */
-function kitSet(segments = 1): { meshes: VoxelKitMeshes; table: PieceTable } {
+function kitSet(segments = 1): TestKits {
   const meshes = new VoxelKitMeshes();
   meshes.add(COPING, new THREE.BoxGeometry(0.5, 0.06, 0.06, segments, segments, segments));
   meshes.add(CORNER, new THREE.BoxGeometry(0.06, 0.5, 0.06, segments, segments, segments));
-  return { meshes, table: worldPieceTable(KITS, 0) };
+  return { meshes, kits: KITS };
 }
 
-function view(origin = { x: 0, y: 0, z: 0 }, segments = 1, shadows = false): { v: VoxelChunkView; meshes: VoxelKitMeshes; table: PieceTable } {
-  const { meshes, table } = kitSet(segments);
+function view(origin = { x: 0, y: 0, z: 0 }, segments = 1, shadows = false, { meshes, kits }: TestKits = kitSet(segments)): { v: VoxelChunkView; meshes: VoxelKitMeshes; table: PieceTable } {
+  const table = worldPieceTable(kits, 0);
   const surface = createVoxelSurface({ cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS }, { look: voxelStandInLook, blendMetres: 0.25 });
-  const v = new VoxelChunkView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 1e9, origin }), surface, renderer: renderer(), kits: meshes.set(table, KITS), shadows });
+  const v = new VoxelChunkView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 1e9, origin }), surface, renderer: renderer(), kits: meshes.set(table, kits), shadows });
   return { v, meshes, table };
 }
 
@@ -147,6 +153,28 @@ describe('kit pieces drawn across chunks', () => {
     expect([v.instances, v.pieceDraws, v.pieces.root.children.length]).toEqual([0, 0, 0]);
     v.dispose();
     fresh.dispose();
+  });
+
+  it('a mesh that several slots of a kit name is one draw, every copy where a mesh a slot would have it', () => {
+    /** The wall in both kinds of slot dressed with one shape of box, the upright edges' (turned to stand) named `upright`. */
+    const shown = (upright: typeof COPING): { draws: number; copies: string[] } => {
+      const kits: VoxelKitRecordLike[] = [{ voxelKitId: 'stone', materials: [STONE], slots: { 'edge-out-top': { meshes: [{ mesh: COPING }, { mesh: upright, weight: 2 }] }, 'edge-out-vertical': { meshes: [{ mesh: upright, rotation: CUBE_ROTATION_X90 }] } } }];
+      const meshes = new VoxelKitMeshes();
+      for (const ref of [COPING, CORNER]) meshes.add(ref, new THREE.BoxGeometry(0.5, 0.06, 0.06));
+      const { v, table } = view(undefined, undefined, undefined, { meshes, kits });
+      const d = derive(world(), table);
+      draw(v, d, 0);
+      draw(v, d, 1);
+      const out = { draws: v.pieceDraws, copies: drawn(v) };
+      v.dispose();
+      meshes.dispose();
+      return out;
+    };
+    const apart = shown(CORNER);
+    const one = shown(COPING);
+    expect([apart.draws, one.draws]).toEqual([2, 1]);
+    expect(one.copies.length).toBeGreaterThan(40);
+    expect(one.copies).toEqual(apart.copies);
   });
 
   it("structure grids' views draw in their world's batches: each copy turned by its grid's yaw and moved to its place, no draw of their own", () => {

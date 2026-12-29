@@ -99,9 +99,8 @@ function dressingAt(data: Uint8Array, o: number): number {
 const PIECE_IDS = 2 ** 16;
 const FLUSH_CASES = 2 ** 6;
 
-/** The instances of a draw that are drawn alike (one run): with a kit piece's resolved mesh, cut flush or not, and its material. */
+/** The instances of a draw that are placed alike: with a kit piece's resolved mesh, cut flush or not, and its material. */
 interface KindInstances extends PiecePlacement {
-  readonly key: string;
   readonly geometry: THREE.BufferGeometry;
   readonly material: THREE.Material;
   /** Where each is in the draw's list (bytes). */
@@ -244,15 +243,15 @@ export class ChunkKits {
     const geometry = caseFaces === 0 ? r.geometry : kitSet.meshes.flushGeometry(r.geometry, r.rotation, caseFaces);
     // Pieces wear their cell material's colour from this view's surface table (voxel-piece-tint.ts).
     const worn = this.host.shading.pieceTint.of(r.material);
-    // The draw's key names what it draws with, so kinds of two kit sets (a changed table) never share a draw.
-    const key = `${geometry.uuid}|${worn.uuid}|${r.key}|f${caseFaces}`;
+    // What it draws with is named too: kinds of two kit sets (a changed table) are never one.
+    const key = `${geometry.uuid}|${worn.uuid}|${r.key}`;
     let kind = byMesh.get(key);
     // A case's quarter turn takes its +x to +z (kit-cases.ts applyFold): a negative turn about +y in three.
-    if (kind === undefined) byMesh.set(key, (kind = { key, geometry, material: worn, turnSign: -1, rotation: r.rotation, stagger: r.stagger, halfRun: r.halfRun, caseId: r.caseId, mirror: r.mirror, runAxis: r.runAxis, offsets: [], ...(r.uPerMetre === undefined ? {} : { uPerMetre: r.uPerMetre }), ...(r.scatterCount === undefined ? {} : { scatterCount: r.scatterCount, seed: r.seed }) }));
+    if (kind === undefined) byMesh.set(key, (kind = { geometry, material: worn, turnSign: -1, rotation: r.rotation, stagger: r.stagger, halfRun: r.halfRun, caseId: r.caseId, mirror: r.mirror, runAxis: r.runAxis, offsets: [], ...(r.uPerMetre === undefined ? {} : { uPerMetre: r.uPerMetre }), ...(r.scatterCount === undefined ? {} : { scatterCount: r.scatterCount, seed: r.seed }) }));
     return kind;
   }
 
-  /** A draw's kit pieces as runs (one a resolved piece kind) from its instances and the kits now; nothing of the view changes. */
+  /** A draw's kit pieces as runs (one a mesh and material) from its instances and the kits now; nothing of the view changes. */
   runs(m: KitDraw): PieceRuns {
     const list = m.instances;
     let waiting = false;
@@ -277,41 +276,55 @@ export class ChunkKits {
       if (kind === 'pending') waiting = true;
       else kind?.offsets.push(o);
     }
-    // A piece is drawn at its draw's cell size (a chunk's: 0.5 m).
-    const cellM = m.cellMetres;
-    const k0 = cellM / VOXEL_SIZE_M;
+    // Kinds with one mesh and one material are one run, whatever slots of a kit (or kits) name it: what sets
+    // their copies apart (the place and turn, the trim U, the cell's wetness and tint) is the copies' own.
+    const alike = new Map<string, KindInstances[]>();
+    for (const g of byMesh.values()) {
+      if (g.offsets.length === 0) continue;
+      const key = `${g.geometry.uuid}|${g.material.uuid}`;
+      const same = alike.get(key);
+      if (same === undefined) alike.set(key, [g]);
+      else same.push(g);
+    }
     const runs: PieceRun[] = [];
     let instances = 0;
-    for (const g of byMesh.values()) {
-      const n = g.offsets.length;
-      if (n === 0) continue;
+    for (const [key, kinds] of alike) {
+      const n = kinds.reduce((sum, g) => sum + g.offsets.length, 0);
       const matrices = new Float32Array(n * INSTANCE_MATRIX_FLOATS);
       const data = new Float32Array(n * PIECE_DATA_FLOATS);
-      g.offsets.forEach((o, i) => {
-        const rot = list.data[o + 3]!;
-        this.at.set((list.data[o]! + 0.5) * cellM, (list.data[o + 1]! + 0.5) * cellM, (list.data[o + 2]! + 0.5) * cellM);
-        const cell0 = [m.cell[0]! + list.data[o]! * k0, m.cell[1]! + list.data[o + 1]! * k0, m.cell[2]! + list.data[o + 2]! * k0];
-        pieceMatrix(this.matrix, rot, instancePlaceOf(rot), this.at, cellM, cell0, m.level, g, instanceScatter(dressingAt(list.data, o))).toArray(matrices, i * INSTANCE_MATRIX_FLOATS);
-        // A trim piece's world-anchored U (voxel-trim-u.ts); every piece's cell wetness and material (its tint).
-        let offset = 0;
-        let factor = 1;
-        if (g.uPerMetre !== undefined) {
-          const local = [list.data[o]!, list.data[o + 1]!, list.data[o + 2]!];
-          const mirror = ((list.data[o + 6]! | (list.data[o + 7]! << 8)) & PIECE_VARIANT_MIRROR) !== 0;
-          // The mesh's run through its slot rotation, the tip and the turns: a vertical edge's U runs up y.
-          const q = pieceTurn(this.quat, rot, instancePlaceOf(rot), g.turnSign);
-          if (g.rotation !== 0) q.multiply(PIECE_TIP.setFromRotationMatrix(cubeRotationMatrix(g.rotation)));
-          const [axis, sign] = runAxisOf(q, g.runAxis, mirror, mirrorAxisOf(g.rotation));
-          [offset, factor] = pieceU(g.uPerMetre, m.cell, local, cellM, axis, sign);
-        }
-        data[i * PIECE_DATA_FLOATS] = offset;
-        data[i * PIECE_DATA_FLOATS + 1] = factor;
-        data[i * PIECE_DATA_FLOATS + PIECE_WET_FLOAT] = pieceCellRider(m.wet[o / INSTANCE_BYTES]!, m.materials[o / INSTANCE_BYTES]!);
-      });
-      runs.push({ kind: { key: g.key, geometry: g.geometry, material: g.material }, n, matrices, data });
+      let at = 0;
+      for (const g of kinds) for (const o of g.offsets) this.copyOf(m, g, o, matrices, data, at++);
+      runs.push({ kind: { key, geometry: kinds[0]!.geometry, material: kinds[0]!.material }, n, matrices, data });
       instances += n;
     }
     return { runs, instances, waiting };
+  }
+
+  /** Writes the instance at byte `o` of a draw's list, of kind `g`, as copy `i`: its matrix (metres from the draw's corner) and its data. */
+  private copyOf(m: KitDraw, g: KindInstances, o: number, matrices: Float32Array, data: Float32Array, i: number): void {
+    const b = m.instances.data;
+    // A piece is drawn at its draw's cell size (a chunk's: 0.5 m).
+    const cellM = m.cellMetres;
+    const k0 = cellM / VOXEL_SIZE_M;
+    const rot = b[o + 3]!;
+    this.at.set((b[o]! + 0.5) * cellM, (b[o + 1]! + 0.5) * cellM, (b[o + 2]! + 0.5) * cellM);
+    const cell0 = [m.cell[0]! + b[o]! * k0, m.cell[1]! + b[o + 1]! * k0, m.cell[2]! + b[o + 2]! * k0];
+    pieceMatrix(this.matrix, rot, instancePlaceOf(rot), this.at, cellM, cell0, m.level, g, instanceScatter(dressingAt(b, o))).toArray(matrices, i * INSTANCE_MATRIX_FLOATS);
+    // A trim piece's world-anchored U (voxel-trim-u.ts); every piece's cell wetness and material (its tint).
+    let offset = 0;
+    let factor = 1;
+    if (g.uPerMetre !== undefined) {
+      const local = [b[o]!, b[o + 1]!, b[o + 2]!];
+      const mirror = ((b[o + 6]! | (b[o + 7]! << 8)) & PIECE_VARIANT_MIRROR) !== 0;
+      // The mesh's run through its slot rotation, the tip and the turns: a vertical edge's U runs up y.
+      const q = pieceTurn(this.quat, rot, instancePlaceOf(rot), g.turnSign);
+      if (g.rotation !== 0) q.multiply(PIECE_TIP.setFromRotationMatrix(cubeRotationMatrix(g.rotation)));
+      const [axis, sign] = runAxisOf(q, g.runAxis, mirror, mirrorAxisOf(g.rotation));
+      [offset, factor] = pieceU(g.uPerMetre, m.cell, local, cellM, axis, sign);
+    }
+    data[i * PIECE_DATA_FLOATS] = offset;
+    data[i * PIECE_DATA_FLOATS + 1] = factor;
+    data[i * PIECE_DATA_FLOATS + PIECE_WET_FLOAT] = pieceCellRider(m.wet[o / INSTANCE_BYTES]!, m.materials[o / INSTANCE_BYTES]!);
   }
 
   /** The view goes: it stops hearing of the kit meshes loading. */

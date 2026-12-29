@@ -164,8 +164,8 @@ the material model and texture sets 46d's.
   rotations are the renderer's only. Canonical; a worker decodes it once and keeps it by hash; another format or rule
   set is refused.
 - **Drawing** (three-adapter `voxel-kit-pieces.ts`, `voxel-piece-placement.ts`): GLBs from bytes the host hands the
-  loader port (never a URL); **one instanced draw a (kit piece, variant, mirror, level) a chunk**; placement composes
-  slot rotation · stagger · centring · tip · turns · scale. **Stagger** (`piece-placement.ts`, `PIECE_STAGGER`, owner
+  loader port (never a URL); **one instanced draw a mesh and material, for every chunk drawn and every slot of every kit
+  that names the mesh** (a mirrored or flush cut copy is a mesh of its own); placement composes slot rotation · stagger · centring · tip · turns · scale. **Stagger** (`piece-placement.ts`, `PIECE_STAGGER`, owner
   2026-11-05/06: every piece jittered into the solid): every piece moves 1/64–1/32 cell into the solid and twists
   ≤ 2°, times the kit's `jitter` (0–4, `PIECE_JITTER_MAX`; default 1, `PIECE_JITTER_DEFAULT`), hashed per cell,
   level and the project seed (salted); `PIECE_STAGGER_FRAMES` gives every case its frame (edges and corners along
