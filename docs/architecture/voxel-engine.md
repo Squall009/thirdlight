@@ -1440,6 +1440,12 @@ what a frame asks holds until something it reads changed:
   texture is recorded again at once without the draws that read it. Not recorded: meshes the GPU tests whole, rows of
   copy sets, draws both passes make, see-through ones, skinned ones and the shadow maps. `?drawPacks=off` leaves
   them out, to compare.
+- *Resting draws* (`resting-draws.ts`): a recorded draw of the first pass that was what it was for 16 frames is not looked
+  for in the scene any more, nor by the lamps' list of casters: both walks pass its place among the scene's children by.
+  Its few own values (shown, material, geometry, order, shadows) are read once a frame; its sphere is tested against the
+  view in one list with all others. The render graph wakes it when it places it, its geometry's buffers when they are
+  written, a decal that comes to it, and the end of its recording. Only an object with no children whose matrices its
+  owner writes can rest, and only with a program that reads nothing else of it.
 - *The guarded view* (`view-cull.ts` `GuardedView`): what only decides whether a draw may be needed (a table row whose
   copies the GPU culls exactly) asks a copy of the view held while the camera stays within 0.75 m and 0.06 rad of it,
   its tests grown by that much; the far plane, which follows the near field's reach with every step, has its own part
