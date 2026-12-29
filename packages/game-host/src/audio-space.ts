@@ -99,6 +99,12 @@ export class AudioSpace {
     if (!(set(p.positionX, x) && set(p.positionY, y) && set(p.positionZ, z))) p.setPosition?.(x, y, z);
   }
 
+  /** How loud a sound at `at` is where it is heard best, by its distance (1 before there is a view). */
+  gainAt(spatial: AudioSpatialLike, at: readonly number[]): number {
+    if (this.views.length === 0) return 1;
+    return distanceGain(spatial, Math.min(...this.views.map(({ position: p }) => Math.hypot(at[0]! - p[0]!, at[1]! - p[1]!, at[2]! - p[2]!))));
+  }
+
   /** What an observation says of a sound's place: the pan and the distance gain its panner gives it (computed from the graph's parameters). */
   infoOf(s: PlacedSound, spatial: AudioSpatialLike, at: readonly [number, number, number]): Pick<AudioVoiceInfo, 'pan' | 'distanceGain' | 'distance' | 'position' | 'heardBy'> {
     const p = s.panner;

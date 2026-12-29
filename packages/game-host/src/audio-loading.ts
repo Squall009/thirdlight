@@ -50,6 +50,9 @@ export interface MediaElementLike {
   playbackRate: number;
   preservesPitch?: boolean;
   readonly readyState: number;
+  /** Where it plays (s) and how long the file is, where the element says so. */
+  currentTime?: number;
+  readonly duration?: number;
   play(): Promise<void>;
   pause(): void;
   load(): void;

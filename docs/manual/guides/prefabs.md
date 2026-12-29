@@ -150,8 +150,9 @@ always a script's job.
 - **A box collider is static.** A spawned copy with only a collider stays
   where it appears. To move it, give it a mover or a script that owns its
   transform (`"@self"` in the script's owned transforms).
-- **`ctx.spawn` takes effect at the next step** and returns `null` at an
-  engine limit (64 spawns a step, 16,384 alive).
+- **`ctx.spawn` takes effect at the next step** and returns `null` when
+  it is refused: at an engine limit (64 spawns a step, 16,384 alive), for an
+  unknown prefab or for bad options. The Console says why.
 - **A prefab in use cannot be deleted.** `deletePrefab` is refused with
   `reference_in_use` while a copy links it (placed, nested in another
   prefab, or as a variant's base), a block look uses it, or a script names
