@@ -206,6 +206,30 @@ describe('kept draws', () => {
     expect((card.drawn[0] as unknown as { drawRange: { count: number } }).drawRange.count).toBe(3);
   });
 
+  it('have each of their buffers that was written sent, however many were and by whichever draw of them comes first', () => {
+    const { mesh, columns } = batchOfTwo();
+    for (let i = 0; i < 6; i += 1) frame(mesh);
+    const [places, normals, triangles] = [mesh.geometry.getAttribute('position'), mesh.geometry.getAttribute('normal'), mesh.geometry.index!] as THREE.BufferAttribute[];
+    const written = (...of: (THREE.BufferAttribute | THREE.InterleavedBuffer | undefined)[]): Set<unknown> => {
+      for (const b of of) b!.needsUpdate = true;
+      card.written.length = 0;
+      expect(frame(mesh)).toBe(1);
+      expect(card.written.length).toBe(new Set(card.written).size);
+      return new Set(card.written);
+    };
+    expect(written(columns)).toEqual(new Set([columns]));
+    expect(written(normals)).toEqual(new Set([normals]));
+    expect(written(triangles, columns, places)).toEqual(new Set([columns, places, triangles]));
+    expect(written()).toEqual(new Set());
+    // Its copies are written once more between two passes of a frame: sent before each.
+    columns.needsUpdate = true;
+    card.written.length = 0;
+    expect(frame(mesh)).toBe(1);
+    columns.needsUpdate = true;
+    expect(render(mesh)).toBe(1);
+    expect(card.written).toEqual([columns, columns]);
+  });
+
   it('have what is written into a buffer their program reads sent before they are drawn, whether three asks what it reads or not', () => {
     for (const fixed of [false, true]) {
       const rows = attributeArray(4, 'vec4');

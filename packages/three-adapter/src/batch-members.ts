@@ -71,7 +71,7 @@ export class BatchMembers implements ViewCullable, SideBySide {
   /** By row: the member, the thing it is of, its sphere, its copy as it was written last (what turns where it is keeps its sphere). */
   private readonly members: (THREE.Object3D | undefined)[] = [];
   private readonly things: (THREE.Object3D | undefined)[] = [];
-  private spheres = new Float32Array(FIRST_ROWS * SPHERE_NUMBERS);
+  private spheres = new Float32Array(FIRST_ROWS * SPHERE_NUMBERS).fill(Number.NaN);
   private copies = new Float32Array(FIRST_ROWS * INSTANCE_MATRIX_FLOATS);
   /** The batch each row is of, and what the view sees of the rows. */
   private readonly batchOf: (Entry | undefined)[] = [];
@@ -86,6 +86,8 @@ export class BatchMembers implements ViewCullable, SideBySide {
   private thingLooks = new Int32Array(FIRST_ROWS);
   /** What a kept map had lost when it was found to hold it, or in its first row all of its batch ({@link eachOver}; 0: none was). */
   private heldAt = new Int32Array(FIRST_ROWS);
+  /** What had come to a kept map and gone from it when it was found not to hold it (0: it was not). */
+  private lackedAt = new Int32Array(FIRST_ROWS);
   private end = 0;
   private frame = 0;
   private standsSince: StandsSince = NONE_STANDS;
@@ -212,8 +214,8 @@ export class BatchMembers implements ViewCullable, SideBySide {
 
   /** Each batch of which a map that goes over a kept one draws something: a member, where it is read, that the kept one has not got. */
   eachOver(over: CastersOver, see: (mesh: THREE.Object3D) => void): void {
-    const { meshes, casts, statics, from, counts, members, heldAt } = this;
-    const { losses } = over.holding!;
+    const { meshes, casts, statics, from, counts, members, heldAt, lackedAt } = this;
+    const { losses, changes } = over.holding!;
     for (let b = 0; b < meshes.length; b += 1) {
       if (!casts[b]! || counts[b] === 0) continue;
       const mesh = meshes[b]!;
@@ -229,9 +231,12 @@ export class BatchMembers implements ViewCullable, SideBySide {
         if (heldAt[i] === losses || !over.meetsView(this.sphereOf(i))) continue;
         const o = members[i];
         if (o === undefined) continue;
-        if (over.holdsMember(o)) {
-          heldAt[i] = losses;
-          continue;
+        if (lackedAt[i] !== changes) {
+          if (over.holdsMember(o)) {
+            heldAt[i] = losses;
+            continue;
+          }
+          lackedAt[i] = changes;
         }
         see(mesh);
         break;
@@ -250,36 +255,39 @@ export class BatchMembers implements ViewCullable, SideBySide {
    * none does to `moving`, the others to `mixed`. Returns the sum of what stands there ({@link lookOf}).
    */
   near(region: THREE.Sphere, standing: THREE.Object3D[], moving: THREE.Object3D[], mixed: THREE.Object3D[]): number {
-    const { meshes, casts, statics, from, counts, looks } = this;
+    const { meshes, casts, statics, from, counts, looks, batchOf, end } = this;
     let sum = 0;
-    for (let b = 0; b < meshes.length; b += 1) {
-      if (!casts[b]!) continue;
+    // (Along all rows at once: a lamp reaches few of the batches, and most have a row or three.)
+    for (let i = this.nextIn(region, 0, end); i < end; ) {
+      const b = batchOf[i]!.at;
       const to = from[b]! + counts[b]!;
-      let has = 0;
-      for (let i = this.nextIn(region, from[b]!, to); i < to; i = this.nextIn(region, i + 1, to)) {
-        // (All of it is in the static map: it is one caster, and what changes of it is reported.)
-        if (statics[b]!) {
-          has = STANDING;
-          sum = (sum + lookOf(meshes[b]!, 0)) | 0;
-          break;
+      if (casts[b]!) {
+        let has = 0;
+        for (; i < to; i = this.nextIn(region, i + 1, to)) {
+          // (All of it is in the static map: it is one caster, and what changes of it is reported.)
+          if (statics[b]!) {
+            has = STANDING;
+            sum = (sum + lookOf(meshes[b]!, 0)) | 0;
+            break;
+          }
+          if (this.stands(i)) {
+            has |= STANDING;
+            sum = (sum + looks[i]!) | 0;
+          } else has |= MOVING;
         }
-        if (this.stands(i)) {
-          has |= STANDING;
-          sum = (sum + looks[i]!) | 0;
-        } else has |= MOVING;
+        (has === STANDING ? standing : has === MOVING ? moving : mixed).push(meshes[b]!);
       }
-      if (has !== 0) (has === STANDING ? standing : has === MOVING ? moving : mixed).push(meshes[b]!);
+      i = this.nextIn(region, to, end);
     }
     return sum;
   }
 
   /** Each member in `region` that stands though it is not marked static: the thing it is of, that as one number ({@link thingLook}), the member and what draws it. */
   eachUnmarked(region: THREE.Sphere, see: (thing: THREE.Object3D, as: number, o: THREE.Object3D, draw: THREE.Object3D) => void): void {
-    const { meshes, casts, statics, from, counts, thingLooks, things, members } = this;
-    for (let b = 0; b < meshes.length; b += 1) {
-      if (!casts[b]! || statics[b]!) continue;
-      const to = from[b]! + counts[b]!;
-      for (let i = this.nextIn(region, from[b]!, to); i < to; i = this.nextIn(region, i + 1, to)) if (this.stands(i) && things[i] !== undefined) see(things[i]!, thingLooks[i]!, members[i]!, meshes[b]!);
+    const { meshes, casts, statics, thingLooks, things, members, batchOf, end } = this;
+    for (let i = this.nextIn(region, 0, end); i < end; i = this.nextIn(region, i + 1, end)) {
+      const b = batchOf[i]!.at;
+      if (casts[b]! && !statics[b]! && this.stands(i) && things[i] !== undefined) see(things[i]!, thingLooks[i]!, members[i]!, meshes[b]!);
     }
   }
 
@@ -290,7 +298,7 @@ export class BatchMembers implements ViewCullable, SideBySide {
     return this.stands(this.from[entry.at]! + slot);
   }
 
-  /** The next row from `i` on, before `to`, whose sphere meets `region` (`to`: none does). */
+  /** The next row from `i` on, before `to`, whose sphere meets `region` (`to`: none does; one nobody is in never does). */
   private nextIn({ center: { x, y, z }, radius }: THREE.Sphere, i: number, to: number): number {
     const { spheres } = this;
     for (; i < to; i += 1) {
@@ -345,7 +353,7 @@ export class BatchMembers implements ViewCullable, SideBySide {
     e.written = e.others = false;
     if (n > e.room) this.moveTo(e, n);
     this.disorder(e);
-    const { spheres, copies, members, known, asked, heldAt, inView, batchOf } = this;
+    const { spheres, copies, members, known, asked, heldAt, lackedAt, inView, batchOf } = this;
     const { array } = batch;
     const now = batch.slotSpheres();
     const first = this.from[at]!;
@@ -357,6 +365,8 @@ export class BatchMembers implements ViewCullable, SideBySide {
       for (let c = 0; c < SPHERE_NUMBERS; c += 1) spheres[i * SPHERE_NUMBERS + c] = now[k * SPHERE_NUMBERS + c]!;
       inView.put(i, now[k * SPHERE_NUMBERS]!, now[k * SPHERE_NUMBERS + 1]!, now[k * SPHERE_NUMBERS + 2]!, now[k * SPHERE_NUMBERS + 3]!);
       batchOf[i] = e;
+      // (That a kept map has not got it holds wherever it goes.)
+      if (members[i] !== o) lackedAt[i] = 0;
       members[i] = o;
       known[i] = heldAt[i] = 0;
       asked[i] = -1;
@@ -370,6 +380,7 @@ export class BatchMembers implements ViewCullable, SideBySide {
   private leave(from: number, to: number): void {
     for (let i = from; i < to; i += 1) {
       this.members[i] = this.things[i] = this.batchOf[i] = undefined;
+      this.spheres.fill(Number.NaN, i * SPHERE_NUMBERS, (i + 1) * SPHERE_NUMBERS);
       this.inView.empty(i);
     }
   }
@@ -381,7 +392,7 @@ export class BatchMembers implements ViewCullable, SideBySide {
     this.statics[b] = isStatic;
     for (let i = this.from[b]!, to = i + this.counts[b]!; i < to; i += 1) {
       this.known[i] = 0;
-      if (turned) this.heldAt[i] = 0;
+      if (turned) this.heldAt[i] = this.lackedAt[i] = 0;
     }
   }
 
@@ -415,13 +426,14 @@ export class BatchMembers implements ViewCullable, SideBySide {
   }
 
   private copyRow(from: number, to: number): void {
-    const { spheres, copies, members, things, batchOf, inView, known, asked, stood, looks, thingLooks, heldAt } = this;
+    const { spheres, copies, members, things, batchOf, inView, known, asked, stood, looks, thingLooks, heldAt, lackedAt } = this;
     spheres.copyWithin(to * SPHERE_NUMBERS, from * SPHERE_NUMBERS, (from + 1) * SPHERE_NUMBERS);
     copies.copyWithin(to * INSTANCE_MATRIX_FLOATS, from * INSTANCE_MATRIX_FLOATS, (from + 1) * INSTANCE_MATRIX_FLOATS);
     members[to] = members[from];
     things[to] = things[from];
     batchOf[to] = batchOf[from];
     members[from] = things[from] = batchOf[from] = undefined;
+    spheres.fill(Number.NaN, from * SPHERE_NUMBERS, (from + 1) * SPHERE_NUMBERS);
     inView.move(from, to);
     known[to] = known[from]!;
     asked[to] = asked[from]!;
@@ -429,11 +441,12 @@ export class BatchMembers implements ViewCullable, SideBySide {
     looks[to] = looks[from]!;
     thingLooks[to] = thingLooks[from]!;
     heldAt[to] = heldAt[from]!;
+    lackedAt[to] = lackedAt[from]!;
   }
 
   private grow(rows: number): void {
-    const { spheres, copies, known, asked, stood, looks, thingLooks, heldAt } = this;
-    (this.spheres = new Float32Array(rows * SPHERE_NUMBERS)).set(spheres);
+    const { spheres, copies, known, asked, stood, looks, thingLooks, heldAt, lackedAt } = this;
+    (this.spheres = new Float32Array(rows * SPHERE_NUMBERS).fill(Number.NaN)).set(spheres);
     (this.copies = new Float32Array(rows * INSTANCE_MATRIX_FLOATS)).set(copies);
     (this.known = new Uint8Array(rows)).set(known);
     (this.asked = new Int32Array(rows)).set(asked);
@@ -441,6 +454,7 @@ export class BatchMembers implements ViewCullable, SideBySide {
     (this.looks = new Int32Array(rows)).set(looks);
     (this.thingLooks = new Int32Array(rows)).set(thingLooks);
     (this.heldAt = new Int32Array(rows)).set(heldAt);
+    (this.lackedAt = new Int32Array(rows)).set(lackedAt);
   }
 }
 

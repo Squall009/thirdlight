@@ -254,6 +254,55 @@ describe('the members of a scene\'s batches', () => {
     expect(asked).toBe(3);
   });
 
+  it('are found not to be in a kept map once, until something came to that map or went from it', () => {
+    const scene = new THREE.Scene();
+    const list = batchMembersOf(scene);
+    const { inst, members, write } = batchIn(scene, 8);
+    members.push(made(0, 0), made(1, 0), made(2, 0));
+    write();
+    const kept = new Set<THREE.Object3D>([members[0]!]);
+    let state = { losses: 1, changes: 1 };
+    const asked: number[] = [];
+    /** The members asked for, and whether the map that goes over the kept one draws the batch. */
+    const over = (): [number[], boolean] => {
+      list.look(() => 0);
+      asked.length = 0;
+      let drawn = false;
+      list.eachOver({
+        get holding() {
+          return state;
+        },
+        holdsWhole: () => false,
+        byMember: true,
+        holdsMember: (o) => {
+          asked.push(members.indexOf(o as THREE.Mesh));
+          return kept.has(o);
+        },
+        meetsView: () => true,
+        walked: () => true,
+      }, (mesh) => void (drawn ||= mesh === inst.mesh));
+      return [[...asked], drawn];
+    };
+    expect(over()).toEqual([[0, 1], true]);
+    expect(over()).toEqual([[], true]);
+    // It is moved: that the kept map has not got it stands.
+    members[1]!.matrixWorld.makeTranslation(1, 0, 3);
+    write();
+    expect(over()).toEqual([[], true]);
+    // The kept map took both of the others.
+    kept.add(members[1]!).add(members[2]!);
+    state = { losses: 1, changes: 2 };
+    expect(over()).toEqual([[1, 2], false]);
+    // And lost one that stands in the place of another by then.
+    kept.delete(members[2]!);
+    state = { losses: 3, changes: 3 };
+    members.shift();
+    membersAreOthers(inst.mesh);
+    write();
+    expect(over()).toEqual([[0, 1], true]);
+    expect(over()).toEqual([[], true]);
+  });
+
   it('go with their batch, which the walk of the scene finds again as any other draw', () => {
     const scene = new THREE.Scene();
     const list = batchMembersOf(scene);
