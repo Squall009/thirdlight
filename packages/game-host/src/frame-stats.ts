@@ -16,7 +16,7 @@
 import { pageProfile } from './page-profile';
 import { ENGINE_STATS_NONE, STATS_WINDOW_MS, type BehaviorStats, type BehaviorStatsAudio, type BehaviorStatsLighting, type BehaviorStatsOcclusion, type BehaviorStatsTime, type ProgramsState } from '@thirdlight/runtime';
 
-import { NO_GRAPHICS_CHOICES, type GraphicsChoices } from '@thirdlight/project-model';
+import { NO_GRAPHICS_CHOICES, type GraphicsChoices, type VoxelWorldBudgets } from '@thirdlight/project-model';
 
 /** What one window's snapshot is made from, read when the window ends. */
 export interface FrameStatsSources {
@@ -31,10 +31,10 @@ export interface FrameStatsSources {
   readonly entities: () => number;
   readonly quality: () => string;
   /**
-   * The far field's GPU bytes the page holds to on its machine at that level (absent or null: none told, the tier's
-   * floor): carried beside the quality id for the simulation's far field, never into scripts' stats.
+   * What the page holds the voxel worlds to on its machine at that level (absent or null: none told, the tier's
+   * floor): carried beside the quality id for the simulation's worlds, never into scripts' stats.
    */
-  readonly farGpuBudgetBytes?: () => number | null;
+  readonly worldBudgets?: () => VoxelWorldBudgets | null;
   /** What the player chose by themselves over that level (absent or empty: nothing): carried the same way, for the simulation's worlds. */
   readonly graphics?: () => GraphicsChoices;
   /** The frame-rate cap the page draws under (null: none). */
@@ -64,8 +64,8 @@ export interface FrameStats {
   amend(part: Partial<Pick<BehaviorStats, 'lighting' | 'audio'>>): FrameStatsReport;
 }
 
-/** A window's report: the stats scripts read, and the far field's GPU bytes (absent: the floor) and the player's own choices (absent: none) beside the quality id. */
-export type FrameStatsReport = BehaviorStats & { readonly farGpuBudgetBytes?: number; readonly graphics?: GraphicsChoices };
+/** A window's report: the stats scripts read, and the voxel worlds' budgets (absent: the floor) and the player's own choices (absent: none) beside the quality id. */
+export type FrameStatsReport = BehaviorStats & { readonly worldBudgets?: VoxelWorldBudgets; readonly graphics?: GraphicsChoices };
 
 const round = (v: number): number => Math.round(v * 100) / 100;
 const time = (sum: number, n: number, worst: number): BehaviorStatsTime => ({ avg: n > 0 ? round(sum / n) : 0, worst: round(worst) });
@@ -98,7 +98,7 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
       const gpu = sources.gpu();
       const tex = sources.textures();
       const f = sources.frame();
-      const far = sources.farGpuBudgetBytes?.() ?? null;
+      const budgets = sources.worldBudgets?.() ?? null;
       const graphics = sources.graphics?.() ?? NO_GRAPHICS_CHOICES;
       current = {
         fps: round((intervals * 1000) / Math.max(1, intervalSum)),
@@ -120,7 +120,7 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
         audio: sources.audio?.() ?? ENGINE_STATS_NONE.audio,
         // The connections' counters are the simulation's (joined where scripts read ctx.stats).
         net: ENGINE_STATS_NONE.net,
-        ...(far !== null ? { farGpuBudgetBytes: far } : {}),
+        ...(budgets !== null ? { worldBudgets: budgets } : {}),
         ...(Object.keys(graphics).length > 0 ? { graphics } : {}),
       };
       windowStart = now;
@@ -147,7 +147,7 @@ export interface HostStatsDeps {
     diagnostics?(): { ok: true; diagnostics: { frame?: { drawCalls: number; triangles: number }; occlusion?: { path: BehaviorStatsOcclusion['path']; tested: number; culled: number } } } | { ok: false };
     takeGpuTime?(): { ms: number; frames: number; worst: number } | null;
     qualityLevel?(): string;
-    farGpuBudgetBytes?(): number;
+    worldBudgets?(): VoxelWorldBudgets;
     graphicsChoices?(): GraphicsChoices;
     prepared?(): { readonly done: number; readonly total: number };
     lightingState?(): Omit<BehaviorStatsLighting, 'nearSettled'> & { readonly nearSettled?: boolean; readonly programs?: ProgramsState };
@@ -220,7 +220,7 @@ export function createHostStats(deps: HostStatsDeps): HostStats {
     geometryBytes: () => (deps.resources !== undefined ? geometryBytesOf(deps.resources.observe().resident) : 0),
     entities: deps.entities,
     quality: () => deps.adapter()?.qualityLevel?.() ?? 'high',
-    farGpuBudgetBytes: () => deps.adapter()?.farGpuBudgetBytes?.() ?? null,
+    worldBudgets: () => deps.adapter()?.worldBudgets?.() ?? null,
     graphics: () => deps.adapter()?.graphicsChoices?.() ?? NO_GRAPHICS_CHOICES,
     frameRateCap: deps.frameRateCap,
     lighting: () => lit,

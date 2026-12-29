@@ -72,7 +72,7 @@
  * Pure data.
  */
 import { isPlainObject } from '@thirdlight/shared';
-import { DEFAULT_QUALITY_LEVELS, levelVoxels, QUALITY_LEVEL_ID_RE, qualityLevelOf, VOXEL_RING_SCALE_MAX, VOXEL_RING_SCALE_MIN, type DrawnQualityLevel, type QualityLevelConfig } from './quality-levels';
+import { DEFAULT_QUALITY_LEVELS, levelVoxels, QUALITY_LEVEL_ID_RE, qualityLevelOf, VOXEL_RING_SCALE_MAX, VOXEL_RING_SCALE_MIN, type DrawnQualityLevel, type QualityLevelConfig, type VoxelWorldBudgets } from './quality-levels';
 import { DEFAULT_COLLISION_RING, DEFAULT_FAR_BAKE_LEVEL_M, DEFAULT_LEVEL_RINGS, FAR_BAKE_LEVELS_M, isFarBakeLevelM, DEFAULT_RELIEF_RADIUS_CELLS, DEFAULT_SAVED_FIELDS, DEFAULT_SECTION_EDGE, DEFAULT_STREAM_RING, PLANE_BIT, SECTION_EDGES, VOXEL_PLANES, VOXEL_SIZE_M, VOXEL_WORLD_NAME_RE, type FarBakeLevelM, type FarFieldMode, type SectionEdge, type VoxelPlane } from '@thirdlight/voxel';
 import { validateDecalLayerMask } from './decals';
 import { isVoxelBlendMetres, VOXEL_MATERIAL_LIMITS } from './voxel-materials';
@@ -345,11 +345,10 @@ function baseRings(c: VoxelWorldRings): { ring: Required<VoxelWorldRing>; collis
  * level-1 band). A scaled distance stays within the limits an authored one
  * has ({@link STREAMING_RADIUS_LIMITS}).
  *
- * `farGpuBytes`: the far field's GPU budget the page holds to on its machine (its `farGpu` memory row, scaled by the
- * machine figure only the page knows), told to the simulation beside the quality id; absent, null or not a positive
- * number: the tier's floor.
+ * `budgets`: what the page holds the world to on its machine (quality-levels.ts `voxelWorldBudgets`, scaled by the
+ * machine figure only the page knows), told to the simulation beside the quality id; absent or null: the tier's floor.
  */
-export function resolveVoxelWorld(c: VoxelWorldComponent, level?: DrawnQualityLevel | null, farGpuBytes?: number | null): ResolvedVoxelWorld {
+export function resolveVoxelWorld(c: VoxelWorldComponent, level?: DrawnQualityLevel | null, budgets?: VoxelWorldBudgets | null): ResolvedVoxelWorld {
   const D = VOXEL_WORLD_DEFAULTS;
   const b = baseRings(c);
   const at = level === null || level === undefined ? null : levelVoxels(level);
@@ -388,9 +387,9 @@ export function resolveVoxelWorld(c: VoxelWorldComponent, level?: DrawnQualityLe
     sectionEdge: c.sectionEdge ?? D.sectionEdge,
     savedFields: c.savedFields !== undefined ? planeMaskOf(c.savedFields) : DEFAULT_SAVED_FIELDS,
     quality: level?.id ?? null,
-    budgetBytes: at?.budgetBytes ?? null,
+    budgetBytes: at === null ? null : (budgets?.stream ?? at.budgetBytes),
     reliefSteps: at?.relief ?? 0,
-    far: Object.freeze({ mode: v.farField, errorPixels: draw.farErrorPixels, gpuBudgetBytes: typeof farGpuBytes === 'number' && Number.isFinite(farGpuBytes) && farGpuBytes > 0 ? farGpuBytes : v.farGpuBudget, fineHoldM: draw.fineHoldM, fineFadeShare: draw.fineFadeShare }),
+    far: Object.freeze({ mode: v.farField, errorPixels: draw.farErrorPixels, gpuBudgetBytes: budgets?.farGpu ?? v.farGpuBudget, fineHoldM: draw.fineHoldM, fineFadeShare: draw.fineFadeShare }),
     fineBricks: (c.fineBuild ?? D.fineBuild) === 'compute',
     draw,
   });

@@ -23,7 +23,7 @@ import {
   levelScalingIsEngineDefault,
   levelVoxels,
   LIGHTING_TIER_SETTINGS,
-  MEMORY_SCALE_MAX,
+  PLAYER_MEMORY_SCALE_MAX,
   PIXEL_RATIO_CAP_MAX,
   PIXEL_RATIO_CAP_MIN,
   REFLECTION_QUALITIES,
@@ -333,13 +333,13 @@ const ROWS: Readonly<Record<GraphicsSettingKey, Unkeyed>> = {
       { value: 1, label: 'Low' },
       { value: 2, label: 'Medium' },
       { value: 3, label: 'High' },
-      { value: MEMORY_SCALE_MAX, label: 'Highest' },
+      { value: PLAYER_MEMORY_SCALE_MAX, label: 'Highest' },
     ],
-    range: { min: 1, max: MEMORY_SCALE_MAX },
+    range: { min: 1, max: PLAYER_MEMORY_SCALE_MAX },
     of: (raw) => {
       if (raw === null || raw === 'auto') return null;
       const v = numberOf(raw);
-      return v !== undefined && v >= 1 && v <= MEMORY_SCALE_MAX ? v : undefined;
+      return v !== undefined && v >= 1 && v <= PLAYER_MEMORY_SCALE_MAX ? v : undefined;
     },
     text: (v) => `${String(v)}×`,
   },

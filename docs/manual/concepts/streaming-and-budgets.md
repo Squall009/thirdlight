@@ -42,8 +42,12 @@ each:
 floor, set for the smallest machine a game aims at (8 GB, a shared GPU). The
 GPU budgets that act as caches — streamed textures, voxel material textures,
 the far field and plant impostors — grow above it with the memory the
-machine reports, up to four times the floor; fixed windows (the light
-volume, the fog window, ripples) and the page's own memory do not. The
+machine reports: up to eight times the floor on a graphics card whose memory
+is known, up to four times on any other. The voxel chunks loaded round the
+player grow with the system's memory, up to four times (32 GB), so a dense
+world or a further **Detail distance** is loaded whole. Fixed windows (the
+light volume, the fog window, ripples) and the rest of the page's own memory
+do not grow. The
 desktop build reports the system's memory and, on Windows and most Linux
 machines, the graphics card's own. A web page gets a coarse hint of the
 system's memory, and looks the card up by its name where the browser gives

@@ -93,7 +93,7 @@ export class PageMemory {
     this.gpuGiB = Math.min(this.gpuGiB ?? card.least, card.most);
   }
 
-  /** A player's "texture memory" (a scale, 1 to `MEMORY_SCALE_MAX`; null: none). */
+  /** A player's "texture memory" (a scale, 1 to `PLAYER_MEMORY_SCALE_MAX`; null: none). */
   setPlayer(scale: number | null): void {
     const next = scale === null || !Number.isFinite(scale) ? undefined : scale;
     if (next === this.player) return;

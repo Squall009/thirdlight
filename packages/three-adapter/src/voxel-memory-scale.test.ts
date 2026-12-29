@@ -5,7 +5,7 @@
  * once, the pool kept (retargeted, never made again). A counting renderer stands for the GPU, with error scopes.
  */
 import { describe, expect, it } from 'vitest';
-import { MEMORY_SCALE_MAX, memoryBudgetBytes, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, type QualityLevelConfig } from '@thirdlight/project-model';
+import { PLAYER_MEMORY_SCALE_MAX, memoryBudgetBytes, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, type QualityLevelConfig } from '@thirdlight/project-model';
 
 import { MEMORY_FLOOR_SESSION_KEY, PageMemory, type SessionLike } from './page-memory-machine';
 import { createQualityControl } from './quality-control';
@@ -47,12 +47,12 @@ describe("the page's machine figure", () => {
     };
     const web = at('', CARD, 'discrete', 'nvidia');
     expect(web.machine()).toEqual({ systemGiB: 8, gpuGiB: 32, gpuByName: true, gpuClass: 'discrete' });
-    expect(web.scale('high')).toBe(MEMORY_SCALE_MAX);
+    expect(web.scale('high')).toBeGreaterThan(PLAYER_MEMORY_SCALE_MAX);
     // The name can be of a card sold with more: a player may raise it, unlike a figure that was told.
     const small = at('', CARD.replace('5090', '4060 Ti'), 'discrete', 'nvidia');
     expect(small.machine()!.gpuGiB).toBe(8);
-    small.setPlayer(MEMORY_SCALE_MAX);
-    expect(small.scale('high')).toBe(MEMORY_SCALE_MAX);
+    small.setPlayer(PLAYER_MEMORY_SCALE_MAX);
+    expect(small.scale('high')).toBe(PLAYER_MEMORY_SCALE_MAX);
     // WebGPU does not tell a Radeon card from an integrated Radeon; the name does.
     expect(at('', RADEON, 'unknown', 'amd').machine()).toEqual({ systemGiB: 8, gpuGiB: 24, gpuByName: true, gpuClass: 'discrete' });
     expect(at('?gpumem=4', APU, 'unknown', 'amd').machine()).toMatchObject({ gpuClass: 'unknown' });
@@ -73,13 +73,13 @@ describe("the page's machine figure", () => {
     shell.fix('discrete');
     expect(shell.machine()).toEqual({ systemGiB: 64, gpuClass: 'discrete', systemReported: true });
     expect(shell.scale('high')).toBeCloseTo(1.4019, 3);
-    shell.setPlayer(MEMORY_SCALE_MAX);
-    expect(shell.scale('high')).toBe(MEMORY_SCALE_MAX);
+    shell.setPlayer(PLAYER_MEMORY_SCALE_MAX);
+    expect(shell.scale('high')).toBe(PLAYER_MEMORY_SCALE_MAX);
     // Its GPU memory told: the player only lowers.
     const card = new PageMemory({ search: '?sysmem=64&gpumem=8' });
     card.fix('discrete');
     const own = card.scale('high');
-    card.setPlayer(MEMORY_SCALE_MAX);
+    card.setPlayer(PLAYER_MEMORY_SCALE_MAX);
     expect(card.scale('high')).toBe(own);
     card.setPlayer(1);
     expect(card.scale('high')).toBe(1);
@@ -87,7 +87,7 @@ describe("the page's machine figure", () => {
     const laptop = new PageMemory({ search: '?sysmem=16' });
     laptop.fix('intel-integrated');
     const lap = laptop.scale('low');
-    laptop.setPlayer(MEMORY_SCALE_MAX);
+    laptop.setPlayer(PLAYER_MEMORY_SCALE_MAX);
     expect(laptop.scale('low')).toBe(lap);
   });
 
@@ -123,7 +123,7 @@ describe("the page's machine figure", () => {
     expect(budgets).toEqual([floor, memoryBudgetBytes({ lighting: 'high' }, 'textures', control.memory.machine())]);
     expect(budgets[1]).toBeGreaterThan(floor);
     expect(control.diagnostics().memory.scale).toBeGreaterThan(1);
-    // The far field's bytes the page tells the simulation (the adapter's farGpuBudgetBytes): scaled, then the floor after a stop.
+    // The far field's bytes the page tells the simulation (the adapter's worldBudgets): scaled, then the floor after a stop.
     const farOf = (): number => memoryBudgetBytes(control.level(), 'farGpu', control.memory.machine());
     expect(farOf()).toBeGreaterThan(FAR_GPU_FLOOR);
     control.memory.stop('out-of-memory');
