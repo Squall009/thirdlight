@@ -13,6 +13,13 @@ export interface ObjectReader {
   stirred(o: THREE.Object3D): void;
 }
 
+/**
+ * `object.userData[TELLS_KEY]`: a draw of many copies that says {@link stirred} of itself whenever what the view draws of
+ * it changes: how many copies, which, in what order. Until it does, its hook (`onBeforeRender`) gives the view's pass the
+ * same count and its columns hold the same copies: neither need be asked.
+ */
+export const TELLS_KEY = '__tlTells';
+
 const readers = new WeakMap<THREE.Object3D, ObjectReader>();
 
 /** `reader` hears of `o` from now on (null: nobody does). False: somebody else does. */

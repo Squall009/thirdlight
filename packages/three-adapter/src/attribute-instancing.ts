@@ -32,6 +32,7 @@ import { instanceSphereBounds } from './instance-prepare';
 import { lastMatrixOf } from './last-places';
 import { sendWritten, type HeldBuffers } from './node-inputs';
 import { addRefreshRule, watched, type NeedsRefresh } from './observer-refresh';
+import { stirred, TELLS_KEY } from './object-news';
 import { objectNumber } from './place-nodes';
 import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-occluders';
 import { paletteMatrix, setActiveSkinFrame, SKIN_DRAW_KEY, SKIN_DRAW_NODES, skinDrawBind, type SkinDraw } from './skin-draw';
@@ -1101,6 +1102,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       const side = all.isEmpty() ? SphereSide.Inside : slack.side(view, cx, cy, cz, all.radius * ws);
       if (side === SphereSide.Outside && filter === undefined) {
         // Nothing in view, every pass but the view's draws all: the order does not matter.
+        if (inView !== 0) stirred(mesh);
         inView = 0;
         seen.fill(2, 0, n);
         return false;
@@ -1160,6 +1162,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       writeOrder();
       showIfDrawn();
       sortAt(count > 0 ? order[0]! : -1);
+      stirred(mesh);
       return true;
     },
     markChanged(known) {
@@ -1171,6 +1174,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       copySlotOrder();
       culledFor = null;
       spheresStale = true;
+      stirred(mesh);
       // The bounds of every instance (three culls the mesh by its geometry's sphere).
       const src = instanceSphere();
       if (known === undefined) {
@@ -1209,6 +1213,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     indirect: null,
     markCulled(on) {
       if ((geometry.getAttribute(CULLED_COPIES_ATTRIBUTE) !== undefined) === on) return;
+      stirred(mesh);
       if (on) geometry.setAttribute(CULLED_COPIES_ATTRIBUTE, marker);
       else {
         geometry.deleteAttribute(CULLED_COPIES_ATTRIBUTE);
@@ -1232,6 +1237,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     },
   };
   mesh.userData[VIEW_CULL_KEY] = handle;
+  mesh.userData[TELLS_KEY] = true;
   if (options.raycast === true) {
     // Like `InstancedMesh.raycast`: each drawn instance is hit as the source geometry at its matrix
     // (the hit names the instance: `instanceId`, and this mesh as its object). Its normals are turned

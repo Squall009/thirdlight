@@ -1022,6 +1022,8 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       g.painted = painted;
       const inst = createAttributeInstancedMesh(g.parts.geometry, g.parts.material, batchCapacity(n), { painted, surfaceSlots: g.parts.surfaceRead === SURFACE_READ.model, ...kind });
       const mesh = inst.mesh;
+      // (It stands at the scene's origin for good: no walk has anything to work out for it.)
+      mesh.matrixWorldAutoUpdate = false;
       mesh.name = `tl-batch:${g.key}`;
       mesh.castShadow = g.parts.castShadow;
       mesh.receiveShadow = g.parts.receiveShadow;
