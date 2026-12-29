@@ -139,8 +139,13 @@ beforeEach(() => {
   const bits = new Proxy({}, { get: () => 0 });
   for (const name of ['GPUBufferUsage', 'GPUShaderStage', 'GPUMapMode', 'GPUTextureUsage']) vi.stubGlobal(name, bits);
   vi.stubGlobal('self', { requestAnimationFrame: () => 1, cancelAnimationFrame() {} });
+  // Three and the pacer pause a build once it took them long: the clock stands, so a slow machine builds in as many tasks as a fast one.
+  vi.spyOn(performance, 'now').mockReturnValue(0);
 });
-afterEach(() => void vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 /** The step's two passes and the sort's one. */
 const SHARED = 3;
