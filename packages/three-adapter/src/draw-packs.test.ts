@@ -399,6 +399,17 @@ describe('draw packs', () => {
       }
       settle(mesh);
       expect(looked.includes(mesh)).toBe(!tells);
+      // None of them is in view, though what holds them all is.
+      const hook = mesh.onBeforeRender;
+      mesh.onBeforeRender = choosesWhatIsDrawn(() => void ((mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = 0));
+      stirred(mesh);
+      settle(mesh);
+      expect(looked.includes(mesh)).toBe(!tells);
+      expect(recorded()).toEqual([]);
+      mesh.onBeforeRender = hook;
+      stirred(mesh);
+      settle(mesh);
+      expect(recorded()).toEqual([[36, 5, 0]]);
       // They go where the view does not reach, all of them, and come back.
       hold(5, 1e5);
       expect(frame(mesh)).toEqual([]);

@@ -804,6 +804,8 @@ class PassPacks {
       const copies = p === null ? 0 : p.instanceCount;
       const count = p?.vertexCount ?? 0;
       const start = p?.firstVertex ?? 0;
+      // (None of them, where all it has are out of view: it may rest with that.)
+      m.copies = copies;
       const at = (m.pack!.at + m.slot) * ARGS;
       const { numbers } = m.pack!.page;
       if (numbers[at] !== count || numbers[at + 2] !== start || numbers[at + 1] !== copies) {
