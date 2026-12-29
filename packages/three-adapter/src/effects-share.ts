@@ -78,15 +78,20 @@ export function storedParticleNodes(from: StoredParticles): ParticleData {
   const { state, order } = from;
   const first = drawValue(0, (v) => v.first, 'uint');
   const own = order === null ? TSL.instanceIndex : order.node.element(drawValue(0, (v) => v.firstOfOrder, 'uint').add(TSL.instanceIndex));
-  const at = first.add(own);
-  const field = (k: number): N => storedField(state.node, at, k);
+  return storedParticle(state.node, first.add(own));
+}
+
+/** The particle in place `at` of the buffer `state`. A dead one has size 0, and so has one that is not `there` (absent: it is). */
+export function storedParticle(state: N, at: N, there: N | null = null): ParticleData {
+  const field = (k: number): N => storedField(state, at, k);
   const size = field(GPU_STATE_FIELDS.sizeRot);
   const born = field(GPU_STATE_FIELDS.massRand);
+  const alive = born.z.greaterThan(0.5);
   return {
     posAge: field(GPU_STATE_FIELDS.posAge),
     velLife: field(GPU_STATE_FIELDS.velLife),
     color: field(GPU_STATE_FIELDS.color),
-    sizeRot: TSL.vec4(TSL.select(born.z.greaterThan(0.5), size.x, TSL.float(0)), size.y, size.z, born.y),
+    sizeRot: TSL.vec4(TSL.select(there === null ? alive : alive.and(there), size.x, TSL.float(0)), size.y, size.z, born.y),
   };
 }
 

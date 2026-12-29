@@ -33,7 +33,10 @@ import * as TSLTyped from 'three/tsl';
 import { billboardAxes, flipbookFrame, flipbookRect, lightParticles, ribbonOrder, type CompiledNode, type SystemState } from '@thirdlight/effects';
 import { LIGHT_LAYERS_ALL, lightLayerMaskOf } from '@thirdlight/project-model';
 
+import { billboardNodes, withParticleMotion, type BillboardShape, type ShadingBase } from './effect-billboard-nodes';
 import { EffectLights, EffectLightSlot } from './effect-lights';
+import { effectFlags } from './effect-run-nodes';
+import { setEffectBillboard } from './effect-runs';
 import type { GpuPlaySystem } from './effects-gpu-batch';
 import { dressEffect, drawValue, EffectDrawValues, particleInPixels, particleNodes, particleGeometry, setDrawValues, storedKey, storedParticleNodes, takeParticles, type EffectDrawNodes, type EffectShapes, type ParticleAttributes, type ParticleData, type StoredParticles } from './effects-share';
 import type { N } from './effects-tsl';
@@ -247,29 +250,6 @@ export function applyBlend(m: THREE.Material, blend: string): void {
 }
 
 /**
- * A particle's vertex, `place`d round its `center` (world space); under
- * motion vectors its last place is round the centre a frame back along its
- * velocity (its turn and size as now; `before` asks for the shape it had).
- * Blended particles write no motion (`motion-vectors.ts`), so this serves
- * opaque ones.
- */
-function withParticleMotion(center: N, velocity: N, place: (c: N, before: boolean) => N): N {
-  return TSL.Fn((builder: unknown) => {
-    if (needsPreviousPlace(builder)) TSL.positionPrevious.assign(place(center.sub(velocity.mul(motionFrameSeconds)), true));
-    return place(center, false);
-  })();
-}
-
-/** Camera axes in world space from the view matrix rows. */
-function cameraAxes(): { right: N; up: N; forward: N } {
-  const V = TSL.cameraViewMatrix;
-  const right = vec3(V.element(0).x, V.element(1).x, V.element(2).x);
-  const up = vec3(V.element(0).y, V.element(1).y, V.element(2).y);
-  const back = vec3(V.element(0).z, V.element(1).z, V.element(2).z);
-  return { right, up, forward: back.negate() };
-}
-
-/**
  * A particle material reads the light volume as a particle (when it is lit at all): once a vertex at `centre` (the
  * particle's centre in world space; absent: each vertex where it is), not once a pixel.
  */
@@ -296,86 +276,6 @@ function shadedMaterial(ctx: DrawContext, block: CompiledNode): { material: THRE
     return { material: m, base: null, baseOpacity: null };
   }
   return { material: new THREE.MeshBasicNodeMaterial(), base: null, baseOpacity: null };
-}
-
-/** The nodes a particle material multiplies in (a project material's own), or null. */
-interface ShadingBase {
-  readonly base: N | null;
-  readonly baseOpacity: N | null;
-}
-
-/** What a billboard's shader is written from. */
-interface BillboardShape extends ShadingBase {
-  readonly local: boolean;
-  readonly orient: string;
-  /** `none`, `overLife` or `fps`. */
-  readonly flipbook: string;
-  readonly blend: string;
-  readonly soft: boolean;
-  /** Shaded by light: it needs a normal. */
-  readonly lit: boolean;
-  /** The buffers its particles are read from (`readParticles`). */
-  readonly from: string;
-}
-
-/** A billboard's nodes: everything one draw has of its own is read from the drawn object. */
-function billboardNodes(o: BillboardShape, d: ParticleData, texture: THREE.Texture): EffectDrawNodes {
-  const M = drawValue(new THREE.Matrix4(), (v) => v.origin);
-  const center = o.local ? M.mul(vec4(d.posAge.xyz, 1)).xyz : d.posAge.xyz;
-  const velW = o.local ? M.mul(vec4(d.velLife.xyz, 0)).xyz : d.velLife.xyz;
-  const cam = cameraAxes();
-  let right: N = cam.right;
-  let up: N = cam.up;
-  if (o.orient === 'velocity' || o.orient === 'axis') {
-    const axis = drawValue(new THREE.Vector3(0, 1, 0), (v) => v.axis);
-    const dirW = o.orient === 'velocity' ? velW : o.local ? M.mul(vec4(axis, 0)).xyz : axis;
-    const lenDir = TSL.length(dirW);
-    const upA = dirW.div(TSL.max(lenDir, 1e-12));
-    const r = TSL.cross(upA, cam.forward);
-    const lenR = TSL.length(r);
-    const ok = lenDir.greaterThan(1e-6).and(lenR.greaterThan(1e-9));
-    right = select(ok, r.div(TSL.max(lenR, 1e-12)), cam.right);
-    up = select(ok, upA, cam.up);
-  }
-  const rot = d.sizeRot.z.mul(Math.PI / 180);
-  const corner = TSL.positionGeometry.xy;
-  const c = TSL.cos(rot);
-  const s = TSL.sin(rot);
-  const q = vec2(corner.x.mul(c).sub(corner.y.mul(s)), corner.x.mul(s).add(corner.y.mul(c))).mul(d.sizeRot.x);
-  const position = withParticleMotion(center, velW, (at) => at.add(right.mul(q.x)).add(up.mul(q.y)));
-  // (One for all of a picture's corners: handed on to its pixels.)
-  const normal = o.lit ? TSL.normalize(TSL.cameraViewMatrix.mul(vec4(varying(TSL.cross(right, up)), 0)).xyz) : null;
-  // A texture's first row is its picture's top (images and compressed files alike, none is flipped at the upload), and a plane's v runs up.
-  const down = vec2(TSL.uv().x, float(1).sub(TSL.uv().y));
-  // Flipbook frame (over the life or at a frame rate) → the UV rectangle (frames left→right, top→bottom).
-  let uvNode: N = down;
-  if (o.flipbook !== 'none') {
-    const book = drawValue(new THREE.Vector3(1, 1, 0), (v) => v.flipbook);
-    const cols = book.x;
-    const rows = book.y;
-    const frames = cols.mul(rows);
-    const age = d.posAge.w;
-    const life = d.velLife.w;
-    const frame = o.flipbook === 'overLife' ? TSL.min(frames.sub(1), TSL.floor(TSL.clamp(select(life.greaterThan(0), age.div(life), float(1)), 0, 1).mul(frames))) : TSL.mod(TSL.floor(TSL.max(age, 0).mul(book.z)), frames);
-    const col = TSL.mod(frame, cols);
-    const row = TSL.mod(TSL.floor(frame.div(cols)), rows);
-    uvNode = vec2(col.div(cols), row.div(rows)).add(down.div(vec2(cols, rows)));
-  }
-  const vColor = varying(d.color);
-  const bank = new GraphBank();
-  const texel = bank.node(texture).sample(varying(uvNode));
-  const rgb = vColor.xyz.mul(texel.xyz);
-  const alpha = vColor.w.mul(texel.w);
-  const tinted = o.base !== null ? vec4(o.base).xyz.mul(rgb) : rgb;
-  let opacity: N = alpha;
-  if (o.baseOpacity !== null) opacity = opacity.mul(o.baseOpacity);
-  // Soft particles (WebGPU): fade where the quad meets the scene, over the soft distance.
-  if (o.soft) {
-    const softness = drawValue(0.25, (v) => v.soft);
-    const sceneZ = TSL.perspectiveDepthToViewZ(frameDepth().x, TSL.cameraNear, TSL.cameraFar);
-    opacity = opacity.mul(TSL.clamp(TSL.positionView.z.sub(sceneZ).div(softness), 0, 1));
-  }
-  return { position, normal, color: vec4(o.blend === 'multiply' ? tinted.mul(alpha) : tinted, 1), opacity, centre: center, bank };
 }
 
 /** Billboards: one quad per particle. */
@@ -414,6 +314,10 @@ class BillboardRenderer implements OutputRenderer {
       base,
       baseOpacity,
     };
+    const flags = src.stored === null ? null : effectFlags(shape);
+    const together = (t: THREE.Texture): void => {
+      if (flags !== null && src.stored !== null) setEffectBillboard(this.object, { values: this.values, stored: src.stored, capacity: src.capacity, flags, soft: shape.soft, texture: t === WHITE ? null : t });
+    };
     const dress = (t: THREE.Texture): void => {
       const own = base !== null || baseOpacity !== null;
       const make = (): EffectDrawNodes => billboardNodes(shape, particles.nodes(), t);
@@ -424,7 +328,10 @@ class BillboardRenderer implements OutputRenderer {
       dressEffect(material, nodes, t);
     };
     dress(WHITE);
-    loadInto(ctx, String(f['texture'] ?? ''), () => this.disposed, () => this.object, material, dress);
+    loadInto(ctx, String(f['texture'] ?? ''), () => this.disposed, () => this.object, material, (t) => {
+      dress(t);
+      together(t);
+    });
     applyBlend(material, shape.blend);
     this.geometry = particleGeometry(new THREE.PlaneGeometry(1, 1), src.attributes());
     this.object = new THREE.Mesh(this.geometry, material);
@@ -432,6 +339,7 @@ class BillboardRenderer implements OutputRenderer {
     this.object.matrixAutoUpdate = false;
     this.object.name = `effect billboard ${block.id}`;
     setDrawValues(this.object, this.values);
+    together(WHITE);
   }
 
   update(frame: FrameInfo): void {
