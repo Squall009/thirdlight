@@ -33,6 +33,10 @@
  *   `heights`) the extent it would cover and the heights it would make, so a
  *   form can show what an import will write before it is sent.
  *
+ * - **`city`** (without `world`): a city's table read as its import would
+ *   read it (city-maps.ts): how many buildings it lists, and each material
+ *   name with the project's voxel material it would take.
+ *
  * Rooms, portals and paths are a running game's reads (`ctx.voxels`): they
  * come from the region stitch and the walk, which run where a world streams.
  *
@@ -42,7 +46,7 @@
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { structurePlacements, voxelWorldBakeLevel } from '@thirdlight/project-model';
+import { structurePlacements, voxelWorldBakeLevel, type MaterialDef } from '@thirdlight/project-model';
 import {
   cellInWorld,
   chunkKeyOrNone,
@@ -81,6 +85,7 @@ import {
   type SurfaceSource,
   type VoxelRecord,
 } from '@thirdlight/voxel';
+import { cityMaterialNames, matchCityMaterials, readCityTable } from './city-maps';
 import { parseHeightmapSpec } from './heightmap-source';
 import type { LandscapeJobs } from './landscape-jobs';
 import { farCacheStale } from './voxel-far-cache';
@@ -112,6 +117,8 @@ export interface VoxelQueryDeps {
   /** The game folder (a heightmap read's image is read from there). */
   gameDir(projectId: string): string | null;
   scenes(projectId: string): readonly unknown[];
+  /** The project's materials (a `city` read matches its table's names to them). */
+  materials(projectId: string): readonly MaterialDef[];
   /** Where an image is read (absent: a `heightmap` read is refused). */
   readonly jobs?: LandscapeJobs;
 }
@@ -623,13 +630,30 @@ export class VoxelQueries {
     return { ok: true, op: VOXEL_QUERY_OP, heightmap: { ...image, extent, ...(heights !== null ? { heights } : {}) } };
   }
 
-  /** Answers one `queryVoxels {world?, points?, distances?, heights?, plants?, roles?}` (or `{heightmap}`). */
+  /** `{city: {folder}}`: the table of a city's maps, and the voxel material each of its names would take (null: none fits, the import is told). */
+  private city(projectId: string, a: Record<string, unknown>): VoxelQueryResult {
+    const extra = Object.keys(a).find((k) => k !== 'city');
+    if (extra !== undefined) return refuse('field_unexpected', 'validation', `a city read takes nothing else (${extra})`, `/args/${extra}`);
+    const c = a['city'];
+    if (typeof c !== 'object' || c === null || Array.isArray(c) || Object.keys(c).some((k) => k !== 'folder')) return refuse('invalid_request', 'validation', 'city is {folder}', '/args/city');
+    const gameDir = this.deps.gameDir(projectId);
+    if (gameDir === null) return refuse('project_not_found', 'not_found', `project ${projectId} cannot be opened`);
+    const read = readCityTable(gameDir, (c as Record<string, unknown>)['folder'], '/args/city/folder');
+    if (!read.ok) return read;
+    const { table } = read;
+    const names = cityMaterialNames(table);
+    const matched = matchCityMaterials(names, this.deps.materials(projectId));
+    return { ok: true, op: VOXEL_QUERY_OP, city: { origin: table.origin, buildings: table.buildings.length, open: table.buildings.filter((b) => b.open).length, styles: [...table.styles.keys()], materials: [...names].map(([name, use]) => ({ name, use, material: matched.get(name) ?? null })) } };
+  }
+
+  /** Answers one `queryVoxels {world?, points?, distances?, heights?, plants?, roles?}` (or `{heightmap}`, or `{city}`). */
   async query(projectId: string, args: unknown): Promise<VoxelQueryResult> {
     const a = (typeof args === 'object' && args !== null && !Array.isArray(args) ? args : args === undefined ? {} : null) as Record<string, unknown> | null;
     if (a === null) return refuse('invalid_request', 'validation', 'args is an object', '/args');
     if (a['world'] === undefined && a['heightmap'] !== undefined) return this.heightmap(projectId, a);
+    if (a['world'] === undefined && a['city'] !== undefined) return this.city(projectId, a);
     const known = a['world'] === undefined ? [] : ['world', 'points', 'distances', 'heights', 'columns', 'plants', 'roles'];
-    for (const k of Object.keys(a)) if (!known.includes(k)) return refuse('field_unexpected', 'validation', a['world'] === undefined ? `without world the query lists the worlds, or reads a heightmap, and takes nothing else (${k})` : `queryVoxels takes world, points, distances, heights, columns, plants, roles (not ${k})`, `/args/${k}`);
+    for (const k of Object.keys(a)) if (!known.includes(k)) return refuse('field_unexpected', 'validation', a['world'] === undefined ? `without world the query lists the worlds, or reads a heightmap or a city, and takes nothing else (${k})` : `queryVoxels takes world, points, distances, heights, columns, plants, roles (not ${k})`, `/args/${k}`);
     if (a['world'] === undefined) return this.list(projectId);
     const world = a['world'];
     if (typeof world !== 'string' || !VOXEL_WORLD_NAME_RE.test(world)) return refuse('invalid_request', 'validation', `world is a world name (${VOXEL_WORLD_NAME_RE.source})`, '/args/world');

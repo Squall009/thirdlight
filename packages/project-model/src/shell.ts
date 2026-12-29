@@ -9,6 +9,10 @@
  *   the engine UI actions: continue, resume, back, open a screen, save or
  *   load a slot, set a volume, rebind an action, load, unload or reload a
  *   scene (and the deprecated new game, next scene, …).
+ * - `ownScreens`: screens of the project's own beside those, by a name: the
+ *   `open` action opens one over whatever screen it is pressed in, and `back`
+ *   (or cancel) leads back there. As every shell screen it is drawn above all
+ *   other documents, whatever their `layer`.
  * - `hud`: UI documents shown while the game plays (hidden behind the menus).
  *   Their bindings read the scripts' view model (`ctx.ui.set`) and the host
  *   values under `$flow`: named counters (`$flow.counters.<name>`), objects'
@@ -39,6 +43,19 @@ import { isPlainObject } from '@thirdlight/shared';
 export const SHELL_SCREENS = ['title', 'pause', 'settings', 'controls', 'save', 'load'] as const;
 export type ShellScreen = (typeof SHELL_SCREENS)[number];
 
+/** A screen of the project's own. */
+export interface ShellOwnScreen {
+  /** The name the `open` action opens it by. */
+  screen: string;
+  /** The UI document drawn for it. */
+  document: string;
+  /** What runs while it shows (absent: pause). */
+  simulate?: ShellSimulate;
+}
+
+/** Whether a project may give a screen of its own this name (`playing`: what the shell calls no screen at all). */
+export const isOwnScreenName = (v: unknown): v is string => typeof v === 'string' && ID_RE.test(v) && v !== 'playing' && !(SHELL_SCREENS as readonly string[]).includes(v);
+
 export interface ShellScene {
   /** A scene of the project. */
   scene: string;
@@ -57,13 +74,14 @@ export const SHELL_SIMULATE: readonly ShellSimulate[] = ['pause', 'scripts'];
 export interface GameShell {
   screens?: Partial<Record<ShellScreen, string>>;
   simulate?: Partial<Record<ShellScreen, ShellSimulate>>;
+  ownScreens?: ShellOwnScreen[];
   hud?: string[];
   scenes?: ShellScene[];
   pause?: boolean;
   status?: boolean;
 }
 
-export const SHELL_FIELDS = ['screens', 'simulate', 'hud', 'scenes', 'pause', 'status'] as const;
+export const SHELL_FIELDS = ['screens', 'simulate', 'ownScreens', 'hud', 'scenes', 'pause', 'status'] as const;
 
 const DOC_RE = ID_RE;
 
@@ -73,7 +91,7 @@ function err(errors: ModelErrorV2[], code: string, path: string, message: string
 
 /** The shape of a shell block (the documents, scenes and spawns it names are checked against the project). */
 export function validateShell(v: unknown, path: string, errors: ModelErrorV2[]): void {
-  if (!isPlainObject(v)) return err(errors, 'field_type', path, 'shell is an object { screens?, simulate?, hud?, scenes?, pause?, status? }', v, 'object');
+  if (!isPlainObject(v)) return err(errors, 'field_type', path, 'shell is an object { screens?, simulate?, ownScreens?, hud?, scenes?, pause?, status? }', v, 'object');
   for (const k of Object.keys(v)) if (!(SHELL_FIELDS as readonly string[]).includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `unknown shell field "${k}"`, k, SHELL_FIELDS.join(', '));
   const screens = v['screens'];
   if (screens !== undefined) {
@@ -93,6 +111,21 @@ export function validateShell(v: unknown, path: string, errors: ModelErrorV2[]):
         if (!(SHELL_SCREENS as readonly string[]).includes(k)) err(errors, 'field_unexpected', `${path}/simulate/${k}`, `unknown shell screen "${k}"`, k, SHELL_SCREENS.join(', '));
         else if (typeof mode !== 'string' || !(SHELL_SIMULATE as readonly string[]).includes(mode)) err(errors, 'field_value', `${path}/simulate/${k}`, 'a screen simulates pause or scripts', mode, SHELL_SIMULATE.join(' | '));
       }
+    }
+  }
+  const own = v['ownScreens'];
+  if (own !== undefined) {
+    if (!Array.isArray(own)) err(errors, 'field_type', `${path}/ownScreens`, 'ownScreens is a list of { screen, document, simulate? }', own, 'an array');
+    else {
+      own.forEach((o, i) => {
+        const p = `${path}/ownScreens/${i}`;
+        if (!isPlainObject(o)) return err(errors, 'field_type', p, 'a screen of the project\'s own is { screen, document, simulate? }', o, 'object');
+        for (const k of Object.keys(o)) if (k !== 'screen' && k !== 'document' && k !== 'simulate') err(errors, 'field_unexpected', `${p}/${k}`, `unknown field "${k}"`, k, 'screen, document, simulate');
+        if (!isOwnScreenName(o['screen'])) err(errors, 'field_value', `${p}/screen`, `a screen's name is an id, and none of ${SHELL_SCREENS.join(', ')} or playing`, o['screen'], 'an id');
+        else if (own.findIndex((x) => isPlainObject(x) && x['screen'] === o['screen']) !== i) err(errors, 'field_value', `${p}/screen`, 'a screen is listed once', o['screen']);
+        if (typeof o['document'] !== 'string' || !DOC_RE.test(o['document'])) err(errors, 'field_value', `${p}/document`, 'a shell screen names a UI document', o['document'], 'a uiDocumentId');
+        if (o['simulate'] !== undefined && !(SHELL_SIMULATE as readonly unknown[]).includes(o['simulate'])) err(errors, 'field_value', `${p}/simulate`, 'a screen simulates pause or scripts', o['simulate'], SHELL_SIMULATE.join(' | '));
+      });
     }
   }
   const hud = v['hud'];
@@ -124,7 +157,17 @@ export function validateShell(v: unknown, path: string, errors: ModelErrorV2[]):
   for (const k of ['pause', 'status'] as const) if (v[k] !== undefined && typeof v[k] !== 'boolean') err(errors, 'field_type', `${path}/${k}`, `${k} is true or false`, v[k], 'boolean');
 }
 
-/** The UI documents the shell names exist. */
+/** The screens the `open` actions in a UI document's part name, with where they do. */
+function openedScreens(v: unknown, path: string, out: [string, string][]): void {
+  if (Array.isArray(v)) v.forEach((x, i) => openedScreens(x, `${path}/${i}`, out));
+  else if (isPlainObject(v)) {
+    if (v['do'] === 'engine') {
+      if (v['action'] === 'open' && typeof v['screen'] === 'string') out.push([v['screen'], `${path}/screen`]);
+    } else for (const [k, x] of Object.entries(v)) if (typeof x === 'object') openedScreens(x, `${path}/${k}`, out);
+  }
+}
+
+/** The UI documents the shell names exist, and so do the shell screens they open. */
 export function validateShellReferences(content: Record<string, unknown>, errors: ModelErrorV2[]): void {
   const shell = content['shell'];
   if (!isPlainObject(shell)) return;
@@ -134,12 +177,18 @@ export function validateShellReferences(content: Record<string, unknown>, errors
   };
   if (isPlainObject(shell['screens'])) for (const [k, id] of Object.entries(shell['screens'])) doc(id, `/shell/screens/${k}`);
   if (Array.isArray(shell['hud'])) shell['hud'].forEach((id, i) => doc(id, `/shell/hud/${i}`));
+  const own = (Array.isArray(shell['ownScreens']) ? (shell['ownScreens'] as unknown[]) : []).filter(isPlainObject);
+  own.forEach((o, i) => doc(o['document'], `/shell/ownScreens/${i}/document`));
+  const opened: [string, string][] = [];
+  openedScreens(content['uiDocuments'], '/uiDocuments', opened);
+  for (const [screen, path] of opened) if (isOwnScreenName(screen) && !own.some((o) => o['screen'] === screen)) err(errors, 'reference_missing', path, `the game shell has no screen "${screen}" (ownScreens)`, screen, [...SHELL_SCREENS, ...own.map((o) => String(o['screen']))].join(' | '));
 }
 
 export function canonicalShell(s: GameShell): GameShell {
   return {
     ...(s.screens !== undefined ? { screens: Object.fromEntries(SHELL_SCREENS.filter((k) => s.screens![k] !== undefined).map((k) => [k, s.screens![k]!])) } : {}),
     ...(s.simulate !== undefined ? { simulate: Object.fromEntries(SHELL_SCREENS.filter((k) => s.simulate![k] !== undefined).map((k) => [k, s.simulate![k]!])) } : {}),
+    ...(s.ownScreens !== undefined ? { ownScreens: s.ownScreens.map((o) => ({ screen: o.screen, document: o.document, ...(o.simulate !== undefined ? { simulate: o.simulate } : {}) })) } : {}),
     ...(s.hud !== undefined ? { hud: [...s.hud] } : {}),
     ...(s.scenes !== undefined ? { scenes: s.scenes.map((x) => ({ scene: x.scene, ...(x.spawn !== undefined ? { spawn: x.spawn } : {}), ...(x.fade !== undefined ? { fade: x.fade } : {}), ...(x.fadeColor !== undefined ? { fadeColor: x.fadeColor } : {}) })) } : {}),
     ...(s.pause !== undefined ? { pause: s.pause } : {}),

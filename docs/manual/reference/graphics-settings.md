@@ -2,13 +2,15 @@
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
-Every visual setting a player may change by itself, over the quality level (the preset) they picked. A setting's key is what a settings field's `engine`, the `setSetting` action, `$flow.graphics.settings` and `environment.graphicsMenu.hidden` name, and its values are what they take. The three middle columns are what the engine's own levels give it (—: no level sets it; a project's own settings and levels change them). Picking another preset puts a setting back to that preset's value, except Frame rate limit, Sharp pixels and Texture memory, which stay as the player set them. How the menu works and how a game uses it: [Graphics settings for players](../features/graphics-settings.md).
+Every visual setting a player may change by itself, over the quality level (the preset) they picked. A setting's key is what a settings field's `engine`, the `setSetting` action, `$flow.graphics.settings` and `environment.graphicsMenu.hidden` name, and its values are what they take. The three middle columns are what the engine's own levels give it (—: no level sets it; a project's own settings and levels change them). Picking another preset puts a setting back to that preset's value, except Full screen, Brightness, Frame rate limit, Sharp pixels and Texture memory, which stay as the player set them. How the menu works and how a game uses it: [Graphics settings for players](../features/graphics-settings.md).
 
 <a id="graphics-settings-display"></a>
 ## Display
 
 | Setting | Key | Values | Low | Medium | High | In the menu when | What it does |
 |---|---|---|---|---|---|---|---|
+| <a id="graphics-fullscreen"></a>Full screen | `fullscreen` | `off`, `on` | — | — | — | the browser lets the page take the whole screen, or in a desktop build | The game on the whole screen, or in a window. |
+| <a id="graphics-brightness"></a>Brightness | `brightness` | `0.7`, `0.8`, `0.9`, `1`, `1.1`, `1.2`, `1.3`, `1.4`, `1.5`; any number from 0.5 to 2 | — | — | — | always | How light the dark parts of the picture are. Black stays black and white stays white. |
 | <a id="graphics-render-scale"></a>Resolution scale | `renderScale` | `0.5`, `0.6`, `0.667`, `0.75`, `0.85`, `1`; any number from 0.5 to 1 | 67% | 67% | 100% | pixels are not drawn sharp | How much of the screen's resolution the 3D picture is drawn at. Lower is faster and softer. |
 | <a id="graphics-dynamic-resolution"></a>Dynamic resolution | `dynamicResolution` | `off`, `on` | On | On | On | pixels are not drawn sharp | Draws at a lower resolution while the graphics card falls behind, and goes back up when it has room. |
 | <a id="graphics-frame-rate-cap"></a>Frame rate limit | `frameRateCap` | `30`, `60`, `120`, `none` (No limit) | 60 | No limit | No limit | always | The most frames drawn each second. A limit keeps the machine cooler and quieter and saves its battery. |

@@ -143,6 +143,9 @@ export type CameraExposureMetering = (typeof CAMERA_EXPOSURE_METERING)[number];
  * - leanTime 0.2 s: a quick peek that still reads as a movement;
  * - stepSmoothing 0.08 s: stairs read as a slope instead of a jolt a step,
  *   while the eyes trail the feet by about a hand's width at a walk.
+ * - lookCurve 1 and rimBoost 1: a stick turns as evenly as it is pushed;
+ * - rimTime 0.3 s (with a rim boost): long enough that a flick to the rim
+ *   still aims, short enough that turning round does not wait for it.
  */
 export const VIRTUAL_CAMERA_DEFAULTS = Object.freeze({
   priority: 0,
@@ -191,6 +194,9 @@ export const VIRTUAL_CAMERA_DEFAULTS = Object.freeze({
   leanTime: 0.2,
   stepSmoothing: 0.08,
   showTarget: false,
+  lookCurve: 1,
+  rimBoost: 1,
+  rimTime: 0.3,
 });
 
 /**
@@ -306,6 +312,10 @@ export const VIRTUAL_CAMERA_LIMITS = Object.freeze({
   leanAngle: { min: 0, max: 45 },
   leanTime: { min: 0, max: 10 },
   stepSmoothing: { min: 0, max: 2 },
+  /** A stick's look: the exponent of its push, how many times faster it turns at the rim, and how long until it does (s). */
+  lookCurve: { min: 0.25, max: 5 },
+  rimBoost: { min: 1, max: 10 },
+  rimTime: { min: 0, max: 5 },
 });
 
 export interface VirtualCameraComponent {
@@ -404,6 +414,13 @@ export interface VirtualCameraComponent {
   stepSmoothing?: number;
   /** First person: draw the target itself in this view (absent: false; its shadow falls either way). */
   showTarget?: boolean;
+  /** Degrees per second a stick or keys tilt it at full input (absent: `rotateSpeed`). */
+  tiltSpeed?: number;
+  /** The exponent of a stick's push: above 1 a small push turns finer (absent: 1). */
+  lookCurve?: number;
+  /** First person and follow: how many times faster it turns sideways with the stick held at its rim (absent: 1), and after how long (seconds, absent: 0.3). */
+  rimBoost?: number;
+  rimTime?: number;
 }
 
 export interface CameraPathComponent {
@@ -487,7 +504,14 @@ export const VIRTUAL_CAMERA_FIELDS = [
   'leanTime',
   'stepSmoothing',
   'showTarget',
+  // Last again.
+  'tiltSpeed',
+  'lookCurve',
+  'rimBoost',
+  'rimTime',
 ] as const;
+/** What a stick's look is made of, and the rigs that read it. */
+const STICK_FIELDS = { tiltSpeed: ['follow', 'orbitPoint', 'firstPerson'], lookCurve: ['follow', 'orbitPoint', 'firstPerson'], rimBoost: ['follow', 'firstPerson'], rimTime: ['follow', 'firstPerson'] } as const satisfies Partial<Record<(typeof VIRTUAL_CAMERA_FIELDS)[number], readonly VirtualCameraRig[]>>;
 /** The fields only a first person camera reads (`pointerSpeed` turns a follow camera too). */
 const FIRST_PERSON_FIELDS = ['eyeDrop', 'leanAction', 'leanDistance', 'leanAngle', 'leanTime', 'stepSmoothing', 'showTarget'] as const;
 export const CAMERA_PATH_FIELDS = ['points', 'closed', 'smooth'] as const;
@@ -541,6 +565,10 @@ const NUMBER_FIELDS: readonly (readonly [keyof VirtualCameraComponent, { min: nu
   ['leanAngle', VIRTUAL_CAMERA_LIMITS.leanAngle],
   ['leanTime', VIRTUAL_CAMERA_LIMITS.leanTime],
   ['stepSmoothing', VIRTUAL_CAMERA_LIMITS.stepSmoothing],
+  ['tiltSpeed', VIRTUAL_CAMERA_LIMITS.rotateSpeed],
+  ['lookCurve', VIRTUAL_CAMERA_LIMITS.lookCurve],
+  ['rimBoost', VIRTUAL_CAMERA_LIMITS.rimBoost],
+  ['rimTime', VIRTUAL_CAMERA_LIMITS.rimTime],
 ];
 const ACTION_FIELDS = ['yawAction', 'pitchAction', 'zoomAction', 'turnLeftAction', 'turnRightAction', 'leanAction'] as const;
 
@@ -568,6 +596,9 @@ export function validateVirtualCameraComponent(value: unknown, path: string, err
     if (value[k] !== undefined && rig !== 'firstPerson') err(errors, 'field_unexpected', `${path}/${k}`, `only a first person camera has ${k}`, value[k]);
   }
   if (value['pointerSpeed'] !== undefined && rig !== 'firstPerson' && rig !== 'follow') err(errors, 'field_unexpected', `${path}/pointerSpeed`, 'only a first person or a follow camera has pointerSpeed', value['pointerSpeed']);
+  for (const [k, rigs] of Object.entries(STICK_FIELDS)) {
+    if (value[k] !== undefined && !(rigs as readonly unknown[]).includes(rig)) err(errors, 'field_unexpected', `${path}/${k}`, `only a camera that is ${rigs.join(', ')} has ${k}`, value[k]);
+  }
   // The track rig's offset, dead zone and bounds (only a track camera reads them).
   const track = rig === 'track';
   for (const k of ['trackOffset', 'deadZone', 'boundsMin', 'boundsMax', 'lookAhead', 'lookAheadMax', 'lookAheadSmoothing'] as const) {

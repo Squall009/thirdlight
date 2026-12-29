@@ -31,6 +31,7 @@ import { orderPick, spatialPick, type NavDirection } from './ui-nav';
 import { UiReads, type UiReader } from './ui-reads';
 import { parseRichText, uiValueText, type RichToken } from './ui-text';
 import { hitUiTargets, type UiHitTarget } from './ui-hit';
+import { PointerTravel, wireHover } from './ui-hover';
 import { UiDrag, type DragGhost, type DragSpot } from './ui-drag';
 import { FieldKeyboard, afterInputSubmit, inputSubmitText, refillInput, setInputText, typeIntoInput, wireInputField, type InputFieldState } from './ui-input';
 import { drawIcon, drawImageWidget } from './ui-image';
@@ -623,18 +624,19 @@ class DocView {
 
   private wirePointer(rec: Rec): void {
     const el = rec.el;
-    listen(rec, 'pointerenter', () => {
+    const onto = (): void => {
       if (this.leaving) return;
       toggleClass(el, 'is-hover', true);
       this.sliceTracker.mark(rec);
       if (rec.enabled) this.layer.sound(this, rec, 'hover');
       if (this.wantsFocus && rec.enabled) this.layer.setFocus(this, rec, true);
-    });
-    listen(rec, 'pointerleave', () => {
+    };
+    const off = (): void => {
       toggleClass(el, 'is-hover', false);
       toggleClass(el, 'is-pressed', false);
       this.sliceTracker.mark(rec);
-    });
+    };
+    wireHover((type, fn) => listen(rec, type, fn), this.layer.travel, onto, off);
     listen(rec, 'pointerdown', (e) => {
       // Keep the keyboard focus on the game surface (the input owner listens there); an input takes it.
       if (rec.w.type !== 'input') (e as { preventDefault?: () => void } | undefined)?.preventDefault?.();
@@ -1190,11 +1192,13 @@ class LayerImpl implements UiLayer {
   readonly annotate: boolean;
   /** The text field holding the page's focus (the keyboard goes back to the game when it lets go). */
   readonly fields: FieldFocus;
+  readonly travel: PointerTravel;
   private readonly stopSliceReady: (() => void) | null;
 
   constructor(readonly deps: UiLayerDeps) {
     this.dom = deps.dom;
     this.fields = new FieldFocus(deps.dom, deps.focusGame);
+    this.travel = new PointerTravel(deps.dom);
     this.annotate = deps.annotate === true;
     this.docs = new Map(deps.documents.map((d) => [d.uiDocumentId, d] as const));
     this.themes = new Map((deps.themes ?? []).map((t) => [t.uiThemeId, t] as const));
@@ -1916,6 +1920,7 @@ class LayerImpl implements UiLayer {
     if (this.disposed) return;
     this.osk.close();
     this.drag.end();
+    this.travel.dispose();
     this.disposed = true;
     for (const v of this.views()) v.dispose();
     this.stopSliceReady?.();

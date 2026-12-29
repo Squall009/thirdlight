@@ -42,8 +42,8 @@ export class El {
   removeEventListener(t: string, h: (e?: unknown) => void): void {
     this.listeners.set(t, (this.listeners.get(t) ?? []).filter((x) => x !== h));
   }
-  fire(t: string): void {
-    for (const h of this.listeners.get(t) ?? []) h({ preventDefault() {} });
+  fire(t: string, e: object = {}): void {
+    for (const h of this.listeners.get(t) ?? []) h({ preventDefault() {}, ...e });
   }
   all(): El[] {
     return [this, ...this.children.flatMap((c) => c.all())];

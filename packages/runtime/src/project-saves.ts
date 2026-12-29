@@ -36,8 +36,10 @@ import {
   saveSlotMetaProblem,
   saveWorldMode,
   effectiveField,
+  lookSettingsOf,
   settingsDocumentOf,
   settingsValueFits,
+  type LookSettings,
   type SaveSchema,
   type SaveSection,
   type SettingsFieldValue,
@@ -510,6 +512,8 @@ export class RuntimeSaves {
   private docText = 'null';
   private settingsDoc: Record<string, SettingsFieldValue>;
   private settingsDirty = false;
+  /** The look settings, and the document they were read from. */
+  private lookRead: { readonly of: Readonly<Record<string, SettingsFieldValue>>; readonly look: LookSettings } | null = null;
   /** How many changes the page made to it so far. */
   private settingsHeard = 0;
   private slotList: readonly SaveSlotInfo[] = NO_SLOTS;
@@ -651,6 +655,12 @@ export class RuntimeSaves {
     this.settingsDoc = { ...this.settingsDoc, [key]: value };
     this.active = true;
     return true;
+  }
+
+  /** How the player looks around, as their settings document has it. */
+  look(): LookSettings {
+    if (this.lookRead?.of !== this.settingsDoc) this.lookRead = { of: this.settingsDoc, look: lookSettingsOf(this.schema?.settings ?? [], this.settingsDoc) };
+    return this.lookRead.look;
   }
 
   /** The project settings document now. */

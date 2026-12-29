@@ -10,6 +10,7 @@ import { app, BrowserWindow, contentTracing, dialog, Menu, protocol, session, ut
 import { allowDevice, allowNavigation, allowPermission, deniedUrlPatterns, GAME_HOST, GAME_SCHEME, GAME_SCHEME_PRIVILEGES, gameUrlFor, graphicsGoneAction, PAGE_GONE_MESSAGE, pageGoneAction, shellKeyAction, STEAM_PADS_VARIABLE, WINDOW_OPEN_ANSWER } from './policy';
 import { installCaptureSaves } from './captures';
 import { startCpuProfiles, type CpuProfiles } from './cpu-profile';
+import { GameWindow, WINDOW_SIZE } from './game-window';
 import { Hosting, type HostProcess } from './hosting';
 import { lanAddresses, lookOnLan } from './lan';
 import { traceOnce } from './trace';
@@ -120,7 +121,8 @@ function start(cfg: ShellConfig): void {
     const ses = session.defaultSession;
     const root = join(app.getAppPath(), 'game');
     const fs = nodeServeFs();
-    protocol.handle(GAME_SCHEME, (req) => serveRequest(req, { root, fs, host: GAME_HOST, allowEval: cfg.allowEval, ...(hosting !== null ? { online: (query) => hosting.ask(query) } : {}) }));
+    const kept = new GameWindow(app.getPath('userData'), log);
+    protocol.handle(GAME_SCHEME, (req) => serveRequest(req, { window: (query) => kept.ask(query), root, fs, host: GAME_HOST, allowEval: cfg.allowEval, ...(hosting !== null ? { online: (query) => hosting.ask(query) } : {}) }));
     ses.setPermissionRequestHandler((_wc, permission, done) => done(allowPermission(permission)));
     ses.setPermissionCheckHandler((_wc, permission) => allowPermission(permission));
     ses.setDevicePermissionHandler((details) => allowDevice(details, process.env[STEAM_PADS_VARIABLE]));
@@ -131,16 +133,19 @@ function start(cfg: ShellConfig): void {
     installCaptureSaves(ses, plan.capture, app.getPath('userData'), log, (name) => void profiles?.captured(name));
     const w = new BrowserWindow({
       title: cfg.name,
-      fullscreen: true,
+      fullscreen: kept.full,
+      width: WINDOW_SIZE.width,
+      height: WINDOW_SIZE.height,
       backgroundColor: '#0e1015',
       webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
     });
     win = w;
+    kept.attach(w);
     w.webContents.on('before-input-event', (e, input) => {
       const action = shellKeyAction(input, cfg.debug);
       if (action === null) return;
       e.preventDefault();
-      if (action === 'toggle-fullscreen') w.setFullScreen(!w.isFullScreen());
+      if (action === 'toggle-fullscreen') kept.set(!kept.full);
       else w.webContents.openDevTools();
     });
     let restartedAt: number | null = null;

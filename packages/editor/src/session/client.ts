@@ -58,6 +58,7 @@ export interface TrimCheckView {
 }
 import { type CommandResult, type ProjectFileListing, type IntegrityEntryView, type FileCheckView, makeAssetId, SessionClientCore } from './client-core';
 import { FetchGate } from './fetch-gate';
+import type { CityRead } from './city-import';
 import type { HeightmapRead } from './heightmap-import';
 import type { LayerStackRead } from './voxel-layers';
 import type { BiomeProbeRead } from './biome-rules';
@@ -971,6 +972,16 @@ export class SessionClient extends SessionClientCore {
     try {
       const r = await this.api<{ heightmap?: HeightmapRead }>(`/projects/${this.cfg.projectId}/commands`, { op: 'queryVoxels', projectId: this.cfg.projectId, args: { heightmap: args } });
       return r.heightmap !== undefined ? { ok: true, read: r.heightmap } : { ok: false, message: 'the image could not be read' };
+    } catch (e) {
+      return { ok: false, message: this.describeError(e).message };
+    }
+  }
+
+  /** A city's table read from its maps' folder (`queryVoxels {city}`): its buildings, and the material each of its names would take. */
+  async cityRead(folder: string): Promise<{ ok: true; read: CityRead } | { ok: false; message: string }> {
+    try {
+      const r = await this.api<{ city?: CityRead }>(`/projects/${this.cfg.projectId}/commands`, { op: 'queryVoxels', projectId: this.cfg.projectId, args: { city: { folder } } });
+      return r.city !== undefined ? { ok: true, read: r.city } : { ok: false, message: "the city's table could not be read" };
     } catch (e) {
       return { ok: false, message: this.describeError(e).message };
     }

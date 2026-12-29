@@ -72,6 +72,34 @@ describe('the game shell controller', () => {
     expect([ctl.screen, state.paused, state.held]).toEqual(['playing', false, false]);
   });
 
+  it('opens screens of the project\'s own over the one they are asked for in, and goes back the same way', () => {
+    const { ctl, state, log } = harness({ screens: { pause: 'p' }, ownScreens: [{ screen: 'missions', document: 'm' }, { screen: 'credits', document: 'c', simulate: 'scripts' }] });
+    const open = (screen: string): void => ctl.engine({ do: 'engine', action: 'open', screen });
+    const now = (): unknown[] => [ctl.screen, state.screen, state.paused, state.held];
+    ctl.start();
+    ctl.engine({ do: 'engine', action: 'pause' });
+    open('missions');
+    expect(now()).toEqual(['missions', 'm', true, false]);
+    open('credits');
+    expect(now()).toEqual(['credits', 'c', false, true]);
+    expect(ctl.values()['screen']).toBe('credits');
+    ctl.engine({ do: 'engine', action: 'back' });
+    expect(now()).toEqual(['missions', 'm', true, false]);
+    ctl.handleEdges({ ...NONE, cancel: true });
+    expect(now()).toEqual(['pause', 'p', true, false]);
+    // Two that open each other: the way out does not grow.
+    for (const s of ['missions', 'credits', 'missions', 'credits', 'missions']) open(s);
+    ctl.engine({ do: 'engine', action: 'back' });
+    expect(ctl.screen).toBe('pause');
+    ctl.engine({ do: 'engine', action: 'resume' });
+    // From the game itself.
+    open('missions');
+    ctl.handleEdges({ ...NONE, cancel: true });
+    expect(now()).toEqual(['playing', null, false, false]);
+    open('map');
+    expect(log).toEqual(['log the shell has no map screen (Game shell → Screens)']);
+  });
+
   it('starts at the title (held), New game restarts at the first listed scene and shows the HUD', () => {
     const { ctl, state, log } = harness({ screens: { title: 'title' }, hud: ['hud'], scenes: [{ scene: 'a' }, { scene: 'b' }] });
     ctl.start();

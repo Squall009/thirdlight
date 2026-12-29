@@ -470,7 +470,7 @@ export class RuntimeInstance implements Runtime {
       ridersOf: (id) => this.sockets.ridersOf(id),
       placeInWorld: (id, world) => this.sockets.placeInWorld(id, world),
       worldMatrix: (id, out) => this.sockets.worldMatrix(id, out),
-      heldPlaces: () => this.entityAccess.heldPlaces(),
+      heldPlaces: () => this.entityAccess.heldPlaces(), look: () => this.saves.look(),
       warn: (message) => this.faults.log('thirdlight.runtime:camera', 'warn', message),
     }, seeThroughSettingsOfProject(args.settings), this.players.sight);
     this.views.add(args.initialEntities);

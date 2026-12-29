@@ -285,7 +285,10 @@ page in the same commit.
   objects' overlay, composed at read, always the top row), `heightmap` (an imported image's surface), `biome` (a
   biome id per 1 m column, blended across its border with noise, each biome's first rule that holds on the composite
   below giving the material of the top surface to its depth; a biome's rule change recompiles the regions whose grid
-  headers list it); `stamp` has a row the compile does not fold yet. 2D layers keep `TLVC` column grids tiled a chunk column a tile, with an optional mask; they act on the
+  headers list it), `city` (the region files its import wrote from a city's maps, workspace `city-maps.ts` and
+  `city-write.ts`: a column it holds a cell in is its own from its lowest cell up; it goes over the generated ground
+  and under the splines, and its world is baked to 0.5 m so distant walls keep their windows); `stamp` has a row the
+  compile does not fold yet. 2D layers keep `TLVC` column grids tiled a chunk column a tile, with an optional mask; they act on the
   column's top surface only (an overhang's top, never the ground under it), every dither by one column hash. **Hand
   edits land only on manual layers** (`sculpt`, `height`, `paint`, `stamp`): `editVoxels` v8 names a sculpt `layer`
   (absent: the world's edit layer, the Hand edits sculpt layer made with the stack), `editLayer` v1 is a column stroke

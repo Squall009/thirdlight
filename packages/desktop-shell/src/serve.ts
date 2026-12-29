@@ -3,7 +3,8 @@
  * it is where the build's headers live: cross-origin isolation (the simulation worker shares memory with the page
  * only when isolated), no type sniffing, and a content security policy that lets the game load nothing but its own
  * files, its workers and decoders' blob and data URLs, and its own sockets. A game that is played online asks at one
- * address more, for hosting and for the games on the local network (hosting.ts).
+ * address more, for hosting and for the games on the local network (hosting.ts), and every game at one for its window
+ * (game-window.ts).
  *
  * Pure over an injected file reader, so the same function serves the boot check's export over HTTP in Node and the
  * `tlgame://` scheme inside Electron. It never serves a path that resolves outside the root, symlinks included.
@@ -13,7 +14,7 @@ import { realpath, stat } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 
-import { DESKTOP_ONLINE_PATH, type DesktopOnlineState } from '@thirdlight/shared';
+import { DESKTOP_ONLINE_PATH, DESKTOP_WINDOW_PATH, type DesktopOnlineState, type DesktopWindowState } from '@thirdlight/shared';
 
 /** What a build's page may do beyond every build's. */
 export interface PageRules {
@@ -115,6 +116,8 @@ export interface ServeOptions {
   allowEval: boolean;
   /** The game is played online: what answers its page's questions about it (`Hosting.ask`). */
   online?: (query: string) => DesktopOnlineState;
+  /** What answers the page's questions about its window, and changes it (`GameWindow.ask`). */
+  window?: (query: string) => DesktopWindowState;
   /** When set, a request for another host is not found (the desktop origin's host is fixed). */
   host?: string;
 }
@@ -169,9 +172,10 @@ export async function serveRequest(req: ServeRequest, o: ServeOptions): Promise<
     return answer(o, 404);
   }
   if (o.host !== undefined && url.host !== o.host) return answer(o, 404);
-  if (o.online !== undefined && url.pathname === `/${DESKTOP_ONLINE_PATH}`) {
+  const asked = url.pathname === `/${DESKTOP_ONLINE_PATH}` ? o.online : url.pathname === `/${DESKTOP_WINDOW_PATH}` ? o.window : undefined;
+  if (asked !== undefined) {
     if (req.method !== 'GET') return answer(o, 405, { allow: 'GET' });
-    return answer(o, 200, { 'content-type': SHELL_TYPES['.json']!, 'cache-control': 'no-store' }, JSON.stringify(o.online(url.search)));
+    return answer(o, 200, { 'content-type': SHELL_TYPES['.json']!, 'cache-control': 'no-store' }, JSON.stringify(asked(url.search)));
   }
   const file = await resolveServed(url.pathname, o.root, o.fs);
   if (file === null) return answer(o, 404);

@@ -40,6 +40,10 @@ The menus around the game and its HUD, drawn with the project's UI documents: a 
 | `simulate.controls` | enum: `pause`, `scripts` | `"pause"` |  | **Controls.** What runs while the controls screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
 | `simulate.save` | enum: `pause`, `scripts` | `"pause"` |  | **Save.** What runs while the save screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
 | `simulate.load` | enum: `pause`, `scripts` | `"pause"` |  | **Load.** What runs while the load screen shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
+| `ownScreens` | list of objects |  |  | **Own screens.** Screens of the game's own beside those above (difficulty, credits, a mission list): the open action opens one by its name over the screen it is pressed in, and back or cancel leads back there. Drawn above every other document. |
+| `ownScreens[].screen` | string, id, 1–64 chars | `"screen"` |  | **Name.** What the open action names (lower-case letters, digits and -; not a name of the screens above). (required; format id) |
+| `ownScreens[].document` | uiDocument id |  |  | **Document.** The UI document drawn for it. (required) |
+| `ownScreens[].simulate` | enum: `pause`, `scripts` | `"pause"` |  | **While shown.** What runs while it shows. (choices: `pause` = Pause, `scripts` = Scripts run) |
 | `hud` | list of uiDocument id, distinct |  |  | **HUD.** UI documents shown while the game plays (hidden behind the menus); bind to $flow.counters, $flow.health, $flow.prompts or script values. As many as the game needs, drawn in list order (later ones on top). |
 | `scenes` | list of objects |  |  | **Scene list.** The game's scenes in order, each with the spawn a kept player arrives at when it loads. Next scene (deprecated) moves along it. |
 | `scenes[].scene` | scene id |  |  | **Scene.** A scene of the project. (required) |
@@ -356,7 +360,7 @@ Gravity, run speed, jump, slopes, and the engine settings (step rate, sound voic
 The project's scenes.
 
 - In every project: yes
-- Written by: [`createScene`](ops-detail-a-r.md#op-createScene), [`renameScene`](ops-detail-a-r.md#op-renameScene), [`deleteScene`](ops-detail-a-r.md#op-deleteScene)
+- Written by: [`createScene`](ops-detail-a-r.md#op-createScene), [`renameScene`](ops-detail-r-w.md#op-renameScene), [`deleteScene`](ops-detail-a-r.md#op-deleteScene)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

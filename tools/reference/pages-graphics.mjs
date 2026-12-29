@@ -6,6 +6,7 @@ import { code, page, section, slug, table } from './markdown.mjs';
 
 /** When the engine's menu has a setting, by what it needs of the game (`GraphicsNeed`). */
 const OFFERED = {
+  window: 'the browser lets the page take the whole screen, or in a desktop build',
   webgpu: 'the picture is drawn with WebGPU',
   dense: 'the display has more than one pixel a CSS pixel',
   smooth: 'pixels are not drawn sharp',
