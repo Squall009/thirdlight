@@ -155,6 +155,28 @@ of them, whoever started it, and on the music bus releases the scripts'
 music. A scene reload stops the sounds its objects and the scene own; a run
 restart (the deprecated `restartLevel`/`newGame` actions and
 `ctx.lifecycle.restart()`) stops every script sound. The first sound a Play
-drops because every voice is busy (`audio_voices`, 8 by default) writes one
-Problems line for that Play; later drops are counted in Play diagnostics
+leaves out because every voice is busy (`audio_voices`, 8 by default) writes one
+Problems line for that Play; later ones are counted in Play diagnostics
 (`audio.skipped.voice_cap`). An exported game only counts them.
+
+## More sounds than voices
+
+Two limits hold how much sounds at once: **Sound voices** (`audio_voices`, 8
+by default, 32 at most) for the sounds scripts, events, dialogue and
+timelines start, and 16 for audio sources. A scene may hold any number of
+audio sources. At a limit the loudest where the game is heard from play,
+counted from each sound's volume and its distance:
+
+- **Audio sources** past the 16 wait without a voice. As the player walks,
+  the ones that come near take over from the ones left behind, with a short
+  fade; one that waited plays on where it would be by now. Order in the scene
+  does not matter.
+- **A new sound** takes the voice of the quietest sound effect when it is
+  clearly louder, so a shot beside the player is heard over distant ones. A
+  sound about as loud as the ones playing, or quieter, is left out. A
+  script's **loop** that has no voice waits for one instead.
+- **Dialogue, music and menu sounds** are never cut off for another sound.
+
+A script's `playing(h)` and `finished(h)` follow the sound's length, whether
+it had a voice or not. `playing.loopsWaiting` in Play diagnostics' `audio`
+block counts the audio sources without a voice.

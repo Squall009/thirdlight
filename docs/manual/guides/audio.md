@@ -86,8 +86,10 @@ one-shots from scripts, event sounds or timeline keys.
   when the game's first start scene has a default plane, and panned round
   the camera otherwise (the project setting **Audio sources**,
   `audio_spatial`, overrides it).
-- **Voices are limited** (`audio_voices`, 8 by default): the first sound
-  dropped for it writes one Problems line, later ones are counted.
+- **Voices are limited** (`audio_voices`, 8 by default, 32 at most; and 16
+  audio sources): the loudest where the game is heard from play. The first
+  sound left out for it writes one Problems line, later ones are counted
+  ([More sounds than voices](../features/audio.md#more-sounds-than-voices)).
 - **A script's sounds stop with its object** (scene unload, a destroyed
   copy) unless played with `owner: 'scene'` or `'none'`.
 - **Files are bounded only by size** (32 MiB each). Some browsers do not
