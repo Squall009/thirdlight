@@ -663,6 +663,8 @@ export const TOOL_DETAILS = {
     'waiting is reported with its jobId (call again with jobId to wait on). One bake at a time per project (bake_busy). ' +
     'far: true bakes the far light of the scene\'s voxel worlds instead: the shadowed sun and the indirect light of what is drawn past the near field, once for the scene\'s own look and once an environment preset (a locked time of day), ' +
     'drawn at every quality level while that look is shown whole with its sun; a look on its way to another, or a changed sun, is lit as without. It is kept beside the far cache (derived, no undo step), ships with builds, and runs on the backend\'s processor threads. ' +
+    'near: true with it bakes the near light too: the bounced light of every surface near the camera (rooms and lamps included), which the quality levels with bounced light then draw from the first picture and trace again only where the world was changed; ' +
+    'about 11 MB and 15 processor-core minutes a look for a city of 500 x 500 m. ' +
     'Bake again after changing the sun, the sky, lamps, voxel materials or much of the world (ground edited since draws without it).',
   tl_studio:
     'What of the project came from Thirdlight Studio, the owner\'s asset program on a server of its own, when one is set up. A delivery is files in the game folder with a receipt beside them ' +

@@ -236,7 +236,7 @@ export function useEditorModel() {
   useEffect(() => materialLibraryRef.current?.setWindHeld(!windPreview), [materialLibraryRef, windPreview, sessionClient]);
 
   // ---- mount: create the client + viewport, connect -----------------------
-  const lightingBakeRef = useRef<(relayId: string, sceneId: string, far: boolean) => void>(() => undefined);
+  const lightingBakeRef = useRef<(relayId: string, sceneId: string, far: boolean, near: boolean) => void>(() => undefined);
   useEditorMount({
     cfg, clientRef, viewportRef, viewportHostRef, gestureRef, modelFilesRef, materialLibraryRef, loadTextureRef, previewTextureRef, workspaceRef, snappingRef, shiftRef, enterEditModeRef,
     play: playSession, content, lightingBakeRef,
@@ -396,13 +396,13 @@ export function useEditorModel() {
   const docCmds = useDocumentCommands({ clientRef, viewportRef, workspaceDispatch, setGraphFocus: docState.setGraphFocus });
   const playControls = usePlayHere({ clientRef, viewportRef, session: playSession, activeSceneId: activeScene?.sceneId, scenePlanes: content.scenePlanes, covered: settingsWindow.open, setNotice });
   const bake = useLightingBake(clientRef, viewportRef, activeScene, sceneRenderer?.api ?? null);
-  lightingBakeRef.current = (relayId, sceneId, far) => {
+  lightingBakeRef.current = (relayId, sceneId, far, near) => {
     const ack = (r: { ok: true; message: string } | { ok: false; code: string; message: string }): void =>
       clientRef.current?.sendRelayAck(r.ok ? { type: 'lighting.bake.ack', relayId, ok: true, message: r.message.slice(0, LIGHTING_BAKE_MESSAGE_MAX) } : { type: 'lighting.bake.ack', relayId, ok: false, error: { code: r.code, message: r.message.slice(0, LIGHTING_BAKE_MESSAGE_MAX) } });
     // The bake runs on the scene the Scene view has open (its surfaces are what is lit).
     if (activeScene === null || activeScene.sceneId !== sceneId) return ack({ ok: false, code: 'scene_not_open', message: activeScene === null ? 'the editor has no scene open' : `the editor has scene "${activeScene.sceneId}" open, not "${sceneId}": open it in the editor first` });
     if (bake.bakeBusy !== null) return ack({ ok: false, code: 'bake_busy', message: 'a bake is running in the editor' });
-    void (far ? bake.bakeFarLight() : bake.bakeLighting()).then((r) => ack(r.ok ? r : { ok: false, code: 'bake_failed', message: r.message }));
+    void (far ? bake.bakeFarLight(near) : bake.bakeLighting()).then((r) => ack(r.ok ? r : { ok: false, code: 'bake_failed', message: r.message }));
   };
   const newMaterialId = useCallback((name: string) => freeItemId(name, 'material', (ids) => clientRef.current?.catalog.taken(ids, ['material']) ?? Promise.resolve(new Set<string>())), []);
   // The decal editor's selection, settings and commands (its tool is armed while the mode shows).
