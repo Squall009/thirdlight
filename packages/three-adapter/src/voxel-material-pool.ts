@@ -25,7 +25,8 @@
  * larger one makes the arrays again at its edge (the slots refill, smallest
  * levels first).
  *
- * Each frame the materials the drawn chunks hold are read, their albedo
+ * Each frame the materials the drawn chunks hold are read (with nothing on
+ * its way into the arrays, a few times a second), their albedo
  * textures ranked by distance from the eye's path ahead (travel fetches what
  * lies ahead first, voxel-material-residency.ts), and the class plan made over
  * that ranking; then one residency an array says which textures go into which
@@ -365,7 +366,35 @@ class MapState {
 
 /** Ms of the recent-uploads window (uploads a second). */
 const UPLOAD_WINDOW_MS = 1000;
+/**
+ * With nothing on its way into the arrays, what goes where stays as it is for so long (ms): it follows from the place of
+ * every surface drawn, and a runner goes less than half a metre meanwhile. An eye further away than that (m) is at another camera.
+ */
+const REST_MS = 60;
+const REST_M = 1;
 const EMPTY_KEYS: readonly number[] = [];
+
+/** What goes where in the arrays, as it was last worked out: when, seen from where, and whether nothing was on its way into them by then. */
+class WorkedOut {
+  /** (False from whatever changes what would come out.) */
+  still = false;
+  /** A near texture had neither a slot nor a mean. */
+  meanMissing = false;
+  private ms = -Infinity;
+  private eye: readonly number[] = [0, 0, 0];
+
+  now(eye: readonly number[], ms: number, still: boolean): void {
+    this.ms = ms;
+    this.eye = [...eye];
+    this.still = still;
+  }
+
+  /** Whether it holds at `ms` for a frame seen from `eye`. */
+  holds(eye: readonly number[], ms: number): boolean {
+    if (!this.still || frameArbiter.unseen || !(ms >= this.ms && ms - this.ms < REST_MS)) return false;
+    return Math.hypot(...eye.map((v, a) => v - this.eye[a]!)) < REST_M;
+  }
+}
 
 export class VoxelMaterialPool {
   /** The full class's arrays, a map each, and the quarter albedo's; all four in {@link states}. */
@@ -428,6 +457,7 @@ export class VoxelMaterialPool {
   private held = false;
   /** Whether a frame has ranked the uses with a renderer (the tails can be judged). */
   private looked = false;
+  private readonly worked = new WorkedOut();
 
   constructor(
     private readonly source: VoxelMaterialPoolSource,
@@ -483,6 +513,7 @@ export class VoxelMaterialPool {
     if (this.uploads > 0 && this.opts.remakeAfterWrite === false) return false;
     const first = this.edge === 0;
     this.edge = edge;
+    this.worked.still = false;
     // At the first edge the slots only grow (the count began at the largest edge's): what is assigned stays.
     this.slots = first ? Math.max(this.slots, this.opts.slotsAt(edge)) : this.opts.slotsAt(edge);
     this.residencyOpts = { ...this.residencyOpts, slots: this.slots };
@@ -537,6 +568,7 @@ export class VoxelMaterialPool {
     const slots = slotsAt(this.edge);
     if (slots <= this.slots) return;
     this.slots = slots;
+    this.worked.still = false;
     this.residencyOpts = { ...this.residencyOpts, slots };
     for (const map of VOXEL_TEXTURE_MAPS) {
       this.maps[map].residency.grow(slots);
@@ -566,6 +598,7 @@ export class VoxelMaterialPool {
    */
   hold(on: boolean): void {
     this.held = on;
+    this.worked.still = false;
   }
 
   /** Whether every wanted texture of every array has its tail written (a pool filling beside another may be drawn). */
@@ -586,6 +619,7 @@ export class VoxelMaterialPool {
   /** The voxel ids' sets drawn from now (the records changed). Slots stay with their textures: a record edit flushes nothing. */
   setFaces(faces: ReadonlyMap<number, VoxelMaterialFaces>): void {
     this.faces = faces;
+    this.worked.still = false;
     this.bounce = null;
     for (const s of this.states) s.index(faces);
     this.markAll();
@@ -726,6 +760,10 @@ export class VoxelMaterialPool {
     }
     // Held, the pool keeps drawing what it holds: its means marked as they arrive, nothing loaded, evicted or written.
     if (this.held) return;
+    if (this.means.waiting === 0 && this.worked.holds(eye, now)) {
+      if (this.worked.meanMissing) this.meanColourMs += dt;
+      return;
+    }
     const q = this.quarter;
     const near = this.opts.nearMetres;
     // Each unique material's distance to the eye's path, computed once and shared across all four map residencies.
@@ -758,6 +796,7 @@ export class VoxelMaterialPool {
       if (!meanMissing && q.value(q.ids[entry.key]) < 0) meanMissing = true;
     }
     this.overflow = overflow;
+    this.worked.meanMissing = meanMissing;
     if (meanMissing) this.meanColourMs += dt;
     const inFlight = Math.max(q.residency.opts.inFlight, frameArbiter.unseen ? UNSEEN_LOADS : 0);
     for (let i = 0; i < this.states.length; i++) {
@@ -801,12 +840,14 @@ export class VoxelMaterialPool {
       for (let i = 0; i < orderKeys.length; i++) meanRank[i] = q.ids[orderKeys[i]!]!;
       this.means.rank(meanRank, now);
     }
+    let grows = false;
     if (renderer !== null) {
       this.looked = true;
       for (let i = 0; i < this.states.length; i++) {
         const s = this.states[i]!;
         const step = s.pool.step(renderer, s.residency.highestSlot());
         if (step !== 'idle') this.growSteps++;
+        grows ||= step !== 'idle';
         // The grown array is drawn from now: every surface given it.
         if (step === 'swapped') this.changed = true;
       }
@@ -839,6 +880,7 @@ export class VoxelMaterialPool {
       }
     }
     this.readyNow = ready && this.refusedNearSettled(eye, uses);
+    this.worked.now(eye, now, renderer !== null && !grows && this.means.waiting === 0 && this.states.every((s) => s.loads.size === 0 && s.residency.misses === 0));
   }
 
   /**
