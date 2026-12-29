@@ -13,6 +13,7 @@
  */
 import { RangeAllocator } from './range-allocator';
 import { pageSearch } from './renderer-factory';
+import { SharedBindGroups, type BindGroupDescriptor, type GroupParts, type SharedGroupCounts } from './shared-bind-groups';
 
 /** The page flag that leaves each uniform block a buffer of its own (`?uniformPages=off`: a diagnostic comparison). */
 export const UNIFORM_PAGES_URL_PARAM = 'uniformPages';
@@ -36,15 +37,14 @@ interface GpuQueue {
   submit(work: unknown): void;
 }
 
-interface BindEntry {
-  resource: unknown;
-}
+type LayoutEntry = Parameters<SharedBindGroups['layoutOf']>[1][number];
 
 interface GpuDevice {
   readonly queue: GpuQueue;
   readonly limits: { readonly minUniformBufferOffsetAlignment?: number };
   createBuffer(d: { label: string; size: number; usage: number }): GpuBuffer;
-  createBindGroup(d: { readonly entries: Iterable<BindEntry> }): unknown;
+  createBindGroup(d: BindGroupDescriptor): object;
+  createBindGroupLayout?(d: { readonly entries: readonly LayoutEntry[] }): object;
 }
 
 /** One of three's uniform bindings. */
@@ -60,6 +60,7 @@ interface BackendParts {
   get(of: object): { buffer?: unknown };
   createUniformBuffer(binding: UniformBinding): void;
   updateBinding(binding: UniformBinding): void;
+  readonly bindingUtils?: { _createLayoutEntries(group: GroupParts): LayoutEntry[] };
 }
 
 /** How often the pages were written (diagnostics, tests). */
@@ -69,6 +70,8 @@ export interface UniformPageCounts {
   /** Blocks that changed, and the calls that sent them. */
   readonly written: number;
   readonly sent: number;
+  /** The bind groups three asked for, and those that were made (null: each is its own). */
+  readonly groups: SharedGroupCounts | null;
 }
 
 class Page {
@@ -149,6 +152,7 @@ class UniformPages {
   private made = 0;
   private written = 0;
   private sent = 0;
+  readonly groups = SharedBindGroups.wanted() ? new SharedBindGroups() : null;
 
   constructor(private readonly device: GpuDevice) {
     const { queue } = device;
@@ -158,13 +162,21 @@ class UniformPages {
       submit.call(queue, work);
       if (this.gone.length > 0) this.free();
     };
-    const { createBindGroup } = device;
+    const { groups } = this;
+    const { createBindGroup, createBindGroupLayout } = device;
     device.createBindGroup = (d) => {
       for (const e of d.entries) {
         const buffer = (e.resource as { buffer?: unknown } | null)?.buffer;
         if (buffer instanceof Place) e.resource = buffer.resource();
       }
-      return createBindGroup.call(device, d);
+      const make = (): object => createBindGroup.call(device, d);
+      return groups === null ? make() : groups.groupOf(d, make);
+    };
+    if (groups === null || createBindGroupLayout === undefined) return;
+    device.createBindGroupLayout = (d) => {
+      const layout = createBindGroupLayout.call(device, d);
+      groups.madeLayout(layout, d.entries);
+      return layout;
     };
   }
 
@@ -201,7 +213,7 @@ class UniformPages {
   }
 
   counts(): UniformPageCounts {
-    return { pages: this.pages.length, blocks: this.pages.reduce((n, p) => n + p.blocks, 0), written: this.written, sent: this.sent };
+    return { pages: this.pages.length, blocks: this.pages.reduce((n, p) => n + p.blocks, 0), written: this.written, sent: this.sent, groups: this.groups?.counts() ?? null };
   }
 
   private send(): void {
@@ -223,6 +235,15 @@ class UniformPages {
 
 const pagesOf = new WeakMap<object, UniformPages>();
 
+function pagesFor(device: GpuDevice): UniformPages {
+  let pages = pagesOf.get(device);
+  if (pages === undefined) pagesOf.set(device, (pages = new UniformPages(device)));
+  return pages;
+}
+
+/** Whether a block of `size` bytes lies in a page. */
+const lies = (device: GpuDevice, size: number): boolean => size <= MOST_BYTES && (device.limits.minUniformBufferOffsetAlignment ?? UNIT) <= UNIT;
+
 /** `backend`'s pages (null: it has none, or none yet). */
 export function uniformPageCounts(renderer: { readonly backend?: unknown }): UniformPageCounts | null {
   const { device } = renderer.backend as BackendParts;
@@ -239,17 +260,24 @@ export function installUniformPages(renderer: { readonly backend?: unknown }): v
     const { device } = this;
     const data = this.get(binding);
     const size = binding.byteLength;
-    if (device === null || data.buffer !== undefined || size > MOST_BYTES || (device.limits.minUniformBufferOffsetAlignment ?? UNIT) > UNIT) {
+    if (device === null || data.buffer !== undefined || !lies(device, size)) {
       createUniformBuffer.call(this, binding);
       return;
     }
-    let pages = pagesOf.get(device);
-    if (pages === undefined) pagesOf.set(device, (pages = new UniformPages(device)));
-    data.buffer = pages.take(size);
+    data.buffer = pagesFor(device).take(size);
   };
   backend.updateBinding = function updatePlace(this: BackendParts, binding): void {
     const { buffer } = this.get(binding);
     if (buffer instanceof Place) pagesOf.get(this.device!)!.write(buffer, binding.buffer);
     else updateBinding.call(this, binding);
+  };
+  const utils = backend.bindingUtils;
+  if (utils === undefined) return;
+  const { _createLayoutEntries } = utils;
+  utils._createLayoutEntries = function createMovedEntries(group): LayoutEntry[] {
+    const entries = _createLayoutEntries.call(this, group);
+    const device = backend.device!;
+    pagesFor(device).groups?.layoutOf(group, entries, (bytes) => lies(device, bytes));
+    return entries;
   };
 }

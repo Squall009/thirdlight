@@ -79,7 +79,7 @@ describe('the uniforms of all draws in pages', () => {
     // One call for the three, before the work.
     expect(c.log).toEqual(['write', 'submit']);
     expect(bound.map(c.read)).toEqual(blocks.map((b) => [...b.buffer]));
-    expect(uniformPageCounts(c)).toEqual({ pages: 1, blocks: 3, written: 3, sent: 1 });
+    expect(uniformPageCounts(c)).toEqual({ pages: 1, blocks: 3, written: 3, sent: 1, groups: null });
     // Nothing changed: nothing is sent. A block of whole numbers is written as it is.
     c.queue.submit([]);
     blocks[1]!.buffer = new Uint32Array(88).fill(7);
