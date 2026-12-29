@@ -396,7 +396,8 @@ export {
   type EffectsPlayerOptions,
   type EffectSystemExecutor,
 } from './effects-player';
-export { cpuSystemReason, cpuSystemReasons, cpuSystemsOf, GPU_SORT_LIMIT, GPU_STATE_FIELDS, GPU_STATE_STRIDE, gpuUnsupportedReason } from './effects-gpu';
+export { cpuSystemReason, cpuSystemReasons, cpuSystemsOf, GPU_SORT_LIMIT, gpuUnsupportedReason } from './effects-gpu';
+export { GPU_STATE_FIELDS, GPU_STATE_STRIDE } from './effects-gpu-particle';
 export { GPU_BATCH_PARTICLES, GPU_BATCH_SLOTS, GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
 // One effect on a controllable timeline (the Effect tab's preview; same executors as Play).
 export { EFFECT_TIMELINE_STEP, EffectTimeline, type EffectSystemCounter, type EffectTimelineOptions } from './effects-timeline';

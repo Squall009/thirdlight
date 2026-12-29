@@ -11,7 +11,7 @@ import * as TSLTyped from 'three/tsl';
 import { grownCapacity } from '@thirdlight/shared';
 
 import { releaseStorage } from './dispose';
-import { GPU_STATE_FIELDS, storedField } from './effects-gpu';
+import { GPU_STATE_FIELDS, storedField } from './effects-gpu-particle';
 import { toWorldPoint, type N } from './effects-tsl';
 import { SortTogether, type SortedList } from './sort-together';
 

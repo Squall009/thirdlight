@@ -512,7 +512,8 @@ describe('WebGPU executor plumbing', () => {
       for (let k = 1; k <= plays; k++) p.request(play('smoke', k), () => undefined);
       // Every play started (the build budget spreads them over frames).
       while (p.diagnostics().waiting > 0) p.update(1 / 60, [camera()]);
-      p.update(1 / 60, [camera()]);
+      // (Thirty a second: one is born every other frame, and moved on from the next.)
+      for (let k = 0; k < 3; k++) p.update(1 / 60, [camera()]);
       computes.length = 0;
       p.update(1 / 60, [camera()]);
       const passes = computes.reduce((n, c) => n + (Array.isArray(c.node) ? c.node.length : 1), 0);
@@ -644,7 +645,9 @@ describe('new plays built within a budget a frame', () => {
     const pacer = buildPacerOf(r);
     const turns: (() => void)[] = [];
     pacer.turn = () => new Promise((go) => void turns.push(go));
-    const p = createEffectsPlayer({ scene: new THREE.Scene(), defs: [BURST, FOUNTAIN], loadTexture: async () => null, warmDraws: () => undefined });
+    // (The first one's are those all effects share, and its sort; this one has a step's two to itself.)
+    const OWN = fx('own', { spawn: [{ type: 'spawn.rate', data: { rate: 60 } }], update: [{ type: 'update.cruise' }], output: [{ type: 'output.billboard' }] });
+    const p = createEffectsPlayer({ scene: new THREE.Scene(), defs: [BURST, OWN], loadTexture: async () => null, warmDraws: () => undefined });
     p.setRenderer(r, 'webgpu');
     pacer.frameDrawn(performance.now(), 1000);
     const turn = async (): Promise<void> => {

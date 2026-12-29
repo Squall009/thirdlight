@@ -49,6 +49,18 @@ describe('compute passes about which nothing changes', () => {
     expect(other.log).toEqual(['three a']);
   });
 
+  it('of a chain go through three together once one of them is new, so that each still follows what it reads', () => {
+    const { log, renderer } = told();
+    const kept = new KeptDispatches();
+    const [a, move, birth] = [pass('a'), pass('move'), pass('birth')];
+    kept.run(renderer, { fixed: [a], chain: [move] });
+    log.length = 0;
+    kept.run(renderer, { fixed: [a], chain: [move, birth] });
+    expect(log.splice(0)).toEqual(['three move birth', 'timed', 'begin', 'a binds-a pipeline of binds-a', 'end']);
+    kept.run(renderer, { chain: [move, birth] });
+    expect(log).toEqual(['timed', 'begin', 'move binds-move pipeline of binds-move', 'birth binds-birth pipeline of binds-birth', 'end']);
+  });
+
   it('go through three once more after what they bind became another', () => {
     const { log, renderer } = told();
     const kept = new KeptDispatches();

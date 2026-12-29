@@ -87,7 +87,7 @@ export class SharedStorage {
   private readonly parts: Part[] = [];
 
   constructor(
-    private readonly type: 'vec4' | 'uint',
+    private readonly type: 'vec4' | 'uint' | 'int',
     /** Numbers an item. */
     private readonly floats: number,
     /** Items a buffer has room for at first. */
@@ -96,6 +96,8 @@ export class SharedStorage {
     private readonly renderer: THREE.WebGPURenderer | null,
     /** A buffer was replaced by a larger one: what holds what it bound looks again. */
     private readonly grown: () => void = () => undefined,
+    /** Threads add to its items at the same time. */
+    private readonly atomic = false,
   ) {}
 
   take(count: number): StorageRun {
@@ -104,7 +106,8 @@ export class SharedStorage {
       if (at !== null) return { part, at };
     }
     const items = Math.max(this.start, count);
-    const part: Part = { node: TSL.instancedArray(this.array(items), this.type), runs: new Runs(items), items };
+    const node = TSL.instancedArray(this.array(items), this.type);
+    const part: Part = { node: this.atomic ? node.toAtomic() : node, runs: new Runs(items), items };
     (part.node.value as THREE.BufferAttribute).name = this.name;
     this.parts.push(part);
     return { part, at: part.runs.take(count)! };
@@ -124,7 +127,8 @@ export class SharedStorage {
     this.parts.length = 0;
   }
 
-  private array(items: number): Float32Array | Uint32Array {
+  private array(items: number): Float32Array | Uint32Array | Int32Array {
+    if (this.type === 'int') return new Int32Array(items * this.floats);
     return this.type === 'uint' ? new Uint32Array(items * this.floats) : new Float32Array(items * this.floats);
   }
 
