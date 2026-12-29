@@ -70,6 +70,22 @@ describe('effect draws that share a program', () => {
     expect(ctx.shapes.size).toBe(1);
   });
 
+  it.each(['output.billboard', 'output.ribbon'])('%s: nothing is seen of a particle until its picture is there; one that has none, or whose picture cannot be had, is white', async (type) => {
+    const ctx: DrawContext = { ...context(new EffectShapes()), loadTexture: async (id) => (id === 'gone' ? null : image(id)) };
+    const programOf = await programRenderer();
+    const [there, gone, plain] = ['t', 'gone', ''].map((texture) => draw(ctx, { texture }, type));
+    const read = (): string[][] => [there!, gone!, plain!].map((r) => programOf(r.object).textures);
+    const before = read();
+    expect(before[0]).toContain('effect unseen');
+    expect(before[1]).toContain('effect unseen');
+    expect(before[2]).toContain('effect untextured');
+    await loaded();
+    const after = read();
+    expect(after[0]).toContain('t');
+    expect(after[1]).toContain('effect untextured');
+    expect(after.flat()).not.toContain('effect unseen');
+  });
+
   it.each([
     ['filtered', THREE.LinearFilter],
     ['nearest', THREE.NearestFilter],
