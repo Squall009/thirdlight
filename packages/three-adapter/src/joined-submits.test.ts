@@ -76,7 +76,8 @@ function page() {
     },
     createCommandEncoder: (d?: { label: string }) => new GPUCommandEncoder(d?.label ?? ''),
     createRenderBundleEncoder: () => new GPURenderBundleEncoder(),
-    createBindGroup: (_: { entries: Array<{ resource: unknown }> }): object => ({}),
+    createBindGroupLayout: (_: { entries: Array<{ binding: number; buffer?: { hasDynamicOffset?: boolean } }> }): object => ({}),
+    createBindGroup: (_: { layout?: object; entries: Array<{ binding?: number; resource: unknown }> }): object => ({}),
     addEventListener: (_: string, l: () => void) => void errors.push(l),
   };
   const classes = { GPUBuffer, GPUTexture, GPUQuerySet, GPURenderPassEncoder, GPUComputePassEncoder, GPURenderBundleEncoder, GPUCommandEncoder, GPUCanvasContext };
@@ -153,6 +154,31 @@ describe('joined submits', () => {
     p.pass('all', p.group(b));
     p.device.queue.writeBuffer(b, 768, new Float32Array(1));
     expect(p.log.splice(0)).toEqual(['[all]', 'w:b']);
+  });
+
+  it('tell the parts whose places come with each setBindGroup, in a pass and in a recorded bundle', () => {
+    const [b, c] = [p.buffer('b'), p.buffer('c')];
+    const layout = p.device.createBindGroupLayout({ entries: [{ binding: 3, buffer: { hasDynamicOffset: true } }, { binding: 1, buffer: { hasDynamicOffset: true } }, { binding: 2, buffer: {} }] });
+    const group = p.device.createBindGroup({ layout, entries: [{ binding: 3, resource: { buffer: c, size: 64 } }, { binding: 2, resource: { buffer: c, offset: 768, size: 64 } }, { binding: 1, resource: { buffer: b, size: 64 } }] });
+    const bundle = p.device.createRenderBundleEncoder();
+    bundle.setBindGroup(0, group, new Uint32Array([0, 0, 256, 512]), 2, 2);
+    const recorded = bundle.finish();
+    const ways: Array<(e: ReturnType<typeof p.device.createCommandEncoder>) => void> = [
+      (e) => e.beginRenderPass({ colorAttachments: [] }).setBindGroup(0, group, [256, 512]),
+      (e) => e.beginComputePass().setBindGroup(0, group, new Uint32Array([0, 0, 256, 512]), 2, 2),
+      (e) => e.beginRenderPass({ colorAttachments: [] }).executeBundles([recorded]),
+    ];
+    for (const record of ways) {
+      for (const [to, at, sends] of [[b, 0, false], [b, 256, true], [b, 512, false], [c, 0, false], [c, 256, false], [c, 512, true], [c, 768, true]] as const) {
+        const e = p.device.createCommandEncoder({ label: 'draws' });
+        record(e);
+        p.device.queue.submit([e.finish()]);
+        p.device.queue.writeBuffer(to, at, new Float32Array(16));
+        expect(p.log.splice(0), `${to.name} at ${at}`).toEqual(sends ? ['[draws]', `w:${to.name}`] : [`w:${to.name}`]);
+        void b.mapAsync();
+        p.log.splice(0);
+      }
+    }
   });
 
   it('see the buffers of vertices, indices, indirect draws, copies, compute steps and recorded bundles', () => {
