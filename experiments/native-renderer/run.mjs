@@ -1,6 +1,6 @@
 // node run.mjs TRIAL.json: on a Windows PC, captures a frame of an exported game in the Electron its build already holds, then
 // draws and measures it with the native program. Nothing is installed; everything written is under trial.out.
-// TRIAL.json: { build: folder of the Windows build, out: new folder, width?, height?, query, world, pieces, settle, buttons, last, pause, bench, seconds, only?: "capture" | "draw" }
+// TRIAL.json: { build: folder of the Windows build, out: new folder, width?, height?, query, world, pieces, settle, buttons, last, pause, bench, seconds, only?: "capture" | "draw", times?: frames of card times in the page, runs?: [[options of the native program], ...] }
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, appendFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -17,6 +17,12 @@ if (trial.only !== 'draw') {
   if (r.code !== 0 || !existsSync(join(out, 'frame', 'reference.png'))) { console.log(`the capture failed (${r.code}), see ${join(out, 'capture.log')}`); process.exit(1); }
 }
 if (trial.only !== 'capture') {
-  const r = await run(join(here, 'windows', 'native-renderer-trial.exe'), [join(out, 'frame'), '--png', join(out, 'native.png'), '--own', '--own-png', join(out, 'native-own-loop.png'), '--bench', trial.bench ?? '=1:1,=8:1,1:1,2:1,4:1,8:1,8:2,8:4,1:4', '--seconds', String(trial.seconds ?? 8)], {}, 10);
-  appendFileSync(join(out, 'native.txt'), `\n${new Date().toISOString()} exit ${r.code}\n${r.text}`); console.log(`written: ${join(out, 'native.txt')}`); process.exit(r.code ?? 1);
+  // trial.runs: lists of the program's own options, one run each; without it, the pictures and the speed.
+  const all = trial.runs ?? [['--png', join(out, 'native.png'), '--own', '--own-png', join(out, 'native-own-loop.png'), '--bench', trial.bench ?? '=1:1,=8:1,1:1,2:1,4:1,8:1,8:2,8:4,1:4', '--seconds', String(trial.seconds ?? 8)]]; let bad = 0;
+  for (const [i, args] of all.entries()) {
+    const png = args.includes('--png') ? [] : ['--png', join(out, `native-run-${i + 1}.png`)]; const env = { PATH: `${join(out, 'shell')};${process.env.PATH ?? process.env.Path}`, Path: undefined }; // the shader compiler for --api dx12, if the shell holds one
+    const r = await run(join(here, 'windows', 'native-renderer-trial.exe'), [join(out, 'frame'), ...args, ...png], env, 6);
+    appendFileSync(join(out, 'native.txt'), `\n${new Date().toISOString()} run ${i + 1} exit ${r.code}\n${r.text}`); if (r.code !== 0) bad = r.code ?? 1;
+  }
+  console.log(`written: ${join(out, 'native.txt')}`); process.exit(bad);
 }

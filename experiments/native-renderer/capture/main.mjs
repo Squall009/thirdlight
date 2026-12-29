@@ -6,6 +6,7 @@ import { serve } from './serve.mjs';
 const trial = JSON.parse(readFileSync(process.env.TRIAL_CONFIG, 'utf8').replace(/^\uFEFF/, ''));
 app.setPath('userData', trial.out + '/browser');
 if (process.platform === 'linux') { app.commandLine.appendSwitch('enable-unsafe-webgpu'); app.commandLine.appendSwitch('ignore-gpu-blocklist'); app.commandLine.appendSwitch('enable-features', 'Vulkan'); if (trial.software) app.commandLine.appendSwitch('use-vulkan', 'swiftshader'); }
+app.commandLine.appendSwitch('enable-webgpu-developer-features'); // the card's clock in full, not rounded to a tenth of a millisecond
 app.on('window-all-closed', () => app.exit(1));
 setTimeout(() => { console.log('FAILED: out of time'); app.exit(1); }, (trial.minutes ?? 12) * 60000);
 app.whenReady().then(async () => {

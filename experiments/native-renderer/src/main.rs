@@ -1,5 +1,5 @@
 //! Draws a frame that was captured from the engine's page with no browser and no JavaScript, and measures it.
-//! native-renderer-trial CAPTURE_FOLDER [--api vulkan|dx12] [--png FILE] [--own] [--own-png FILE] [--bench 1:1,4:1,=1:1 (cores:times the draws, = as captured)] [--seconds N]
+//! native-renderer-trial CAPTURE_FOLDER [--api vulkan|dx12] [--png FILE] [--own] [--own-png FILE] [--bench 1:1,4:1,=1:1 (cores:times the draws, = as captured)] [--seconds N] [--passes: the card's time of each pass] [--unchecked] [--plain]
 mod frame; mod load; mod own;
 use std::{path::PathBuf, time::Instant};
 use wgpu::*;
@@ -8,19 +8,20 @@ fn main() {
     let t0 = Instant::now(); let cap: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("capture.json")).unwrap()).unwrap();
     let mut id = InstanceDescriptor::new_without_display_handle(); id.backends = match arg("--api", "vulkan").as_str() { "dx12" => Backends::DX12, _ => Backends::VULKAN }; id.flags = InstanceFlags::empty();
     let inst = Instance::new(id); let ad = pollster::block_on(inst.request_adapter(&RequestAdapterOptions { power_preference: PowerPreference::HighPerformance, ..Default::default() })).expect("no graphics card");
-    println!("card: {:?}", ad.get_info().name);
+    println!("card: {:?}, {:?}, options {:?}", ad.get_info().name, ad.get_info().backend, &a[2..]);
     let feats = ad.features() & (Features::all_webgpu_mask() | Features::TIMESTAMP_QUERY_INSIDE_ENCODERS | Features::SUBGROUP | Features::SUBGROUP_BARRIER | Features::TEXTURE_FORMAT_16BIT_NORM | Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES | Features::VERTEX_WRITABLE_STORAGE);
     let (dev, q) = pollster::block_on(ad.request_device(&DeviceDescriptor { label: None, required_features: feats, required_limits: ad.limits(), ..Default::default() })).unwrap();
     static BAD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     dev.on_uncaptured_error(std::sync::Arc::new(|e: Error| { let n = BAD.fetch_add(1, std::sync::atomic::Ordering::Relaxed); if n < 8 { println!("ERROR {}", format!("{e}").chars().take(900).collect::<String>()) } }));
     println!("needs: {}", cap["needs"]["features"]);
-    let t = load::make(&dev, &q, &dir, &cap); for r in &t.report { println!("{r}") }
+    let t = load::make(&dev, &q, &dir, &cap, a.iter().any(|x| x == "--unchecked"), a.iter().any(|x| x == "--plain")); for r in &t.report { println!("{r}") }
     let f = frame::compile(&cap, std::fs::read(dir.join("blob")).unwrap(), &t); println!("ready in {:.1} s; not replayed: {:?}", t0.elapsed().as_secs_f64(), f.notes);
     let cut: usize = arg("--cut", "150").parse().unwrap(); let pool = |n: usize| rayon::ThreadPoolBuilder::new().num_threads(n.max(1)).build().unwrap();
     let tm = frame::replay(&dev, &q, &t, &f, 1, cut, 1, None, &pool(1)); println!("first frame {tm:?}"); save(&dev, &q, t.textures.at(t.canvas), &arg("--png", "native.png"));
     let mut own = own::Own::new(&cap, &f, &t); println!("{}", own.describe());
     if a.iter().any(|x| x == "--again") { load::fill(&dev, &q, &dir, &cap, &t); frame::replay(&dev, &q, &t, &f, 1, cut, 1, None, &pool(1)); save(&dev, &q, t.textures.at(t.canvas), "/tmp/again.png") }
     if a.iter().any(|x| x == "--own") { load::fill(&dev, &q, &dir, &cap, &t); let tm = own.frame(&dev, &q, &t, &f, 4, 1, None, &pool(4)); println!("own frame {tm:?}"); save(&dev, &q, t.textures.at(t.canvas), &arg("--own-png", "native-own-loop.png")) }
+    if a.iter().any(|x| x == "--passes") { load::fill(&dev, &q, &dir, &cap, &t); let page = std::fs::read(dir.join("passes.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(serde_json::Value::Null); frame::passes(&dev, &q, &t, &f, arg("--frames", "240").parse().unwrap(), &page) }
     if let Some(list) = a.iter().position(|x| x == "--bench").map(|i| a[i + 1].clone()) { bench(&dev, &q, &t, &f, &mut own, cut, &list, arg("--seconds", "6").parse().unwrap(), &pool) }
     println!("errors {}", BAD.load(std::sync::atomic::Ordering::Relaxed));
 }

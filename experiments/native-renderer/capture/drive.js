@@ -2,7 +2,7 @@
 // window.__trial: { buttons, last, world, pieces, settle, dir, pause }: `last` starts the level, `pause` is pressed in the pause menu, which `resume` closes.
 (() => {
   const say = (o) => fetch('/__say', { method: 'POST', body: typeof o === 'string' ? o : JSON.stringify(o) }).catch(() => undefined);
-  const { buttons, last: start, world, pieces = 0, settle: frames = 240, dir = 'cap', pause = null, resume = 'Resume' } = window.__trial;
+  const { buttons, last: start, world, pieces = 0, settle: frames = 240, times = 300, dir = 'cap', pause = null, resume = 'Resume' } = window.__trial;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const button = (t) => [...document.querySelectorAll('button')].find((e) => e.innerText.trim() === t);
   // Keys and clicks come from the window, as a player's do: a page may not take the mouse on its own.
@@ -22,6 +22,7 @@
     if (document.querySelectorAll('button').length > 0) return say('FAILED: a menu is open'); window.__nodraw = false; const keep = document.createElement('canvas'), x = keep.getContext('2d'); let n = 0; const go = () => { n++; if (n > frames - 2) { const c = big(); keep.width = c.width; keep.height = c.height; x.drawImage(c, 0, 0); } requestAnimationFrame(go); }; const from = performance.now(); requestAnimationFrame(go);
     while (n < frames) await sleep(50);
     say({ pieces: last, buttons: document.querySelectorAll('button').length, canvas: [big().width, big().height], framesASecond: +(n / (performance.now() - from) * 1000).toFixed(1) });
+    try { say({ cardTimes: await window.__rec.passes(times, dir) }); } catch (e) { say('no card times: ' + (e?.stack ?? e)); }
     try { const r = await window.__rec.capture(dir); const b = await new Promise((ok) => keep.toBlob(ok)); await fetch('/__cap/' + dir + '/reference.png', { method: 'POST', body: b }); await say(r); await say('DONE'); } catch (e) { await say('FAILED: ' + (e?.stack ?? e)); }
   })();
 })();

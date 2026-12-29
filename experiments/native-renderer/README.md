@@ -13,3 +13,9 @@ draws what the engine's page draws, with the same shaders.
 What it leaves out, and what a frame of the engine also does: animation, cloth, effects' simulation on the processor,
 streaming, choosing levels of detail, and taking over the simulation's state. The bytes these wrote in the captured frame are
 written again, unchanged. The card's own work (its visibility lists, light, post effects) is all there.
+
+The engine's own figure for the card (`gpuMs`) holds the draw passes that three.js times and no compute passes, so it is not
+comparable with a whole frame. `record.js` therefore times every pass of the page's running frames (`passes.json`) and the
+program does the same with `--passes`, side by side. `--unchecked` leaves out the checks the library adds to shaders,
+`--plain` gives resources no more usages than the page did, `--api dx12` uses the interface the browser uses on Windows.
+`run.mjs` takes these as `"runs": [["--passes", "--unchecked"], ...]`.

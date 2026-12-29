@@ -93,11 +93,13 @@ pub fn begin<'a>(e: &'a mut CommandEncoder, t: &Things, label: &str, color: &[Op
 }
 pub fn is_draw(c: &C) -> bool { matches!(c, C::Draw { .. } | C::DrawIx { .. } | C::Ind { .. }) }
 pub fn draws(f: &Frame) -> usize { f.ops.iter().map(|o| if let Op::Submit(s) = o { s.iter().map(|s| if let Step::Render { cmds, .. } = s { cmds.iter().filter(|c| is_draw(c)).count() } else { 0 }).sum() } else { 0 }).sum() }
-pub fn step(e: &mut CommandEncoder, t: &Things, s: &Step, times: usize) {
+pub fn step(e: &mut CommandEncoder, t: &Things, s: &Step, times: usize) { stepped(e, t, s, times, None) }
+/// One step, with the card's clock written at a pass's two ends when `at` names a place for them.
+pub fn stepped(e: &mut CommandEncoder, t: &Things, s: &Step, times: usize, at: Option<(&QuerySet, u32)>) {
     let ti = |x: &Tx| TexelCopyTextureInfo { texture: t.textures.at(x.t).clone_ref(), mip_level: x.mip, origin: x.o, aspect: x.a };
     match s {
-        Step::Render { label, color, depth, cmds } => { let mut p = begin(e, t, label, color, depth, true, true, None); for _ in 0..times { for c in cmds { p.go(t, c) } } }
-        Step::Compute { label, cmds } => { let mut p = e.begin_compute_pass(&ComputePassDescriptor { label: Some(label), timestamp_writes: None }); for c in cmds { match c { C::Pipe(x) => p.set_pipeline(t.cps.at(*x as i64)), C::Group(k, g, o) => p.set_bind_group(*k as u32, t.groups.get(*g), o), C::Go(x, y, z) => p.dispatch_workgroups(*x, *y, *z), C::GoInd(b, o) => p.dispatch_workgroups_indirect(t.buffers.at(*b as i64), *o), _ => {} } } }
+        Step::Render { label, color, depth, cmds } => { let mut p = begin(e, t, label, color, depth, true, true, at.map(|(q, i)| RenderPassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(i), end_of_pass_write_index: Some(i + 1) })); for _ in 0..times { for c in cmds { p.go(t, c) } } }
+        Step::Compute { label, cmds } => { let mut p = e.begin_compute_pass(&ComputePassDescriptor { label: Some(label), timestamp_writes: at.map(|(q, i)| ComputePassTimestampWrites { query_set: q, beginning_of_pass_write_index: Some(i), end_of_pass_write_index: Some(i + 1) }) }); for c in cmds { match c { C::Pipe(x) => p.set_pipeline(t.cps.at(*x as i64)), C::Group(k, g, o) => p.set_bind_group(*k as u32, t.groups.get(*g), o), C::Go(x, y, z) => p.dispatch_workgroups(*x, *y, *z), C::GoInd(b, o) => p.dispatch_workgroups_indirect(t.buffers.at(*b as i64), *o), _ => {} } } }
         Step::BB { s, so, d, o, n } => e.copy_buffer_to_buffer(t.buffers.at(*s as i64), *so, t.buffers.at(*d as i64), *o, *n),
         Step::TT { s, d, e: x } => e.copy_texture_to_texture(ti(s), ti(d), *x),
         Step::TB { s, b, e: x } => e.copy_texture_to_buffer(ti(s), TexelCopyBufferInfo { buffer: t.buffers.at(b.b as i64), layout: b.l }, *x),
@@ -106,6 +108,31 @@ pub fn step(e: &mut CommandEncoder, t: &Things, s: &Step, times: usize) {
     }
 }
 trait CloneRef { fn clone_ref(&self) -> &Self; } impl CloneRef for Texture { fn clone_ref(&self) -> &Self { self } }
+
+/// The card's time of every pass, the median of `frames` frames, beside the page's own (passes.json next to the capture).
+pub fn passes(dev: &Device, q: &Queue, t: &Things, f: &Frame, frames: usize, page: &J) {
+    let all: Vec<&Step> = f.ops.iter().filter_map(|o| if let Op::Submit(s) = o { Some(s) } else { None }).flatten().filter(|s| matches!(s, Step::Render { .. } | Step::Compute { .. })).collect(); let n = all.len() as u32;
+    let set = dev.create_query_set(&QuerySetDescriptor { label: None, ty: QueryType::Timestamp, count: n * 2 }); let size = n as u64 * 16; let res = dev.create_buffer(&BufferDescriptor { label: None, size, usage: BufferUsages::QUERY_RESOLVE | BufferUsages::COPY_SRC, mapped_at_creation: false });
+    let mut each: Vec<Vec<f64>> = vec![vec![]; n as usize]; let mut span = vec![]; let per = q.get_timestamp_period() as f64 / 1e6; let mut reads = std::collections::VecDeque::new();
+    let mut take = |r: Buffer| { let d = r.slice(..).get_mapped_range().unwrap(); let v: &[u64] = bytemuck::cast_slice(&d); for k in 0..n as usize { each[k].push(v[k * 2 + 1].wrapping_sub(v[k * 2]) as i64 as f64 * per) } let a = v.iter().min().unwrap(); let b = v.iter().max().unwrap(); span.push((b - a) as f64 * per) };
+    for _ in 0..frames {
+        let mut at = 0;
+        for op in &f.ops { match op {
+            Op::WB { b, o, d } => q.write_buffer(t.buffers.at(*b as i64), *o, &f.blob[d.clone()]),
+            Op::WT { t: x, d, l, e } => q.write_texture(TexelCopyTextureInfo { texture: t.textures.at(x.t), mip_level: x.mip, origin: x.o, aspect: x.a }, &f.blob[d.clone()], *l, *e),
+            Op::Submit(steps) => { let mut e = dev.create_command_encoder(&Default::default()); for s in steps { if matches!(s, Step::Render { .. } | Step::Compute { .. }) { stepped(&mut e, t, s, 1, Some((&set, at))); at += 2 } else { step(&mut e, t, s, 1) } } q.submit([e.finish()]); }
+        } }
+        let r = dev.create_buffer(&BufferDescriptor { label: None, size, usage: BufferUsages::MAP_READ | BufferUsages::COPY_DST, mapped_at_creation: false }); let mut e = dev.create_command_encoder(&Default::default()); e.resolve_query_set(&set, 0..n * 2, &res, 0); e.copy_buffer_to_buffer(&res, 0, &r, 0, size); let i = q.submit([e.finish()]); r.slice(..).map_async(MapMode::Read, |_| {}); reads.push_back((i, r));
+        while reads.len() > 2 { let (i, r) = reads.pop_front().unwrap(); dev.poll(PollType::Wait { submission_index: i, timeout: None }).unwrap(); take(r) }
+    }
+    dev.poll(PollType::wait_indefinitely()).unwrap(); for (_, r) in reads { take(r) }
+    let mid = |v: &mut Vec<f64>| { v.sort_by(f64::total_cmp); v[v.len() / 2] }; let theirs = page["passes"].as_array().filter(|p| p.len() == n as usize);
+    println!("| pass | kind | size | draws or dispatches | native ms | page ms |\n|---|---|---|---|---|---|"); let mut sums = [0.0f64; 4];
+    for (k, s) in all.iter().enumerate() { let ms = mid(&mut each[k]); let (kind, name, size, count) = match s { Step::Render { label, color, depth, cmds } => { let v = color.iter().flatten().next().map(|a| a.view).or(depth.as_ref().map(|d| d.view)).unwrap_or(-1); let x = t.views.get(v).map(|v| v.texture().size()); ("draw", label, x.map_or(String::new(), |x| format!("{}x{}", x.width, x.height)), cmds.iter().filter(|c| is_draw(c)).count()) } Step::Compute { label, cmds } => ("compute", label, String::new(), cmds.iter().filter(|c| matches!(c, C::Go(..) | C::GoInd(..))).count()), _ => unreachable!() };
+        let p = theirs.and_then(|p| p[k]["ms"].as_f64()); let j = (kind == "compute") as usize; sums[j] += ms; sums[2 + j] += p.unwrap_or(0.0); if ms >= 0.02 || p.unwrap_or(0.0) >= 0.02 { println!("| {k} {name} | {kind} | {size} | {count} | {ms:.3} | {} |", p.map_or("".into(), |p| format!("{p:.3}"))) } }
+    println!("native: draw passes {:.2} ms, compute passes {:.2} ms, first start to last end {:.2} ms", sums[0], sums[1], mid(&mut span));
+    if page.is_object() { println!("page: draw passes {:.2} ms, compute passes {:.2} ms, first start to last end {:.2} ms, {:.1} frames a second, passes {} (native {n}){}", page["render"].as_f64().unwrap_or(0.0), page["compute"].as_f64().unwrap_or(0.0), page["span"].as_f64().unwrap_or(0.0), page["fps"].as_f64().unwrap_or(0.0), page["passes"].as_array().map_or(0, |p| p.len()), if theirs.is_none() { ", not the same number, so not side by side" } else { "" }) }
+}
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Times { pub encode: f64, pub write: f64, pub submit: f64, pub all: f64 }

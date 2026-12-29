@@ -50,18 +50,19 @@ fn consts(v: &J) -> Vec<(String, f64)> { v.as_object().map(|o| o.iter().map(|(k,
 
 /// What a refusal is about, without its place.
 fn key(e: &str) -> String { e.lines().find(|l| l.contains("error") || l.contains("rror:")).unwrap_or(e).chars().take(140).collect() }
-pub fn make(dev: &Device, queue: &Queue, dir: &Path, cap: &J) -> Things {
+/// `trusted`: the programs without the library's added checks. `plain`: resources with the page's own usages and no others but what filling them takes.
+pub fn make(dev: &Device, queue: &Queue, dir: &Path, cap: &J, trusted: bool, plain: bool) -> Things {
     let defs: Vec<(i64, &J)> = { let mut v: Vec<_> = cap["defs"].as_object().unwrap().iter().map(|(k, v)| (k.parse().unwrap(), v)).collect(); v.sort_by_key(|x| x.0); v };
     let n = defs.last().unwrap().0 as usize + 1;
     let mut t = Things { buffers: Table::new(n), textures: Table::new(n), views: Table::new(n), samplers: Table::new(n), bgls: Table::new(n), pls: Table::new(n), groups: Table::new(n), modules: Table::new(n), rps: Table::new(n), cps: Table::new(n), canvas: -1, report: vec![] };
     let kind = |k: &'static str| defs.iter().filter(move |d| d.1["k"] == k).map(|d| (d.0, d.1));
     for (id, d) in kind("buffer") {
-        let us = if d["map"] == true { BufferUsages::COPY_DST | BufferUsages::COPY_SRC } else { usage_b(u(&d["usage"])) | BufferUsages::COPY_DST | BufferUsages::COPY_SRC };
+        let us = if d["map"] == true { BufferUsages::COPY_DST | BufferUsages::COPY_SRC } else if plain { usage_b(u(&d["usage"])) | BufferUsages::COPY_DST } else { usage_b(u(&d["usage"])) | BufferUsages::COPY_DST | BufferUsages::COPY_SRC };
         t.buffers.0[id as usize] = Some(dev.create_buffer(&BufferDescriptor { label: d["label"].as_str(), size: (i(&d["size"]) as u64 + 3) & !3, usage: us, mapped_at_creation: false }));
     }
     for (id, d) in kind("texture") {
         let format: TextureFormat = de(&d["format"]); let samples = u(&d["samples"]);
-        let mut us = usage_t(u(&d["usage"])); if samples == 1 && u(&d["usage"]) & 32 == 0 { us |= TextureUsages::COPY_SRC | TextureUsages::COPY_DST }
+        let mut us = usage_t(u(&d["usage"])); if samples == 1 && u(&d["usage"]) & 32 == 0 { if !plain { us |= TextureUsages::COPY_SRC | TextureUsages::COPY_DST } else if d["canvas"] == true { us |= TextureUsages::COPY_SRC } else if cap["files"].get(id.to_string()).is_some() && !format.is_depth_stencil_format() { us |= TextureUsages::COPY_DST } }
         if d["canvas"] == true { t.canvas = t.canvas.max(id); us |= TextureUsages::TEXTURE_BINDING | TextureUsages::RENDER_ATTACHMENT }
         let vf: Vec<TextureFormat> = d["viewFormats"].as_array().unwrap().iter().map(de).collect();
         t.textures.0[id as usize] = Some(dev.create_texture(&TextureDescriptor { label: d["label"].as_str(), size: Extent3d { width: u(&d["size"][0]), height: u(&d["size"][1]), depth_or_array_layers: u(&d["size"][2]) }, mip_level_count: u(&d["mips"]), sample_count: samples, dimension: match d["dim"].as_str().unwrap() { "1d" => TextureDimension::D1, "3d" => TextureDimension::D3, _ => TextureDimension::D2 }, format, usage: us, view_formats: &vf, texture_binding_view_dimension: None }));
@@ -75,7 +76,7 @@ pub fn make(dev: &Device, queue: &Queue, dir: &Path, cap: &J) -> Things {
     for (id, d) in kind("pl") { let g: Vec<_> = d["groups"].as_array().unwrap().iter().map(|g| t.bgls.get(i(g))).collect(); t.pls.0[id as usize] = Some(dev.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &g, immediate_size: 0 })) }
     // Programs: the captured WGSL as it is, on every core.
     let mods: Vec<_> = kind("module").collect();
-    let made: Vec<(i64, ShaderModule, Option<String>)> = mods.par_iter().map(|(id, d)| { let sc = dev.push_error_scope(ErrorFilter::Validation); let m = dev.create_shader_module(ShaderModuleDescriptor { label: d["label"].as_str(), source: ShaderSource::Wgsl(d["code"].as_str().unwrap().replace("enable subgroups;", "").into()) }); let e = pollster::block_on(sc.pop()); let why = e.map(|e| { let i = pollster::block_on(m.get_compilation_info()); let text = i.messages.iter().map(|x| format!("{} @{:?}", x.message, x.location.map(|l| d["code"].as_str().unwrap()[l.offset as usize..].chars().take(120).collect::<String>()))).collect::<Vec<_>>().join("; "); if text.is_empty() { format!("{e}") } else { text } }); (*id, m, why) }).collect();
+    let made: Vec<(i64, ShaderModule, Option<String>)> = mods.par_iter().map(|(id, d)| { let sc = dev.push_error_scope(ErrorFilter::Validation); let desc = ShaderModuleDescriptor { label: d["label"].as_str(), source: ShaderSource::Wgsl(d["code"].as_str().unwrap().replace("enable subgroups;", "").into()) }; let m = if trusted { unsafe { dev.create_shader_module_trusted(desc, ShaderRuntimeChecks::unchecked()) } } else { dev.create_shader_module(desc) }; let e = pollster::block_on(sc.pop()); let why = e.map(|e| { let i = pollster::block_on(m.get_compilation_info()); let text = i.messages.iter().map(|x| format!("{} @{:?}", x.message, x.location.map(|l| d["code"].as_str().unwrap()[l.offset as usize..].chars().take(120).collect::<String>()))).collect::<Vec<_>>().join("; "); if text.is_empty() { format!("{e}") } else { text } }); (*id, m, why) }).collect();
     let mut bad = HashMap::<String, usize>::new(); let mut badmods = std::collections::HashSet::new();
     for (id, m, e) in made { if let Some(e) = e { badmods.insert(id); let full = e; if !bad.contains_key(&key(&full)) { t.report.push(format!("module {id}: {}", full.chars().take(900).collect::<String>())) } *bad.entry(key(&full)).or_default() += 1 } t.modules.0[id as usize] = Some(m) }
     t.report.push(format!("programs: {} of {} taken as they are; refused by reason: {bad:?}", mods.len() - badmods.len(), mods.len()));
