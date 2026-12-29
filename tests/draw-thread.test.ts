@@ -1,7 +1,7 @@
 import { resolveObjectURL } from 'node:buffer';
 import { Worker as NodeWorker } from 'node:worker_threads';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { drawThreadFromUrl, installDrawThread } from './remote-gpu';
+import { drawThreadFromUrl, installDrawThread } from '@thirdlight/three-adapter';
 
 /* The worker is a real one. Its device writes down each call it gets, and a buffer that is read gives that list. */
 const DEVICE = `
