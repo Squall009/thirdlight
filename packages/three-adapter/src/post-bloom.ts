@@ -12,6 +12,7 @@ import * as TSLTyped from 'three/tsl';
 import BloomNode from 'three/examples/jsm/tsl/display/BloomNode.js';
 
 import type { N } from './effects-tsl';
+import { drawIntoOwnTarget } from './own-target-draw';
 
 const TSL: N = TSLTyped;
 
@@ -80,10 +81,9 @@ class GlowNode extends Base {
   }
 
   private draw(renderer: THREE.WebGPURenderer, target: THREE.RenderTarget, material: THREE.NodeMaterial, name: string): void {
-    renderer.setRenderTarget(target);
     this.quad.material = material;
     this.quad.name = name;
-    this.quad.render(renderer);
+    drawIntoOwnTarget(renderer, target, () => this.quad.render(renderer));
   }
 
   override dispose(): void {
