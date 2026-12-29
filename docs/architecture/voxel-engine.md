@@ -1456,16 +1456,14 @@ what a frame asks holds until something it reads changed:
   texture is recorded again at once without the draws that read it. Not recorded: meshes the GPU tests whole, rows of
   copy sets, draws both passes make, see-through ones, skinned ones and the shadow maps. `?drawPacks=off` leaves
   them out, to compare.
-- *Joined submits* (`joined-submits.ts`, only with `?joinSubmits=on`; `__tlJoin` counts what sends them): command buffers wait for those after them and go
-  to the queue in one call, at the latest when the task ends. What draws on the canvas goes at once. A buffer written
-  sends what waits first if a waiting command uses it, as do a texture written, a buffer read and anything destroyed.
-  With a number (`?joinSubmits=2`: ms) none waits longer than that while others come, so the card has work while the page
-  still records.
 - *Effects drawn together* (`effect-runs.ts`, only with `?effectRuns=on`): one program (`effect-run-nodes.ts`) draws the
   pictures of every effect system, each particle by its system's row: how it stands, its texture (up to six a program),
   lit or not, its blend written as one. Which of them are one draw, and when it is drawn, is the see-through runs'
   answer (`transparent-runs.ts`). A run is a part of one index buffer, so all of them read the same things. Lighting is
   worked out only for pixels whose row asks for it. Mesh particles, strips and project materials draw themselves.
+- *Particles sorted together* (`effects-sort.ts`, only with `?sharedSort=on`): the systems of all playing effects whose
+  particles blend are sorted by the same passes (`sort-together.ts`): a table names the list and the block each workgroup
+  sorts, so lists of any length are one pass, and only rounds past 128 entries are more, over the longer lists alone.
 - *Packed vertices* (`vertex-packs.ts`, only with `?vertexPacks=on`; `__tlPacks` counts them and the time they take): the card has a geometry's attributes side by side
   in one buffer, so a draw names one in place of up to seven. The page's attributes stay as they are; what is written
   into them is sent for the vertices written, whichever of its buffers three sent an attribute to before. Copies' columns, storage and dynamic

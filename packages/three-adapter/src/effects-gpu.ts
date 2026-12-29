@@ -170,6 +170,8 @@ export interface GpuParticleBuffers {
 export interface GpuParticleMemory {
   readonly state: SharedStorage;
   readonly order: SharedStorage;
+  /** The systems of all effects are sorted together (`effects-sort.ts`): none has a sort of its own. */
+  readonly sortedTogether: boolean;
 }
 
 /** vec4s per slot in the state, and each field's index. */
@@ -483,7 +485,7 @@ export class GpuSystem {
     this.updatePass = this.buildUpdate(effectSeed)().compute(T);
     this.spawnPass = this.buildSpawn(effectSeed)().compute(T);
     this.order = this.sorted ? memory.order.take(this.sortSize * slots) : null;
-    this.sort = this.order === null ? null : listSort(this.sortSize, slots, (slot, local) => this.nearness(slot, local, eye), { node: this.order.part.node, at: uniform(this.order.at, 'uint') });
+    this.sort = this.order === null || memory.sortedTogether ? null : listSort(this.sortSize, slots, (slot, local) => this.nearness(slot, local, eye), { node: this.order.part.node, at: uniform(this.order.at, 'uint') });
   }
 
   /** A pass's thread → its slot and the particle's index in the slot (`per` threads a slot). */

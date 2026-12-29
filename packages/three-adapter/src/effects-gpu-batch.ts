@@ -20,6 +20,7 @@ import { compileEffect, EFFECT_MOVERS, EffectInstance, FLOCK_STEPS, Rng, type Ef
 
 import { releaseStorage } from './dispose';
 import { cpuSystemsOf, GPU_STATE_STRIDE, GpuSystem, MAX_RUNS, SLOT_FLAG_RESET, SLOT_FLAG_STEP, type GpuDepthUniforms, type GpuParticleMemory, type GpuSlotReader, type SharedUniforms } from './effects-gpu';
+import { EffectSort, type SortedSystem } from './effects-sort';
 import { permutationTable, type N } from './effects-tsl';
 import { KeptDispatches } from './kept-dispatches';
 import { readTogether } from './read-together';
@@ -204,8 +205,8 @@ export interface GpuPlaySystem {
   readonly sorted: boolean;
   /** The buffer its particles are in, and the first of them. */
   readonly state: { readonly node: N; readonly first: number };
-  /** The buffer of the order they are drawn in, counted from its first particle, and where that begins (null: as they lie). */
-  readonly order: { readonly node: N; readonly first: number } | null;
+  /** The buffer of the order they are drawn in, counted from its first particle, and where that begins and for how many (null: as they lie). */
+  readonly order: { readonly node: N; readonly first: number; readonly size: number } | null;
 }
 
 export interface GpuExecutorOptions {
@@ -411,21 +412,26 @@ export class GpuEffectBatches {
   private readonly dispatches = new KeptDispatches();
   /** The batches with a play whose particles are to be sorted. */
   private readonly unordered = new Set<GpuEffectBatch>();
+  /** The plays themselves, and what sorts them, where that is done for all together (null: each system has a sort of its own). */
+  private readonly unorderedPlays = new Set<GpuEffectExecutor>();
+  readonly sort: EffectSort | null;
   /** Where what is sorted next is seen from: in a buffer the sorts share, so that nothing of their own changes from one eye to the next. */
   readonly eye: N = instancedArray(1, 'vec4');
 
   /** Where the particles of all of them lie. */
   readonly memory: GpuParticleMemory;
 
-  /** `renderer`: the one they run on, which makes their memory larger where it has to be; `single`: one slot a batch (a play of its own). */
-  constructor(renderer: THREE.WebGPURenderer | null = null, private readonly single = false) {
+  /** `renderer`: the one they run on, which makes their memory larger where it has to be; `single`: one slot a batch (a play of its own); `sortTogether`: the particles of all plays are sorted by the same passes. */
+  constructor(renderer: THREE.WebGPURenderer | null = null, private readonly single = false, sortTogether = false) {
     const room = single ? 1 : MEMORY_PARTICLES;
     // (A pass recorded as it was would go on with the buffer there was.)
     const grown = (): void => this.dispatches.forget();
     this.memory = {
       state: new SharedStorage('vec4', GPU_STATE_STRIDE * 4, room, 'tl-effect-particles', renderer, grown),
       order: new SharedStorage('uint', 1, room, 'tl-effect-order', renderer, grown),
+      sortedTogether: sortTogether,
     };
+    this.sort = sortTogether ? new EffectSort(this.eye, renderer, grown) : null;
   }
 
   /** A free slot in a batch of this effect built with these options (`batchOptionsKey`; a new batch when every one is full). */
@@ -442,8 +448,9 @@ export class GpuEffectBatches {
     return { batch, slot: batch.pool.acquire()! };
   }
 
-  /** A play left its slot; an empty batch is freed. */
-  release(batch: GpuEffectBatch, slot: number, renderer?: THREE.WebGPURenderer | null): void {
+  /** `play` left its slot; an empty batch is freed. */
+  release(play: GpuEffectExecutor, batch: GpuEffectBatch, slot: number, renderer?: THREE.WebGPURenderer | null): void {
+    this.unorderedPlays.delete(play);
     batch.pool.release(slot);
     if (batch.pool.used > 0) return;
     const list = this.byEffect.get(batch.effect) ?? [];
@@ -466,18 +473,24 @@ export class GpuEffectBatches {
     for (const b of batches) b.stepDone();
   }
 
-  /** A batch's particles are put in order by the next `flushDraw`. */
-  requestOrder(batch: GpuEffectBatch): void {
-    this.unordered.add(batch);
+  /** A play's particles are put in order by the next `flushDraw` (with every other play's of its batch, where the batch has sorts of its own). */
+  requestOrder(play: GpuEffectExecutor, batch: GpuEffectBatch): void {
+    if (this.sort === null) this.unordered.add(batch);
+    else this.unorderedPlays.add(play);
   }
 
   /** Sort what was asked for, back to front for this camera. */
   flushDraw(renderer: THREE.WebGPURenderer, camera: THREE.Vector3): void {
-    if (this.unordered.size === 0) return;
+    if (this.unordered.size === 0 && this.unorderedPlays.size === 0) return;
     const at = this.eye.value as THREE.BufferAttribute;
     at.setXYZ(0, camera.x, camera.y, camera.z);
-    this.dispatches.run(renderer, { fixed: Array.from(this.unordered, (b) => b.sortPasses()).flat(), written: [at] });
+    if (this.sort === null) this.dispatches.run(renderer, { fixed: Array.from(this.unordered, (b) => b.sortPasses()).flat(), written: [at] });
+    else {
+      const { passes, written } = this.sort.over(Array.from(this.unorderedPlays, (p) => p.sortedSystems()).flat());
+      this.dispatches.run(renderer, { fixed: passes, written: [at, ...written] });
+    }
     this.unordered.clear();
+    this.unorderedPlays.clear();
   }
 
   get batchCount(): number {
@@ -488,11 +501,13 @@ export class GpuEffectBatches {
 
   dispose(renderer?: THREE.WebGPURenderer | null): void {
     for (const list of this.byEffect.values()) for (const b of list) b.dispose(renderer);
+    this.sort?.dispose(renderer);
     releaseStorage(renderer, [this.eye.value]);
     this.memory.state.dispose(renderer);
     this.memory.order.dispose(renderer);
     this.byEffect.clear();
     this.unordered.clear();
+    this.unorderedPlays.clear();
   }
 }
 
@@ -542,7 +557,7 @@ export class GpuEffectExecutor {
       capacity: s.capacity,
       sorted: s.sorted,
       state: { node: s.state.part.node, first: s.state.at + slot * s.capacity },
-      order: s.order === null ? null : { node: s.order.part.node, first: s.order.at + slot * s.sortSize },
+      order: s.order === null ? null : { node: s.order.part.node, first: s.order.at + slot * s.sortSize, size: s.sortSize },
     }));
     this.blended = this.systems.filter((s) => s.sorted);
   }
@@ -575,7 +590,17 @@ export class GpuEffectExecutor {
 
   /** Every pass this play can run: its batch's. */
   passes(): N[] {
-    return this.batch.systems.flatMap((s) => s.passes());
+    const { sort } = this.batches;
+    const together = sort === null ? [] : [...new Set(this.blended.flatMap((s) => sort.passesFor(s.state.node, s.order!.node, s.order!.size)))];
+    return [...this.batch.systems.flatMap((s) => s.passes()), ...together];
+  }
+
+  /** Its systems whose particles are sorted, as a sort of all plays takes them. */
+  sortedSystems(): SortedSystem[] {
+    const { layout, floats } = this.batch.table;
+    const o = (this.slot * layout.rows + SLOT_ROW.position) * 4;
+    const origin = floats.subarray(o, o + 12);
+    return this.blended.map((s) => ({ size: s.order!.size, order: s.order!.first, orders: s.order!.node, state: s.state.node, first: s.state.first, capacity: s.capacity, origin: s.program.space === 'world' ? null : origin }));
   }
 
   /** Apply a pending restart now (clears the slot without a step: the Effect tab's preview seeking to time 0). */
@@ -617,7 +642,7 @@ export class GpuEffectExecutor {
   sort(renderer: THREE.WebGPURenderer, eye: THREE.Vector3): void {
     this.settle(renderer);
     if (this.blended.length === 0) return;
-    this.batches.requestOrder(this.batch);
+    this.batches.requestOrder(this, this.batch);
     if (this.own) this.batches.flushDraw(renderer, eye);
   }
 
@@ -642,7 +667,7 @@ export class GpuEffectExecutor {
   dispose(renderer?: THREE.WebGPURenderer | null): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.batches.release(this.batch, this.slot, renderer);
+    this.batches.release(this, this.batch, this.slot, renderer);
     if (this.own) this.batches.dispose(renderer);
   }
 }

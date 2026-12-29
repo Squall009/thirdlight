@@ -213,6 +213,9 @@ on an export's URL they apply directly):
 - `?effectRuns=on` — the pictures of effects (flames, smoke, sparks) that
   follow one another from far to near are one draw (off unless asked for;
   needs `transparentRuns`);
+- `?sharedSort=on` — the particles of all effects that blend are put in order
+  by one pass of the graphics card, not some for each effect (off unless asked
+  for);
 - `?vertexPacks=on` — a model's points, normals and texture places lie in one
   buffer on the graphics card (off unless asked for; `split`: the points in one
   of their own);

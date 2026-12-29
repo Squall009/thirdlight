@@ -41,6 +41,8 @@ import { EffectViews } from './effects-views';
 import { toSeenPlace } from './held-sight';
 import { decodeTexture } from './material-library';
 import { applyVertexColorMode, isDrawnPart, type VertexColorMode } from './pieces';
+import { pageSearch } from './renderer-factory';
+import { SHARED_SORT_URL_PARAM } from './sort-together';
 import type { GlbLoaderPort } from './visual';
 
 /** An effect definition (the manifest's `content.effects[]` rows; project-model `EffectDef`). */
@@ -357,6 +359,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
   const playing: Playing[] = [];
   const pool = new Map<string, Playing[]>();
   /** The GPU plays' shared passes on the current renderer. */
+  const sortTogether = new URLSearchParams(pageSearch()).get(SHARED_SORT_URL_PARAM) === 'on';
   let batches = new GpuEffectBatches();
   const attached = new Map<string, { object: THREE.Object3D; component: EffectComponentLike; play: Playing | null }>();
   const lights = new LightPool(scene);
@@ -604,7 +607,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       pool.clear();
       batches.dispose(renderer);
       shapes.release();
-      batches = new GpuEffectBatches(r);
+      batches = new GpuEffectBatches(r, false, sortTogether);
       waiting.drop((w) => w.component); // components start again below; scripts' waiting starts are kept
       renderer = r;
       api = backend;
