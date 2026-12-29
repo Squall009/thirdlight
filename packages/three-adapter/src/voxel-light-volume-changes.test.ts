@@ -196,23 +196,25 @@ function windowsAt(...near: readonly (readonly [corner: readonly number[], acros
 
 describe('the light volume under a near node that splits and merges (an orbiting eye)', () => {
   const SETTLE = 8;
+  const HISTORY = 128;
   // The bench room's walk block (level-0 cells 0 … 31): as a level-0 chunk drawn, and with a hole dug in its east wall.
   const room = volumePredicateSource(benchRoomSolid, [-2, -2, -2], [2, 2, 2]).block(0, 0, 0, 0, 'light');
   const dug = volumePredicateSource((x, y, z) => (x === 8 && y >= 1 && y < 3 && z >= 2 && z < 4 ? false : benchRoomSolid(x, y, z)), [-2, -2, -2], [2, 2, 2]).block(0, 0, 0, 0, 'light');
 
-  /** Settled bricks round the block (level 0, 2 m) and a history marking them as the volume does (`markBoxes`). */
-  function volume(): { stale: Set<unknown>; change: (before: typeof room, after: typeof room, frame: number) => void } {
+  /** Refined bricks round the block (level 0, 2 m) and a history marking them as the volume does (`markBoxes`). */
+  function volume(): { bricks: readonly { updates: number }[]; stale: Set<unknown>; change: (before: typeof room, after: typeof room, frame: number) => void } {
     const stale = new Set<unknown>();
     const bricks: { level: number; bx: number; by: number; bz: number; updates: number; samples: number; target: number }[] = [];
-    for (let x = -12; x < 20; x++) for (let y = -4; y < 12; y++) for (let z = -12; z < 20; z++) bricks.push({ level: 0, bx: x, by: y, bz: z, updates: SETTLE, samples: SETTLE, target: SETTLE });
+    for (let x = -12; x < 20; x++) for (let y = -4; y < 12; y++) for (let z = -12; z < 20; z++) bricks.push({ level: 0, bx: x, by: y, bz: z, updates: HISTORY, samples: HISTORY, target: SETTLE });
     const h = new VolumeHistory<(typeof bricks)[number]>(SETTLE, 30, (b) => void stale.add(b));
     return {
+      bricks,
       stale,
       change: (before, after, frame) => {
         const { box } = volumeWalkChange(before, after, [0, 0, 0]);
         if (box === null) return;
         const continuing = h.change(frame);
-        for (const b of volumeMarkBoxes(bricks, [box], [12, 6, 3, 2], SETTLE)) {
+        for (const b of volumeMarkBoxes(bricks, [box], [12, 6, 3, 2], SETTLE, HISTORY)) {
           if (b.updates === 0) h.restart(b);
           else h.marked(b, continuing, false);
         }
@@ -237,9 +239,12 @@ describe('the light volume under a near node that splits and merges (an orbiting
       v.change(room, null, k * 315 + 90);
     }
     expect(v.stale.size).toBe(0);
-    // A hole dug: what a ray reaches from it starts again.
+    // A hole dug: what lies round it starts again, and what else a ray reaches from it is refined on from what it held.
     v.change(room, dug, 4000);
-    expect(v.stale.size).toBeGreaterThan(1000);
+    expect(v.stale.size).toBe(5 * 5 * 5);
+    const refined = v.bricks.filter((b) => b.updates > 0 && b.updates < HISTORY);
+    expect(refined.length).toBeGreaterThan(1000);
+    expect(refined.every((b) => b.updates >= SETTLE)).toBe(true);
   });
 
   it('numeric blockBits cache invalidates on afterWalk/walkChanged and lookBlock matches volumeBrickKept on all 6 faces', () => {

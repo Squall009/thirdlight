@@ -510,7 +510,7 @@ export class VoxelLightVolume {
       }
       if (box !== null) boxes.push(box);
     });
-    this.markBoxes(boxes);
+    this.markBoxes(boxes, { edit: true });
   }
 
   /**
@@ -521,17 +521,22 @@ export class VoxelLightVolume {
    * `later`: a light's change (bricks that kept history while it continued start from nothing once it stops).
    * `outer`: the updates a brick past the boxes' near bricks takes to settle from nothing (a changed lamp's reach: the
    * bricks beyond it only saw its bounce; absent: the settle count).
+   * `edit`: the world's blocks changed, not a light: a brick that sees little of the boxes keeps the more of its history
+   * and is refined on, not stale.
    */
-  private markBoxes(list: ReadonlyArray<readonly [readonly number[], readonly number[]]>, later = false, outer?: number): void {
+  private markBoxes(list: ReadonlyArray<readonly [readonly number[], readonly number[]]>, how: { later?: boolean; outer?: number; edit?: boolean } = {}): void {
     if (list.length === 0) return;
     this.stats.marks += list.length;
     const continuing = this.history.change(this.frames);
     // Those beside an edit start from nothing whatever comes after (their cells may have turned solid or open).
-    const reachM = this.tuning.at(this.deps.level()).rayReachM;
-    for (const b of volumeMarkBoxes(this.bricks.values(), list, VOLUME_LEVEL_WINDOWS.map((_, l) => Math.ceil(reachM / brickM(l))), this.history.settle)) {
+    const { rayReachM, historyUpdates } = this.tuning.at(this.deps.level());
+    const reach = VOLUME_LEVEL_WINDOWS.map((_, l) => Math.ceil(rayReachM / brickM(l)));
+    for (const b of volumeMarkBoxes(this.bricks.values(), list, reach, this.history.settle, how.edit === true ? historyUpdates : 0)) {
       if (b.updates === 0) this.history.restart(b);
-      else this.history.marked(b, continuing, later, outer);
+      else this.history.marked(b, continuing, how.later === true, how.outer);
     }
+    // (Those not stale have history to make up all the same.)
+    this.refiner.changed();
   }
 
   /** Every kept brick stale (`full`: from nothing; else as a change reaching all of them: the sun or the sky changed). */
@@ -934,7 +939,7 @@ export class VoxelLightVolume {
     this.lampsChanged = true;
     // The bricks within a changed lamp's reach start from nothing to the settle count; those past it, which saw only
     // its bounce, from nothing to the tier's fewer updates (their first update replaces the old bounce).
-    this.markBoxes(changed.map((sp) => [[0, 1, 2].map((a) => Math.floor((sp[a]! - sp[3]!) / brickM(0))), [0, 1, 2].map((a) => Math.floor((sp[a]! + sp[3]!) / brickM(0)))] as const), true, this.tuning.at(this.deps.level()).outerSettle);
+    this.markBoxes(changed.map((sp) => [[0, 1, 2].map((a) => Math.floor((sp[a]! - sp[3]!) / brickM(0))), [0, 1, 2].map((a) => Math.floor((sp[a]! + sp[3]!) / brickM(0)))] as const), { later: true, outer: this.tuning.at(this.deps.level()).outerSettle });
   }
 
   /**

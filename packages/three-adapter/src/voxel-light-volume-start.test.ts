@@ -7,14 +7,16 @@
  *   its estimate, where replacing it moved all the way at once;
  * - a new brick reads its coarser levels' light before its first update and its first update blends from it (a cell
  *   beside a wall from the open side's coarse cell);
- * - the scale pass's twin keeps a held cell holding light and the jump's scale is only ever darker.
+ * - the scale pass's twin keeps a held cell holding light and the jump's scale is only ever darker;
+ * - an edit far from a brick leaves its light as even as it was (it keeps history), where a start showed the noise of
+ *   single estimates.
  */
 import { describe, expect, it } from 'vitest';
 import { CPU_SCALAR_OPS } from '@thirdlight/shared';
 
 import { benchRoomWorld, BENCH_ROOM_BOX, grey, mean, surfaceFaces, uniformSky } from './voxel-light-volume-room-fixture';
-import { VolumeUpdateModel, volumePredicateSource, volumeWriteFace } from './voxel-light-volume-reference';
-import { volumeCellHolds, volumeDecode, volumeEncode, volumeReadLevels } from './voxel-light-volume-layout';
+import { VolumeUpdateModel, volumePredicateSource, volumeWriteFace, type VolumeLightWorld } from './voxel-light-volume-reference';
+import { volumeBoxSeen, volumeCellHolds, volumeDecode, volumeEditKeeps, volumeEncode, volumeReadLevels } from './voxel-light-volume-layout';
 import { VOLUME_LIST_SEEDED, VOLUME_START_BLEND, volumeJumpScale, volumeScaleWgsl, volumeScaleWord, volumeStartSeed, volumeStartSeedCell } from './voxel-light-volume-start';
 import { volumeUpdateWgsl } from './voxel-light-volume-wgsl';
 import { VolumeSunSkyWatch } from './voxel-light-volume-follow';
@@ -149,5 +151,43 @@ describe('a start of the light volume', () => {
     expect(w.scale(true, false, at(0.5))![0]).toBeCloseTo(0.5 / 0.97 ** 4, 6);
     expect(w.scale(true, false, at(2))).toBeNull();
     expect(w.scale(false, true, at(1.9))).toBeNull();
+  });
+
+  it('a hole broken at the far end of a hall hardly moves the light at the near end, where starting it again did by a third', () => {
+    // A hall 12 m long, open to the sky at its near end; the hole is a metre square in its far wall.
+    const LENGTH = 24;
+    const hall = (hole: boolean) => (x: number, y: number, z: number): boolean => {
+      if (y < 0) return true;
+      const inside = x < LENGTH && y < 5 && z >= 0 && z < 5;
+      const broken = hole && x === LENGTH && y >= 1 && y < 3 && z >= 1 && z < 3;
+      return x >= 0 && x <= LENGTH && y < 6 && z >= -1 && z <= 5 && !inside && !broken;
+    };
+    const world = (hole: boolean): VolumeLightWorld => ({ ...benchRoomWorld(1, 0), src: volumePredicateSource(hall(hole), [-2, -2, -2], [2, 2, 2]) });
+    const model = (w: VolumeLightWorld): VolumeUpdateModel => new VolumeUpdateModel(w, [0, 0, 0], [LENGTH, 5, 5], { rays: RAYS, reach: 24, sunReach: 48, filter: true, seed: 3 });
+    const whole = model(world(false));
+    for (let i = 0; i < 48; i++) whole.step();
+    // The bricks five from the hole's.
+    const faces = surfaceFaces(whole, world(false)).filter(([x]) => x >= 4 && x < 8);
+    const at = (m: VolumeUpdateModel): number[] => faces.map(([x, y, z, f]) => grey(m.held([x, y, z], f)));
+    const was = at(whole);
+    /** How far the light is from what it was, at most, over the first updates after the hole (of its mean). */
+    const moved = (edit: (m: VolumeUpdateModel) => void): number => {
+      const m = model(world(true));
+      for (const [k, cell] of whole.cells) m.cells.get(k)!.faces = [...cell.faces];
+      m.updates = whole.updates;
+      m.variance = whole.variance;
+      edit(m);
+      return Math.max(
+        ...[1, 2, 3, 4].map(() => {
+          m.step();
+          return mean(at(m).map((v, k) => Math.abs(v - was[k]!))) / mean(was);
+        }),
+      );
+    };
+    const kept = moved((m) => void (m.updates = Math.min(m.updates, volumeEditKeeps(volumeBoxSeen([1, 1, 1], 5), 128))));
+    const started = moved((m) => m.restart());
+    console.log(`[edit] moved ${kept.toFixed(3)} kept, ${started.toFixed(3)} started again`);
+    expect(kept).toBeLessThan(0.15);
+    expect(started).toBeGreaterThan(2 * kept);
   });
 });

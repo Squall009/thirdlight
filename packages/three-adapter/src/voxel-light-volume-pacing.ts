@@ -161,8 +161,8 @@ export class VolumePacing {
   }
 }
 
-/** Of a dispatch, the most its fixed time may be for one every frame ({@link VolumePacing.worksEvenly}): twice as many of them then cost a fifth more at most. */
-const EVEN_FLOOR_SHARE = 0.2;
+/** Of a dispatch, the most its fixed time may be for one every frame ({@link VolumePacing.worksEvenly}): one every other frame, twice as long, does a quarter more in the same time then. */
+const EVEN_FLOOR_SHARE = 1 / 3;
 
 /** Bricks a frame before the cost of one is known. */
 const START_BRICKS = 32;

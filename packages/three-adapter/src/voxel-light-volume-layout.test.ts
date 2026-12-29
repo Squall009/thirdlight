@@ -314,6 +314,42 @@ describe('the light volume layout', () => {
     expect(one.filter((b) => b.updates === 0).length).toBeGreaterThan(100);
   });
 
+  it('an edit leaves a brick the more of its history the less of its view it covers, and what is left counts as settled', () => {
+    const SETTLE = 8;
+    const HISTORY = 128;
+    const REACH = [12, 6, 3, 2];
+    /** A brick's updates after an edit of `list`, one `x` along (of `level`'s bricks) that had `had`; and whether it is lit again at once. */
+    const after = (x: number, list: Parameters<typeof volumeMarkBoxes>[1], level = 0, had = HISTORY): [number, boolean] => {
+      const b = { bx: x, by: 0, bz: 0, level, updates: had };
+      const again = volumeMarkBoxes([b], list, REACH, SETTLE, HISTORY).length > 0;
+      return [b.updates, again];
+    };
+    const block = [[[0, 0, 0], [0, 0, 0]]] as const;
+    // Beside it from nothing; then the more the farther; at most three quarters of it; past the rays' reach untouched.
+    expect([1, 2].map((x) => after(x, block))).toEqual([[0, true], [0, true]]);
+    const far = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((x) => after(x, block));
+    expect(far.every(([, again]) => !again)).toBe(true);
+    const kept = far.map(([u]) => u);
+    expect(kept).toEqual([...kept].sort((p, q) => p - q));
+    expect([kept[0]! >= SETTLE, kept[1]! < HISTORY / 4, kept.at(-1)]).toEqual([true, true, (3 * HISTORY) / 4]);
+    expect(after(13, block)).toEqual([HISTORY, false]);
+    // A house front gone is seen under more: from close by it is lit again at once, half its settle count left.
+    const front = [[[0, -3, -4], [0, 3, 4]]] as const;
+    expect(after(5, front)).toEqual([SETTLE / 2, true]);
+    expect(after(12, front)[0]).toBeLessThan(after(12, block)[0]);
+    // Many small ones count together.
+    const many = Array.from({ length: 9 }, (_, i) => [[0, i - 4, 0], [0, i - 4, 0]] as const);
+    expect(after(6, many)[0]).toBeLessThan(after(6, block)[0] / 4);
+    // The larger cells of the coarse levels are no nearer to it for that: by the metres between, not by their bricks.
+    expect(after(3, block, 1)[0]).toBe(after(6, block)[0]);
+    // One that has had less keeps what it has.
+    expect(after(12, block, 0, 20)).toEqual([20, false]);
+    // Light that changed is no edit: half the settle count, as far as it reaches.
+    const lit = { bx: 12, by: 0, bz: 0, level: 0, updates: HISTORY };
+    expect(volumeMarkBoxes([lit], block, REACH, SETTLE)).toEqual([lit]);
+    expect(lit.updates).toBe(SETTLE / 2);
+  });
+
   it('the ambient cube: a face along each axis, squares of the normal between, against a reference', () => {
     const faces: [number, number, number, number, number, number] = [1, 2, 3, 4, 5, 6];
     const at = (n: readonly number[]): number => ambientCubeSteps(CPU_SCALAR_OPS, n[0]!, n[1]!, n[2]!, faces);

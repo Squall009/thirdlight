@@ -1134,7 +1134,9 @@ page in the same commit.
   4 m cells for open air (a clipmap to ±24, ±48 and ±96 m), all in one pool made once (as many slots as the tier's
   `lightVolume` memory row holds); an edit, a lamp's change or a jump of the sun or sky (a look switched) restarts the
   bricks a ray can reach it from (half history while changes continue; past a changed lamp's reach, which saw only
-  its bounce, to fewer updates; a walk block arriving or leaving, the world streaming or a near node splitting and
+  its bounce, to fewer updates; past the two bricks round an edit a brick keeps the more of its history the less of all
+  directions round it the edit covers, up to three quarters, and is refined on, not lit again: `volumeEditKeeps`; a walk
+  block arriving or leaving, the world streaming or a near node splitting and
   merging, restarts only its own bricks), and a start shows as a blend: a brick's first update after it blends its
   estimate in by ½ over its own light from before, a new brick's over the first coarser level's light at the cell (coarse
   bricks first in each nearest bucket), and a jump (or a followed darkening past 10 %) of the sun or sky scales every
