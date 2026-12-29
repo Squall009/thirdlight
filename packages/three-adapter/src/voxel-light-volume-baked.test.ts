@@ -18,7 +18,7 @@ import { NearBakedLight } from './voxel-near-baked-light';
 import { VoxelWalkGpu } from './voxel-walk-gpu';
 
 const MEDIUM = DEFAULT_QUALITY_LEVELS.find((l) => l.id === 'medium')!;
-const { historyUpdates: HISTORY } = levelLighting(MEDIUM).voxelLightVolume;
+const { historyUpdates: HISTORY, settleUpdates: SETTLE } = levelLighting(MEDIUM).voxelLightVolume;
 const BLOCKS = [-1, 0].flatMap((x) => [-1, 0].flatMap((y) => [-1, 0].map((z) => [x, y, z] as const)));
 const LAMP = { kind: 'point', position: [2, 2, 2.5], reach: 6, color: [5, 4, 3], direction: [0, -1, 0], decay: 2 } as const;
 const LAMP_KEPT = [2, 2, 2.5, 6, 5, 4, 3, 0, -1, 0];
@@ -137,6 +137,16 @@ describe('the light volume over a baked near light', () => {
     r.volume.dispose();
   });
 
+  it('takes the baked light in place of what it had traced before the bake came', async () => {
+    const r = await room(false);
+    await r.frames(300);
+    expect(r.bricks().some((b) => b.updates >= SETTLE)).toBe(true);
+    r.near.take(r.source, r.bake);
+    await r.frames(40);
+    expect(r.bricks().every((b) => b.baked === '0000000a')).toBe(true);
+    r.volume.dispose();
+  });
+
   it('traces round what is edited, and round what came otherwise than it was baked', async () => {
     const r = await room(false);
     r.near.take(r.source, r.bake);
@@ -182,7 +192,7 @@ describe('lamps unlike the baked', () => {
   it('are those off, those new and those of another colour; far ones that are off do not count', () => {
     expect(now(LAMP_KEPT).data).toHaveLength(20);
     expect(lampsUnlike(LAMP_KEPT, now(LAMP_KEPT), meets)).toEqual([]);
-    expect(lampsUnlike(LAMP_KEPT, now(), meets)).toEqual([[2, 2, 2.5, 6]]);
+    expect(lampsUnlike(LAMP_KEPT, now(), meets)).toEqual([[2, 2, 2.5, 6, 5]]);
     expect(lampsUnlike(LAMP_KEPT.map((v, i) => (i === 0 ? 200 : v)), now(), meets)).toEqual([]);
     expect(lampsUnlike(LAMP_KEPT, now(LAMP_KEPT.map((v, i) => (i === 4 ? v / 2 : v))), meets)).toHaveLength(2);
     expect(lampsUnlike([], now(LAMP_KEPT), meets)).toHaveLength(1);

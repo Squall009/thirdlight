@@ -194,6 +194,15 @@ export class NearLightChunkReader {
     return (this.bytes[2 + (2 + cell) * this.bricks + this.places[index]!]! & NEAR_LIGHT_HOLDS) !== 0;
   }
 
+  /** Brick `index`'s light by and large: the mean luminance of its six directions. */
+  level(index: number): number {
+    const { bytes, max, bricks: n } = this;
+    const at = 2 + (2 + CELLS) * n + this.places[index]!;
+    let sum = 0;
+    for (let f = 0; f < FACES; f++) sum += luminance(decodeFarLight(bytes[at + f * 3 * n]!, max), decodeFarLight(bytes[at + (f * 3 + 1) * n]!, max), decodeFarLight(bytes[at + (f * 3 + 2) * n]!, max));
+    return sum / FACES;
+  }
+
   /** Brick `index`'s light into `out`: RGB irradiance a cell and face (cell · 6 + face). A solid cell's are its brick's directions', as an open one's with nothing behind it. */
   read(index: number, out: Float32Array): boolean {
     const i = this.places[index]!;

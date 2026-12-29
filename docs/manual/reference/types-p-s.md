@@ -765,6 +765,8 @@ interface QualityLevelConfig {
   voxelRelief?: number;
   /** What lights voxel worlds beside the direct light, one of `VOXEL_LIGHT_MODES` (absent: the tier's, `voxelLightVolume.enabled`). */
   voxelLight?: VoxelLightMode;
+  /** How much of the voxel worlds' baked light is drawn, one of `VOXEL_BAKED_LIGHT_MODES` (absent: `DEFAULT_VOXEL_BAKED_LIGHT`). */
+  voxelBakedLight?: VoxelBakedLightMode;
   /** How voxel worlds are drawn past their near rings, one of `FAR_FIELD_MODES` (absent: the tier's, `FAR_FIELD_BY_TIER`). */
   voxelFarField?: FarFieldMode;
   /** The on-screen error (pixels) a far node's cell may make before finer nodes are drawn, `FAR_ERROR_PIXELS_RANGE` (absent: the tier's, `FAR_ERROR_PIXELS_BY_TIER`). */

@@ -263,9 +263,11 @@ only what changed since is traced.
   the default), `far` or `off`.
 - **What is traced all the same**, starting from the baked light: 16 to 32 m
   round everything the game or an edit changed (a wall blown up, a tree
-  felled), and as far as a lamp reaches that shines otherwise than in the
-  bake: a flashlight, a lamp shot out, one that flickers, every lamp left
-  **realtime**. Once such a lamp is off, or as it was, the baked light is
+  felled), and wherever a lamp that shines otherwise than in the bake tells: a
+  flashlight, a lamp shot out, one that flickers, every lamp left
+  **realtime** (by day a lamp's bounce is lost in the daylight, and the
+  baked light stays). Set lamps that never change to **mixed**: their bounce
+  is baked too. Once such a lamp is off, or as it was, the baked light is
   taken again. Light in open air away from surfaces is always traced.
 - **What stays live** as with the far light: the sun and its shadows, each
   lamp's own light, moving things.
