@@ -12,7 +12,7 @@ import { CachedShadowNode } from './cached-shadow';
 import { ABILITY_KEPT_MS } from './light-abilities';
 import { isLayeredLight, lightsObject, applyObjectLightLayers } from './light-layers';
 import { SHADOW_PROFILE } from './lighting';
-import { SUN_FAR_REACH_M, createSceneLights } from './lights-shadows';
+import { SUN_CASTER_REACH_M, createSceneLights } from './lights-shadows';
 import { isProbeHeld } from './probe-lighting';
 import { StaticShadowRevision } from './shadow-casters';
 import { recordingRenderer, shadowInside } from './shadow-renderer-fixture';
@@ -464,8 +464,8 @@ describe('where nothing is on the screen, or no turns are kept', () => {
 });
 
 it.each([
-  { search: '', reach: SHADOW_PROFILE.distance },
-  { search: '?sunReach=far', reach: SUN_FAR_REACH_M },
+  { search: '', reach: SUN_CASTER_REACH_M },
+  { search: '?sunReach=near', reach: SHADOW_PROFILE.distance },
 ])("what stands or moves up to $reach m toward the sun is in its maps, and what is farther is not (page '$search')", ({ search, reach }) => {
   vi.stubGlobal('location', { search });
   const s = stage();
