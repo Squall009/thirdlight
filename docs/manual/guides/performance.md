@@ -36,8 +36,8 @@ tuned. In order of what they usually bring:
 3. **Repeats are repeats.** Many copies of one model are an
    [instance set](instance-sets.md) or [scatter](../features/voxel/scatter.md).
    Placed objects group by themselves when they share the model, the
-   material and the shadow flags (four or more of them), so do not give them
-   looks of their own without need.
+   material and the shadow flags, so do not give them looks of their own
+   without need.
 4. **Few materials, shared widely.** Objects marked **Static** that share a
    material merge into one draw per area even when their models differ.
    Texture arrays and trim sheets make that possible

@@ -45,13 +45,14 @@
  * next picture on that page and goes with its material.
  *
  * The key is (draw geometry, material, casts shadow, receives shadow, light
- * layers), plus
- * a coarse cell of the world for detailed geometry (≥ `detailedTriangles`
- * triangles): one group per cell keeps the frustum culling of a large scene
- * for meshes whose off-screen vertices are worth culling, while cheap
- * geometry (boxes) stays one draw for the whole scene. A host may give a
- * mesh a shared draw geometry and a scale (`{ geometry, scale }`): every box
- * draws the one unit box scaled by its size, so boxes of any size batch.
+ * layers), plus, where a group's copies are not culled one by one (no
+ * `viewCull`), a coarse cell of the world for detailed geometry
+ * (≥ `detailedTriangles` triangles): one group per cell keeps the frustum
+ * culling of a large scene for meshes whose off-screen vertices are worth
+ * culling, while cheap geometry (boxes) stays one draw for the whole scene.
+ * A host may give a mesh a shared draw geometry and a scale (`{ geometry,
+ * scale }`): every box draws the one unit box scaled by its size, so boxes of
+ * any size batch.
  *
  * Nothing is re-derived per frame. The host tells the batcher what entered
  * or left the scene (a new object, a LOD level switched in or out, a hidden
@@ -102,7 +103,7 @@ import { SKIN_DRAW_KEY, type SkinDraw } from './skin-draw';
 import { groupBindOf, SKIN_POOL_KEY, type SkinPalettes } from './skin-palettes';
 import { isStaticCaster, STATIC_CASTER_KEY } from './shadow-casters';
 import { SPRITE_ROW_KEY } from './sprite-rows';
-import { createStaticMerger, MERGE_QUIET_MS, staticScopeOf, type StaticMergeDiagnostics, type StaticMerger } from './static-merge';
+import { createStaticMerger, MERGE_QUIET_MS, mergeRefusal, staticScopeOf, type StaticMergeDiagnostics, type StaticMerger } from './static-merge';
 import { meshPaintOf, paintBaseOf, paintStream, PAINT_PREVIEW_KEY, PAINT_STREAM_KEY, type PaintStream } from './vertex-paint-draw';
 import { VIEW_CULL_KEY, type ViewCuller } from './view-cull';
 
@@ -400,11 +401,18 @@ export function batchCapacity(n: number): number {
 }
 
 /**
- * Fewest members a group needs to be drawn instanced: every instanced mesh
- * costs three a node build once, so a pair or a triple saves too few draws to
- * be worth it.
+ * Fewest members a group needs to be drawn instanced where they merge into
+ * the static cells else (static-merge.ts): a pair or a triple costs nothing
+ * there, and here a draw.
  */
 export const BATCH_MIN_GROUP = 4;
+/**
+ * Fewest members a group needs whose members merge into nothing: they move,
+ * or their material reads the object's own frame (plants in the wind). Drawn
+ * alone, each of a street's trees is a draw a part, in the picture and in
+ * each shadow map; the instanced draws of a material share one program.
+ */
+export const BATCH_MIN_UNMERGED_GROUP = 2;
 /**
  * Fewest members a skinned group (characters' parts on the palette pool)
  * needs: one. A skinned mesh drawn by itself has a program for its rig's bone
@@ -418,20 +426,21 @@ export const BATCH_MIN_SKINNED_GROUP = 1;
 /** Fewest members a group of sprites needs: one, so one program draws every sprite, however many of them show the same page. */
 export const BATCH_MIN_SPRITE_GROUP = 1;
 /**
- * Side of a world cell for detailed geometry and merged static cells, m: a
- * scene is cut into a few cells a view usually sees one or two of, so the
- * rest is culled, while a group still holds many objects.
+ * Side of a world cell for merged static cells, and for detailed geometry
+ * where its copies are not culled one by one (no `viewCull`), m: a scene is
+ * cut into a few cells a view usually sees one or two of, so the rest is
+ * culled, while a group still holds many objects.
  */
 export const BATCH_CELL_SIZE_M = 64;
 /** Triangles from which a geometry is split by cell: below that, off-screen vertices cost less than extra draws. */
 export const BATCH_DETAILED_TRIANGLES = 256;
 
 export interface AutoBatcherOptions {
-  /** Fewest members a group needs to be drawn instanced (default `BATCH_MIN_GROUP`; skinned groups and sprites have their own: `BATCH_MIN_SKINNED_GROUP`, `BATCH_MIN_SPRITE_GROUP`). */
+  /** Fewest members a group needs to be drawn instanced (default `BATCH_MIN_GROUP`; skinned groups, sprites and what merges into nothing have their own: `BATCH_MIN_SKINNED_GROUP`, `BATCH_MIN_SPRITE_GROUP`, `BATCH_MIN_UNMERGED_GROUP`). */
   readonly minGroup?: number;
   /** Side of a world cell for detailed geometry, m (default `BATCH_CELL_SIZE_M`). */
   readonly cellSize?: number;
-  /** Triangles from which a geometry is split by cell (default `BATCH_DETAILED_TRIANGLES`). */
+  /** Triangles from which a geometry is split by cell (default `BATCH_DETAILED_TRIANGLES`; with a `viewCull` none is). */
   readonly detailedTriangles?: number;
   /**
    * Static batching (`static-merge.ts`): the meshes of static objects drawn
@@ -640,9 +649,11 @@ function markKindDraw(g: Group, inst: AttributeInstancedMesh, made: Pick<AutoBat
   made.skinnedMade?.(mesh);
 }
 
-/** Fewest members group `g` needs to be drawn instanced (`minGroup`: the batcher's for groups of neither kind). */
-function leastOf(g: Group, minGroup: number): number {
-  return g.parts.sprite !== null ? BATCH_MIN_SPRITE_GROUP : g.sphere !== null ? BATCH_MIN_SKINNED_GROUP : minGroup;
+/** Fewest members group `g` needs to be drawn instanced (`minGroup`: the batcher's for groups of neither kind, `merging`: whether still ones merge into cells). */
+function leastOf(g: Group, minGroup: number, merging: boolean): number {
+  if (g.parts.sprite !== null) return BATCH_MIN_SPRITE_GROUP;
+  if (g.sphere !== null) return BATCH_MIN_SKINNED_GROUP;
+  return merging && g.members.every((m) => m.scope !== null && mergeRefusal(m.mesh) === null) ? minGroup : Math.min(minGroup, BATCH_MIN_UNMERGED_GROUP);
 }
 
 /**
@@ -752,10 +763,15 @@ function tellShadows(o: THREE.Object3D, { staticChanged, changedInPlace }: AutoB
   if ((o as THREE.Mesh).isMesh === true) (isStaticCaster(o) ? staticChanged : changedInPlace)?.(o);
 }
 
+/** Triangles from which a geometry is split by cell: copies that are culled one by one need no cells, so what one draw can hold of a town is one. */
+function splitFrom(options: AutoBatcherOptions): number {
+  return options.viewCull === undefined ? (options.detailedTriangles ?? BATCH_DETAILED_TRIANGLES) : Number.POSITIVE_INFINITY;
+}
+
 export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOptions = {}): AutoBatcher {
   const minGroup = Math.max(2, options.minGroup ?? BATCH_MIN_GROUP);
   const cellSize = options.cellSize ?? BATCH_CELL_SIZE_M;
-  const detailedTriangles = options.detailedTriangles ?? BATCH_DETAILED_TRIANGLES;
+  const detailedTriangles = splitFrom(options);
   const members = new Map<THREE.Mesh, Member>();
   const byRoot = new Map<THREE.Object3D, Member[]>();
   const groups = new Map<string, Group>();
@@ -777,15 +793,6 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
   let regroupsTotal = 0;
   let copiesTotal = 0;
   let counts = { groups: 0, batched: 0, single: 0 };
-  const triangles = new WeakMap<THREE.BufferGeometry, number>();
-  const trianglesOf = (g: THREE.BufferGeometry): number => {
-    let n = triangles.get(g);
-    if (n === undefined) {
-      n = triangleCount(g);
-      triangles.set(g, n);
-    }
-    return n;
-  };
   const now = options.now ?? (() => performance.now());
   const mergeMode = options.merging ?? 'load';
   /** Members to check against their merged cell after this frame's regroups, and moved ones waiting to rejoin. */
@@ -967,7 +974,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       leave(m);
       return;
     }
-    const detailed = splitsByCell(parts, trianglesOf(parts.geometry), detailedTriangles);
+    const detailed = splitsByCell(parts, triangleCount(parts.geometry), detailedTriangles);
     if (detailed) cellOf(m);
     const e = m.mesh.matrixWorld.elements;
     const key = batchKey(parts, detailed ? [e[12]!, e[13]!, e[14]!] : null, cellSize);
@@ -999,8 +1006,9 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     // Static members of a batch that cast into the dynamic map cast into the static one once it no longer does
     // (it turned static, or went and they are drawn alone): the static map lacks them. The other way round the
     // static map still holds their shadow where they are; members joining or leaving are reported where they stand.
-    if (dynamicBefore && (g.staticCaster || n < leastOf(g, minGroup)) && g.members.some((m) => isStaticCaster(m.mesh))) options.staticChanged?.(null);
-    if (n < leastOf(g, minGroup)) {
+    const least = leastOf(g, minGroup, merger !== null);
+    if (dynamicBefore && (g.staticCaster || n < least) && g.members.some((m) => isStaticCaster(m.mesh))) options.staticChanged?.(null);
+    if (n < least) {
       if (restsEmpty(g)) writtenGroups.add(g);
       else release(g);
       if (g.inst === null && n === 0) groups.delete(g.key);
