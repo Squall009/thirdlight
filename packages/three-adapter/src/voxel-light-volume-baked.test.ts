@@ -185,6 +185,31 @@ describe('the light volume over a baked near light', () => {
   });
 });
 
+describe('a weak lamp that flickers beside a baked room', () => {
+  it('leaves the baked light where it is: nothing is traced again nor written again', async () => {
+    const r = await room(false);
+    r.near.take(r.source, r.bake);
+    await r.frames(60);
+    const lit = r.bricks().length;
+    const weak = { ...LAMP, position: [2, 2.5, 2], reach: 4 };
+    r.lamps.add({ ...weak, color: [0.02, 0.02, 0.02] } as never);
+    await r.frames(30);
+    const [taken, writes] = [r.state().taken, r.written.length];
+    for (let k = 0; k < 40; k++) {
+      r.lamps.clear();
+      r.lamps.add({ ...weak, color: [0.02, 0.02, 0.02].map((v) => v * (0.6 + (k % 5) * 0.1)) } as never);
+      await r.frames(3);
+    }
+    await r.frames(10);
+    expect(r.state().lampsLive).toBe(1);
+    expect(r.bricks()).toHaveLength(lit);
+    expect(r.bricks().every((b) => b.baked === '0000000a' && b.updates === HISTORY)).toBe(true);
+    expect(r.state().taken).toBe(taken);
+    expect(r.written).toHaveLength(writes);
+    r.volume.dispose();
+  });
+});
+
 describe('a lamp that flickers', () => {
   it('has the bricks asked for again only where it is far from what it was', () => {
     const brick = { level: 0, bx: 0, by: 0, bz: 0, slot: 0, updates: 1, samples: 1, variance: 1, published: true };

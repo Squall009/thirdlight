@@ -47,6 +47,8 @@ export interface VolumeBakedBrick {
   asked?: number;
   /** The bake whose light it was given whole. */
   baked?: string;
+  /** Its slot holds that light still: nothing was traced into it since. */
+  held?: boolean;
 }
 
 export interface VolumeBakedHost<B> {
@@ -188,7 +190,15 @@ export class VolumeBaked<B extends VolumeBakedBrick> {
     let n = 0;
     const more = (): boolean => all || (++n & 7) !== 0 || performance.now() - t0 < TAKE_MS;
     for (const b of this.host.stale) {
-      if (b.level !== 0 || b.slot < 0 || b.asked === this.epoch) continue;
+      if (b.level !== 0 || b.slot < 0) continue;
+      if (b.asked === this.epoch) {
+        // Marked since it was given its light, by what changes nothing of it (a lamp that flickers or passes, light that was followed).
+        if (b.baked !== bake) continue;
+        if (b.held === true) {
+          this.whole(b, cap);
+          continue;
+        }
+      }
       if (this.take(b, near, cap) === true && !more()) return this.took(t0);
     }
     if (this.queueAt !== this.epoch) {
@@ -221,6 +231,7 @@ export class VolumeBaked<B extends VolumeBakedBrick> {
     if (r === null) return null;
     const whole = r.whole && !this.lampLit(b, r.chunk.level(r.index));
     // One that is lit by itself goes on from there.
+    if (!whole) delete b.baked;
     if (!whole && (b.published || b.updates > 0)) return false;
     this.write(b.slot, r.chunk, r.index);
     this.host.first(b);
@@ -228,13 +239,19 @@ export class VolumeBaked<B extends VolumeBakedBrick> {
       this.stats.started++;
       return true;
     }
+    b.baked = this.bake!;
+    b.held = true;
+    this.whole(b, cap);
+    this.stats.taken++;
+    return true;
+  }
+
+  /** It holds its baked light: its whole history had. */
+  private whole(b: B, cap: number): void {
     b.updates = cap;
     b.samples = Math.max(b.samples, cap);
     b.variance = 1 / Math.max(1, cap);
-    b.baked = this.bake!;
     this.host.settled(b);
-    this.stats.taken++;
-    return true;
   }
 
   private write(slot: number, chunk: NearLightChunkReader, index: number): void {
