@@ -224,7 +224,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   /** A skinned batch's program is its own (the pool's skinning), and so is a batch of sprites': built ahead of its first draw, once a program key. */
   const warmed = (warm: ReturnType<typeof kindBatchWarm>) => (mesh: THREE.Mesh): void => level.warmer.add(warm(mesh));
   const [skinnedMade, spritesMade] = [warmed(kindBatchWarm('skinned-batch', new Set())), warmed(kindBatchWarm('sprites', new Set()))];
-  const batcher = opts.batching === false ? null : createAutoBatcher(scene, { merging: opts.merging ?? 'load', viewCull, park: (o, on) => graph.park(o, on), drawOwner: (m) => drawOwner(m, (o) => surface.entityOf?.(o) ?? null), skinnedMade, spritesMade, follower: drawTransparentInRuns(scene), ...(staticChanged !== null ? { staticChanged, changedInPlace: (o) => level.movers.changedInPlace(o) } : {}) });
+  const batcher = opts.batching === false ? null : createAutoBatcher(scene, { merging: opts.merging ?? 'load', viewCull, park: (o, on, sideBySide) => graph.park(o, on, sideBySide), drawOwner: (m) => drawOwner(m, (o) => surface.entityOf?.(o) ?? null), skinnedMade, spritesMade, follower: drawTransparentInRuns(scene), ...(staticChanged !== null ? { staticChanged, changedInPlace: (o) => level.movers.changedInPlace(o) } : {}) });
   /** The bone palettes characters' parts are drawn instanced from (the device's limits read when the first character comes). */
   const skinPalettes = batcher === null || opts.skinBatching === false ? null : new SkinPalettes(() => (renderer.current() as { backend?: { device?: { limits?: PoolDeviceLimits } | null } } | null)?.backend?.device?.limits);
   // A scene dump (the perf harness's plain page) reads the parked drawables with the scene.

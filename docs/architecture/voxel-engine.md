@@ -1527,6 +1527,8 @@ what a frame asks holds until something it reads changed:
   found by the materials worn, not by the groups that wear them (`batching.ts` `Groups`). The lamps read the same list,
   and so do the sun's maps: the one of what moves takes the batches with a copy that is read there and that the kept one
   has not got (`eachOver`), a strip of the kept one those with a copy in it (`eachCasting`).
+  How sharp a batch's textures have to be is asked of it as well: the copy that is largest on screen asks for all of
+  them (`texture-needs.ts`).
 - *Levels of detail* are picked again only once the camera has come far enough to reach an object's nearest switch
   (`lodSwitchGap`): exact, nothing changes level later than it did. All of them are gone through once every 2 m of
   travel; between, only those that come due before the next time.

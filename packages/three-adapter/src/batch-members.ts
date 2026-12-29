@@ -20,6 +20,7 @@ import { INSTANCE_MATRIX_FLOATS, type AttributeInstancedMesh } from './attribute
 import { lookOf, NONE_STANDS, thingLook, thingOf, type StandsSince } from './caster-looks';
 import { sphereAt, type CastersOver } from './pass-casters';
 import { isStaticCaster, shadowMovesWithin, type CasterRegionTest } from './shadow-casters';
+import type { MemberSpheres, SideBySide } from './texture-needs';
 import type { CullView, ViewCullable } from './view-cull';
 import { SeenSpheres, SPHERE_NUMBERS } from './view-slack';
 
@@ -56,7 +57,7 @@ function sameNumbers(a: Float32Array, i: number, b: Float32Array, k: number, n: 
   return true;
 }
 
-export class BatchMembers implements ViewCullable {
+export class BatchMembers implements ViewCullable, SideBySide {
   /** By the place of a batch among them: what is drawn of it, whether it casts now and is static, its first row and how many it has. */
   private readonly entries: Entry[] = [];
   private readonly meshes: THREE.Mesh[] = [];
@@ -135,6 +136,14 @@ export class BatchMembers implements ViewCullable {
     }
     for (const list of [this.entries, this.meshes, this.casts, this.statics, this.from, this.counts]) list.pop();
     entry.at = -1;
+  }
+
+  /** One of the members of the `b`-th batch, and in `into` where the spheres of all of them are, as they were taken over last (undefined: it has none). */
+  spheresOf(b: number, into: MemberSpheres): THREE.Object3D | undefined {
+    into.spheres = this.spheres;
+    into.from = this.from[b]!;
+    into.count = this.counts[b]!;
+    return into.count === 0 ? undefined : this.members[into.from];
   }
 
   /** The members of the batch drawn by `mesh` are others, or wear something else, or it casts otherwise. */

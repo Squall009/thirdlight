@@ -463,7 +463,7 @@ export interface AutoBatcherOptions {
    * per-pass walks skip it) or puts it back. Members keep their layer change
    * too.
    */
-  readonly park?: (o: THREE.Object3D, on: boolean) => void;
+  readonly park?: (o: THREE.Object3D, on: boolean, sideBySide?: boolean) => void;
   /** The entity a mesh draws for (null: none): merged cells of one entity's meshes carry it (`mergedOwnerOf`). */
   readonly drawOwner?: (mesh: THREE.Mesh) => string | null;
   /**
@@ -866,9 +866,10 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
   /** Drawn through a batch or a merged cell: its own draw moves to the batched layer. */
   const relayer = (m: Member): void => {
     const want = m.batched || m.merged;
+    // (Whoever goes along the list of batches asks of figures and sprites themselves, as of what is merged.)
+    if (m.mesh === m.root) options.park?.(m.mesh, want, m.batched && m.group?.sphere === null && m.group.parts.sprite === null);
     if (want === m.layered) return;
     m.layered = want;
-    if (m.mesh === m.root) options.park?.(m.mesh, want);
     if (want) {
       m.mesh.userData[LAYERS_KEY] = m.mesh.layers.mask;
       m.mesh.layers.set(BATCHED_LAYER);

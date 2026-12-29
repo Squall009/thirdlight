@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { TextureNeeds, type AskedTexture } from './texture-needs';
+import { createAttributeInstancedMesh, type AttributeInstancedMesh } from './attribute-instancing';
+import { BatchMembers } from './batch-members';
+import { TextureNeeds, WORLD_MAPPED_TEXTURES_KEY, type AskedTexture } from './texture-needs';
 
 const LEVELS = 11;
 const TAIL = 5;
@@ -109,5 +111,98 @@ describe('what meshes ask of their textures', () => {
     (w.textures[3] as { stream: AskedTexture | null }).stream = null;
     expect(needs.look(w.views, 1, 2)).toBe(true);
     expect([w.textures[0]!.stream.asked, extra.stream.asked, w.textures[1]!.stream.asked, w.textures[2]!.stream.asked, gone.asked]).toEqual([0, 0, TAIL, TAIL, TAIL]);
+  });
+
+  /** `count` batches of 1 to 12 things of all sizes round the camera, each batch with a texture by UVs, one in world space or both. */
+  function batched(count: number, next: () => number) {
+    const list = new BatchMembers();
+    const shapes = [new THREE.PlaneGeometry(1, 1), new THREE.BoxGeometry(2, 1, 3), new THREE.SphereGeometry(0.4, 12, 8)];
+    const members: THREE.Mesh[] = [];
+    const textures: Streamed[] = [];
+    const batches: AttributeInstancedMesh[] = [];
+    for (let b = 0; b < count; b += 1) {
+      const map = streamed();
+      const inWorld = streamed();
+      textures.push(map, inWorld);
+      const material = new THREE.MeshStandardMaterial(b % 3 === 1 ? {} : { map });
+      map.repeat.setScalar(1 + 3 * next());
+      if (b % 3 !== 0) material.userData[WORLD_MAPPED_TEXTURES_KEY] = { textures: [inWorld], tileMetres: 1 + 4 * next() };
+      const geometry = shapes[b % 3]!;
+      const own: THREE.Mesh[] = [];
+      for (let i = 1 + Math.floor(12 * next()); i > 0; i -= 1) {
+        const m = new THREE.Mesh(geometry, material);
+        m.position.set(200 * next() - 100, 20 * next() - 10, 200 * next() - 100);
+        m.rotation.set(3 * next(), 3 * next(), 0);
+        m.scale.setScalar(0.2 + 4 * next() ** 3);
+        m.updateMatrixWorld();
+        own.push(m);
+      }
+      const batch = createAttributeInstancedMesh(geometry, material, own.length);
+      own.forEach((m, i) => m.matrixWorld.toArray(batch.array, i * 16));
+      batch.count = own.length;
+      batch.markChanged();
+      list.add(batch, (slot) => own[slot]);
+      members.push(...own);
+      batches.push(batch);
+    }
+    list.casting();
+    return { list, members, textures, batches };
+  }
+
+  /** What each texture is asked for (its level, and how large on screen what asks is). */
+  const said = (textures: readonly Streamed[]): number[][] => textures.map(({ stream: t }) => [t.asked, Math.round(t.askedWeight * 100) / 100, t.lastSeen]);
+
+  it('a batch asks for what its members would, each asked alone, in every view there is', () => {
+    let s = 5;
+    const next = (): number => ((s = (Math.imul(s, 1664525) + 1013904223) | 0) >>> 0) / 2 ** 32;
+    const w = batched(120, next);
+    const seen = { asked: 0, not: 0 };
+    for (let turn = 0; turn < 12; turn += 1) {
+      const eye = new THREE.PerspectiveCamera(40 + 60 * next(), 1.7, 0.1, 5000);
+      eye.position.set(40 * next() - 20, 2, 40 * next() - 20);
+      eye.rotation.y = 7 * next();
+      const map = new THREE.OrthographicCamera(-60, 60, 40, -40, 0.1, 500);
+      map.position.y = 100;
+      map.rotation.x = -Math.PI / 2;
+      const views = [{ camera: eye, lines: 1440 }, ...(turn % 3 === 0 ? [{ camera: map, lines: 300 }] : [])];
+      const empty = new THREE.Scene();
+      again(w.textures);
+      const alone = new TextureNeeds();
+      alone.begin(empty, w.members);
+      expect(alone.look(views, 1, turn)).toBe(true);
+      const want = said(w.textures);
+      again(w.textures);
+      const needs = new TextureNeeds();
+      needs.begin(empty, [], w.list);
+      expect(needs.look(views, 1, turn)).toBe(true);
+      expect(said(w.textures)).toEqual(want);
+      for (const [level] of want) seen[level === TAIL ? 'not' : 'asked'] += 1;
+    }
+    expect(seen.asked).toBeGreaterThan(300);
+    expect(seen.not).toBeGreaterThan(300);
+  });
+
+  it('batches are looked at a share a frame, and none is passed over where another goes meanwhile', () => {
+    let s = 9;
+    const next = (): number => ((s = (Math.imul(s, 1664525) + 1013904223) | 0) >>> 0) / 2 ** 32;
+    const w = batched(40, next);
+    const camera = new THREE.OrthographicCamera(-200, 200, 200, -200, 0.1, 1000);
+    camera.position.y = 500;
+    camera.rotation.x = -Math.PI / 2;
+    const views = [{ camera, lines: 720 }];
+    const needs = new TextureNeeds();
+    needs.begin(new THREE.Scene(), [], w.list);
+    const asks = (b: number): boolean => w.textures.slice(2 * b, 2 * b + 2).some((t) => t.stream.askedWeight >= 0);
+    const count = (): number => w.batches.filter((_, b) => asks(b)).length;
+    expect(needs.look(views, 0.25, 1)).toBe(false);
+    expect(count()).toBe(10);
+    // Two that were not looked at yet go, and one that was: the last ones take their places.
+    const gone = [3, 17, 35];
+    for (const b of gone) w.batches[b]!.dispose();
+    let frames = 1;
+    while (!needs.look(views, 0.25, 1)) frames += 1;
+    expect(frames).toBe(3);
+    expect(needs.going).toBe(false);
+    expect(w.batches.map((_, b) => b).filter((b) => !asks(b))).toEqual([3, 17]);
   });
 });

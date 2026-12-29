@@ -18,6 +18,7 @@ import { applyStampedCut, coverReach } from './stamped-draw-cut';
 import { PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS } from './adapter-types';
 import { putBackOnThrow, type OwnTargetRenderer } from './own-target-draw';
 import { seenFrustum } from './aimed-camera';
+import { batchMembersOf } from './batch-members';
 import type { AutoBatcher } from './batching';
 import { buildPacerOf } from './build-pacer';
 import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
@@ -600,7 +601,7 @@ export class AdapterFrame {
     // measurement runs: a hidden pass's textures would be let go and read again, their uploads landing in the
     // measured frames.
     P.begin(FS.textures);
-    if (!p.gpuLoad.measuring) p.opts.textureStreamer?.update(p.scene, shown, false, graph.parkedObjects(), renderer);
+    if (!p.gpuLoad.measuring) p.opts.textureStreamer?.update(p.scene, shown, false, graph.parkedElsewhere(), renderer, batchMembersOf(p.scene));
     P.end(FS.textures);
     P.begin(FS.decals);
     this.decalsBeforeFrame(renderer);

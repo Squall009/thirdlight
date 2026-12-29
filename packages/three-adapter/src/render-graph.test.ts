@@ -521,6 +521,38 @@ describe('RenderGraph and the batcher: regroup only on a change', () => {
 });
 
 describe('RenderGraph and static batching', () => {
+  it('says which of the parked are in no list of batches, whatever draws them from one frame to the next', () => {
+    const scene = new THREE.Scene();
+    const graph = new RenderGraph(scene, () => false);
+    const thing = (id: string): THREE.Mesh => {
+      graph.addEntity(id, null);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+      graph.nodeFor(id)!.add(m);
+      return m;
+    };
+    const [a, b, c] = [thing('a'), thing('b'), thing('c')];
+    graph.update();
+    graph.park(a, true, true);
+    graph.park(b, true);
+    expect([...graph.parkedObjects()]).toEqual([a, b]);
+    expect([...graph.parkedElsewhere()]).toEqual([b]);
+    // One goes from a batch into a merged cell, the other the other way; none of them comes back between.
+    graph.park(a, true, false);
+    graph.park(b, true, true);
+    expect([...graph.parkedElsewhere()]).toEqual([a]);
+    expect(scene.children).not.toContain(a);
+    // (One that is no longer in the scene's children for another reason is not parked by that.)
+    graph.nodeFor('c')!.remove(c);
+    graph.update();
+    graph.park(c, true);
+    expect(graph.parkedObjects().has(c)).toBe(false);
+    expect(graph.parkedElsewhere().has(c)).toBe(false);
+    graph.park(a, false);
+    expect([...graph.parkedElsewhere()]).toEqual([]);
+    expect(scene.children).toContain(a);
+    expect(graph.parkedObjects().has(b)).toBe(true);
+  });
+
   it('merges static placements per material with every LOD level; members drawn through batches leave the scene but stay pickable', () => {
     const scene = new THREE.Scene();
     const graph = new RenderGraph(scene, () => false);

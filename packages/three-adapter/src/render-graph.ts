@@ -391,6 +391,8 @@ export class RenderGraph {
   private readonly inScene = new Map<THREE.Object3D, number>();
   /** Listed drawables drawn through a batch: out of the scene's children. */
   private readonly parked = new Set<THREE.Object3D>();
+  /** Those of them that are in no list of batches (`batch-members.ts`): who asks such a list looks at these alone beside it. */
+  private readonly parkedApart = new Set<THREE.Object3D>();
   /** Entities hidden by themselves or an ancestor. */
   private hidden: ReadonlySet<string> = new Set();
   /** Entities whose own drawables are cut by distance ({@link setCut}; their children are not). */
@@ -468,15 +470,19 @@ export class RenderGraph {
   /**
    * A listed drawable is drawn through a batch (`on`) or on its own again:
    * it leaves the scene's children or comes back. Nothing for an object not
-   * listed (or already there).
+   * listed (or already there). `sideBySide`: the batch and its members are in the scene's list of them (`batch-members.ts`).
    */
-  park(o: THREE.Object3D, on: boolean): void {
+  park(o: THREE.Object3D, on: boolean, sideBySide = false): void {
     if (on) {
-      if (!this.inScene.has(o)) return;
-      this.detach(o);
-      this.parked.add(o);
+      if (this.inScene.has(o)) {
+        this.detach(o);
+        this.parked.add(o);
+      } else if (!this.parked.has(o)) return;
+      if (sideBySide) this.parkedApart.delete(o);
+      else this.parkedApart.add(o);
       return;
     }
+    this.parkedApart.delete(o);
     if (!this.parked.delete(o)) return;
     this.inScene.set(o, this.scene.children.length);
     this.scene.children.push(o);
@@ -490,6 +496,11 @@ export class RenderGraph {
   /** The parked drawables (a scene dump reads them with the scene). */
   parkedObjects(): ReadonlySet<THREE.Object3D> {
     return this.parked;
+  }
+
+  /** Those of them that are no member of a batch in the scene's list of those ({@link park}). */
+  parkedElsewhere(): ReadonlySet<THREE.Object3D> {
+    return this.parkedApart;
   }
 
   /** Add an entity's row (its local transform starts at identity), or give it a new parent. */
@@ -1188,8 +1199,10 @@ export class RenderGraph {
    */
   private listObject(o: THREE.Object3D): void {
     if (this.inScene.has(o) || this.parked.has(o)) return;
-    if (o.userData[DRAWN_ELSEWHERE_KEY] === true) this.parked.add(o);
-    else {
+    if (o.userData[DRAWN_ELSEWHERE_KEY] === true) {
+      this.parked.add(o);
+      this.parkedApart.add(o);
+    } else {
       this.inScene.set(o, this.scene.children.length);
       this.scene.children.push(o);
     }
@@ -1198,6 +1211,7 @@ export class RenderGraph {
   }
 
   private unlistObject(o: THREE.Object3D): void {
+    this.parkedApart.delete(o);
     if (this.parked.delete(o)) {
       this.membership?.unlisted(o, this.lodPick.switching);
       this.noteStatic(o);

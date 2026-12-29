@@ -11,6 +11,9 @@
  * A large scene is looked through over some frames, a share of it in each: what there is to look at is listed as a round
  * begins, and each mesh is measured where it and the views are once its turn comes. What a mesh asks for holds from
  * then on; that nothing asks for a level any more is known when the round is through.
+ *
+ * What a batch draws has one shape and one material, so the member that is largest on screen asks for all of them: it is
+ * found in the list of where they are ({@link SideBySide}), and none of them is looked at itself.
  */
 import * as THREE from 'three';
 
@@ -56,12 +59,29 @@ interface Worn {
   tile: number;
 }
 
+/** Where the members of a batch are: the numbers `from` to `from + count` of `spheres`, four each (centre, radius). */
+export interface MemberSpheres {
+  spheres: Float32Array;
+  from: number;
+  count: number;
+}
+
+/** The batches of a scene with where each of their members is (`batch-members.ts`). */
+export interface SideBySide {
+  /** How many batches there are. */
+  readonly size: number;
+  /** One of the members of the `b`-th, all of them in `into` (undefined: it has none). */
+  spheresOf(b: number, into: MemberSpheres): THREE.Object3D | undefined;
+}
+
 /** A view as the sizes on it are measured. */
 interface Sight {
   readonly frustum: THREE.Frustum;
   readonly from: THREE.Vector3;
-  camera: THREE.Camera;
-  lines: number;
+  /** The pixels a metre covers a metre away, and how near anything is at least; or those it covers however far it is (else 0). */
+  perMetre: number;
+  near: number;
+  flat: number;
 }
 
 const TRIANGLE_SAMPLES = 4096;
@@ -108,12 +128,13 @@ function uvDensity(g: THREE.BufferGeometry, channel: number): number {
   return density;
 }
 
-/** How many pixels of a view a metre of what fills `sphere` covers at most. */
-function pixelsPerMetre({ from, camera, lines }: Sight, sphere: THREE.Sphere): number {
-  const persp = (camera as THREE.PerspectiveCamera).isPerspectiveCamera === true ? (camera as THREE.PerspectiveCamera) : null;
-  const ortho = (camera as THREE.OrthographicCamera).isOrthographicCamera === true ? (camera as THREE.OrthographicCamera) : null;
-  const dist = Math.max(persp?.near ?? 0.01, from.distanceTo(sphere.center) - sphere.radius, 1e-4);
-  return persp !== null ? lines / (2 * dist * Math.tan(THREE.MathUtils.degToRad(persp.fov) / 2)) : ortho !== null ? (lines * ortho.zoom) / Math.max(1e-6, ortho.top - ortho.bottom) : lines / dist;
+/** How many pixels of a view a metre of what fills the sphere (`x`, `y`, `z`, `radius`) covers at most. */
+function pixelsPerMetre({ from, perMetre, near, flat }: Sight, x: number, y: number, z: number, radius: number): number {
+  if (flat > 0) return flat;
+  const dx = x - from.x;
+  const dy = y - from.y;
+  const dz = z - from.z;
+  return perMetre / Math.max(near, Math.sqrt(dx * dx + dy * dy + dz * dz) - radius, 1e-4);
 }
 
 const streamedIn = (v: unknown): v is Streamed => {
@@ -137,21 +158,29 @@ export class TextureNeeds {
   private round = 0;
   private readonly sights: Sight[] = [];
   private readonly worn = new WeakMap<THREE.Material, Worn>();
+  /** The batches, how many there were as the round began, and how many of them are still to be looked at. */
+  private batches: SideBySide | null = null;
+  private batchesFirst = 0;
+  private batchesLeft = 0;
+  private readonly members: MemberSpheres = { spheres: new Float32Array(0), from: 0, count: 0 };
 
   /** Whether a round has begun and is not through. */
   get going(): boolean {
-    return this.next < this.meshes.length;
+    return this.next < this.meshes.length || this.batchesLeft > 0;
   }
 
   /**
    * A round begins: what `scene` draws now is what it looks at, and `also` (meshes drawn through a batch outside the
-   * scene's children: each is measured where it is; the batch's own mesh, `userData.tlBatch`, is not).
+   * scene's children: each is measured where it is; the batch's own mesh, `userData.tlBatch`, is not), and `batches`
+   * (whose members need not be among them).
    */
-  begin(scene: THREE.Object3D, also?: Iterable<THREE.Object3D>): void {
+  begin(scene: THREE.Object3D, also?: Iterable<THREE.Object3D>, batches: SideBySide | null = null): void {
     this.meshes.length = this.next = 0;
     this.round += 1;
     listVisible(scene, this.meshes);
     if (also !== undefined) for (const o of also) listVisible(o, this.meshes);
+    this.batches = batches;
+    this.batchesFirst = this.batchesLeft = batches?.size ?? 0;
   }
 
   /** Look at a share of it (0–1) as `views` show it now (`at`: the page's clock); true: the round is through. */
@@ -160,22 +189,37 @@ export class TextureNeeds {
     const { meshes } = this;
     const end = Math.min(meshes.length, this.next + Math.max(1, Math.ceil(meshes.length * share)));
     for (; this.next < end; this.next += 1) this.measure(meshes[this.next]!, at);
-    if (this.next < meshes.length) return false;
+    this.lookAtBatches(share, at);
+    if (this.going) return false;
     // (Nothing of the scene is held between two rounds.)
     meshes.length = this.next = 0;
+    this.batches = null;
     return true;
+  }
+
+  /** A share of the batches, the last first: the place of one that goes meanwhile is taken by the last of them, so none is passed over. */
+  private lookAtBatches(share: number, at: number): void {
+    const { batches } = this;
+    if (batches === null) return;
+    const to = Math.max(0, this.batchesLeft - Math.max(1, Math.ceil(this.batchesFirst * share)));
+    for (let b = Math.min(this.batchesLeft, batches.size) - 1; b >= to; b -= 1) this.measureBatch(batches, b, at);
+    this.batchesLeft = to;
   }
 
   private see(views: readonly ViewLens[]): void {
     const { sights } = this;
     views.forEach(({ camera, lines }, i) => {
-      const v = (sights[i] ??= { frustum: new THREE.Frustum(), from: new THREE.Vector3(), camera, lines });
+      const v = (sights[i] ??= { frustum: new THREE.Frustum(), from: new THREE.Vector3(), perMetre: 0, near: 0, flat: 0 });
       camera.updateMatrixWorld();
       _screen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       v.frustum.setFromProjectionMatrix(_screen, camera.coordinateSystem, camera.reversedDepth);
       v.from.setFromMatrixPosition(camera.matrixWorld);
-      v.camera = camera;
-      v.lines = Math.max(1, lines);
+      const tall = Math.max(1, lines);
+      const persp = camera as THREE.PerspectiveCamera;
+      const ortho = camera as THREE.Camera as THREE.OrthographicCamera;
+      v.perMetre = persp.isPerspectiveCamera === true ? tall / (2 * Math.tan(THREE.MathUtils.degToRad(persp.fov) / 2)) : tall;
+      v.near = persp.isPerspectiveCamera === true ? persp.near : 0.01;
+      v.flat = ortho.isOrthographicCamera === true ? (tall * ortho.zoom) / Math.max(1e-6, ortho.top - ortho.bottom) : 0;
     });
     sights.length = views.length;
   }
@@ -187,22 +231,45 @@ export class TextureNeeds {
     let px = -1;
     let scale = 1;
     for (let i = 0; i < (several ? material.length : 1); i += 1) {
-      const { found, mapped, tile } = this.wornBy(several ? material[i]! : material);
-      if (found.length === 0 && mapped.length === 0) continue;
+      const worn = this.wornBy(several ? material[i]! : material);
+      if (worn.found.length === 0 && worn.mapped.length === 0) continue;
       if (px < 0) {
         px = mesh.userData['tlBatch'] === true ? 0 : this.pixelsOf(mesh);
         if (px === 0) return;
         scale = Math.max(1e-6, mesh.matrixWorld.getMaxScaleOnAxis());
       }
-      const weight = _sphere.radius * px;
-      for (const tex of found) {
-        const density = uvDensity(mesh.geometry, tex.channel);
-        if (density <= 0) continue;
-        const repeat = Math.max(Math.abs(tex.repeat.x), Math.abs(tex.repeat.y), 1e-6);
-        ask(tex.stream, (density * repeat) / scale / px, weight, at);
-      }
-      for (const tex of mapped) ask(tex.stream, 1 / tile / px, weight, at);
+      askFor(worn, mesh.geometry, px * scale, px, _sphere.radius * px, at);
     }
+  }
+
+  /** The `b`-th batch asks for what the member of it asks that is largest in a view. */
+  private measureBatch(batches: SideBySide, b: number, at: number): void {
+    const { members } = this;
+    const one = batches.spheresOf(b, members) as THREE.Mesh | undefined;
+    // (A figure is as large as it is posed: each says that itself.)
+    if (one === undefined || (one as THREE.SkinnedMesh).isSkinnedMesh === true) return;
+    const worn = this.wornBy(one.material as THREE.Material);
+    if (worn.found.length === 0 && worn.mapped.length === 0) return;
+    let px = 0;
+    let size = 0;
+    const { spheres } = members;
+    for (const v of this.sights) {
+      for (let k = 4 * members.from, end = k + 4 * members.count; k < end; k += 4) {
+        const radius = spheres[k + 3]!;
+        const covers = pixelsPerMetre(v, spheres[k]!, spheres[k + 1]!, spheres[k + 2]!, radius);
+        // (Whether it is in the view is asked of few: one that is not larger than those before says nothing new.)
+        if (covers <= px && covers * radius <= size) continue;
+        _sphere.center.set(spheres[k]!, spheres[k + 1]!, spheres[k + 2]!);
+        _sphere.radius = radius;
+        if (!v.frustum.intersectsSphere(_sphere)) continue;
+        px = Math.max(px, covers);
+        size = Math.max(size, covers * radius);
+      }
+    }
+    if (px === 0) return;
+    // A member is as many times its shape's size as its sphere is the shape's: the largest on screen has the most pixels to a unit of the shape.
+    const bounds = one.geometry.boundingSphere;
+    askFor(worn, one.geometry, bounds !== null && bounds.radius > 0 ? size / bounds.radius : px, px, size, at);
   }
 
   /** How many pixels a metre of a mesh covers in the view that shows it largest (0: none does); its sphere is in `_sphere`. */
@@ -210,9 +277,9 @@ export class TextureNeeds {
     const g = mesh.geometry;
     const bounds = (mesh as { boundingSphere?: THREE.Sphere | null }).boundingSphere ?? (g.boundingSphere ?? (g.computeBoundingSphere(), g.boundingSphere));
     if (bounds === null || bounds === undefined) return 0;
-    _sphere.copy(bounds).applyMatrix4(mesh.matrixWorld);
+    const { center, radius } = _sphere.copy(bounds).applyMatrix4(mesh.matrixWorld);
     let px = 0;
-    for (const v of this.sights) if (v.frustum.intersectsSphere(_sphere)) px = Math.max(px, pixelsPerMetre(v, _sphere));
+    for (const v of this.sights) if (v.frustum.intersectsSphere(_sphere)) px = Math.max(px, pixelsPerMetre(v, center.x, center.y, center.z, radius));
     return px;
   }
 
@@ -250,6 +317,20 @@ export class TextureNeeds {
     }
     return w;
   }
+}
+
+/**
+ * What wears `worn` asks for its textures: `perUnit` pixels to a unit of its shape `g`, `perMetre` to a metre of the
+ * world, `weight` of it on screen.
+ */
+function askFor({ found, mapped, tile }: Worn, g: THREE.BufferGeometry, perUnit: number, perMetre: number, weight: number, at: number): void {
+  for (const tex of found) {
+    const density = uvDensity(g, tex.channel);
+    if (density <= 0) continue;
+    const repeat = Math.max(Math.abs(tex.repeat.x), Math.abs(tex.repeat.y), 1e-6);
+    ask(tex.stream, (density * repeat) / perUnit, weight, at);
+  }
+  for (const tex of mapped) ask(tex.stream, 1 / tile / perMetre, weight, at);
 }
 
 /** A mesh asks for a texture: `repeats` of it (its whole edge each) to a pixel, `weight` px of it on screen. */
