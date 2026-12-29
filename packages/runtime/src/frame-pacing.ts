@@ -37,10 +37,11 @@
  *
  * A page that cannot hold its rate draws every second (third) refresh instead of missing some (steady-rate.ts), down
  * to the level's own cap or 30 a second. That is a number of refreshes, counted from the last frame drawn: on a grid,
- * what the display's rate is read wrong by would add up, and one frame in a few come a refresh late. A pinned cap is a
- * measurement and is left as it is. A late frame the page
- * was ready for (done with the last one in time, and its callback run at its frame time) was not held up by the page:
- * those are counted apart, for dynamic resolution to answer.
+ * what the display's rate is read wrong by would add up, and one frame in a few come a refresh late. On a display of
+ * 95 Hz and more its frames are drawn as they come instead, but for where 60 or more even ones cost next to none of
+ * them. A pinned cap is a measurement and is left as it is. A late frame the page was ready for (done with the last one
+ * in time, and its callback run at its frame time) was not held up by the page: those are counted apart, for dynamic
+ * resolution to answer.
  *
  * The quality level drawn may cap the frames too (its `frameRateCap`, the
  * host tells it): the lower of the game's cap and the level's paces them, so
@@ -49,7 +50,7 @@
  */
 import { frameRateCapOf, HELD_FRAME_RATE, type FrameRateCap } from '@thirdlight/project-model';
 
-import { LATE_CALLBACK_MS, SteadyRate, type GpuNeeds } from './steady-rate';
+import { FAST_DISPLAY_MS, LATE_CALLBACK_MS, SteadyRate, type FreeFrames, type GpuNeeds } from './steady-rate';
 import type { BehaviorDisplay } from './types-behavior-world';
 
 /** A callback at most this share of the cap's interval early draws (and at most half a refresh early). */
@@ -72,6 +73,8 @@ const CLUSTER_BAND = 1.5;
  */
 const SAME_DISPLAY = 0.2;
 const DISPLAY_FOLLOW = 0.01;
+/** An interval this share of a refresh or less off a whole number of them is that number. */
+const REFRESH_BAND = 0.35;
 /** Callbacks in a row whose clusters are all longer than that before the display is taken to have slowed. */
 const SLOWER_CALLBACKS = 60;
 /** A drawn frame this share of a refresh past the grid missed its refresh (on time is within half a refresh). */
@@ -98,6 +101,8 @@ export interface FramePacingStats {
   readonly steadyEvery?: number;
   /** So many frames take longer than that, the most it is held at, that each is drawn as soon as it can be (absent: they wait for it). */
   readonly steadyMissed?: true;
+  /** On a fast display each frame is drawn as soon as it can be: how often, and what the page's work takes (absent: frames wait for their refresh, or all make the display's rate). */
+  readonly free?: FreeFrames;
   /** The last callbacks' intervals (ms): shortest, median and longest (absent: none yet). */
   readonly callbackMs?: { readonly least: number; readonly median: number; readonly most: number };
 }
@@ -245,7 +250,7 @@ export class FramePacer {
     if (this.displayMs === 0 || off < -this.displayMs * SAME_DISPLAY) {
       // The first estimate, or a faster display than the page's own intervals let it be taken for.
       this.displayMs = cluster;
-    } else if (off < this.displayMs * SAME_DISPLAY) this.displayMs += off * DISPLAY_FOLLOW;
+    } else if (off < this.displayMs * SAME_DISPLAY) this.displayMs += (this.perRefresh() - this.displayMs) * DISPLAY_FOLLOW;
     else if (idleMs !== Number.POSITIVE_INFINITY) {
       // The short intervals are gone, the idle ones too: the display itself slowed, if that stays so.
       this.slowerFor += 1;
@@ -253,6 +258,22 @@ export class FramePacer {
       this.displayMs = idleMs;
     } else return;
     this.slowerFor = 0;
+  }
+
+  /**
+   * A refresh (ms) by what the last intervals come to over the refreshes they are, each interval's jitter in the next one
+   * again: a single cluster of a few is off by all of it. Only those of one and two, the others may be taken for a wrong number.
+   */
+  private perRefresh(): number {
+    let ms = 0;
+    let refreshes = 0;
+    for (let i = 0; i < this.deltaCount; i += 1) {
+      const n = Math.round(this.deltas[i]! / this.displayMs);
+      if (n < 1 || n > 2 || Math.abs(this.deltas[i]! / this.displayMs - n) > REFRESH_BAND) continue;
+      ms += this.deltas[i]!;
+      refreshes += n;
+    }
+    return refreshes === 0 ? this.displayMs : ms / refreshes;
   }
 
   private sortedOf(ring: Float64Array, n: number): Float64Array {
@@ -334,6 +355,7 @@ export class FramePacer {
       waitedFrames: this.waited,
       displayMs: round3(this.displayMs),
       ...(this.pin === undefined && this.steady.every > 1 ? { steadyEvery: this.steady.every, ...(this.steady.missed ? { steadyMissed: true } : {}) } : {}),
+      ...(this.pin === undefined && this.steady.free !== null ? { free: this.steady.free } : {}),
       ...(this.deltaCount > 0 ? { callbackMs: this.callbackSpread() } : {}),
     };
   }
@@ -371,10 +393,18 @@ export function pacedFrameRateCap(stats: Pick<FramePacingStats, 'frameRateCap' |
   return lowerCap(stats.frameRateCap, stats.levelCap ?? null);
 }
 
-/** The time between drawn frames (ms) as they are paced now: the cap's, and never less than the refreshes each is shown for (null: not known yet). */
-export function pacedIntervalMs(stats: Pick<FramePacingStats, 'frameRateCap' | 'pinned' | 'levelCap' | 'displayMs' | 'steadyEvery'>): number | null {
+/** What the time a drawn frame has is worked out from. */
+type PacedStats = Pick<FramePacingStats, 'frameRateCap' | 'pinned' | 'levelCap' | 'displayMs' | 'steadyEvery' | 'free'>;
+/** The longest a frame's time is taken to be (ms), however long the page takes: a slower one is late. */
+const LONGEST_PACED_MS = 1000 / HELD_FRAME_RATE;
+
+/**
+ * The time between drawn frames (ms) as they are paced now: the cap's, never less than the refreshes each is shown for,
+ * and the usual one of those drawn as they come (null: not known yet).
+ */
+export function pacedIntervalMs(stats: PacedStats): number | null {
   const cap = pacedFrameRateCap(stats);
-  const ms = Math.max(cap === null ? 0 : 1000 / cap, stats.displayMs * (stats.steadyEvery ?? 1));
+  const ms = Math.max(cap === null ? 0 : 1000 / cap, stats.displayMs * (stats.steadyEvery ?? 1), Math.min(stats.free?.everyMs ?? 0, LONGEST_PACED_MS));
   return ms > 0 ? ms : null;
 }
 
@@ -389,17 +419,20 @@ const REFRESH_SLACK = 1.02;
  * level's), and never less than the refreshes a frame is shown for (a page
  * held at every second one, a 50 Hz display, or a cap of 120 on a 60 Hz one,
  * draws no faster than the display). With no cap it is as many whole refreshes
- * as still make 60 a second: a 144 Hz display's two, 13.9 ms, since a frame
- * that takes 16.7 is shown there for two and three by turns. Dynamic
+ * as still make 60 a second: a 75 Hz display's one, 13.3 ms, since a frame
+ * that takes 16.7 is shown there for one and two by turns. On a fast display,
+ * where frames are drawn as they come, it is a sixtieth of a second, or what the
+ * page's own work takes where that is more: more frames are not worth fewer
+ * pixels there, nor would these help a page that is late by itself. Dynamic
  * resolution budgets from it: measured against a shorter one, every frame of a
  * capped or slower display would look slow.
  */
-export function frameTargetMs(stats: Pick<FramePacingStats, 'frameRateCap' | 'pinned' | 'levelCap' | 'displayMs' | 'steadyEvery'> | null | undefined): number {
+export function frameTargetMs(stats: PacedStats | null | undefined): number {
   const cap = stats === null || stats === undefined ? null : pacedFrameRateCap(stats);
   const refresh = stats?.displayMs ?? 0;
-  const shown = refresh * (stats?.steadyEvery ?? 1);
+  const shown = Math.max(refresh * (stats?.steadyEvery ?? 1), Math.min(stats?.free?.pageMs ?? 0, LONGEST_PACED_MS));
   const longest = 1000 / (cap ?? UNCAPPED_TARGET_FPS);
-  if (cap !== null || !(refresh > 0)) return Math.max(longest, shown);
+  if (cap !== null || refresh <= FAST_DISPLAY_MS) return Math.max(longest, shown);
   return Math.max(refresh * Math.max(1, Math.floor((longest * REFRESH_SLACK) / refresh)), shown);
 }
 

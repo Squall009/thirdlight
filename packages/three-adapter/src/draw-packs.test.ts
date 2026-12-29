@@ -109,6 +109,8 @@ describe('draw packs', () => {
       },
     });
     installKeptDraws(card.r as never);
+    // (The draws that go one by one are counted where three makes them.)
+    keptDrawsOf(card.r)!.direct = false;
     packs = DrawPacks.for(card.r)!;
     scene = new THREE.Scene();
     camera = new THREE.PerspectiveCamera();

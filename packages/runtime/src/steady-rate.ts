@@ -1,19 +1,24 @@
 /**
  * The rate a page can hold: every refresh, or every second, third, ... one.
  *
- * On a 120 Hz display a page that needs 9 ms a frame draws some frames after one refresh and some after two; the
- * picture moves unevenly though it averages 100 frames a second, and 60 even ones look smoother. So a page that keeps
- * missing refreshes draws every second one (then every third) for as long as it needs to, never fewer a second than it
- * is told: a quality level that promises a rate keeps to it, late frames and all, and any other goes down to
- * {@link HELD_FRAME_RATE}. Where many frames miss even that one, waiting for it evens nothing out: they are drawn as
- * they come ({@link SteadyRate.missed}), the quick ones sooner, until nearly all of them come in time for a rate again.
- * That one is then tried, and not soon again if it does not hold: frames that wait miss a rate more often than those
- * that did not said they would.
+ * On a 60 Hz display a page that needs 20 ms a frame draws some frames after one refresh and some after two, 17 and
+ * 33 ms; the picture moves unevenly though it averages 45 frames a second, and 30 even ones look smoother. So a page
+ * that keeps missing refreshes draws every second one (then every third) for as long as it needs to, never fewer a
+ * second than it is told: a quality level that promises a rate keeps to it, late frames and all, and any other goes
+ * down to {@link HELD_FRAME_RATE}. Where many frames miss even that one, waiting for it evens nothing out: they are
+ * drawn as they come ({@link SteadyRate.missed}), the quick ones sooner, until nearly all of them come in time for a
+ * rate again. That one is then tried, and not soon again if it does not hold: frames that wait miss a rate more often
+ * than those that did not said they would.
+ *
+ * **A fast display** ({@link FAST_DISPLAY_MS}) is another matter. Its refreshes are so short that a frame which is one
+ * late is hardly told from the others, and what waiting costs there is not short: a page that makes 90 frames a second
+ * would show 60, one that makes 50 would show 40 or 30, and with less to do for each frame it could show fewer. So
+ * frames are drawn as they come there ({@link SteadyRate.free}), and wait for a refresh only where that evens out
+ * nearly all of them at 60 a second or more for next to nothing ({@link EVEN_COST}).
  *
  * A few late frames in every window, window after window, are a judder too: a GPU that needs 17.2 ms of a 16.7 ms
- * refresh misses one in thirty for as long as it runs. That rate is given up as well where the one below still is a
- * fast one, or where the GPU is known to need longer than the refresh. Late frames of the page's own are not worth half
- * of 60: they come and go.
+ * refresh misses one in thirty for as long as it runs. That rate is given up as well where the GPU is known to need
+ * longer than the refresh. Late frames of the page's own are not worth half of 60: they come and go.
  *
  * Resolution goes first: while the GPU would fit the refresh at the lowest resolution it may draw at, late frames are
  * dynamic resolution's to end, and it is given time to.
@@ -25,7 +30,7 @@ import { HELD_FRAME_RATE } from '@thirdlight/project-model';
 
 /** The rate a page is kept at least at counts as met this far under it (displays run at 59.94). */
 const LEAST_SHARE = 0.98;
-/** A rate that is still a fast one: a light judder above it is given up for it whatever caused it. */
+/** The rate frames on a fast display are held at or above, and the one their GPU is given time for. */
 const FAST_RATE = 60;
 /** Drawn frames the rate is judged over, and one just raised (a try that fails is to be over soon). */
 const WINDOW = 120;
@@ -53,6 +58,19 @@ const FITS_SHARE = 0.75;
 /** The share of an interval the GPU's time may take to fit it (what dynamic resolution keeps it under), and for the faster rate to be tried. */
 const GPU_FITS_SHARE = 0.9;
 const GPU_TRY_SHARE = 0.8;
+/**
+ * A refresh this long (ms) or less makes a display a fast one (95 Hz), and one past the second ends that: the display is
+ * read from the page's own callbacks, a few percent off.
+ */
+export const FAST_DISPLAY_MS = 10.5;
+const FAST_DISPLAY_LEFT_MS = 11;
+/** The longest a frame waits for on one (ms): 60 a second, on a display read a little too slow. */
+const EVEN_MOST_MS = (1.05 * 1000) / FAST_RATE;
+/** The share of its frames a page on one may lose by waiting, and the share past which it no longer waits. */
+const EVEN_COST = 1 / 8;
+const EVEN_COST_MOST = 1 / 4;
+/** What a frame takes besides the page's own work before the next one can begin (ms): the browser's part. */
+const BESIDES_MS = 1;
 /** Time (ms) at a slower rate before the faster one is tried again, and drawn as they come before frames wait again: at first, and at most. */
 const HOLD_MS = 10_000;
 const HOLD_MAX_MS = 320_000;
@@ -63,6 +81,12 @@ export interface GpuNeeds {
   readonly leastMs: number | null;
 }
 
+/** Frames drawn as they come on a fast display: the usual time between two, and what the page's own work takes of it (ms). */
+export interface FreeFrames {
+  readonly everyMs: number;
+  readonly pageMs: number;
+}
+
 export class SteadyRate {
   /** The fewest frames a second it goes down to. */
   least: number = HELD_FRAME_RATE;
@@ -70,6 +94,9 @@ export class SteadyRate {
   every = 1;
   /** So many frames take longer than that, the most there is, that they are drawn as they come. */
   missed = false;
+  /** The last window's frames on a fast display that were drawn as they came (null: they wait, all make the display's rate, or none are known yet). */
+  free: FreeFrames | null = null;
+  private fast = false;
   /** When they began to be, for how long at least, and when they last waited again. */
   private missedAt = 0;
   private missedFor = HOLD_MS;
@@ -79,6 +106,8 @@ export class SteadyRate {
   private last = Number.NaN;
   private frames = 0;
   private late = 0;
+  /** The time between the window's frames, summed up (ms). */
+  private took = 0;
   /** The window's frames by the refreshes since the one before. */
   private readonly after = new Uint16Array(MOST_REFRESHES + 1);
   private juddered = 0;
@@ -118,14 +147,18 @@ export class SteadyRate {
     this.last = t;
     this.ranAt = nowMs;
     if (!(displayMs > 0) || !(t > from)) return false;
+    if (this.fast ? displayMs > FAST_DISPLAY_LEFT_MS : displayMs <= FAST_DISPLAY_MS) this.otherDisplay();
     if (t - from > STALL_MS) {
       this.judgeAnew();
       return false;
     }
     this.frames += 1;
+    this.took += t - from;
     this.after[Math.min(MOST_REFRESHES, Math.max(1, Math.round((t - from) / displayMs)))]! += 1;
+    // Frames that come as they do on a fast display are in time for 60 a second: a GPU that takes that long is given it.
+    const asked = this.fast && this.every === 1 ? Math.max(intervalMs, 1000 / FAST_RATE) : intervalMs;
     // A cap between two divisions of the display alternates them: the longer of the two is on time.
-    const due = from + Math.max(this.heldMs(displayMs), Math.ceil(intervalMs / displayMs - 0.1) * displayMs);
+    const due = from + Math.max(this.heldMs(displayMs), Math.ceil(asked / displayMs - 0.1) * displayMs);
     const late = t > due + Math.max(LATE_BY * displayMs, LATE_BY_INTERVAL * intervalMs);
     if (late) this.late += 1;
     if (this.frames >= (this.trial ? TRIAL_WINDOW : WINDOW)) {
@@ -135,7 +168,20 @@ export class SteadyRate {
     return late && nowMs - t <= LATE_CALLBACK_MS && freeAt <= due + LATE_CALLBACK_MS;
   }
 
+  /** The display is found to be a fast one, or no longer: nothing judged on the other kind holds. */
+  private otherDisplay(): void {
+    this.fast = !this.fast;
+    this.every = 1;
+    this.missed = false;
+    this.free = null;
+    this.judgeAnew();
+  }
+
   private judge(t: number, displayMs: number, intervalMs: number): void {
+    if (this.fast) {
+      this.judgeFast(t, displayMs, intervalMs);
+      return;
+    }
     const interval = Math.max(this.heldMs(displayMs), intervalMs);
     const late = this.late / this.frames;
     if (this.missed) {
@@ -157,8 +203,36 @@ export class SteadyRate {
     }
     this.waited = 0;
     if (this.juddered >= JUDDER_WINDOWS) {
-      if (1000 / (this.below(displayMs, intervalMs) * displayMs) >= FAST_RATE * LEAST_SHARE || this.over(this.gpuLeastMs, interval) === true) this.slower(t, displayMs, intervalMs, late);
+      if (this.over(this.gpuLeastMs, interval) === true) this.slower(t, displayMs, intervalMs, late);
     } else if (this.every > 1) this.faster(t, displayMs);
+  }
+
+  /** On a fast display: whether frames wait for an even rate from now on, or no longer. */
+  private judgeFast(t: number, displayMs: number, intervalMs: number): void {
+    const everyMs = this.took / this.frames;
+    let pageMs = 0;
+    for (let i = 0; i < this.worked; i += 1) pageMs += this.work[i]! / this.worked;
+    if (this.every > 1) {
+      const wouldTake = Math.max(displayMs, pageMs + BESIDES_MS, (this.gpuMs ?? 0) / GPU_FITS_SHARE);
+      const costs = wouldTake < this.every * displayMs * (1 - EVEN_COST_MOST);
+      if (this.late <= this.frames * LATE_SHARE && (!costs || t - this.since < this.hold)) return;
+      this.turn(1, t);
+      this.free = { everyMs: wouldTake, pageMs };
+      return;
+    }
+    const every = this.inTimeFor();
+    const evenMs = every * displayMs;
+    if (every > 1 && evenMs <= EVEN_MOST_MS && evenMs > intervalMs * (1 + EVEN_COST) && everyMs >= evenMs * (1 - EVEN_COST) && t - this.since >= this.hold) {
+      this.turn(every, t);
+      this.free = null;
+    } else this.free = everyMs > displayMs * (1 + EVEN_COST) ? { everyMs, pageMs } : null;
+  }
+
+  /** Frames are shown for so many refreshes from `t` on. Turned back soon after the last time, that stays longer before the next. */
+  private turn(every: number, t: number): void {
+    this.hold = t - this.since < this.hold * 2 ? Math.min(HOLD_MAX_MS, this.hold * 2) : HOLD_MS;
+    this.every = every;
+    this.since = t;
   }
 
   /** The fewest refreshes in which nearly all of the window's frames came. */
@@ -208,6 +282,7 @@ export class SteadyRate {
   private judgeAnew(): void {
     this.frames = 0;
     this.late = 0;
+    this.took = 0;
     this.after.fill(0);
     this.worked = 0;
   }
