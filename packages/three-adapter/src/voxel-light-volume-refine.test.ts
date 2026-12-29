@@ -86,6 +86,25 @@ describe('the refining', () => {
     expect(rooms([0, 0, 0, 0, 0, 0], null)).toEqual([0, 100, 0, 100, 0, 100]);
   });
 
+  it('takes less of its share the more light the bricks next in turn have had', () => {
+    const r = new VolumeRefiner<B>();
+    const near = brick(0, 0);
+    const far = brick(0, -12);
+    /** The share once `near` and `far` have had these updates. */
+    const worth = (a: number, b: number): number => {
+      near.updates = a;
+      far.updates = b;
+      r.changed();
+      // (Two calls: what the last order left is taken first.)
+      for (let k = 0; k < 2; k++) r.take(() => [near, far], (x) => x.updates < 128, [0.5, 0.5, 0.5], [0, 0, -1], 1, [], 128);
+      return r.worth;
+    };
+    expect(r.worth).toBe(1);
+    expect([worth(8, 8), worth(32, 32), worth(64, 64), worth(127, 127)]).toEqual([1, 1, 0.5, 32 / 127]);
+    // By the order: a brick 24 m off that has had none to speak of hurries nobody; one beside the eye does.
+    expect([worth(128, 40), worth(64, 8), worth(8, 64)]).toEqual([0.5, 1, 1]);
+  });
+
   it('adds nothing once every brick has had its history', () => {
     const r = new VolumeRefiner<B>();
     r.take(() => [], () => true, [0.5, 0.5, 0.5], [0, 0, -1], 4, [], VOLUME_HISTORY_UPDATES);

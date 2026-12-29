@@ -1,4 +1,5 @@
 import type { WalkBlockView } from '@thirdlight/voxel';
+import type { VolumeBox } from './voxel-light-volume-lamps';
 import { VOLUME_BLOCK_BRICKS, volumeBlockBrick, volumeChangedBricks } from './voxel-light-volume-layout';
 
 /**
@@ -162,4 +163,65 @@ export function volumeWalkChange(before: WalkBlockView | null, after: WalkBlockV
     }
   }
   return { changed, box: [lo, hi] };
+}
+
+/** Places where blocks changed are told of to what sees them from farther off this often (ms), a shot's worth at a time. */
+const EDITS_TOLD_MS = 1000;
+/** Level-0 bricks of one place that are more than a shot's: a blast, a wall gone. What sees it from farther off is told at once. */
+const EDIT_LARGE_BRICKS = 12;
+/** So long after an edit (ms) the next is likely: a wall that is shot at, a brush stroke. */
+const EDITS_LAST_MS = 2000;
+
+/** Bricks in a box (its ends inclusive). */
+const boxBricks = ([lo, hi]: VolumeBox): number => (hi[0]! - lo[0]! + 1) * (hi[1]! - lo[1]! + 1) * (hi[2]! - lo[2]! + 1);
+
+/**
+ * The world's edits, as the light volume tells its bricks of them. Those beside an edit start from nothing as it comes.
+ * What is farther off sees little of it, keeps the more of its light, and is refined on from there: every brick within
+ * the rays' reach. A wall that is shot at changes ten times a second, and told of each hit they were never done: the
+ * graphics card worked on the light of a whole street for as long as a fight went on. So they are told of small edits
+ * together, once a second and each place once; and until some seconds after the last edit they are refined to half their
+ * history only, as the next one takes the rest.
+ */
+export class VolumeEdits {
+  private readonly places = new Map<string, VolumeBox>();
+  /** One of the places changed by more than a shot. */
+  private large = false;
+  private toldAt = -Infinity;
+  private lastAt = -Infinity;
+  /** Blocks change these seconds. */
+  going = false;
+
+  /** Blocks changed in the level-0 bricks of `boxes` (lo … hi inclusive each). */
+  add(boxes: readonly VolumeBox[], now: number): void {
+    if (boxes.length === 0) return;
+    for (const box of boxes) {
+      this.places.set(box.join(), box);
+      this.large ||= boxBricks(box) >= EDIT_LARGE_BRICKS;
+    }
+    this.lastAt = now;
+    this.going = true;
+  }
+
+  /** The places to tell of now (none: nothing changed, or little and too soon after the last). */
+  take(now: number): readonly VolumeBox[] {
+    if (this.places.size === 0 || (!this.large && now - this.toldAt < EDITS_TOLD_MS)) return [];
+    const told = [...this.places.values()];
+    this.clear();
+    this.toldAt = now;
+    return told;
+  }
+
+  /** Whether they ended since this was last asked (once each time they did). */
+  ended(now: number): boolean {
+    if (!this.going || now - this.lastAt < EDITS_LAST_MS) return false;
+    this.going = false;
+    return true;
+  }
+
+  /** Nothing is told of the places that are not told of yet. */
+  clear(): void {
+    this.places.clear();
+    this.large = false;
+  }
 }

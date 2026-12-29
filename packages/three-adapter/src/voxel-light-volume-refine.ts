@@ -27,6 +27,12 @@ export interface RefineBrick {
 const REFINE_UPDATES_A_BRICK = 2;
 /** Updates more a brick behind the camera waits for. */
 const REFINE_BEHIND_UPDATES = 16;
+/**
+ * Up to this place in the order (a brick's updates and what it waits for) bricks are refined at the refining's whole
+ * share of a frame. The noise left falls with the root of a brick's updates, each does less than the one before, and
+ * past this the share falls as they do.
+ */
+const REFINE_WHOLE_SHARE_UPDATES = 32;
 /** Frames' worth of bricks the refining orders at a time. */
 const REFINE_LOOKAHEAD = 4;
 
@@ -77,6 +83,8 @@ export class VolumeRefiner<B extends RefineBrick> {
   private refinedAt = -1;
   private queue: B[] = [];
   private at = 0;
+  /** Where the first of the bricks ordered last stood in the order (its updates and what it waits for). */
+  private first = 0;
   /** Frames' worth of the idle share saved toward a dispatch of its own. */
   private saved = 0;
   private readonly taken = new Set<B>();
@@ -85,6 +93,11 @@ export class VolumeRefiner<B extends RefineBrick> {
   /** A brick was made stale (nothing is refined while it waits; the refining starts again after). */
   changed(): void {
     this.changes++;
+  }
+
+  /** The part of refining's share of a frame that the bricks next in turn are worth: all of it, or less the more light they have had. */
+  get worth(): number {
+    return Math.min(1, REFINE_WHOLE_SHARE_UPDATES / Math.max(1, this.first));
   }
 
   /** Every brick has had its history since the last change. */
@@ -168,6 +181,7 @@ export class VolumeRefiner<B extends RefineBrick> {
     for (let k = 0; k <= maxKey; k++) {
       const bucket = buckets[k];
       if (bucket === undefined || bucket.length === 0) continue;
+      if (out.length === 0) this.first = k;
       if (out.length < want) {
         for (let i = 0; i < bucket.length; i++) {
           out.push(bucket[i]!);

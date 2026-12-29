@@ -1136,12 +1136,16 @@ page in the same commit.
   bricks in a pool texture round the camera, updated in compute by walk rays (the sky past 24 m; at a surface its
   colour (the look's tint times its albedo texture's mean for the side seen, read once from the texture's file by the material pool) times the sun and lamps seen by walks, the lamps from a list per kept brick built in compute from the clustered lights' record (the hit's level-0 brick, else its finest coarse one, else the whole table) and lit as the per-pixel light lights them: points by three's falloff, spots within their cone (no cookie), area lights (rect and line) by their diffuse form factor on their facing side, walked toward a point of them each ray picks; the ambient and hemisphere lights are in its sky term; glowing materials' glow (each open cell keeps the mean glow of the solid faces it borders, a material's glow × the mean of what it draws, its colour × the glow mask in its ORM map's alpha (the mask draws per pixel; the volume takes its mean, read with the texture means); and each kept brick's glowing faces are emitters in the lamp table that the cells of the bricks they reach aim at, each glow counted once); and the volume's own light there; the sun's first bounce under cover aimed at too: each kept level-0 brick keeps a record an axis of its sun-lit faces under cover (one plane, a mask and a power, written by its own update), each brick's face picks four from the bricks two round it, a cell under cover casts one ray more aimed at them and its rays take no sun on a face a pick counts, `voxel-light-volume-sun.ts`), and three coarse levels of 1, 2 and
   4 m cells for open air (a clipmap to ±24, ±48 and ±96 m), all in one pool made once (as many slots as the tier's
-  `lightVolume` memory row holds); an edit, a lamp's change or a jump of the sun or sky (a look switched) restarts the
+  `lightVolume` memory row holds); a lamp's change or a jump of the sun or sky (a look switched) restarts the
   bricks a ray can reach it from (half history while changes continue; past a changed lamp's reach, which saw only
-  its bounce, to fewer updates; past the two bricks round an edit a brick keeps the more of its history the less of all
-  directions round it the edit covers, up to three quarters, and is refined on, not lit again: `volumeEditKeeps`; a walk
-  block arriving or leaving, the world streaming or a near node splitting and
-  merging, restarts only its own bricks), and a start shows as a blend: a brick's first update after it blends its
+  its bounce, to fewer updates); an edit restarts the two bricks round it as it comes, and a brick farther off keeps the
+  more of its history the less of all directions round it the edits cover, up to three quarters, and is refined on, not
+  lit again (`volumeEditKeeps`). Those are told of the first edit at once and of the ones after it together, once a
+  second, and are refined to half their history until two seconds after the last (`VolumeEdits`), so a wall under fire
+  does not keep the light of a whole street at work. An edit is what the walk sees change, and what a chunk made again
+  gives the light otherwise (`volumeGridChange`): a cell open or closed, another bounce or glow; a wall that cracks into
+  a look which bounces what the whole one does is none. A walk block arriving or leaving (the world streaming or a near
+  node splitting and merging) restarts only its own bricks, and a start shows as a blend: a brick's first update after it blends its
   estimate in by ½ over its own light from before, a new brick's over the first coarser level's light at the cell (coarse
   bricks first in each nearest bucket), and a jump (or a followed darkening past 10 %) of the sun or sky scales every
   slot's light at once by what the known terms give now over then, only darker (`voxel-light-volume-start.ts`), while a sun or sky that moves (a day: no faster than 10° a second) is **followed**:
@@ -1165,7 +1169,8 @@ page in the same commit.
   stale it keeps refining settled bricks (the view in front first) within its idle share (`gpuPassIdleBudgetMs`: that
   much of every drawn frame, beside stale work too, where a small dispatch is worth its fixed time, so that one frame
   takes as long as the next; else in dispatches of the live share's size on a part of the frames,
-  `VolumeRefiner.room`) until each has had the tier's history of updates, a face's light the mean of about the last quarter of them, and each write filtered with
+  `VolumeRefiner.room`), all of that share for bricks short of 32 updates and less of it the more they have had
+  (`VolumeRefiner.worth`), until each has had the tier's history of updates, a face's light the mean of about the last quarter of them, and each write filtered with
   the same face of the four cells beside it along the surface, at every level (`voxel-light-volume-filter.ts`): by a
   share of 1 / √(the rays its faces hold: the brick's rays an update over the variance of its blended mean, about 19 at
   the settle and 117 refined at low), so it keeps smoothing while the cells are noisy, and only from cells with a solid

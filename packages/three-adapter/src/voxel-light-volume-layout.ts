@@ -645,6 +645,19 @@ export const VOLUME_BLOCK_BRICKS_SHIFT = Math.log2(BLOCK_BRICKS);
 
 /** Bricks round a changed brick whose light starts again from nothing (farther ones within the reach keep half). */
 export const VOLUME_MARK_NEAR_BRICKS = 2;
+/** The same in the bricks of level `level`: a coarse one's next brick. */
+const nearBricks = (level: number): number => (level === 0 ? VOLUME_MARK_NEAR_BRICKS : 1);
+
+/** The keys ({@link volumeBrickKey}) of the bricks of every level beside the level-0 bricks lo … hi (inclusive), those with them. */
+export function volumeBesideKeys(lo: readonly number[], hi: readonly number[]): number[] {
+  const out: number[] = [];
+  for (let level = 0; level < VOLUME_LEVELS; level++) {
+    const [x0, y0, z0] = lo.map((v) => Math.floor(v / (1 << level)) - nearBricks(level)) as [number, number, number];
+    const [x1, y1, z1] = hi.map((v) => Math.floor(v / (1 << level)) + nearBricks(level)) as [number, number, number];
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) out.push(volumeBrickKey(x, y, z, level));
+  }
+  return out;
+}
 
 /** Bricks from brick `b` to the box lo … hi (inclusive): the largest of the axes' gaps, 0 inside. */
 export function volumeBoxGap(b: readonly number[], lo: readonly number[], hi: readonly number[]): number {
@@ -705,9 +718,10 @@ export interface VolumeMarkable {
  * box that reaches it would have listed it. `reach`: each level's reach in its own bricks; a coarse brick is measured
  * in its own bricks (the boxes scaled to its level; near: the next brick). Returns the bricks marked, in that order.
  *
- * `history` (the tier's; an edit of the world's blocks, absent for light that changed): a brick past the near ones is
- * cut to what the boxes leave it together ({@link volumeEditKeeps}), and is not among the bricks returned where that is
- * enough to count as settled: it is refined on from there.
+ * `history` (the tier's; an edit of the world's blocks, absent for light that changed): the bricks beside the boxes are
+ * left out (they start from nothing as the edit comes: {@link volumeBesideKeys}), and one farther off is cut to what the
+ * boxes leave it together ({@link volumeEditKeeps}, one update at least). It is among the bricks returned only where that
+ * is too little to count as settled: the others are refined on from there.
  */
 export function volumeMarkBoxes<B extends VolumeMarkable>(bricks: Iterable<B>, list: ReadonlyArray<readonly [readonly number[], readonly number[]]>, reach: readonly number[], settle: number, history = 0): B[] {
   const at = [0, 0, 0];
@@ -722,7 +736,7 @@ export function volumeMarkBoxes<B extends VolumeMarkable>(bricks: Iterable<B>, l
         flat[i * 6 + 3 + a] = Math.floor(hi[a]! / (1 << l));
       }
     });
-    return { reach: r, near: l === 0 ? VOLUME_MARK_NEAR_BRICKS : 1, flat };
+    return { reach: r, near: nearBricks(l), flat };
   });
   const lo = [0, 0, 0];
   const hi = [0, 0, 0];
@@ -754,12 +768,12 @@ export function volumeMarkBoxes<B extends VolumeMarkable>(bricks: Iterable<B>, l
       }
     }
     if (first < 0) continue;
-    if (history > 0 && best > near) {
-      const keeps = volumeEditKeeps(seen, history);
-      if (keeps >= settle) {
-        b.updates = Math.min(b.updates, keeps);
-        continue;
-      }
+    if (history > 0) {
+      if (best <= near) continue;
+      const keeps = Math.max(1, volumeEditKeeps(seen, history));
+      b.updates = Math.min(b.updates, keeps);
+      if (keeps < settle) marked.push([first, b]);
+      continue;
     }
     at[0] = x;
     at[1] = y;

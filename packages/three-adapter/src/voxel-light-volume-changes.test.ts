@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { frameSliceMs } from '@thirdlight/shared';
 
-import { VolumeHistory, VolumePendingChanges, volumeWalkChange } from './voxel-light-volume-changes';
-import { volumeBrickKept, volumeBrickKey, volumeBlockBricks, volumeMarkBoxes } from './voxel-light-volume-layout';
+import { VolumeEdits, VolumeHistory, VolumePendingChanges, volumeWalkChange } from './voxel-light-volume-changes';
+import { volumeBesideKeys, volumeBrickKept, volumeBrickKey, volumeBlockBricks, volumeMarkBoxes } from './voxel-light-volume-layout';
 import { VoxelLightVolume } from './voxel-light-volume';
 import { volumePredicateSource } from './voxel-light-volume-reference';
 import { benchRoomSolid } from './voxel-light-volume-room-fixture';
@@ -59,6 +59,47 @@ describe('the light volume changes taken in its frame slice', () => {
     q.drain(() => true, (k, v) => got.push([k, v]));
     expect(got).toEqual([['1,2,3', 'before the first batch'], ['4,5,6', 'only']]);
     expect(q.size).toBe(0);
+  });
+});
+
+describe('the edits the light volume tells its bricks of', () => {
+  const place = (x: number) => [[x, 0, 0], [x, 0, 0]] as const;
+
+  it('the first at once, those after it together and each place once, a second apart', () => {
+    const e = new VolumeEdits();
+    expect([e.take(0), e.going]).toEqual([[], false]);
+    e.add([place(1)], 1000);
+    expect(e.take(1000)).toEqual([place(1)]);
+    // A wall shot at ten times a second for a second and a half.
+    const told: unknown[][] = [];
+    for (let t = 1100; t <= 2500; t += 100) {
+      e.add([place(t % 200 === 0 ? 2 : 3)], t);
+      const now = e.take(t);
+      if (now.length > 0) told.push([t, ...now]);
+    }
+    expect(told).toEqual([[2000, place(3), place(2)]]);
+    expect([e.take(2900), e.take(3000)]).toEqual([[], [place(3), place(2)]]);
+  });
+
+  it('of a blast at once, with what waits', () => {
+    const e = new VolumeEdits();
+    const blast = [[0, 0, 0], [2, 1, 1]] as const;
+    e.add([place(1)], 0);
+    e.take(0);
+    e.add([place(2)], 100);
+    expect(e.take(100)).toEqual([]);
+    e.add([blast], 200);
+    expect(e.take(200)).toEqual([place(2), blast]);
+    e.add([place(3)], 300);
+    expect(e.take(300)).toEqual([]);
+  });
+
+  it('are over once some seconds after the last, which is said once', () => {
+    const e = new VolumeEdits();
+    expect(e.ended(5000)).toBe(false);
+    e.add([place(1)], 5000);
+    e.add([], 9000);
+    expect([e.going, e.ended(6900), e.going, e.ended(7000), e.going, e.ended(9000)]).toEqual([true, false, true, true, false, false]);
   });
 });
 
@@ -202,7 +243,7 @@ describe('the light volume under a near node that splits and merges (an orbiting
   const dug = volumePredicateSource((x, y, z) => (x === 8 && y >= 1 && y < 3 && z >= 2 && z < 4 ? false : benchRoomSolid(x, y, z)), [-2, -2, -2], [2, 2, 2]).block(0, 0, 0, 0, 'light');
 
   /** Refined bricks round the block (level 0, 2 m) and a history marking them as the volume does (`markBoxes`). */
-  function volume(): { bricks: readonly { updates: number }[]; stale: Set<unknown>; change: (before: typeof room, after: typeof room, frame: number) => void } {
+  function volume(): { bricks: readonly { updates: number }[]; stale: Set<unknown>; change: (before: typeof room, after: typeof room) => void } {
     const stale = new Set<unknown>();
     const bricks: { level: number; bx: number; by: number; bz: number; updates: number; samples: number; target: number }[] = [];
     for (let x = -12; x < 20; x++) for (let y = -4; y < 12; y++) for (let z = -12; z < 20; z++) bricks.push({ level: 0, bx: x, by: y, bz: z, updates: HISTORY, samples: HISTORY, target: SETTLE });
@@ -210,14 +251,12 @@ describe('the light volume under a near node that splits and merges (an orbiting
     return {
       bricks,
       stale,
-      change: (before, after, frame) => {
+      change: (before, after) => {
         const { box } = volumeWalkChange(before, after, [0, 0, 0]);
         if (box === null) return;
-        const continuing = h.change(frame);
-        for (const b of volumeMarkBoxes(bricks, [box], [12, 6, 3, 2], SETTLE, HISTORY)) {
-          if (b.updates === 0) h.restart(b);
-          else h.marked(b, continuing, false);
-        }
+        const beside = new Set(volumeBesideKeys(...box));
+        for (const b of bricks) if (beside.has(volumeBrickKey(b.bx, b.by, b.bz))) h.restart(b);
+        for (const b of volumeMarkBoxes(bricks, [box], [12, 6, 3, 2], SETTLE, HISTORY)) stale.add(b);
       },
     };
   }
@@ -235,12 +274,12 @@ describe('the light volume under a near node that splits and merges (an orbiting
     // counted as settled); the block's own bricks start from nothing or go with it (the volume looks at them again).
     const v = volume();
     for (let k = 0; k < 6; k++) {
-      v.change(null, room, k * 315);
-      v.change(room, null, k * 315 + 90);
+      v.change(null, room);
+      v.change(room, null);
     }
     expect(v.stale.size).toBe(0);
     // A hole dug: what lies round it starts again, and what else a ray reaches from it is refined on from what it held.
-    v.change(room, dug, 4000);
+    v.change(room, dug);
     expect(v.stale.size).toBe(5 * 5 * 5);
     const refined = v.bricks.filter((b) => b.updates > 0 && b.updates < HISTORY);
     expect(refined.length).toBeGreaterThan(1000);
