@@ -33,7 +33,7 @@ import { lastMatrixOf } from './last-places';
 import { sendWritten, type HeldBuffers } from './node-inputs';
 import { addRefreshRule, watched, type NeedsRefresh } from './observer-refresh';
 import { stirred, TELLS_KEY } from './object-news';
-import { objectNumber } from './place-nodes';
+import { objectNumber, readsCopiesOnly } from './place-nodes';
 import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-occluders';
 import { paletteMatrix, setActiveSkinFrame, SKIN_DRAW_KEY, SKIN_DRAW_NODES, skinDrawBind, type SkinDraw } from './skin-draw';
 import { addStaticDrawScope, FIXED_ORIGIN_WORLD_KEY, markStaticDraw } from './static-draws';
@@ -132,7 +132,10 @@ function buildReadsCulledCopies(builder: NodeBuilder): boolean {
   return geometryOfBuild(builder)?.getAttribute(CULLED_COPIES_ATTRIBUTE) !== undefined;
 }
 
-/** `mesh.userData[CULLED_COPIES_KEY]`: where a draw culled on the GPU reads its copies in the draw being made. */
+/**
+ * `mesh.userData[CULLED_COPIES_KEY]`: where a draw culled on the GPU reads its copies in the draw being made. The culler
+ * says `stirred` of the draw when it is no longer drawn whole, and when the pools are others.
+ */
 export const CULLED_COPIES_KEY = '__tlCulledCopies';
 
 /** What the vertex stage of a culled draw reads (set per draw, right before it, by the culler's {@link InstanceIndirect}). */
@@ -179,13 +182,13 @@ const culledMatrices = storage(NO_MATRICES, 'vec4', 1).toReadOnly();
 const culledSlots = storage(NO_SLOTS, 'uint', 1).toReadOnly();
 const culledLists = storage(NO_LISTS, 'uint', 1).toReadOnly();
 /** The drawn object's list (+1; 0: none), and on the way the pools its build binds. */
-const culledList = uniform(0, 'uint').onObjectUpdate(({ object }) => {
+const culledList = readsCopiesOnly(uniform(0, 'uint').onObjectUpdate(({ object }) => {
   const c = object?.userData[CULLED_COPIES_KEY] as CulledCopies | undefined;
   culledMatrices.value = c?.matrices ?? NO_MATRICES;
   culledSlots.value = c?.slots ?? NO_SLOTS;
   culledLists.value = c?.lists ?? NO_LISTS;
   return c?.list ?? 0;
-});
+}));
 const culledBase = objectNumber(0, 'uint', (o) => (o.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.base ?? 0);
 const culledFirstCopy = objectNumber(0, 'uint', (o) => (o.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.copies ?? 0);
 const culledCap = objectNumber(0, 'uint', (o) => (o.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.cap ?? 0);
@@ -193,11 +196,11 @@ const NO_DEPTH = new StorageBufferAttribute(new Float32Array(4), 1);
 const culledDepthLevel = storage(NO_DEPTH, 'float', 1).toReadOnly();
 const depthShape = new THREE.Vector4();
 /** The pyramid level's width, height, depth's sign (−1 reversed) and whether there is one (1), and on the way its buffer. */
-const culledDepthShape = uniform(depthShape).onObjectUpdate(({ object }) => {
+const culledDepthShape = readsCopiesOnly(uniform(depthShape).onObjectUpdate(({ object }) => {
   const d = (object?.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.depth ?? null;
   culledDepthLevel.value = (d?.storage as StorageBufferAttribute | undefined) ?? NO_DEPTH;
   return d === null ? depthShape.set(1, 1, 1, 0) : depthShape.set(d.width, d.height, d.reversed ? -1 : 1, 1);
-});
+}));
 
 /**
  * Fragment stage: the first pass's farthest depth over the 2 × 2 pixels round `pixel` (the frame's pyramid, read

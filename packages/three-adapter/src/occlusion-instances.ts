@@ -63,6 +63,7 @@ import { grownInPlace } from './growing-array';
 import { growStorageByCopy } from './storage-growth';
 import { LateCopiesFrame, type LateCopiesCount } from './occlusion-late';
 import { ARGS_OTHER, ARGS_PASS, ARGS_POOLED, ARGS_STRIDE, COPY_ROWS_LAYOUT, CullDispatches, type CullPools, FLAG_BOX, FLAG_FAR_DEPTH, FLAG_FIRST_PASS, FLAG_FRESH, FLAG_NON_INDEXED, FLAG_OTHER_ONLY, FLAG_SELECTED, FLAG_SHARER, FLAG_WHOLE, type RowTests, ROW_COPIES, ROW_FIRST_INSTANCE, ROW_OUTPUT, ROW_POOLED_BASE_VERTEX, ROW_POOLED_FIRST, ROW_SHARERS, TABLE_STRIDE } from './occlusion-dispatches';
+import { stirred } from './object-news';
 import type { DepthPyramid } from './occlusion-pyramid';
 import { vertexReachOf } from './vertex-reach';
 import { MOST_VIEWS, VIEW_CULL_KEY, type CullView } from './view-cull';
@@ -750,6 +751,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
 
   /** One draw in this frame's table, if the view's copies of it are worth testing (else drawn whole this frame). */
   private list(d: Draw): void {
+    const whole = d.row < 0;
     d.seen = this.lateCopies.stamp;
     d.row = -1;
     const m = d.handle.mesh;
@@ -776,8 +778,9 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.copy(d, vd);
     d.n = vd.count;
     d.firstPass = this.passes.firstPass(m);
-    d.row = this.frameRows.length;
-    this.frameRows.push(d);
+    d.row = this.frameRows.push(d) - 1;
+    // (A recording of it as it is drawn whole ends here.)
+    if (whole) stirred(m);
   }
 
   /** `d` is not culled any more, nor taken again while it wears what it wears. */
@@ -1024,6 +1027,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
       this.copyRows.regrown(kept);
     }
     this.generation += 1;
+    // (What was recorded of the draws names the pools as they were, whether it reads them or not.)
+    for (const d of this.draws.values()) stirred(d.handle.mesh);
   }
 
   /**

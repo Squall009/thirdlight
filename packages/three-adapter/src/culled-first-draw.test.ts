@@ -12,9 +12,11 @@ import { describe, expect, it } from 'vitest';
 import { createAttributeInstancedMesh, culledCopyVec4, CULLED_COPIES_KEY } from './attribute-instancing';
 import { firstDrawStage } from './first-draw-fixture';
 import { attachFirstDraws, FirstDraws } from './first-draws';
+import { hearObject } from './object-news';
 import { InstanceOcclusion } from './occlusion-instances';
 import { wgslRenderer } from './test-wgsl';
 import { declareVertexReach } from './vertex-reach';
+import { ViewCuller } from './view-cull';
 import { FAR_NODE_FLOATS, FarNodeCopies } from './voxel-far-cull';
 import { PieceDraw } from './voxel-piece-draw';
 
@@ -91,5 +93,49 @@ describe.each(Object.entries(KINDS))('%s first drawn in a running frame', (_name
     expect(frame()).toBeNull();
     built();
     expect(frame()).toBe(false);
+  });
+});
+
+describe('a group of copies the culler holds', () => {
+  it('says so when it is no longer drawn whole, and when the pools it may read are others', () => {
+    const scene = new THREE.Scene();
+    const group = (copies: number, z: number): THREE.Mesh => {
+      const batch = createAttributeInstancedMesh(box(), new THREE.MeshBasicMaterial(), copies);
+      for (let i = 0; i < copies; i += 1) new THREE.Matrix4().makeTranslation(i / copies, 0, z).toArray(batch.array, i * 16);
+      batch.count = copies;
+      batch.markChanged();
+      scene.add(batch.mesh);
+      return batch.mesh;
+    };
+    const mesh = group(COPIES, -20);
+    const seen = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+    const views = new ViewCuller();
+    const culler = new InstanceOcclusion(wgslRenderer(), { drawing: 0, firstPass: () => true });
+    culler.attach(scene);
+    const draws = [mesh];
+    /** What was said of `mesh` in a frame seen by the camera turned by `turned`. */
+    const frame = (turned: number): number => {
+      let said = 0;
+      seen.rotation.y = turned;
+      seen.updateMatrixWorld();
+      for (const m of draws) views.listed(m);
+      views.update(seen);
+      hearObject(mesh, { stirred: () => void (said += 1) });
+      culler.update(draws, seen);
+      hearObject(mesh, null);
+      return said;
+    };
+    frame(0);
+    expect(mesh.geometry.indirect).toBeNull();
+    // Listed while they are worth it, whole while none of them is seen.
+    expect([frame(0), frame(Math.PI), frame(Math.PI), frame(0), frame(0)]).toEqual([0, 0, 0, 1, 0]);
+    expect(frame(Math.PI)).toBe(0);
+    // More copies come into view than the pools hold: they are made anew, and what was recorded with them ends.
+    const held = culler.diagnostics().poolCopies;
+    draws.push(group(2 * held, 20));
+    expect(frame(Math.PI)).toBeGreaterThan(0);
+    expect(frame(Math.PI)).toBe(0);
+    expect(culler.diagnostics().poolCopies).toBeGreaterThan(held);
+    culler.dispose();
   });
 });

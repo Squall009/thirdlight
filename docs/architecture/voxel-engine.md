@@ -1496,7 +1496,9 @@ what a frame asks holds until something it reads changed:
   written, a decal that comes to it, and the end of its recording. Only an object with no children whose matrices its
   owner writes can rest, and only with a program that reads nothing else of it.
   A batch rests as well: it says when the view draws others of its copies (`object-news.ts` `TELLS_KEY`), and until then
-  its hook and its columns are not asked. The sun's moving map asks once whether the kept one holds all of a batch
+  its hook and its columns are not asked. One whose copies the GPU may cull rests for as long as it is drawn whole
+  (nearly all of small groups are: too few triangles in view to be worth the test); the culler says so when it lists it.
+  The sun's moving map asks once whether the kept one holds all of a batch
   (`pass-casters.ts` `heldWhole`), and again when the batch changed or something left the kept map.
 - *A sharper texture* (`texture-exchange.ts`): a streamed texture that comes in another size is another texture to the
   card, but not to its draws. The bind groups that name it are few, as draws of one material share them
