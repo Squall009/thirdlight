@@ -139,7 +139,8 @@ export const NODE_SIDE_ALLOWED = {
   // turns a file into a response body; os reads the system's memory and its networks; dgram and crypto find games on the
   // local network. Two parts are Electron-free and exported, for a game's server: `./serve` hands out the web version
   // with the same headers and path rules, `./lan` is the other end of the search.
-  'desktop-shell': { packages: [], external: ['electron'], node: ['crypto', 'dgram', 'fs', 'fs/promises', 'os', 'path', 'stream'] },
+  // + child_process: the operating system's own programs say what memory the graphics card has (card-memory.ts).
+  'desktop-shell': { packages: [], external: ['electron'], node: ['child_process', 'crypto', 'dgram', 'fs', 'fs/promises', 'os', 'path', 'stream'] },
   // The game server: a Node program that runs an exported game's simulation with no page and lets players join it. It
   // composes the game from the packages a page's simulation worker does (the runtime, the host's headless game,
   // physics, the voxel workers' jobs) and adds Node's side: files, sockets, threads. + desktop-shell — the file server
