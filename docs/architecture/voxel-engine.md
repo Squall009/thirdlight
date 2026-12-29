@@ -1442,7 +1442,7 @@ what a frame asks holds until something it reads changed:
   lit or not, its blend written as one. Which of them are one draw, and when it is drawn, is the see-through runs'
   answer (`transparent-runs.ts`). A run is a part of one index buffer, so all of them read the same things. Lighting is
   worked out only for pixels whose row asks for it. Mesh particles, strips and project materials draw themselves.
-- *Packed vertices* (`vertex-packs.ts`, only with `?vertexPacks=on`): the card has a geometry's attributes side by side
+- *Packed vertices* (`vertex-packs.ts`, only with `?vertexPacks=on`; `__tlPacks` counts them and the time they take): the card has a geometry's attributes side by side
   in one buffer, so a draw names one in place of up to seven. The page's attributes stay as they are; what is written
   into them is sent for the vertices between the first and the last one written. Copies' columns, storage and dynamic
   attributes stay apart. The vertex layout is part of a pipeline, so a program can need one more of them for each layout.

@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { installVertexPacks, VertexPack, type PackView, type VertexPacks } from './vertex-packs';
+import { installVertexPacks, PACK_COUNTS_KEY, VertexPack, type PackView, type VertexPacks } from './vertex-packs';
 
 type Any = THREE.BufferAttribute | PackView;
 interface Data {
@@ -104,7 +104,9 @@ describe('packed vertices', () => {
     expect([0, 4, 8].map((i) => view.getFloat32(20 + i, true))).toEqual([3, 4, 5]);
     expect([12, 13, 14, 15].map((i) => view.getUint8(20 + i))).toEqual([13, 14, 15, 0]);
     expect([16, 18].map((i) => view.getUint16(20 + i, true))).toEqual([3, 4]);
-    expect(packs!.counts).toEqual({ packs: 1, bytes: 40, written: 0 });
+    expect(packs!.counts).toMatchObject({ packs: 1, bytes: 40, written: 0 });
+    expect((globalThis as Record<string, unknown>)[PACK_COUNTS_KEY]).toBe(packs!.counts);
+    expect(packs!.counts.ms).toBeGreaterThanOrEqual(packs!.counts.longestMs);
   });
 
   it('are sent again from the first one written to the last', () => {
