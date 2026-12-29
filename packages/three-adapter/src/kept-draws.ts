@@ -37,6 +37,7 @@
 import * as THREE from 'three';
 import { RenderObjectRefreshType } from 'three/webgpu';
 
+import { directDrawOf, drawDirect, type DirectDraw, type DirectRecord, type PassData } from './direct-draw';
 import { drawsAsChosen, NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { casterDrawn } from './graph-share';
 import { MOTION_TARGET, motionFrame } from './motion-vectors';
@@ -48,6 +49,9 @@ import { environmentStamp, geometryLookOf, geometryStamp, lightsStamp, materialL
 
 /** The page flag that has three work every draw out anew (`?keptDraws=off`: a diagnostic comparison). */
 export const KEPT_DRAWS_URL_PARAM = 'keptDraws';
+
+/** The page flag that has three record the kept draws (`?directDraws=off`: a diagnostic comparison). */
+export const DIRECT_DRAWS_URL_PARAM = 'directDraws';
 
 type Buffer = object;
 export type LightsNode = Parameters<typeof lightsStamp>[0];
@@ -73,6 +77,7 @@ export interface RenderContext {
   readonly clippingContext?: Clipping | null;
   readonly width: number;
   readonly height: number;
+  readonly occlusionQueryCount?: number;
 }
 
 interface Clipping {
@@ -159,6 +164,8 @@ export interface Part {
   /** The buffers it is bound to that its program reads as storage, and which making of each. */
   readonly storage: readonly Storage[];
   readonly generations: readonly number[];
+  /** The draw as it is recorded again (null: three draws it; undefined: not asked yet). */
+  direct: DirectDraw | null | undefined;
   /** The program's first draw of this render: what its draws share is to be sent before it. */
   first: boolean;
 }
@@ -330,6 +337,11 @@ export class KeptDraws {
   private readonly quietSince = new WeakMap<DrawRecord, number>();
   private readonly refreshed = new WeakMap<DrawRecord, Refreshed>();
   private hearing: Heard | null = null;
+  private passOf: RenderContext | null = null;
+  private passIn = Number.NaN;
+  private pass: PassData = {};
+  /** Kept draws are recorded without three (false: a diagnostic comparison, `?directDraws=off`). */
+  direct = new URLSearchParams(pageSearch()).get(DIRECT_DRAWS_URL_PARAM) !== 'off';
 
   constructor(private readonly base: RenderObjectFn) {}
 
@@ -444,7 +456,11 @@ export class KeptDraws {
     const { attributes } = parts[0]!.record._geometries;
     if (k.disposed !== attributes.disposeVersion) {
       for (let i = 0; i < k.drawnFrom.length; i += 1) if (!attributes.has(k.drawnFrom[i] as never)) return false;
-      for (let i = 0; i < parts.length; i += 1) if (!this.boundStill(parts[i]!, attributes)) return false;
+      for (let i = 0; i < parts.length; i += 1) {
+        if (!this.boundStill(parts[i]!, attributes)) return false;
+        // (A buffer that is there may have been made anew.)
+        parts[i]!.direct = undefined;
+      }
       k.disposed = attributes.disposeVersion;
     }
     const at = pollMark(r, renderId);
@@ -553,6 +569,16 @@ export class KeptDraws {
     sendWritten(attributes, buffer);
   }
 
+  /** three's record of the pass being drawn. */
+  private passData(context: RenderContext, renderId: number, r: RendererParts): PassData {
+    if (context !== this.passOf || renderId !== this.passIn) {
+      this.passOf = context;
+      this.passIn = renderId;
+      this.pass = r.backend.get(context) as PassData;
+    }
+    return this.pass;
+  }
+
   private redraw(k: Kept, r: RendererParts, camera: THREE.Camera): void {
     this.counts.kept += 1;
     k.redrawn += 1;
@@ -563,6 +589,7 @@ export class KeptDraws {
     const { renderId } = r._nodes!.nodeFrame;
     k.start = drawRange.start;
     k.count = drawRange.count;
+    const context = r._currentRenderContext!;
     for (let i = 0; i < k.parts.length; i += 1) {
       const p = k.parts[i]!;
       p.record.drawRange = drawRange;
@@ -572,7 +599,8 @@ export class KeptDraws {
         p.monitor.renderId = renderId;
       }
       this.sendStorage(p, renderId);
-      r.backend.draw(p.record, r.info);
+      if (p.direct === undefined) p.direct = directDrawOf(p.record as unknown as DirectRecord, r.backend as never);
+      if (p.direct === null || !this.direct || (context.occlusionQueryCount ?? 0) > 0 || !drawDirect(p.direct, this.passData(context, renderId, r), r.backend as never, r.info as never)) r.backend.draw(p.record, r.info);
     }
   }
 
@@ -659,6 +687,7 @@ export class KeptDraws {
       binds,
       storage: bound.map((b) => this.storageOf(b.attribute!)),
       generations: bound.map((b) => b.generation ?? Number.NaN),
+      direct: undefined,
       first: false,
     };
   }
