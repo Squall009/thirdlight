@@ -180,3 +180,60 @@ counted from each sound's volume and its distance:
 A script's `playing(h)` and `finished(h)` follow the sound's length, whether
 it had a voice or not. `playing.loopsWaiting` in Play diagnostics' `audio`
 block counts the audio sources without a voice.
+
+## Walls and rooms
+
+A sound with a place (a script's with `position` or `entityId`, a panned
+audio source) is heard through what stands between it and the listener, and
+the listener's surroundings echo it. Nothing has to be placed or marked: the
+engine looks at the voxel world and at the colliders, and follows them as a
+wall falls or a door opens.
+
+**Muffling.** Every wall in between makes a sound quieter and takes its high
+notes. How much is the voxel material's **Acoustics → Muffles sound**, for
+half a metre of it; a material that says nothing goes by its density (wood
+about 0.4, brick 0.7, stone 0.85). An object with a collider counts too, 0.5
+unless its collider's **Muffles sound** says otherwise: give a fence or a
+grate 0. A sound is also heard round a corner or through an opening near
+the straight line, a doorway, a window or a hole that was just blown,
+duller the longer the way round is. A shot is muffled from its first moment;
+a sound that goes on follows within a fraction of a second, without a jump.
+
+**Echo.** Rays from the listener say how enclosed the place is, how far its
+walls are and how hard (a material's **Acoustics → Echo**: wood 0.4, brick
+0.65, tiles 0.95, ground 0.2). A small tiled room rings bright and long, a
+wooden one briefly, a hall for seconds; a street answers faintly
+and an open field not at all. A room whose wall has a hole in it still
+sounds like a room. Walking from one place into the next fades between them.
+On a [split screen](players.md#the-screen) each sound echoes in the place of
+the view that hears it.
+
+What a project and a script can say:
+
+| Where | Field | |
+|---|---|---|
+| Project settings → Audio | **Muffling by walls** (`audio_muffling`), **Room echo** (`audio_echo`) | 0 (off) to 1 (the default) |
+| Voxel material | `voxel.acoustics.muffle`, `voxel.acoustics.echo` | 0–1, by density when absent |
+| Collider | `muffle` | 0–1, 0.5 when absent |
+| Audio source | `muffle`, `echo` | a fixed muffling (0: never), and how much of it echoes |
+| `ctx.audio.play` | `muffle`, `echo` | the same, for one sound: a radio voice `{ muffle: 0, echo: 0 }` |
+
+`echo` also works on a sound without a place, which echoes only when it asks
+to (the player's own gun: `{ echo: 1 }`). Music and menu sounds are never
+muffled or echoed.
+
+A game seen from far above (a top-down camera over the roofs) is heard from
+its camera, so roofs muffle what happens in the houses: set
+**Muffling by walls** to 0 there.
+
+`audio` in `tl_game_observe` lists each voice's `muffled` (0–1) and the
+listener's `room`: `seconds` until its echo is gone, its `level`, how
+`enclosed` it is and how `hard` its walls are. Scripts cannot read either:
+they are presentation, and no replay depends on them.
+
+What it costs, measured in the bench's town with 44 turned houses, 32
+sounds and most of them behind walls: about 0.4 ms of simulation work a
+frame (0.5 ms with four listeners), and about 1 ms for a shot behind a
+closed wall as it is fired, up to 5 ms for 32 of them in one step. Two
+sounds are asked about a frame, so each of 32 is brought up to date about
+four times a second and each of 8 fifteen times.

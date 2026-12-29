@@ -184,6 +184,8 @@ export type SimCommand =
 export type SimQuery =
   | { readonly op: 'raycast'; readonly rays: readonly import('./sim-access').SimRay[] }
   | { readonly op: 'overlap'; readonly shape: import('@thirdlight/runtime').OverlapShape3D; readonly at: import('@thirdlight/runtime').PhysicsVec3 }
+  /** What the world does to the sounds the page plays. */
+  | { readonly op: 'hear'; readonly ask: import('@thirdlight/runtime').HearAsk }
   | { readonly op: 'behaviorProperties'; readonly entityId: string }
   | { readonly op: 'diagnostics' }
   | { readonly op: 'debug.request'; readonly request: unknown }

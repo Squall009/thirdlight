@@ -79,6 +79,7 @@ import { AnimatorSystem } from './animator-system';
 import { modelSizes } from './model-size';
 import { randomSeedOf } from './random';
 import { AudioMixer, type AudioCommand } from './audio-mixer';
+import { RuntimeSound } from './runtime-sound';
 import { createScriptAudio } from './script-audio';
 import { DialogueRunner, type DialogueInputRecord } from './dialogue';
 import { cameraBlendOf, type CameraViewInfo, type DrawnLens } from './camera-brain';
@@ -210,8 +211,8 @@ export class RuntimeInstance implements Runtime {
   private readonly saves: RuntimeSaves;
   /** The environment preset blend (`ctx.environment`; inert until a script uses it). */
   private readonly environment: EnvironmentDirector;
-  /** The audio intent log (handles, fades, music, duck; the host plays its commands). */
-  private readonly audio: AudioMixer;
+  /** The audio intent log (handles, fades, music, duck; the host plays its commands), and what the world does to what is played. */
+  readonly sound: RuntimeSound;
   /** Scripts' asset handles (`ctx.assets`) and the host's answers waiting for the next sampled step. */
   /** Scripts' network connections (`ctx.net`); the host's port holds the sockets, tools read its message ring. */
   readonly net: RuntimeNet;
@@ -286,7 +287,7 @@ export class RuntimeInstance implements Runtime {
     this.loop = new FrameLoop(projectFrameRateCap(args.settings), loopHost, hiddenStepHzOf(args.settings));
     this.chars = new RuntimeCharacters(this.sim, this.faults, {
       get blocks() { return rt.blocks; },
-      get audio() { return rt.audio; },
+      get audio() { return rt.sound.mixer; },
       get splines() { return rt.splines; },
       get views() { return rt.views; },
       kept: this.kept,
@@ -337,7 +338,7 @@ export class RuntimeInstance implements Runtime {
       get controllers() { return rt.controllers; },
       get placement() { return rt.chars.placement; },
       get environment() { return rt.environment; },
-      sceneSoundsGone: (sceneId) => rt.audio.sceneGone(sceneId),
+      sceneSoundsGone: (sceneId) => rt.sound.mixer.sceneGone(sceneId),
       spawned: () => rt.entities.spawned,
       attach: (frozen) => rt.entities.attach(frozen),
       detach: (ids, colliderIds, what, how) => rt.entities.detach(ids, colliderIds, what, how),
@@ -381,7 +382,7 @@ export class RuntimeInstance implements Runtime {
       get views() { return rt.views; },
       get sockets() { return rt.sockets; },
       get entityAccess() { return rt.entityAccess; },
-      get audio() { return rt.audio; },
+      get audio() { return rt.sound.mixer; },
       liveTags: args.liveTags,
       players: this.players,
       get online() { return rt.online; },
@@ -457,7 +458,7 @@ export class RuntimeInstance implements Runtime {
     }, args.spriteSheets);
     this.animators.add(args.initialEntities);
     // The audio intent log (clip lengths from the snapshot's recorded durations).
-    this.audio = new AudioMixer(this.sim.hz, args.audioDurations, () => this.sim.stepIndex);
+    this.sound = new RuntimeSound(new AudioMixer(this.sim.hz, args.audioDurations, () => this.sim.stepIndex), args.settings, { sim: this.sim, players: this.players, drawn: this, voxels: () => this.entities.voxels.api, colliderOf: (id) => this.chars.colliders.colliderOf(id) });
     // The views and the start set's shots.
     this.views = new RuntimeViews(this.sim.hz, args.viewLens, {
       worldOf: (id, position, rotation) => this.sim.worldTransformOf(id, position, rotation),
@@ -481,7 +482,7 @@ export class RuntimeInstance implements Runtime {
     this.dialogue = new DialogueRunner(
       args.dialogue ?? null,
       { set: (p, v) => ui.set(p, v), clear: (p) => ui.clear(p), show: (d) => ui.show(d), hide: (d) => ui.hide(d), isShown: (d) => ui.isShown(d), focus: (d, w) => ui.command('focus', d, w, undefined) },
-      this.audio,
+      this.sound.mixer,
       this.sim.hz,
       (id) => {
         const ms = durations[id];
@@ -551,7 +552,7 @@ export class RuntimeInstance implements Runtime {
       chars: this.chars,
       views: this.views,
       animators: this.animators,
-      audio: this.audio,
+      audio: this.sound.mixer,
       presentation: this.presentation,
       blocks: () => this.blocks,
       signals: this.blockCtl.signals,
@@ -573,7 +574,7 @@ export class RuntimeInstance implements Runtime {
       director: this.chars.director,
       capsules: this.controllers.capsules,
       body: this.chars.bodyControl,
-      audioControl: createScriptAudio(this.audio, (id) => this.scenes.sceneOf(id)),
+      audioControl: createScriptAudio(this.sound.mixer, (id) => this.scenes.sceneOf(id)),
       presentation: this.presentation,
       save: this.saved.control,
       spawnControl: this.entities.spawnControl,
@@ -796,12 +797,12 @@ export class RuntimeInstance implements Runtime {
    * Taking them changes nothing the simulation computes.
    */
   takeAudioRequests(): AudioCommand[] {
-    return this.audio.take();
+    return this.sound.take();
   }
 
   /** The audio intent log's deterministic state (null while scripts never used audio). */
   audioState(): Record<string, unknown> | null {
-    return this.audio.state();
+    return this.sound.mixer.state();
   }
 
   /** Pause or resume the simulation (frames still render and reach onFrame). */
@@ -1356,7 +1357,7 @@ export class RuntimeInstance implements Runtime {
         const frame = neutralFrame(stepOrdinal - 1);
         this.blocks?.afterPhysics(() => frame);
         // What went into or came out of a fluid this step (scripts see it next step), and the splashes, wakes and mist it makes.
-        this.entities.voxels.afterPhysics(stepOrdinal, backup, this.sim.hz, (r) => this.presentation.pushEffect(r), this.audio);
+        this.entities.voxels.afterPhysics(stepOrdinal, backup, this.sim.hz, (r) => this.presentation.pushEffect(r), this.sound.mixer);
       } catch (e) {
         this.sim.curr = cloneCurr(backup);
         this.faults.failStopFromError(e, stepOrdinal);
@@ -1377,9 +1378,9 @@ export class RuntimeInstance implements Runtime {
     // The environment blend advances with the step.
     this.environment.step();
     // The event → cue table plays the sounds of this step's signals and events.
-    if (this.eventCues.length > 0) playEventCues(this.eventCues, this.blocks, this.animators, this.audio);
+    if (this.eventCues.length > 0) playEventCues(this.eventCues, this.blocks, this.animators, this.sound.mixer);
     // Fades and clips advance; finished sounds are seen next step.
-    this.audio.endStep();
+    this.sound.mixer.endStep();
     // The step's network requests leave (its sends never wait for a socket); the recording gets the step's frame and sends.
     this.input.endStep(this.net.flush());
     this.sim.prev = backup; // prev := curr at the end of step n−1
@@ -1514,7 +1515,7 @@ export class RuntimeInstance implements Runtime {
       // switches, the primitives; not while a game mode holds physics).
       P.begin(S.blocks);
       if (!held) this.blocks?.afterPhysics(this.players.controllerFrame);
-      if (!held) this.entities.voxels.afterPhysics(ordinal, backup, this.sim.hz, (r) => this.presentation.pushEffect(r), this.audio);
+      if (!held) this.entities.voxels.afterPhysics(ordinal, backup, this.sim.hz, (r) => this.presentation.pushEffect(r), this.sound.mixer);
       P.end(S.blocks);
     } catch (e) {
       this.faults.failStopFromError(e, stepIndex);
@@ -1552,10 +1553,10 @@ export class RuntimeInstance implements Runtime {
     // Saves asked for this step are assembled, loaded ones restored (a step boundary).
     this.saves.endStep();
     // The event → cue table plays the sounds of this step's signals and events.
-    if (this.eventCues.length > 0) playEventCues(this.eventCues, this.blocks, this.animators, this.audio);
+    if (this.eventCues.length > 0) playEventCues(this.eventCues, this.blocks, this.animators, this.sound.mixer);
     // Fades and clips advance; finished sounds are seen next step.
     P.begin(S.audio);
-    this.audio.endStep();
+    this.sound.mixer.endStep();
     P.end(S.audio);
     // What changed is told the other machines of an online game (a settle step belongs to nobody's time).
     if (actionOverride === undefined) this.online?.send();
@@ -1670,7 +1671,7 @@ export class RuntimeInstance implements Runtime {
     this.entities.clearSpawned();
     this.run.spawnBase = this.entities.spawnRequests.serial;
     // Every sound scripts started stops, every decal they spawned goes: the new run's scripts hold no handle to them.
-    this.audio.reset();
+    this.sound.mixer.reset();
     this.presentation.restartRun();
     // The scripts start over knowing no handle: those still open are released (and reported).
     this.assetHandles.endRun();

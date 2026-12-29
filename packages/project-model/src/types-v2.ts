@@ -206,6 +206,8 @@ export interface ColliderComponent {
   camera?: ColliderCameraMode;
   /** Whether those who notice others (`senses`) see through it (absent: they do not). */
   sight?: ColliderSightMode;
+  /** How much of a sound is gone behind it, 0 (a fence) to 1 (absent: a closed door, 0.5; acoustics.ts). */
+  muffle?: number;
 }
 
 /**
@@ -601,7 +603,7 @@ export interface PrefabComponentsV4Extra {
   netTransform?: EntityComponentsV3['netTransform'];
   climbable?: EntityComponentsV3['climbable'];
   ledge?: EntityComponentsV3['ledge'];
-  audioSource?: { assetId: string; volume: number; range: number; distanceModel?: 'linear' | 'inverse' | 'exponential'; refDistance?: number; rolloff?: number };
+  audioSource?: { assetId: string; volume: number; range: number; distanceModel?: 'linear' | 'inverse' | 'exponential'; refDistance?: number; rolloff?: number; muffle?: number; echo?: number };
   faceMovement?: import('./blocks').FaceMovementComponent;
   /** A player character, its spawn, lights and cameras: a prefab holds what a scene object can (`PREFAB_V4_COMPONENTS`). */
   controller?: EntityComponentsV3['controller'];

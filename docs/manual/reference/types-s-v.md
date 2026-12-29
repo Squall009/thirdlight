@@ -1,8 +1,25 @@
-# Types (SpriteDirection to VoxelFluid)
+# Types (SpriteAnimation to VoxelFluid)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-sprite-animation"></a>
+### SpriteAnimation
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+interface SpriteAnimation {
+  name: string;
+  /** Starts again at its end (absent: it stops on its last picture). */
+  loop?: true;
+  /** Plays its steps back before it ends or starts again. */
+  pingPong?: true;
+  steps: SpriteStepRow[];
+  directions: Partial<Record<SpriteDirection, SpriteDirectionFrames>>;
+}
+```
 
 <a id="type-sprite-direction"></a>
 ### SpriteDirection

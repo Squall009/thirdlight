@@ -273,6 +273,8 @@ describe('gameplay settings resolution', () => {
       // How far from a player people and loose objects still bump into each other (m; absent: 60).
       'bump_range_m',
       'audio_voices',
+      'audio_muffling',
+      'audio_echo',
       'music_fade_s',
       'animation_crossfade_s',
       // How far from a player animators run in every step (m; absent: 60).

@@ -276,6 +276,11 @@ export class ColliderSystem {
     return own === null ? this.kinds.get(id) === 'body' || this.theirs.has(id) : own === 'pass';
   }
 
+  /** An object's `collider` as its scene has it (undefined: none). */
+  colliderOf(id: string): unknown {
+    return this.components.get(id)?.['collider'];
+  }
+
   /** Whether one sees through an object's collider: it says so (glass, a fence). */
   seenThrough(id: string): boolean {
     return colliderSeenThrough(this.components.get(id)?.['collider']);

@@ -33,6 +33,9 @@
  * - `climb`: what a character may hold of its cells: their edges, their
  *   sides, and whether it jumps over them (climb-marks.ts; absent: not
  *   marked; never with liquid or gas);
+ * - `acoustics`: how much of a sound a wall of it takes and how well it
+ *   throws sound back (acoustics.ts; absent: by its density; never with
+ *   liquid or gas);
  * - `damage`: what its built cells turn into as they break: the materials
  *   they are drawn in and the rubble they leave (voxel-damage.ts; absent:
  *   its kit's damage stages; never with liquid or gas).
@@ -55,6 +58,7 @@
 import { isPlainObject, isPlainObjectStrict } from '@thirdlight/shared';
 import { CONSTRUCTION_TILE_METRES, MATERIAL_AIR, MATERIAL_ID_MAX, TERRAIN_TILE_METRES, VOXEL_SIZE_M, type DamageLooksSource } from '@thirdlight/voxel';
 import type { ModelErrorV2 } from './errors';
+import { acousticsOf, canonicalAcoustics, validateAcoustics, type Acoustics } from './acoustics';
 import { canonicalClimbMark, climbMarkOf, validateClimbMark, type ClimbMark } from './climb-marks';
 import { PHYSICAL_DEFAULTS, type MaterialGameData, type ResolvedPhysical } from './material-profiles';
 import { ID_RE } from './validate';
@@ -141,6 +145,8 @@ export interface MaterialVoxel {
   fluid?: VoxelFluid;
   /** What a character may hold of its cells (absent: not marked; never with liquid or gas). */
   climb?: ClimbMark;
+  /** What a wall of it does to sound (absent: by its density). */
+  acoustics?: Acoustics;
   /** What its built cells turn into as they break (absent: its kit's damage stages; never with liquid or gas). */
   damage?: VoxelDamage;
 }
@@ -185,7 +191,7 @@ export const VOXEL_MATERIAL_LIMITS = Object.freeze({
   gasRegrowSecondsDefault: 4,
 });
 
-const VOXEL_FIELDS = ['id', 'use', 'kit', 'tileMetres', 'heightDepth', 'blendMetres', 'surfaces', 'gas', 'dressing', 'fluid', 'climb', 'damage'];
+const VOXEL_FIELDS = ['id', 'use', 'kit', 'tileMetres', 'heightDepth', 'blendMetres', 'surfaces', 'gas', 'dressing', 'fluid', 'climb', 'acoustics', 'damage'];
 /** The gas look's fields, in their canonical order. */
 const GAS_FIELDS = ['color', 'density', 'lit', 'glow', 'noiseMetres', 'interactive', 'regrowSeconds'] as const;
 const GAS_COLOR_RE = /^#[0-9a-f]{6}$/;
@@ -236,7 +242,7 @@ function textureSet(v: unknown, path: string, errors: ModelErrorV2[]): void {
  * whole list: {@link validateVoxelMaterialRules}). `instance`: an instance may leave `use` to its chain.
  */
 export function validateMaterialVoxel(v: unknown, path: string, errors: ModelErrorV2[], instance: boolean): void {
-  if (!isPlainObjectStrict(v)) return err(errors, 'field_type', path, 'voxel is {id, use, kit?, tileMetres?, heightDepth?, blendMetres?, surfaces?, gas?, dressing?, fluid?, climb?, damage?}', v, 'object');
+  if (!isPlainObjectStrict(v)) return err(errors, 'field_type', path, 'voxel is {id, use, kit?, tileMetres?, heightDepth?, blendMetres?, surfaces?, gas?, dressing?, fluid?, climb?, acoustics?, damage?}', v, 'object');
   for (const k of Object.keys(v)) if (!VOXEL_FIELDS.includes(k)) err(errors, 'field_unexpected', `${path}/${k}`, `unknown voxel field "${k}"`, k, VOXEL_FIELDS.join(', '));
   const L = VOXEL_MATERIAL_LIMITS;
   const id = v['id'];
@@ -282,6 +288,7 @@ export function validateMaterialVoxel(v: unknown, path: string, errors: ModelErr
   if (v['dressing'] !== undefined && (typeof v['dressing'] !== 'string' || !ID_RE.test(v['dressing']))) err(errors, 'id_invalid', `${path}/dressing`, 'dressing names a dressing asset id', v['dressing']);
   if (v['fluid'] !== undefined) validateVoxelFluid(v['fluid'], `${path}/fluid`, errors);
   if (v['climb'] !== undefined) validateClimbMark(v['climb'], `${path}/climb`, errors);
+  if (v['acoustics'] !== undefined) validateAcoustics(v['acoustics'], `${path}/acoustics`, errors);
   if (v['damage'] !== undefined) validateVoxelDamage(v['damage'], `${path}/damage`, errors);
 }
 
@@ -325,6 +332,7 @@ export function canonicalMaterialVoxel(v: MaterialVoxel): MaterialVoxel {
     ...(fluid !== null ? { fluid } : {}),
     // Kept when empty: a mark with nothing said takes the defaults (its edges held, jumped over).
     ...(v.climb !== undefined ? { climb: canonicalClimbMark(v.climb) } : {}),
+    ...(v.acoustics !== undefined ? { acoustics: canonicalAcoustics(v.acoustics) } : {}),
     ...(damage !== null ? { damage } : {}),
   };
 }
@@ -338,6 +346,7 @@ export function mergeMaterialVoxel(chain: readonly (MaterialVoxel | undefined)[]
   let gas: VoxelGasLook = {};
   let dressing: string | undefined;
   let climb: ClimbMark | undefined;
+  let acoustics: Acoustics | undefined;
   let damage: VoxelDamage | undefined;
   const fluids: (VoxelFluid | undefined)[] = [];
   for (const v of chain) {
@@ -351,6 +360,7 @@ export function mergeMaterialVoxel(chain: readonly (MaterialVoxel | undefined)[]
     if (v.gas !== undefined) gas = { ...gas, ...v.gas };
     if (v.dressing !== undefined) dressing = v.dressing;
     if (v.climb !== undefined) climb = { ...climb, ...v.climb };
+    if (v.acoustics !== undefined) acoustics = { ...acoustics, ...v.acoustics };
     if (v.damage !== undefined) damage = { ...damage, ...v.damage };
     fluids.push(v.fluid);
   }
@@ -360,6 +370,7 @@ export function mergeMaterialVoxel(chain: readonly (MaterialVoxel | undefined)[]
   const fluid = mergeVoxelFluid(fluids);
   if (fluid !== undefined) out.fluid = fluid;
   if (climb !== undefined) out.climb = climb;
+  if (acoustics !== undefined) out.acoustics = acoustics;
   if (damage !== undefined) out.damage = damage;
   return out;
 }
@@ -453,6 +464,8 @@ export interface VoxelMaterialInfo {
   readonly gameData: MaterialGameData | null;
   /** What a character may hold of its cells (null: not marked). */
   readonly climb: Readonly<Required<ClimbMark>> | null;
+  /** What half a metre of it takes of a sound and how well it throws sound back, 0–1 each. */
+  readonly acoustics: Readonly<Required<Acoustics>>;
   /** What its built cells turn into as they break, in voxel material ids (null: it says nothing). */
   readonly damage: VoxelDamageInfo | null;
 }
@@ -475,7 +488,7 @@ export function voxelMaterialInfos(materials: readonly { readonly materialId: st
       restitution: p?.restitution ?? PHYSICAL_DEFAULTS.restitution,
       ...(p?.flowRate !== undefined ? { flowRate: p.flowRate } : {}),
     };
-    out.set(v.id, { id: v.id, materialId: m.materialId, name: m.name, use: v.use!, kit: v.kit ?? null, physical, gameData: m.gameData ?? null, climb: v.climb !== undefined ? climbMarkOf(v.climb) : null, damage: damage.get(v.id) ?? null });
+    out.set(v.id, { id: v.id, materialId: m.materialId, name: m.name, use: v.use!, kit: v.kit ?? null, physical, gameData: m.gameData ?? null, climb: v.climb !== undefined ? climbMarkOf(v.climb) : null, acoustics: acousticsOf(v.acoustics, physical.density, v.use === 'terrain'), damage: damage.get(v.id) ?? null });
   }
   return out;
 }
@@ -529,6 +542,7 @@ export function validateVoxelMaterialRules(
     if (v.dressing !== undefined && !dressingIds.has(v.dressing)) err(errors, 'dressing_missing', `${at}/voxel/dressing`, `no dressing "${v.dressing}" in this project`, v.dressing);
     if (v.dressing !== undefined && v.use !== undefined && !voxelUseTakesKit(v.use)) err(errors, 'field_value', `${at}/voxel/dressing`, `a ${v.use} has no surface for plants to stand on: leave dressing out`, v.dressing);
     if (v.climb !== undefined && v.use !== undefined && !voxelUseTakesKit(v.use)) err(errors, 'field_value', `${at}/voxel/climb`, `a ${v.use} has nothing to hold: leave climb out`, v.climb);
+    if (v.acoustics !== undefined && v.use !== undefined && !voxelUseTakesKit(v.use)) err(errors, 'field_value', `${at}/voxel/acoustics`, `a ${v.use} is no wall to a sound: leave acoustics out`, v.acoustics);
     if (v.damage === undefined) continue;
     if (v.use !== undefined && !voxelUseTakesKit(v.use)) err(errors, 'field_value', `${at}/voxel/damage`, `a ${v.use} does not break: leave damage out`, v.damage);
     for (const p of voxelDamageProblems(v.damage)) err(errors, 'field_value', `${at}/voxel/damage`, p, v.damage);

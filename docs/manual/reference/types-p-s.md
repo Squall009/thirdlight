@@ -1,8 +1,18 @@
-# Types (PackedFrom to SpriteAnimation)
+# Types (PackedChannel to SPRITE_TURNS)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-packed-channel"></a>
+### PackedChannel
+
+Declared in `packages/project-model/src/types-v2.ts`.
+
+```ts
+/** One channel of a packed texture: a channel of a texture asset's version, or a constant. */
+type PackedChannel = { assetId: string; digest: string; channel: 'r' | 'g' | 'b' | 'a' } | { value: number };
+```
 
 <a id="type-packed-from"></a>
 ### PackedFrom
@@ -1533,21 +1543,4 @@ Declared in `packages/project-model/src/sprite.ts`.
 ```ts
 /** Where a figure faces when it is not one side fixed to every view. */
 const SPRITE_TURNS: readonly ["object", "movement"];
-```
-
-<a id="type-sprite-animation"></a>
-### SpriteAnimation
-
-Declared in `packages/project-model/src/sprite-sheet.ts`.
-
-```ts
-interface SpriteAnimation {
-  name: string;
-  /** Starts again at its end (absent: it stops on its last picture). */
-  loop?: true;
-  /** Plays its steps back before it ends or starts again. */
-  pingPong?: true;
-  steps: SpriteStepRow[];
-  directions: Partial<Record<SpriteDirection, SpriteDirectionFrames>>;
-}
 ```

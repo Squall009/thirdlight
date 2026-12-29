@@ -588,12 +588,14 @@ class GraphCode {
     }
   }
 
-  /** The argument locals of a node (`const aN = …`), inputs in order. */
+  /** The argument locals of a node (`const aN = …`), inputs in order; an API call's option that is not given has none ({@link argValue}). */
   args(n: GraphNode, em: Emitter, indent = '  '): Map<string, string> {
     const out = new Map<string, string>();
+    const options = new Set(behaviorApiSpec(n.type)?.args.filter((x) => x.options === undefined && x.default === undefined && !this.wired.has(`${n.id}\u0000${x.id}`)).map((x) => x.id));
     this.portsOf(n)
       .inputs.filter((p) => p.type !== 'exec')
       .forEach((p, i) => {
+        if (options.has(p.id)) return;
         em.line(`${indent}const a${i} = ${this.readInput(n, p)};`, this.sid(n));
         out.set(p.id, `a${i}`);
       });

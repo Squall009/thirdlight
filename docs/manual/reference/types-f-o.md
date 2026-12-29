@@ -1,8 +1,21 @@
-# Types (FLUID_FIELDS to PackedChannel)
+# Types (FloodValue to OwnedComponent)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-flood-value"></a>
+### FloodValue
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+/** What a flood writes: a medium's material and role, or air (both 0), which drains. */
+interface FloodValue {
+  readonly material: number;
+  readonly role: number;
+}
+```
 
 <a id="type-fluid-fields"></a>
 ### FLUID_FIELDS
@@ -1186,6 +1199,8 @@ interface MaterialVoxel {
   fluid?: VoxelFluid;
   /** What a character may hold of its cells (absent: not marked; never with liquid or gas). */
   climb?: ClimbMark;
+  /** What a wall of it does to sound (absent: by its density). */
+  acoustics?: Acoustics;
   /** What its built cells turn into as they break (absent: its kit's damage stages; never with liquid or gas). */
   damage?: VoxelDamage;
 }
@@ -1503,14 +1518,4 @@ type OwnedComponent =
   | 'collider'
   | 'controller'
   | V3OwnedComponent;
-```
-
-<a id="type-packed-channel"></a>
-### PackedChannel
-
-Declared in `packages/project-model/src/types-v2.ts`.
-
-```ts
-/** One channel of a packed texture: a channel of a texture asset's version, or a constant. */
-type PackedChannel = { assetId: string; digest: string; channel: 'r' | 'g' | 'b' | 'a' } | { value: number };
 ```

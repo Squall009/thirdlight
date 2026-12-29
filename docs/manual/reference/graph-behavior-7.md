@@ -1,8 +1,36 @@
-# Graph: Visual script (part 7, from Hosted game (`api.online.hosted`))
+# Graph: Visual script (part 7, from Host game (`api.online.host`))
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The Visual script node catalogue: port types, then each category's nodes with their inputs, outputs and fields.
+
+<a id="node-behavior--api-online-host"></a>
+### Host game (`api.online.host`)
+
+Host this game on the network and join it. False: this machine cannot.
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+- `name` (string)
+- `password` (string)
+- `maxPlayers` "max players" (number)
+- `port` (number)
+- `continue` (boolean)
+- `options` (map)
+
+Outputs:
+
+- `then` "" (exec): one wire
+- `value` (boolean)
+
+Fields:
+
+| Field | Label | Type | Default | Range |
+|---|---|---|---|---|
+| `name` | name | string | `""` | ≤ 256 chars |
+| `password` | password | string | `""` | ≤ 256 chars |
+| `continue` | continue | boolean | `false` |  |
 
 <a id="node-behavior--api-online-hosted"></a>
 ### Hosted game (`api.online.hosted`)
@@ -1517,25 +1545,3 @@ Fields:
 
 - Get component (`api.entity.get`): A read-only snapshot of a component's script-readable fields as they stood at the start of the step (`'object'`: the object's own fields — id, name, parentId, active, visible, static, tags). Null when the object has no such component (`'materialParams'`: when it wears no graph material with public parameters). A component scripts cannot read throws. An empty entity means this object.
 - Set component (`api.entity.set`): Write fields of a component, applied at the end of the step (in script order; a later write of the same field wins and the conflict is reported in diagnostics). Writable now: object `active` and `visible`, transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: An empty entity means this object.
-
-<a id="node-behavior--api-entity-get"></a>
-### Get component (`api.entity.get`)
-
-A read-only snapshot of a component's script-readable fields as they stood at the start of the step (`'object'`: the object's own fields — id, name, parentId, active, visible, static, tags). Null when the object has no such component (`'materialParams'`: when it wears no graph material with public parameters). A component scripts cannot read throws. An empty entity means this object.
-
-Inputs:
-
-- `entityId` "object" (string)
-- `component` (string)
-
-Outputs:
-
-- `value` (map)
-- `found` (boolean)
-
-Fields:
-
-| Field | Label | Type | Default | Range |
-|---|---|---|---|---|
-| `entityId` | object | string | `""` | ≤ 256 chars |
-| `component` | component | string | `""` | ≤ 256 chars |

@@ -1,8 +1,21 @@
-# Script API types (from `BehaviorCameraState`)
+# Script API types (from `CameraBlendOptions`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-camera-blend-options"></a>
+## `CameraBlendOptions`
+
+```ts
+/** A blend a script names for the camera change it makes (absent: the camera's own). */
+export interface CameraBlendOptions {
+  /** `cut`, `linear` or `eased`. */
+  blend?: 'cut' | 'linear' | 'eased';
+  /** Seconds (0–30). */
+  time?: number;
+}
+```
 
 <a id="script-type-behavior-camera-state"></a>
 ## `BehaviorCameraState`
@@ -1324,35 +1337,9 @@ export interface VoxelMaterialInfo {
   readonly gameData: MaterialGameData | null;
   /** What a character may hold of its cells (null: not marked). */
   readonly climb: Readonly<Required<ClimbMark>> | null;
+  /** What half a metre of it takes of a sound and how well it throws sound back, 0–1 each. */
+  readonly acoustics: Readonly<Required<Acoustics>>;
   /** What its built cells turn into as they break, in voxel material ids (null: it says nothing). */
   readonly damage: VoxelDamageInfo | null;
-}
-```
-
-<a id="script-type-voxel-region"></a>
-## `VoxelRegion`
-
-```ts
-/**
- * Where a read or change applies, in world metres: the cell holding a
- * point, every cell a box touches, or every cell whose centre lies within a
- * ball.
- */
-export type VoxelRegion =
-  | { readonly at: readonly [number, number, number] }
-  | { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] }
-  | { readonly center: readonly [number, number, number]; readonly radius: number };
-```
-
-<a id="script-type-voxel-write"></a>
-## `VoxelWrite`
-
-```ts
-/** The voxel `set` writes: shape absent is full, wetness absent is dry. */
-export interface VoxelWrite {
-  readonly material: number;
-  readonly role: number;
-  readonly shape?: number;
-  readonly wetness?: number;
 }
 ```
