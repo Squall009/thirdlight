@@ -30,8 +30,8 @@ export interface CastersOfPass {
    * asked only of a draw that has {@link eachMember}).
    */
   pick(camera: THREE.Camera, meets: CasterRegionTest | null, takes?: MemberTest | null): number;
-  /** Every object it draws whose sphere `meets` accepts (absent: what it draws are no objects of the scene). */
-  eachMember?(meets: CasterRegionTest, see: (member: THREE.Object3D) => void): void;
+  /** Every object it draws whose sphere `meets` accepts, or that meets the sphere `meets` stands for itself (absent: what it draws are no objects of the scene). */
+  eachMember?(meets: CasterRegionTest | THREE.Sphere, see: (member: THREE.Object3D) => void): void;
 }
 
 /** Whether a pass is for a batch's member. */
@@ -148,11 +148,30 @@ export class PassCasters implements CastersOfPass {
     buffer.needsUpdate = true;
   }
 
-  eachMember(meets: CasterRegionTest, see: (member: THREE.Object3D) => void): void {
+  eachMember(meets: CasterRegionTest | THREE.Sphere, see: (member: THREE.Object3D) => void): void {
+    if (typeof meets !== 'function') {
+      this.eachNear(meets, see);
+      return;
+    }
     const spheres = this.batch.slotSpheres();
     for (let i = 0; i < this.batch.count; i += 1) {
       if (!meets(sphereAt(spheres[i * 4]!, spheres[i * 4 + 1]!, spheres[i * 4 + 2]!, spheres[i * 4 + 3]!))) continue;
       const member = this.memberIn(i);
+      if (member !== undefined) see(member);
+    }
+  }
+
+  /** {@link eachMember} of a sphere, with no call for the members away from it: a lamp has most of a level's. */
+  private eachNear({ center: { x, y, z }, radius }: THREE.Sphere, see: (member: THREE.Object3D) => void): void {
+    const spheres = this.batch.slotSpheres();
+    const end = this.batch.count * 4;
+    for (let i = 0; i < end; i += 4) {
+      const dx = spheres[i]! - x;
+      const dy = spheres[i + 1]! - y;
+      const dz = spheres[i + 2]! - z;
+      const r = spheres[i + 3]! + radius;
+      if (dx * dx + dy * dy + dz * dz > r * r) continue;
+      const member = this.memberIn(i / 4);
       if (member !== undefined) see(member);
     }
   }

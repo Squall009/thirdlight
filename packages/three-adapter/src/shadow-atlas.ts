@@ -102,6 +102,8 @@ export const ATLAS_DUE_TEXELS = 1;
 const ATLAS_CHANGED_BY = 0.1;
 /** A view all of whose casters are drawn counts as this many of those a frame draws: the others copy what stands from a layer, and draw what moves. */
 const ATLAS_ANEW_VIEWS = 3;
+/** The share of the largest claim another view of a light drawn in the same frame has to have to go before it. */
+const ATLAS_SAME_LIGHT_SHARE = 0.5;
 /** The rank a light's claim to a turn counts with, at least and at most: the far ones wait a few times as long as the near ones, not for ever. */
 const CLAIM_RANK_MIN = 0.1;
 const CLAIM_RANK_MAX = 1;
@@ -547,11 +549,13 @@ export class ShadowAtlasPlan {
     }
     turns.sort(byClaim);
     let counted = 0;
-    for (const t of turns) {
+    while (turns.length > 0) {
+      const t = turns.splice(this.nextTurn(turns), 1)[0]!;
       const tile = (t.h.next ?? t.h.tile!)[0]!.size ** 2;
       if (counted > 0 && (counted + t.counts > left || this.spent + countOf(t.views) * tile > texels)) continue;
       counted += t.counts;
       this.turnFor(t.h, t.views);
+      if (counted >= left) break;
     }
     for (const h of queue) {
       // A light passed over counts a frame of waiting, and so does one whose new tiles are not complete.
@@ -559,6 +563,22 @@ export class ShadowAtlasPlan {
       this.longest = Math.max(this.longest, wait);
       h.waited = h.views === 0 || (making(h) && (dueViews(h) & ~h.views) !== 0) ? h.waited + 1 : 0;
     }
+  }
+
+  /**
+   * Which of `turns` (the largest claim first) is next. Of those that claim about as much ({@link ATLAS_SAME_LIGHT_SHARE})
+   * a light without its shadow yet goes first, then another view of a light drawn this frame already: what is near a
+   * light is looked up once for all of its views. A view passed over claims more each frame, so it is soon before those.
+   */
+  private nextTurn(turns: readonly Turn[]): number {
+    const least = turns[0]!.claim * ATLAS_SAME_LIGHT_SHARE;
+    let next = 0;
+    for (let i = 0; i < turns.length && turns[i]!.claim >= least; i += 1) {
+      const { h } = turns[i]!;
+      if (making(h)) return i;
+      if (next === 0 && h.views !== 0) next = i;
+    }
+    return next;
   }
 
   /** `views` of a light are drawn this frame. */
