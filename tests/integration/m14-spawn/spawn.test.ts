@@ -6,6 +6,9 @@
  * - a spawned crate blocks the walking character; destroying it frees its
  *   collider and the character walks on;
  * - a spawned collectible is collected and counted;
+ * - a copy with a collider comes in at any angle and scale, a loose one
+ *   falls from there, and a size the physics cannot build is refused without
+ *   stopping the game;
  * - a new run (the host's replay, the engine restart) removes every spawned
  *   entity (and its collider).
  */
@@ -25,6 +28,8 @@ const SETTINGS = { run_speed: 5, jump_velocity: 8, gravity_y: -20, max_fall_spee
 const PREFABS = [
   { prefabId: 'crate', displayName: 'Crate', createdRevision: 1, entityCount: 1, depth: 1, entities: [{ localId: 'box-0001', components: { transform: at(0, 0), box: { size: [1, 1, 1], material: { color: '#aa7733' } }, collider: { shape: { type: 'box', hx: 0.5, hy: 0.5, hz: 0.5 } } } }] },
   { prefabId: 'token', displayName: 'Token', createdRevision: 1, entityCount: 1, depth: 1, entities: [{ localId: 'box-0002', components: { transform: at(0, 0), box: { size: [0.4, 0.4, 0.1], material: { color: '#ffcc00' } }, collectible: { counter: 'items', size: [0.6, 0.6] } } }] },
+  { prefabId: 'chunk', displayName: 'Chunk', createdRevision: 1, entityCount: 1, depth: 1, entities: [{ localId: 'box-0003', components: { transform: at(0, 0), box: { size: [1, 1, 1], material: { color: '#999999' } }, collider: { shape: { type: 'box', hx: 0.5, hy: 0.5, hz: 0.5 } }, physicsBody: {} } }] },
+  { prefabId: 'shard', displayName: 'Shard', createdRevision: 1, entityCount: 1, depth: 1, entities: [{ localId: 'box-0004', components: { transform: at(0, 0), collider: { shape: { type: 'convex', points: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]] } } } }] },
 ];
 
 class FakeNode {
@@ -102,7 +107,7 @@ async function level(script: (ctx: Any) => void) {
   tick();
   const x = (): number => rt.getInterpolatedState().state.transforms.find((t: Any) => t.id === 'player-0001').position[0];
   const probe = (p: { x: number; y: number }, half: { x: number; y: number }): string[] => (physics.port as Any).overlap({ type: 'box', hx: half.x, hy: half.y, hz: 0.2 }, { x: p.x, y: p.y, z: 0 });
-  return { host, rt, tick, x, probe };
+  return { host, rt, tick, x, probe, physics: physics.port };
 }
 
 describe('ctx.spawn / ctx.destroy (real host, platformer, Rapier)', () => {
@@ -133,6 +138,51 @@ describe('ctx.spawn / ctx.destroy (real host, platformer, Rapier)', () => {
     expect(L.probe({ x: 3, y: 0.5 }, { x: 0.2, y: 0.2 })).toEqual([]);
     expect(L.x()).toBeGreaterThan(5);
     expect(L.rt.sceneSet().spawned).toEqual([]);
+  });
+
+  it('a copy with a collider stands at the angle and scale it was given, and a loose one falls from there', async () => {
+    const h = Math.SQRT1_2;
+    let go = false;
+    const got: (string | null)[] = [];
+    const L = await level((ctx) => {
+      if (!go) return;
+      go = false;
+      // 1 x 4 x 1, laid along x by a quarter turn about z, and along z by one about x.
+      got.push(ctx.spawn('crate', { position: [20, 5, 0], rotation: [0, 0, h, h], scale: [1, 4, 1] }));
+      got.push(ctx.spawn('crate', { position: [30, 5, 0], rotation: [h, 0, 0, h], scale: [1, 4, 1] }));
+      got.push(ctx.spawn('chunk', { position: [15, 1, 0], rotation: [0.1, 0.2, 0.3, 0.9], scale: [0.4, 0.2, 0.6] }));
+    });
+    go = true;
+    L.tick(2);
+    expect(got).toEqual(['spawn-1', 'spawn-2', 'spawn-3']);
+    const at3 = (x: number, y: number, z: number): string[] => (L.physics as Any).overlap({ type: 'box', hx: 0.05, hy: 0.05, hz: 0.05 }, { x, y, z });
+    expect(at3(21.8, 5, 0)).toEqual(['spawn-1']);
+    expect(at3(20, 6.8, 0)).toEqual([]);
+    expect(at3(30, 5, 1.8)).toEqual(['spawn-2']);
+    expect(at3(30, 6.8, 0)).toEqual([]);
+    const chunk = (): Any => L.rt.getInterpolatedState().state.transforms.find((t: Any) => t.id === 'spawn-3');
+    const n = Math.hypot(0.1, 0.2, 0.3, 0.9);
+    [0.1, 0.2, 0.3, 0.9].forEach((v, i) => expect(chunk().rotation[i]).toBeCloseTo(v / n, 1));
+    L.tick(360);
+    expect(chunk().scale).toEqual([0.4, 0.2, 0.6]);
+    // At rest on one of its faces (half of 0.4, 0.2 or 0.6 above the floor).
+    expect([0.1, 0.2, 0.3].some((y) => Math.abs(chunk().position[1] - y) < 0.02)).toBe(true);
+  });
+
+  it('a size the physics cannot build is refused with a line, and the game and its script go on', async () => {
+    let step = 0;
+    const got: (string | null)[] = [];
+    const L = await level((ctx) => {
+      step += 1;
+      if (step === 5) got.push(ctx.spawn('shard', { position: [20, 5], scale: 1e-4 }), ctx.spawn('shard', { position: [20, 5], scale: [0.2, 3, 0.1] }));
+      if (step === 10) got.push(ctx.spawn('crate', { position: [25, 5] }));
+    });
+    L.tick(20);
+    expect(got).toEqual([null, 'spawn-1', 'spawn-2']);
+    expect(L.rt.sceneSet().spawned.map((e: Any) => e.id)).toEqual(['spawn-1', 'spawn-2']);
+    const d = L.rt.getDiagnostics().diagnostics;
+    expect(d.state).toBe('running');
+    expect(d.errors.filter((e: Any) => e.message.includes('too small for the physics'))).toHaveLength(1);
   });
 
   it('a spawned collectible is collected and counted; a new run removes spawned entities and their colliders', async () => {

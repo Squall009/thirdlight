@@ -61,7 +61,9 @@ In each step every script runs, in phases: first `intent`, then
   the player, jump, place an object it owns, respawn. The runtime checks
   each intent. A refused one (a bad value, the wrong phase, an object the
   script does not own, a second write of the same thing in one step)
-  returns `false`, is logged once, and the game goes on.
+  returns `false`, is logged once, and the game goes on. A refused
+  [`ctx.spawn`](../reference/script-api.md#ctx-spawn) (`null`) and
+  `ctx.destroy` (`false`) do the same.
 - **Next step.** Most requests take effect at the next step boundary: a
   spawned prefab copy appears, a scene loads or unloads, a destroyed copy
   goes. Signals and messages are seen one step after they are sent.

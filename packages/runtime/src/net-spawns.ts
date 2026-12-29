@@ -161,7 +161,6 @@ export class NetSpawns {
           continue;
         }
       }
-      // A networked copy turns about any axis its server says (the side view's rotate-about-Z rule is a scene's).
       if (b.yaws !== undefined) {
         if (!finite(b.yaws[i])) {
           skip('a yaw is a number');

@@ -33,6 +33,7 @@ import { cloneTransform, messageOf, type ModuleEntry, type RuntimeSim } from './
 import type { LiveTagIndex } from './scene-set';
 import type { SocketSystem } from './sockets';
 import { NetSpawns } from './net-spawns';
+import { copyShapesProblem } from './collider-sizes';
 import type { SpawnPlacement } from './spawn';
 import { SpawnRequests } from './spawn-requests';
 import { SpawnScenes } from './spawn-scenes';
@@ -132,6 +133,7 @@ export class RuntimeEntities {
       transformOf: (id) => this.sim.curr.get(id),
       entityRefKeysOf: (b) => this.entityRefKeysOf(b),
       valuesProblem: (b, values) => this.behaviorValuesProblem(b, values),
+      shapesProblem: (def, placement) => copyShapesProblem(def, placement, this.host.colliders.ctx),
       refused: (message) => this.faults.record({ code: 'spawn_refused', message: clipMessage(message), stepIndex: this.sim.stepIndex }),
     });
     this.spawnControl = this.spawnRequests.control();

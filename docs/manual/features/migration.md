@@ -419,6 +419,12 @@ engine:
   expected `playtest_game_failed` from a script error now finds the error
   in its run's `errors` and `runtime.errors` instead
   ([Scripts and the step model](../concepts/scripts-and-the-step-model.md)).
+- **A refused `ctx.spawn` returns `null`, and a refused `ctx.destroy`
+  `false`.** An unknown prefab, bad options or an object placed in the
+  editor used to throw, which switched the script off. The Console and
+  `tl_diagnostics` say why instead. A script that caught the error to notice
+  a refusal has to check for `null` (or `false`) now
+  ([Spawning prefabs from scripts](scripting.md#spawning-prefabs-from-scripts)).
 - **`ctx` works only while a hook runs.** A call on a `ctx` kept past its
   hook (after an `await`, in a promise callback or a timer) is refused with
   an error, and an `async` hook is switched off at its first call. Such

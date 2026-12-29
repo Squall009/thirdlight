@@ -331,7 +331,7 @@ Fields:
 - [Step index](graph-behavior-2.md#node-behavior--api-step-index) (`api.stepIndex`, as in `behavior`): The fixed step counter of the run.
 - [Phase](graph-behavior-2.md#node-behavior--api-phase) (`api.phase`, as in `behavior`): The phase being stepped: `'intent'`, then `'transform'` (only with owned transforms).
 - [Properties](graph-behavior-2.md#node-behavior--api-properties) (`api.properties`, as in `behavior`): The instance's property values (declaration defaults with the object's overrides).
-- [Spawn prefab](graph-behavior-2.md#node-behavior--api-spawn) (`api.spawn`, as in `behavior`): Copy a project prefab into the running game; returns the new root id (or null at an engine limit).
+- [Spawn prefab](graph-behavior-2.md#node-behavior--api-spawn) (`api.spawn`, as in `behavior`): Copy a project prefab into the running game; returns the new root id (or null when it is refused; the Console says why).
 - [Destroy spawned](graph-behavior-2.md#node-behavior--api-destroy) (`api.destroy`, as in `behavior`): Remove a spawned entity at the next step boundary. An empty entity means this object.
 
 <a id="graph-behavior-function--action"></a>
