@@ -61,7 +61,7 @@ import {
   renderGroup,
 } from 'three/tsl';
 import { MeshBasicNodeMaterial, RenderPipeline, type WebGPURenderer } from 'three/webgpu';
-import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
+import { buildBloom } from './post-bloom';
 import { smaa } from 'three/examples/jsm/tsl/display/SMAANode.js';
 import { fxaa } from 'three/examples/jsm/tsl/display/FXAANode.js';
 import { drawnTexture } from './drawn-texture';
@@ -639,7 +639,7 @@ export function buildPostPipeline(renderer: WebGPURenderer, scene: THREE.Scene, 
   if (plan.bloom !== null) {
     // UnrealBloomPass scales its composite by 3 ("backwards compatibility with previous
     // alpha-based intensity"); BloomNode does not: the project's strength keeps its meaning.
-    bloomNode = bloom(color, plan.bloom.strength * 3, plan.bloom.radius, plan.bloom.threshold);
+    bloomNode = buildBloom(color, plan.bloom.strength * 3, plan.bloom.radius, plan.bloom.threshold);
     bloomNode.highPassFn = exposedBrightPass;
     disposables.push(bloomNode);
     drawnWhile('bloom', bloomNode);
