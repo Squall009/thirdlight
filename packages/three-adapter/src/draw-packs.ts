@@ -23,6 +23,11 @@
  * where the page cannot give it none. Such a draw has a bundle to itself, executed in the frames that draw it. It is
  * recorded anew when its place in that buffer is another, which costs about what drawing it once does.
  *
+ * What is near is recorded first: the card leaves out what lies behind something it drew, and works for nothing on what
+ * is covered later. An order is as old as its recording. Once the eye went elsewhere and near things come late in a
+ * pack, it is recorded again (`late-near.ts`), one pack every few frames. For the same reason what is drawn on its own
+ * and is nearest, as a player's hands, goes before the recordings.
+ *
  * Few draws are recorded a frame ({@link RECORDED_A_FRAME}); those that wait are drawn as before.
  *
  * Not packed: see-through draws (their order changes with the eye), those both passes draw or the card tests whole
@@ -35,6 +40,7 @@ import { OCCLUSION_MIN_TRIANGLES } from '@thirdlight/runtime';
 import { seenFrustum } from './aimed-camera';
 import { NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { heldSightOf } from './held-sight';
+import { comesLate, distanceTo, nearFirst, REORDER_FRAMES, REORDER_MOVED_M } from './late-near';
 import { indirectOf, keptDrawsOf, isMirrored, rulesStamp, type DrawRecord, type Kept, type KeptDraws, type LightsNode, type Part, type RenderContext, type RendererParts, type Storage } from './kept-draws';
 import { renderCallOf } from './material-variant';
 import { ownBindsChanged, ownInputsChanged, ownNumbersChanged } from './node-inputs';
@@ -56,6 +62,8 @@ export const RECORDED_A_FRAME = 256;
 /** How long (frames) a pack waits for more draws before it is recorded with them, unless this many came. */
 const GATHER_FRAMES = 12;
 const GATHER_DRAWS = 48;
+/** What stands no further from the eye goes before the recordings. */
+const BEFORE_THE_EYE_M = 2;
 /** The frames after which a draw nobody saw gives its place up. */
 const FORGET_FRAMES = 1800;
 
@@ -139,6 +147,8 @@ interface Member {
   /** Where the card's own numbers of it are (null: the page writes them), and the bundle that draws it alone from there. */
   readonly args: OwnArgs | null;
   bundle: GpuObject | null;
+  /** How far the middle of its geometry is from the eye, squared (one with a bundle of its own). */
+  away: number;
   /** Its numbers as they are written. */
   start: number;
   count: number;
@@ -206,6 +216,8 @@ interface Pack {
   asked: number;
   readonly want: Member[];
   dissolved: boolean;
+  /** Where the eye was when its draws were last put in order, near ones first. */
+  readonly orderedFrom: THREE.Vector3;
   /** The buffers and textures its bundle names, and those of them that were destroyed. */
   readonly names: Set<Named>;
   readonly ended: Set<Named>;
@@ -328,6 +340,7 @@ class DecalNews {
 }
 
 const _box = new THREE.Box3();
+const _center = new THREE.Vector3();
 const _min = new THREE.Vector3();
 const _max = new THREE.Vector3();
 const _sphere = new THREE.Sphere();
@@ -355,6 +368,11 @@ class PassPacks {
   private target: object | null = null;
   private width = 0;
   private height = 0;
+  /** Where the pass is seen from. */
+  private readonly eye = new THREE.Vector3();
+  /** Draws with a bundle of their own, while a frame puts them in order. */
+  private readonly apart: Member[] = [];
+  private reordered = 0;
 
   constructor(
     readonly context: RenderContext,
@@ -507,6 +525,7 @@ class PassPacks {
     if (!here) {
       Object.assign(this, { scene, lightsNode, target, width: this.context.width, height: this.context.height });
     }
+    this.eye.setFromMatrixPosition(camera.matrixWorld);
     const late: Member[] = [];
     const drawnPacks: Pack[] = [];
     const decals = projectedDecalsOf(scene);
@@ -564,15 +583,18 @@ class PassPacks {
     this.send();
     const data = backend.get(this.context) as RenderData;
     // (One sent on the way may have ended what another names.)
-    const bundles = drawnPacks.sort((a, b) => a.order - b.order).flatMap((p) => {
-      if (!p.dissolved && p.ended.size === 0) {
-        if (p.own) return p.want.flatMap((m) => (m.pack === p && m.shown && m.bundle !== null ? [m.bundle] : []));
-        if (p.bundle !== null) return [p.bundle];
-      }
-      late.push(...p.want.filter((m) => m.pack === p));
-      this.dissolve(p);
-      return [];
-    });
+    const bundles: GpuObject[] = [];
+    drawnPacks.sort((a, b) => a.order - b.order);
+    for (let i = 0; i < drawnPacks.length; i += 1) {
+      const p = drawnPacks[i]!;
+      if (p.dissolved || p.ended.size > 0 || (!p.own && p.bundle === null)) {
+        late.push(...p.want.filter((m) => m.pack === p));
+        this.dissolve(p);
+      } else if (!p.own) bundles.push(p.bundle!);
+      else for (const m of p.want) if (m.pack === p && m.shown && m.bundle !== null) this.apart.push(m);
+      // Those with a bundle each go near first, whichever pack they are of, after the others of their order.
+      if (this.apart.length > 0 && drawnPacks[i + 1]?.order !== p.order) this.nearApart(bundles);
+    }
     if (bundles.length > 0) {
       data.currentPass!.executeBundles(bundles);
       // (A bundle leaves the pass with nothing set.)
@@ -584,6 +606,19 @@ class PassPacks {
       this.counts.packs += bundles.length;
     }
     for (const m of late) one(m.object, scene, camera, m.object.geometry, m.object.material as THREE.Material, null, lightsNode, clipping, m.k.passId ?? undefined);
+  }
+
+  /** The bundles of the draws in {@link apart} go to `bundles`, near ones first. */
+  private nearApart(bundles: GpuObject[]): void {
+    const { apart, eye } = this;
+    for (const m of apart) {
+      const c = m.k.geometry.boundingSphere?.center;
+      m.away = c === undefined ? Number.POSITIVE_INFINITY : _center.copy(c).applyMatrix4(m.matrix).distanceToSquared(eye);
+    }
+    // (Infinity less itself is no number.)
+    apart.sort((a, b) => (a.away === b.away ? 0 : a.away < b.away ? -1 : 1));
+    for (const m of apart) bundles.push(m.bundle!);
+    apart.length = 0;
   }
 
   /** What the draws of `pack` share is as it was, and sent for this render. */
@@ -712,7 +747,7 @@ class PassPacks {
       of: this, sphere: sphere === null ? null : Float64Array.of(sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius), testable: vertices / 3 >= OCCLUSION_MIN_TRIANGLES,
       local: bounds === null ? new Float64Array(4) : Float64Array.of(bounds.center.x, bounds.center.y, bounds.center.z, bounds.radius),
       geometry: k.geometry, receives: k.receives, before: k.before, after: k.after, order: object.renderOrder, matrix: object.matrixWorld, world: Float64Array.from(k.world), now: object.matrixWorld.elements,
-      k, part, object, worn, pack: null, slot: -1, bound: this.boundOf(part.record), groups: [], set, names, wanted: -1, decalsAt: -1, start: drawRange.start, count: drawRange.count, shown: false,
+      k, part, object, worn, pack: null, slot: -1, bound: this.boundOf(part.record), groups: [], set, names, wanted: -1, decalsAt: -1, away: 0, start: drawRange.start, count: drawRange.count, shown: false,
     };
     this.members.set(object, m);
     this.known.add(object);
@@ -754,7 +789,7 @@ class PassPacks {
       page = { buffer: this.backend.device.createBuffer({ label: 'draw packs', size: bytes, usage: 0x8 | 0x100 }), numbers: new Uint32Array(bytes / 4), free: Array.from({ length: PACKS_A_PAGE }, (_, i) => i * PACK_DRAWS), from: Number.POSITIVE_INFINITY, to: 0 };
       this.pages.push(page);
     }
-    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, own: m.args !== null, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], dissolved: false, names: new Set(), ended: new Set() };
+    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, own: m.args !== null, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], dissolved: false, orderedFrom: new THREE.Vector3(), names: new Set(), ended: new Set() };
     alike.push(pack);
     this.packs.add(pack);
     return pack;
@@ -775,6 +810,24 @@ class PassPacks {
       left -= n;
       this.encode(pack);
       if (left <= 0) return;
+    }
+    if (left === RECORDED_A_FRAME && frame - this.reordered >= REORDER_FRAMES) this.reorder(frame);
+  }
+
+  /** One pack in which near things come after far ones by now is recorded in the order they are in. */
+  private reorder(frame: number): void {
+    const { eye } = this;
+    for (const pack of this.packs) {
+      const { orderedFrom: from } = pack;
+      if (pack.own || pack.wanted !== frame || pack.want.length < 2 || pack.waiting.length > 0) continue;
+      if (eye.distanceToSquared(from) < REORDER_MOVED_M ** 2) continue;
+      if (!comesLate(pack.members, eye, frame)) {
+        from.copy(eye);
+        continue;
+      }
+      this.reordered = frame;
+      this.encode(pack);
+      return;
     }
   }
 
@@ -797,8 +850,8 @@ class PassPacks {
     const e = pack.own ? null : backend.pipelineUtils.createBundleEncoder(this.context, 'draw pack');
     const sets = nothingSet();
     const stored = new Set<Storage>();
-    // Those of one geometry after another: fewer buffers are set.
-    now.sort((a, b) => a.k.geometry.id - b.k.geometry.id);
+    nearFirst(now, this.eye);
+    pack.orderedFrom.copy(this.eye);
     for (const m of now) {
       m.slot = pack.members.length;
       m.pack = pack;
@@ -895,8 +948,8 @@ export class DrawPacks {
   private readonly view = new THREE.Frustum();
   private readonly planes = new Float64Array(PLANES * 4);
   private elsewhere: ((o: THREE.Object3D) => boolean) | null = null;
-  /** Whether a recorded draw was listed in this frame. */
-  private one = false;
+  /** The draw in view that was listed all the same this frame: the recordings are drawn when its turn comes. (three draws those of a lower order first, and near ones first: one of the usual order lets a player's hands go before it.) */
+  private listed: THREE.Object3D | null = null;
   private due = false;
   private camera: THREE.Camera | null = null;
   private readonly news = new DecalNews();
@@ -918,7 +971,7 @@ export class DrawPacks {
     this.elsewhere = elsewhere;
     this.frame += 1;
     this.taken = 0;
-    this.one = false;
+    this.listed = null;
     this.camera = camera;
     this.due = !collectsDraws(this.r) && (camera as THREE.ArrayCamera).isArrayCamera !== true;
     this.news.read(projectedDecalsOf(scene));
@@ -934,8 +987,8 @@ export class DrawPacks {
     if ((m.testable || m.args !== null) && this.elsewhere?.(o) === true) return false;
     if (!placed(m) && !this.now.follow(m)) return false;
     const seen = this.sees(m);
-    if (seen && !this.one) {
-      this.one = true;
+    if (seen && (this.listed === null || (this.listed.renderOrder < 0 && o.renderOrder >= 0))) {
+      this.listed = o;
       return false;
     }
     if (!this.now.take(m, this.frame, this.news, seen)) return false;
@@ -959,12 +1012,14 @@ export class DrawPacks {
     return true;
   }
 
-  /** Before each draw of the pass (`material`): before the first that is not the sky, the recordings are drawn. */
-  first(scene: THREE.Scene, camera: THREE.Camera, material: THREE.Material, lightsNode: LightsNode, one: DrawOne): void {
+  /** Before each draw of the pass (`material`): before the listed one the recordings are drawn, or before one that goes ahead of it and is farther than a player's hands (`here`: this pass draws it). */
+  first(object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, material: THREE.Material, lightsNode: LightsNode, one: DrawOne, here = true): void {
     // (The background covers all that was drawn before it: it asks no depth.)
     if (!this.due || !material.depthTest) return;
-    this.due = false;
     const context = this.r._currentRenderContext ?? null;
+    // (Of another target's recordings none is drawn: what is drawn from now on is that one's to record.)
+    if (this.taken > 0 && object !== this.listed && !material.transparent && this.now?.context === context && (!here || this.leadsIn(object, camera))) return;
+    this.due = false;
     if (context === null) return;
     const was = this.now;
     if (was !== null && was.context !== context) {
@@ -984,6 +1039,13 @@ export class DrawPacks {
       this.now = now;
     }
     if (this.taken > 0) this.now!.draw(this.frame, scene, camera, lightsNode, one);
+  }
+
+  /** Whether `o`, which three has go before the listed draw, tells nothing of how far three is: nearer things may still come. */
+  private leadsIn(o: THREE.Object3D, camera: THREE.Camera): boolean {
+    if (o.renderOrder > this.listed!.renderOrder) return false;
+    // (Copies stand anywhere, whatever the place of their draw is.)
+    return o.renderOrder < 0 || (o as THREE.Mesh<THREE.InstancedBufferGeometry>).geometry.isInstancedBufferGeometry === true || distanceTo(o, camera) < BEFORE_THE_EYE_M;
   }
 
   /** Before a draw of the pass goes to three, and after: one handed on as it was may join a pack. */

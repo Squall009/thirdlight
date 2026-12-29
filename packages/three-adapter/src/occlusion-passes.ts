@@ -206,8 +206,10 @@ export class TwoPassFrame implements ScenePasses {
       return;
     }
     const packs = this.recorded;
-    packs?.first(scene, camera, material, (lightsNode ?? null) as never, this.drawAlone);
-    if (drawnAsTransparent(material) || this.secondPass(object)) return;
+    const transparent = drawnAsTransparent(material);
+    const later = !transparent && this.secondPass(object);
+    packs?.first(object, scene, camera, material, (lightsNode ?? null) as never, this.drawAlone, !later);
+    if (transparent || later) return;
     if (this.instances.mergedPath === 'first-instance') {
       const taken = this.instances.mergedDraws.takeForPass(object, 'first');
       if (taken === 'suppress') return;
@@ -235,7 +237,7 @@ export class TwoPassFrame implements ScenePasses {
     // and the culled instanced occluders' copies it left out.
     if (!drawnAsTransparent(material) && !this.secondPass(object) && !this.instances.bothPasses(object)) return;
     const packs = this.recordedSecond;
-    packs?.first(scene, camera, material, (lightsNode ?? null) as never, this.drawAlone);
+    packs?.first(object, scene, camera, material, (lightsNode ?? null) as never, this.drawAlone);
     if (this.wholes.second(object)) {
       this.wholes.drawSecond(object, geometry, () => this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId));
       return;
