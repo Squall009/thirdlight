@@ -33,6 +33,7 @@ import type { CopyMergedPath } from './occlusion-instances-rule';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { FIXED_ORIGIN_WORLD_KEY, markStaticDraw } from './static-draws';
 import { PAINT_COPIES_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
+import { VIEW_REST_TURNS } from './view-cull';
 
 export { COPY_MERGED_GROUP_KEY };
 
@@ -860,6 +861,11 @@ interface RowState {
   renderOrder: number;
 }
 
+const NO_ROWS: readonly CopyRow[] = [];
+
+/** Which sides a material draws, and whether it blends (what a row is drawn together by besides {@link pollMergeMaterial}'s values). */
+const drawnSides = (m: THREE.Material): number => m.side * 2 + (m.transparent ? 1 : 0);
+
 function removeGroupFrom(list: CopyMergedGroup[], group: CopyMergedGroup): void {
   const idx = list.indexOf(group);
   if (idx < 0) return;
@@ -892,6 +898,8 @@ export class CopyMergedDraws {
   };
   private syncStamp = 0;
   private issuedCount = 0;
+  /** The rows last synced, with their states and what they wore, and their materials with what those said ({@link syncStill}); `wanted`: noted at the next sync. */
+  private readonly still = { valid: false, wanted: false, turn: 0, bothLateSame: undefined as boolean | undefined, rows: [] as CopyRow[], states: [] as RowState[], worn: [] as THREE.Mesh['material'][], materials: [] as THREE.Material[], versions: [] as number[] };
 
   constructor(
     private readonly getPools: () => CopyRowPools | null,
@@ -910,9 +918,17 @@ export class CopyMergedDraws {
   forgetRow(row: CopyRow): void {
     const state = this.rowState.get(row);
     if (state === undefined) return;
+    this.dropStill();
     if (row.tableIndex < 0) state.colorMerged = false;
     this.detachFromGroup(row, state);
     this.rowState.delete(row);
+  }
+
+  /** The next frame's rows are synced anew (and none of the last ones is held on to). */
+  private dropStill(): void {
+    const s = this.still;
+    s.valid = false;
+    s.rows.length = s.states.length = s.worn.length = s.materials.length = s.versions.length = 0;
   }
 
   /** Number of active merged group render objects. */
@@ -1112,6 +1128,78 @@ export class CopyMergedDraws {
         if (state.stamp === stamp) continue;
         if (state.group !== null) this.detachFromGroup(row, state);
         this.rowState.delete(row);
+      }
+    }
+    this.still.valid = false;
+    if (this.still.wanted) this.noteStill(frameRows, extra, opts.bothLateSame);
+  }
+
+  /**
+   * {@link sync} for a frame of the same rows, in the same passes and places, as the last one synced: what their draws
+   * wear, cast and are hidden by is looked at for each of them, their materials' values once a material, and what
+   * nobody changes on a drawn row (its paint, its decal layers, its world) in turns. False: there is no such frame to
+   * go on from, or a material changed (nothing was done; {@link sync} them all).
+   */
+  syncStill(opts: { firstPass(row: CopyRow): boolean; bothPasses(row: CopyRow): boolean; bothLateSame?: boolean }): boolean {
+    const s = this.still;
+    if (!s.valid || s.bothLateSame !== opts.bothLateSame) {
+      // (Noted only once a frame could have used it: while a view moves, few could.)
+      s.wanted = true;
+      return false;
+    }
+    const stamp = (this.syncStamp = (this.syncStamp + 1) | 0);
+    for (let i = 0; i < s.materials.length; i += 1) {
+      const m = s.materials[i]!;
+      const now = pollMergeMaterial(m, stamp);
+      if (now.baseVersion === s.versions[i * 3] && now.colorVersion === s.versions[i * 3 + 1] && drawnSides(m) === s.versions[i * 3 + 2]) continue;
+      s.valid = false;
+      s.wanted = true;
+      return false;
+    }
+    s.turn = (s.turn + 1) % VIEW_REST_TURNS;
+    let turn = s.turn;
+    for (let i = 0; i < s.rows.length; i += 1) {
+      const row = s.rows[i]!;
+      const was = s.states[i]!;
+      const { mesh } = row;
+      turn = turn === 0 ? VIEW_REST_TURNS - 1 : turn - 1;
+      if (turn !== 0 && mesh.material === s.worn[i] && mesh.layers.mask === was.layersMask && mesh.castShadow === was.castShadow && mesh.receiveShadow === was.receiveShadow && mesh.renderOrder === was.renderOrder) continue;
+      this.syncOneRow(row, stamp, opts);
+      if (mesh.material === s.worn[i]) continue;
+      // Another material: its values are looked at from the next frame on, with all of them.
+      s.valid = false;
+      s.wanted = true;
+    }
+    return true;
+  }
+
+  /** What {@link syncStill} goes on from: the rows last synced, with what they wear. */
+  private noteStill(frameRows: readonly CopyRow[], extra: readonly CopyRow[] | undefined, bothLateSame: boolean | undefined): void {
+    const s = this.still;
+    s.rows.length = s.states.length = s.worn.length = s.materials.length = s.versions.length = 0;
+    s.bothLateSame = bothLateSame;
+    s.valid = true;
+    s.wanted = false;
+    const seen = new Set<THREE.Material>();
+    for (let k = 0; k < 2; k += 1) {
+      const list = k === 0 ? frameRows : (extra ?? NO_ROWS);
+      for (let i = 0; i < list.length; i += 1) {
+        const row = list[i]!;
+        const state = this.rowState.get(row);
+        // (A row that no key could be made for keeps no state: they are all asked anew every frame.)
+        if (state === undefined) {
+          this.dropStill();
+          return;
+        }
+        const { material } = row.mesh;
+        s.rows.push(row);
+        s.states.push(state);
+        s.worn.push(material);
+        if (Array.isArray(material) || seen.has(material)) continue;
+        seen.add(material);
+        const now = pollMergeMaterial(material, this.syncStamp);
+        s.materials.push(material);
+        s.versions.push(now.baseVersion, now.colorVersion, drawnSides(material));
       }
     }
   }
@@ -1426,6 +1514,7 @@ export class CopyMergedDraws {
 
   /** Remove all groups and dispose their wrapper geometries. */
   clear(): void {
+    this.dropStill();
     for (const [row, state] of this.rowState) {
       if (state.colorMerged) this.applyRowColor(row, 1, 1, 1);
     }

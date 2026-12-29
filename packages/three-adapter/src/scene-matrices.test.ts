@@ -163,4 +163,47 @@ describe('updateSceneMatrices', () => {
     });
     expect(b.leaf.matrixWorld.elements[12]).toBe(17);
   });
+
+  it('leaves the same matrices as three where drawables have both of their matrices written by their owner, with and without something below them', () => {
+    const build = () => {
+      const scene = new THREE.Scene();
+      const make = (x: number): THREE.Object3D => {
+        const o = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+        o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false;
+        o.matrixWorld.makeTranslation(x, 0, 0);
+        return o;
+      };
+      const leaf = make(1);
+      const holder = make(2);
+      const below = new THREE.Object3D();
+      below.position.set(0, 5, 0);
+      scene.add(leaf, holder.add(below));
+      return { scene, leaf, holder, below };
+    };
+    const a = build();
+    const b = build();
+    const step = (change: (s: ReturnType<typeof build>) => void): void => {
+      for (const s of [a, b]) change(s);
+      a.scene.updateMatrixWorld();
+      updateSceneMatrices(b.scene);
+      for (const k of ['leaf', 'holder', 'below'] as const) {
+        expect(b[k].matrixWorld.elements, k).toEqual(a[k].matrixWorld.elements);
+        expect(b[k].matrixWorldNeedsUpdate, k).toBe(a[k].matrixWorldNeedsUpdate);
+      }
+    };
+    step(() => undefined);
+    step((s) => s.scene.position.setX(3));
+    step((s) => {
+      s.leaf.matrixWorld.makeTranslation(7, 0, 0);
+      s.leaf.matrixWorldNeedsUpdate = true;
+    });
+    // Something put below one that had nothing: it is entered from then on.
+    step((s) => {
+      const late = new THREE.Object3D();
+      late.position.set(0, 0, 4);
+      s.leaf.add(late);
+    });
+    expect(b.leaf.children[0]!.matrixWorld.elements).toEqual(a.leaf.children[0]!.matrixWorld.elements);
+    expect(b.leaf.children[0]!.matrixWorld.elements[12]).toBe(7);
+  });
 });

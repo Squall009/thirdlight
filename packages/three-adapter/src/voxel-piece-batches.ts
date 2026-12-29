@@ -50,7 +50,7 @@ import { disposeObjectTree } from './dispose';
 import { choosesWhatIsDrawn } from './draw-hooks';
 import { applyObjectDecalLayers } from './projected-decals';
 import { PieceCasters, type CasterRun } from './voxel-piece-casters';
-import { PieceDraw, VOXEL_KIT_PIECE_KEY } from './voxel-piece-draw';
+import { PieceDraw, VOXEL_KIT_PIECE_KEY, type PieceDrawHost } from './voxel-piece-draw';
 import { TRIM_RUN_ATTRIBUTE } from './voxel-trim-u';
 import { CullView, maxScaleOf, SphereSide } from './view-cull';
 import { setCasterBoundsTest, STATIC_CASTER_KEY, type CasterRegionTest } from './shadow-casters';
@@ -214,6 +214,8 @@ export class VoxelPieceBatches {
   /** A culler draws the view's draws (as the last draw that met a scene found): new ones are made for it. */
   private bySlot = false;
   private decalLayers: number | undefined = undefined;
+  /** The asking the kinds' copies were last asked in, whether they were culled for the view in it, and where the group stood. */
+  private readonly asked = { at: undefined as number | undefined, culled: false, placings: 0, place: new Float64Array(16).fill(Number.NaN) };
   /** Times the chunks were tested against the view, and times that changed an order, since made (diagnostics). */
   culls = 0;
   reorders = 0;
@@ -439,7 +441,7 @@ export class VoxelPieceBatches {
   private make(b: Batch): void {
     const was = b.draw;
     const capacity = Math.max(MIN_CAPACITY, 2 ** Math.ceil(Math.log2(b.total * ROOM_SPARE)));
-    const draw = new PieceDraw(b.kind.geometry, b.kind.material, capacity, { viewCount: () => this.viewCountOf(b) }, was?.bySlot ?? this.bySlot);
+    const draw = new PieceDraw(b.kind.geometry, b.kind.material, capacity, this.hostOf(b), was?.bySlot ?? this.bySlot);
     for (const r of b.runs) {
       if (r.given !== null) {
         this.put(draw, r);
@@ -499,12 +501,40 @@ export class VoxelPieceBatches {
 
   /**
    * The copies the view's passes draw, culled for its cameras as they are now (the GPU culler asks once a frame,
-   * before any pass: a view that moved is culled here, as its first pass would); null: no view yet.
+   * before any pass: a view that moved is culled here, as its first pass would); null: no view yet. In one asking
+   * (`asked`) the view and where the group stands are looked at once for all the kinds.
    */
-  private viewCountOf(b: Batch): number | null {
+  private viewCountOf(b: Batch, asked: number | undefined): number | null {
     if (this.viewCameras.length === 0) return null;
-    this.cull();
-    return this.viewCameras.every((c) => this.view.is(c)) ? b.inView : null;
+    if (asked === undefined || asked !== this.asked.at) {
+      this.asked.at = asked;
+      this.lookPlace();
+      this.cull();
+      this.asked.culled = this.viewCameras.every((c) => this.view.is(c));
+    }
+    return this.asked.culled ? b.inView : null;
+  }
+
+  private hostOf(b: Batch): PieceDrawHost {
+    const { asked } = this;
+    return {
+      viewCount: (at) => this.viewCountOf(b, at),
+      get placings() {
+        return asked.placings;
+      },
+    };
+  }
+
+  /** Whether the group stands where it did (what it hangs in may have moved). */
+  private lookPlace(): void {
+    this.root.updateWorldMatrix(true, false);
+    const w = this.root.matrixWorld.elements;
+    const { place } = this.asked;
+    let same = true;
+    for (let i = 0; i < 16 && same; i += 1) same = place[i] === w[i];
+    if (same) return;
+    place.set(w);
+    this.asked.placings += 1;
   }
 
   /** The frames from here on are drawn through these cameras, one a picture. */
@@ -576,8 +606,9 @@ export class VoxelPieceBatches {
   private seesNow(c: Chunk): boolean {
     if (this.view.camera === null) return false;
     const { center: at, radius } = this.worldSphere(c, sphere);
+    if (this.view.side(at.x, at.y, at.z, radius) === SphereSide.Outside) return false;
     c.depth = this.view.depth(at.x, at.y, at.z);
-    return this.view.side(at.x, at.y, at.z, radius) !== SphereSide.Outside;
+    return true;
   }
 
   /**

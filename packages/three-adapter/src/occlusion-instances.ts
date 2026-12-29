@@ -171,6 +171,16 @@ export interface InstanceOcclusionDiagnostics {
 /** The rows of a frame: instanced draws first, then copy sets' draws, then the draws tested whole. */
 type Row = Draw | CopyRow | WholeRow;
 
+/** What the table asks of the two-pass frame it is read by. */
+export interface PassesNow {
+  /** The pass drawing now (1, 2; 0: neither). */
+  readonly drawing: 0 | 1 | 2;
+  /** Whether the first pass draws `object`. */
+  firstPass(object: THREE.Object3D): boolean;
+  /** Moves whenever `firstPass` may answer otherwise for a copy set's row (absent: it may every frame). */
+  readonly stamp?: number;
+}
+
 /** How a pass's camera draws a copy set's row: the view's, another camera's (a shadow map's), a cached static shadow map's. */
 export type CopyCamera = 'view' | 'other' | 'static';
 
@@ -279,7 +289,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
   constructor(
     private readonly renderer: WebGPURenderer,
     /** The pass drawing now (1, 2; 0: neither) and whether the first pass draws `object`. */
-    private readonly passes: { readonly drawing: 0 | 1 | 2; firstPass(object: THREE.Object3D): boolean },
+    private readonly passes: PassesNow,
     /** Something it draws changed and wants a frame drawn (a host drawing on demand draws again). */
     changed?: () => void,
     /** A problem for the game's author (a pool refused past the binding limit), and the limit itself (absent: the device's). */
@@ -651,6 +661,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.tested = 0;
     this.frameRows.length = 0;
     this.mergedDraws.beginFrame();
+    asked += 1;
     for (const o of meshes) {
       // Draws through instance-matrix columns carry their handle as their view culling (batches' and chunks' draws),
       // terrain pages theirs on its own.
@@ -680,7 +691,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
       firstPassFn = (o) => this.passes.firstPass(o);
       firstPassByTable.set(this, firstPassFn);
     }
-    this.copyRows.list(this.frameRows, firstPassFn, scratchExtraStatic);
+    this.copyRows.list(this.frameRows, firstPassFn, scratchExtraStatic, this.passes.stamp);
     this.copyRows.writeCopies();
     if (camera !== null) wholes?.(this);
     // A table uploaded again holds 0 where the copies' rows keep their counts: their pick runs again to write them.
@@ -697,10 +708,6 @@ export class InstanceOcclusion implements InstanceCullerHost {
     }
     if (this.mergedPath === 'first-instance') {
       scratchCopyRows.length = 0;
-      for (let i = 0; i < this.frameRows.length; i += 1) {
-        const r = this.frameRows[i]!;
-        if (r.copy === true) scratchCopyRows.push(r);
-      }
       let opts = syncOptsByTable.get(this);
       if (opts === undefined) {
         opts = {
@@ -713,7 +720,14 @@ export class InstanceOcclusion implements InstanceCullerHost {
       }
       opts.bothLateSame = this.lateCopies.mode === 'same';
       opts.extraStaticRows = scratchExtraStatic;
-      this.mergedDraws.sync(scratchCopyRows, opts);
+      // The same rows as in the last frame: what else they are drawn together by is all that may differ.
+      if (!this.copyRows.held.still || !this.mergedDraws.syncStill(opts)) {
+        for (let i = 0; i < this.frameRows.length; i += 1) {
+          const r = this.frameRows[i]!;
+          if (r.copy === true) scratchCopyRows.push(r);
+        }
+        this.mergedDraws.sync(scratchCopyRows, opts);
+      }
       this.copyRows.drawTable.flush();
       scratchCopyRows.length = 0;
     } else if (this.mergedDraws.size > 0) {
@@ -729,7 +743,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     d.row = -1;
     const m = d.handle.mesh;
     if (!occlusionMayTestFor(m, this.cameras)) return;
-    const vd = d.handle.viewDraw();
+    const vd = d.handle.viewDraw(asked);
     // Too few triangles in view to win back the draw's second encode and upkeep: drawn whole this frame (which draws
     // more than those in view where the columns do not lead with them).
     // A draw whose cost is its fragments is listed even with none in view (it draws none then, not all).
@@ -1273,6 +1287,8 @@ function shownInScene(o: THREE.Object3D): boolean {
   return false;
 }
 
+/** Frames of any table so far on the page: what a frame's draws are asked under. */
+let asked = 0;
 const scratchCopyRows: CopyRow[] = [];
 const scratchExtraStatic: CopyRow[] = [];
 
