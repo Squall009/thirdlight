@@ -210,6 +210,9 @@ on an export's URL they apply directly):
   to hold;
 - `?transparentRuns=off` — every see-through object is a draw of its own
   (a comparison; WebGPU's pictures with the depth pyramid draw them in runs);
+- `?effectRuns=on` — the pictures of effects (flames, smoke, sparks) that
+  follow one another from far to near are one draw (off unless asked for;
+  needs `transparentRuns`);
 - `?shadowcache=off` — the sun's whole shadow map drawn every frame;
 - `?sunReach=near` — the sun's maps take what stands up to 20 m toward the sun
   (100 m without it), so houses farther up a street do not shade it, and what

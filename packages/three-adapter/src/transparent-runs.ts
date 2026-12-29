@@ -28,6 +28,7 @@ import { pageFlagOn } from '@thirdlight/shared';
 
 import { batchKeyParts, markGroupDraw, triangleCount, type BatchFollower, type BatchKeyParts } from './batching';
 import { disposeSharingGeometry } from './dispose';
+import { EFFECT_RUNS_URL_PARAM, EffectRuns } from './effect-runs';
 import { STAND_INS_KEY } from './first-draws';
 import { drawnAsTransparent } from './pass-draw-list';
 import { DECAL_LAYERS_KEY, DECALS_REACH_KEY } from './projected-decals';
@@ -57,8 +58,10 @@ const EDGE = 1e-3;
 /** Where a draw is on the screen, and how far: the farther, the larger `z` (three's own number for its order). */
 interface Turn {
   object: THREE.Object3D;
-  /** It may join others of its kind (null: it draws itself). */
+  /** Its copy among those it may be drawn with (null: it has none). */
   pane: Pane | null;
+  /** It may join others of its kind (null: it draws itself). */
+  kin: Kin | null;
   /** Not one of the list: it is drawn by what was handed on whole. */
   other: boolean;
   z: number;
@@ -68,9 +71,17 @@ interface Turn {
   y1: number;
 }
 
+/** What draws those of one kind together. */
+interface Kin {
+  /** Its back sides are drawn before its front ones. */
+  readonly twoSided: boolean;
+  /** The next run of the picture: what is drawn at `place`, seen from `eye`; `ties`: how many places at the very same distance come after it. */
+  draw(place: Together, eye: THREE.Vector3, ties: number): THREE.Mesh;
+}
+
 /** What is drawn at one place in the order. */
 interface Together {
-  sheet: Sheet | null;
+  kin: Kin | null;
   /** A decal marks one of them. */
   marked: boolean;
   readonly turns: Turn[];
@@ -145,7 +156,7 @@ function partsOf(mesh: THREE.Mesh): BatchKeyParts | null {
 }
 
 /** The panes of one kind in one geometry, and the runs drawn from it. */
-class Sheet {
+class Sheet implements Kin {
   readonly panes = new Set<Pane>();
   readonly twoSided: boolean;
   private readonly plain: Runs = { made: [], used: 0 };
@@ -203,7 +214,6 @@ class Sheet {
     this.plain.used = this.marked.used = 0;
   }
 
-  /** The next run of the picture: what is drawn at `place`, seen from `eye`; `ties`: how many places at the very same distance come after it. */
   draw({ turns, marked }: Together, eye: THREE.Vector3, ties: number): THREE.Mesh {
     const runs = marked ? this.marked : this.plain;
     const r = this.list(runs, turns, marked);
@@ -441,6 +451,9 @@ export class TransparentRuns implements BatchFollower {
   private readonly places: Together[] = [];
   private readonly order: Turn[] = [];
 
+  /** @param effects what draws the pictures of effects together (null: each system draws itself). */
+  constructor(readonly effects: EffectRuns | null = null) {}
+
   /** From now on `own` tells which panes have to draw themselves, and which are drawn with the decals. */
   heed(own: OwnDraws): void {
     this.own = own;
@@ -471,6 +484,8 @@ export class TransparentRuns implements BatchFollower {
     _seen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const { order } = this;
     order.length = 0;
+    const { effects } = this;
+    effects?.begin();
     let rest = 0;
     let panes = 0;
     for (let i = 0; i < seen.length; i += 1) {
@@ -483,7 +498,8 @@ export class TransparentRuns implements BatchFollower {
       }
       const t = this.turn(o, false);
       t.pane = this.paneOf(o, camera);
-      if (t.pane !== null) panes += 1;
+      t.kin = t.pane?.sheet ?? effects?.kindOf(o) ?? null;
+      if (t.kin !== null) panes += 1;
       look(t, reversed);
     }
     if (panes < 2) {
@@ -499,16 +515,17 @@ export class TransparentRuns implements BatchFollower {
     let ties = 0;
     for (let i = places - 1; i >= 0; i -= 1) {
       const place = this.places[i]!;
-      const { sheet, turns } = place;
+      const { kin, turns } = place;
       ties = i + 1 < places && this.places[i + 1]!.turns[0]!.z === turns[0]!.z ? ties + 1 : 0;
-      if (sheet === null || turns.length < 2) {
+      if (kin === null || turns.length < 2) {
         if (!turns[0]!.other) seen.push(turns[0]!.object);
         continue;
       }
-      seen.push(sheet.draw(place, _eye, ties));
+      seen.push(kin.draw(place, _eye, ties));
       this.count.runs += 1;
       this.count.drawn += turns.length;
     }
+    effects?.end();
   }
 
   counts(): TransparentRunCounts {
@@ -520,6 +537,7 @@ export class TransparentRuns implements BatchFollower {
   dispose(): void {
     for (const s of [...this.sheets.values()]) for (const p of [...s.panes]) this.dropped(p.mesh);
     this.turns.length = this.places.length = this.order.length = 0;
+    this.effects?.dispose();
   }
 
   /** The see-through draws below what is handed on whole take their turns too. */
@@ -537,9 +555,10 @@ export class TransparentRuns implements BatchFollower {
 
   private turn(object: THREE.Object3D, other: boolean): Turn {
     const { order, turns } = this;
-    const t = (turns[order.length] ??= { object, pane: null, other, z: 0, x0: 0, y0: 0, x1: 0, y1: 0 });
+    const t = (turns[order.length] ??= { object, pane: null, kin: null, other, z: 0, x0: 0, y0: 0, x1: 0, y1: 0 });
     t.object = object;
     t.pane = null;
+    t.kin = null;
     t.other = other;
     order.push(t);
     return t;
@@ -551,22 +570,22 @@ export class TransparentRuns implements BatchFollower {
     let n = 0;
     for (let i = 0; i < order.length; i += 1) {
       const t = order[i]!;
-      const sheet = t.pane?.sheet ?? null;
+      const { kin } = t;
       let into: Together | null = null;
-      if (sheet !== null) {
+      if (kin !== null) {
         for (let k = n - 1; k >= 0; k -= 1) {
           const at = places[k]!;
-          const kin = at.sheet === sheet;
-          if (kin && !sheet.twoSided) into = at;
+          const same = at.kin === kin;
+          if (same && !kin.twoSided) into = at;
           else if (coversAny(at, t)) break;
-          else if (kin) into = at;
+          else if (same) into = at;
           if (into !== null) break;
         }
       }
       if (into === null) {
-        into = places[n] ??= { sheet, marked: false, turns: [], x0: 0, y0: 0, x1: 0, y1: 0 };
+        into = places[n] ??= { kin, marked: false, turns: [], x0: 0, y0: 0, x1: 0, y1: 0 };
         n += 1;
-        into.sheet = sheet;
+        into.kin = kin;
         into.marked = false;
         into.turns.length = 0;
         into.x0 = into.y0 = Infinity;
@@ -648,7 +667,7 @@ export function transparentRunsOf(scene: THREE.Object3D): TransparentRuns | null
 /** Have `scene`'s pictures draw their see-through things in runs (null: the page says not to). */
 export function drawTransparentInRuns(scene: THREE.Object3D): TransparentRuns | null {
   if (!pageFlagOn(pageSearch(), TRANSPARENT_RUNS_URL_PARAM)) return null;
-  const runs = new TransparentRuns();
+  const runs = new TransparentRuns(new URLSearchParams(pageSearch()).get(EFFECT_RUNS_URL_PARAM) === 'on' ? new EffectRuns() : null);
   drawnIn.set(scene, runs);
   return runs;
 }
