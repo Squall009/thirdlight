@@ -182,12 +182,15 @@ refreshes is drawn every second, third or fourth one instead of a mix, down to
 the quality level's cap, or 30 a second where it has none (`steadyEvery`). Where
 more than a fifth of its frames miss even that one, each is drawn as soon as it can be
 (`steadyMissed`), until nearly all of them come in time for a rate again; that one is then tried, less and less
-often while it does not hold. With the simulation in its worker the
+often while it does not hold. A display of 95 Hz and more is another matter: a frame a refresh late is hardly told
+from the others there, and waiting costs a page that makes 90 frames a second a third of them. So frames are drawn as
+they come (`free`: how often, and what the page's own work takes of it, ms), and wait only where 60 even ones or more
+cost at most one in eight. With the simulation in its worker the
 tick for a drawn frame goes out on the animation frame just before it, so the
 worker computes one frame per drawn frame and the input it samples reaches the
 screen a display refresh later. Play diagnostics report `framePacing`
 (`frameRateCap`, `drawnFrames`, `skippedFrames`, `displayMs`, `callbackMs`
-(the last intervals' least, median and most), `steadyEvery`, `steadyMissed` and `pinned`),
+(the last intervals' least, median and most), `steadyEvery`, `steadyMissed`, `free` and `pinned`),
 the stats overlay shows the cap. The page URL flag `?frameRateCap=none|30|60|120`
 pins the pacing whatever the game sets (Play takes the editor's); the
 performance harness always runs with `none`.
@@ -249,7 +252,8 @@ player may change:
   frame and raises it again, up to the render scale, when it has room. A
   frame is the interval of the cap the frames are paced by (a page's
   `?frameRateCap=` pin over the game's; no cap: as many whole refreshes as
-  still make 60 fps, a 144 Hz display's two), never shorter than
+  still make 60 fps, and on a display of 95 Hz and more a sixtieth of a second,
+  or what the page's own work takes where that is longer), never shorter than
   the refreshes a frame is shown for (a level held at an even 30, a 50 Hz display, or a
   cap of 120 on a 60 Hz one). It reads the GPU's time from timestamp
   queries (turned on for it), the voxel light volume's update with it; where
