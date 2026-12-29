@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three/webgpu';
 
 import { camera, fx, play, stubRenderer } from './effects-fixture';
-import { GpuEffectBatch } from './effects-gpu-batch';
+import { GpuEffectBatch, GpuEffectBatches } from './effects-gpu-batch';
 import { createEffectsPlayer, type EffectDefLike, type EffectsPlayer } from './effects-player';
 import { seesAsView } from './view-hidden';
 
@@ -54,10 +54,17 @@ function playing(defs: readonly EffectDefLike[], api: 'webgpu' | 'webgl2', camer
 /** The eyes the particles were sorted for, in turn. */
 function sortedFor(): number[] {
   const eyes: number[] = [];
-  const real = GpuEffectBatch.prototype.sortPasses;
-  vi.spyOn(GpuEffectBatch.prototype, 'sortPasses').mockImplementation(function (this: GpuEffectBatch, eye) {
-    eyes.push(eye.z);
-    return real.call(this, eye);
+  const real = GpuEffectBatches.prototype.flushDraw;
+  vi.spyOn(GpuEffectBatches.prototype, 'flushDraw').mockImplementation(function (this: GpuEffectBatches, renderer, eye) {
+    real.call(this, renderer, eye);
+    if (sorts > 0) eyes.push((this.eye.value as THREE.BufferAttribute).getZ(0));
+    sorts = 0;
+  });
+  let sorts = 0;
+  const passes = GpuEffectBatch.prototype.sortPasses;
+  vi.spyOn(GpuEffectBatch.prototype, 'sortPasses').mockImplementation(function (this: GpuEffectBatch) {
+    sorts += 1;
+    return passes.call(this);
   });
   return eyes;
 }
@@ -84,8 +91,8 @@ describe('effects in several pictures of one frame', () => {
     p.player.enter(second);
     p.player.enter(first);
     expect(eyes).toEqual([-20, 20]);
-    // A sort of a 64-slot segment is 22 passes; then the one gather.
-    expect(p.passes()).toEqual([4, 1, 23, 23]);
+    // The sort is one pass; then the one gather.
+    expect(p.passes()).toEqual([4, 1, 2, 2]);
     p.player.dispose();
   });
 
@@ -93,13 +100,13 @@ describe('effects in several pictures of one frame', () => {
     const first = pictureFrom(0, 20);
     const p = playing([SMOKE, SPARKS], 'webgpu', [first]);
     const eyes = sortedFor();
-    expect(p.frame()).toEqual([4, 24]);
+    expect(p.frame()).toEqual([4, 3]);
     p.player.enter(first);
-    expect(p.passes()).toEqual([4, 24]);
+    expect(p.passes()).toEqual([4, 3]);
     expect(eyes).toEqual([20]);
     // The second picture goes: the first is told as one that is alone again.
     p.frame([first, pictureFrom(1, -20)]);
-    expect(p.frame([first])).toEqual([4, 24]);
+    expect(p.frame([first])).toEqual([4, 3]);
     p.player.dispose();
   });
 

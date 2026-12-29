@@ -7,8 +7,11 @@
  * hundreds of such passes a frame. So each goes through three once, and from then on is recorded and nothing else is
  * done, for as long as it has as many threads (its program is told that number).
  *
- * Nothing else is looked at: that a pass never changes is for who runs it to know.
+ * Nothing else is looked at: that a pass never changes is for who runs it to know, and so is which buffers it reads were
+ * written meanwhile. Those are sent here.
  */
+import type * as THREE from 'three/webgpu';
+
 import type { N } from './effects-tsl';
 
 /** What is used of three's renderer: its managers and its backend have no public way in. */
@@ -16,6 +19,8 @@ interface RendererParts {
   compute(passes: readonly N[]): unknown;
   readonly backend?: {
     readonly isWebGPUBackend?: boolean;
+    get(of: object): { readonly buffer?: unknown };
+    updateAttribute(attribute: object): void;
     updateTimeStampUID(group: object): void;
     beginCompute(group: object): void;
     compute(group: object, pass: object, bindings: unknown, pipeline: unknown): void;
@@ -32,6 +37,18 @@ interface Ran {
   readonly count: unknown;
 }
 
+/** What is run in one go. In each list what reads what another writes comes after it. */
+export interface Dispatches {
+  /** First: those three looks at each time. */
+  readonly passes?: readonly N[];
+  /** Then those about which nothing changes but how many threads they have; two of which one reads what the other writes are new, or have another number of threads, together. */
+  readonly fixed?: Iterable<N>;
+  /** Last: more of that kind. */
+  readonly last?: Iterable<N>;
+  /** Buffers written here since they were run, which go up before all of them (the ranges asked for alone, where some are). */
+  readonly written?: readonly THREE.BufferAttribute[];
+}
+
 /** The passes of one renderer that ran before. */
 export class KeptDispatches {
   private ran = new WeakMap<object, Ran>();
@@ -39,12 +56,7 @@ export class KeptDispatches {
   /** What three keeps its encoder by, and what its passes are timed as. */
   private readonly group: N[] = [];
 
-  /**
-   * Run `passes`, which three looks at each time; after them `fixed`, about which nothing changes but how many threads
-   * they have; and after those `last`, of the same kind. In each list what reads what another writes comes after it,
-   * and two of `fixed` of which that is so are new, or have another number of threads, together.
-   */
-  run(renderer: object, passes: readonly N[], fixed: Iterable<N>, last: Iterable<N> = NONE): void {
+  run(renderer: object, { passes = NONE, fixed = NONE, last = NONE, written = NO_BUFFERS }: Dispatches): void {
     if (this.renderer !== renderer) {
       this.renderer = renderer;
       this.ran = new WeakMap();
@@ -56,6 +68,11 @@ export class KeptDispatches {
     group.length = 0;
     for (const pass of fixed) (this.asBefore(pass) ? group : before).push(pass);
     for (const pass of last) (this.asBefore(pass) ? group : after).push(pass);
+    for (const buffer of written) {
+      // (One no pass has read yet is made as it is by three, before the first that does.)
+      if (backend?.isWebGPUBackend === true && backend.get(buffer).buffer !== undefined) backend.updateAttribute(buffer);
+      else buffer.needsUpdate = true;
+    }
     if (group.length === 0 || backend === undefined) {
       const fresh = [...before, ...after];
       this.throughThree(renderer, [...passes, ...fresh], fresh);
@@ -95,3 +112,4 @@ export class KeptDispatches {
 }
 
 const NONE: readonly N[] = [];
+const NO_BUFFERS: readonly THREE.BufferAttribute[] = [];
