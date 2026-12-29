@@ -210,6 +210,12 @@ function farBuildingWords(w: OpenWorld, stale: string, paused: boolean): string 
   return `voxel world ${w.name}'s far cache is being built (${stale}; ${written} region columns written${paused ? '; paused: resume it to go on' : ''}); ask again shortly`;
 }
 
+/** The definition of the structure owning grid `id` (canonical, by the generator; null: no object owns it). */
+function definitionOf(opts: VoxelWorldsOptions, w: OpenWorld, gen: StructureGenerator<StructureDefinition>, id: number): StructureDefinition | null {
+  const s = structuresOf(opts, w).find((x) => x.component.grid === id);
+  return s === undefined ? null : gen.canonical(structureDefinitionOf(s.component as unknown as Record<string, unknown>));
+}
+
 /**
  * The voxel worlds of every project this process serves, opened on first
  * use and kept current with their folders: before a command, and before
@@ -1258,7 +1264,7 @@ export class VoxelWorlds {
         parts = out.parts;
         materialSwaps = out.materialSwaps;
         // A hand edit on a structure's grid is kept as overrides over what its generator makes there.
-        const def = cmd.grid === WORLD_GRID_ID ? null : this.structureDefinition(w, cmd.grid);
+        const def = cmd.grid === WORLD_GRID_ID ? null : definitionOf(this.opts, w, this.generator, cmd.grid);
         const fogBodies = fogBodiesOf(this.opts, w);
         const lattices = fogBodies.length === 0 ? new Map<number, PropGrid>() : latticeGridsOf(this.opts, w, this.generator);
         const fogs = placeFogBodies(fogBodies, lattices);
@@ -1630,12 +1636,6 @@ export class VoxelWorlds {
       const listed = w.manifest.grids.find((g) => g.id === id)?.regions ?? [];
       w.grids.set(id, RegionWorld.scan(join(w.dir, gridFolder(id)), worldOptions(w.manifest, id), listed, this.opts.residentBytes));
     }
-  }
-
-  /** The definition of the structure owning grid `id` (canonical, by the generator; null: no object owns it). */
-  private structureDefinition(w: OpenWorld, id: number): StructureDefinition | null {
-    const s = structuresOf(this.opts, w).find((x) => x.component.grid === id);
-    return s === undefined ? null : this.generator.canonical(structureDefinitionOf(s.component as unknown as Record<string, unknown>));
   }
 
   /** The world's sea with its mask flooded whole from the ground (voxel-sea.ts), for a whole far build (null: no sea). */

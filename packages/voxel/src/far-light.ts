@@ -1,11 +1,11 @@
 /**
  * The far field's baked light: for each sample of a kept far node's bricks (far-bricks.ts) the light its surface gets
- * from everything but the sun itself (sky, bounce, lamps, glowing materials) and the share of the sun it sees, one
+ * from everything but the sun itself (sky, bounce, lamps' bounce, glowing materials) and the share of the sun it sees, one
  * bake a look of the scene (a locked time of day). Traced by far-light-trace.ts, stored beside the far cache, read by
  * the far shade in place of its flat ambient and its marched sun shadow.
  *
  * - **A sample** is four bytes: red, green and blue as the fourth root of the light's share of the bake's `max`
- *   (irradiance), so a dark street and a lamp's foot both keep steps the eye does not see, then the sun's share.
+ *   (irradiance), so a dark street and the wall by a lamp both keep steps the eye does not see, then the sun's share.
  *   Samples off the surface take their neighbours' light ({@link spreadFarLight}): a filtered read meets no black.
  * - **A tile** (`TLFL`) holds the nodes of {@link FAR_LIGHT_TILE_NODES}² node columns of one level: a table, then each
  *   node's brick table and its samples a channel at a time, deflated alone (a page inflates only the nodes it draws, off its main thread).

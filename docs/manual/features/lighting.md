@@ -201,6 +201,51 @@ probes, 195 KB of files), the landscape class 17.6 s (49 tiles at 20 cm,
 saved light costs the main thread about 0.3–2 ms a frame (most of it with
 many saved probes).
 
+### The far light of voxel worlds
+
+What a voxel world draws past its near field takes the sun's shadow from a
+marched field and a flat fill in place of the sky's and the ground's light.
+**Bake far light** (the Lighting window, for a scene with a voxel world)
+replaces both with traced light: how much of the sun each spot sees, and the
+light that reaches it from the sky, from sunlit ground and walls, and from
+glowing materials. It is baked **once a look**: the scene's own, and one for
+each environment preset, so a game with fixed times of day has the right
+light at each of them. An agent runs the same with
+`tl_bake_lighting {sceneId, far: true}`.
+
+- **Where it is drawn.** In the far view of voxel worlds, at every quality
+  level, in the Scene view, in Play and in exports, on WebGPU. It costs a
+  pixel two texture reads and saves it the sun's march. WebGL 2 and the
+  far view drawn as meshes keep the light they had.
+- **When it is drawn.** While its look is shown whole and the sun stands
+  within 3° of where the bake had it. A blend from one preset to another is
+  lit as without a bake while it runs, and the baked light fades in once the
+  look has arrived. A script's change of the picture or the air over a preset
+  (a player's brightness, the fog) leaves the bake fitting; a change of its
+  sky or lights does not. A sun that turns all day finds no bake.
+- **What stays live.** The sun itself, every lamp's own light, fog, water,
+  and everything near: the baked light is not used within the near field.
+  Lamps set to **baked** or **mixed** add their bounced light to the bake;
+  lamps left **realtime** add nothing to it, since a script may switch them.
+  Models placed in the scene cast nothing into the bake.
+- **When to bake again.** After changing the sun, the sky, a preset's lights
+  or voxel materials' colours, and after larger edits of the ground. The
+  parts of the far view an edit changed are drawn without the bake until
+  then, so a stale shadow never stays on ground that is gone; ground beside
+  the edit keeps the light it had. The window names the looks with no bake
+  and the worlds edited since.
+- **How it runs.** The Scene view shows each look for a few seconds and
+  tells the backend what lights it; the backend traces it in the background,
+  on the processor (all threads but one, at most 12, about 200 MB each), so
+  it needs no graphics card, and the editor stays usable. It is kept with
+  the far cache, not in the project's history: no undo step, and never in
+  git. **Clear far light** removes the scene's bakes.
+
+Measured on a city of 700 m by 700 m with buildings to 60 m: four looks,
+two of them lit the same, took 4 minutes on four processor cores and 11.4 MB
+(3.6 to 4.5 MB a look). Both grow with the ground covered: a town of 2 km by
+2 km is about eight times that.
+
 ### Probes
 
 **How the probes light the scene.** Every lit 3D object — models, boxes,

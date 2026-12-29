@@ -157,7 +157,7 @@ export class VoxelLightBakes {
     const dir = this.dir(w);
     const m = dir === null ? null : readFarLightManifest(dir);
     if (dir === null || m === null || m.worldId !== w.manifest.worldId || farLightManifestProblem(m) !== null) return [];
-    const names = [FAR_LIGHT_MANIFEST, ...m.bakes.flatMap((b) => b.files.map((f) => f.name))].filter((f) => existsSync(join(dir, f)));
+    const names = [FAR_LIGHT_MANIFEST, ...new Set(m.bakes.flatMap((b) => b.files.map((f) => f.name)))].filter((f) => existsSync(join(dir, f)));
     return names.map((f) => ({ name: `${FAR_LIGHT_FOLDER}${f}`, path: join(dir, f), digest: this.tag(join(dir, f)), byteLength: statSync(join(dir, f)).size }));
   }
 

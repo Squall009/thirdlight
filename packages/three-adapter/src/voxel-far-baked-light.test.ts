@@ -1,9 +1,8 @@
-import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { DISTANCE_BRICK_SAMPLES, encodeFarLightTile, farLightCode, farLightFileName, farLightKey, farLightTile, type FarBricks, type FarLightBake, type FarLightManifest, type FarLightSource, type MipNode } from '@thirdlight/voxel';
 
-import { bakeFor, FarBakedLight, FarLightUniforms, type ShownLook } from './voxel-far-baked-light';
+import { bakeFor, shownPresetOf, FarBakedLight, FarLightUniforms, type ShownLook } from './voxel-far-baked-light';
 import type { FarBrickAtlas } from './voxel-far-bricks';
 import type { VoxelGridRenderer } from './voxel-grid-store';
 
@@ -36,7 +35,7 @@ function world(bakes: readonly FarLightBake[], nodes: readonly MipNode[], key = 
     file: (name) => {
       reads.push(name);
       const of = nodes.filter((n) => bakes.some((b) => farLightFileName(b.id, farLightTile(n)) === name));
-      return Promise.resolve(of.length === 0 ? null : encodeFarLightTile(of[0]!.level, of.map((n) => ({ nx: n.nx, ny: n.ny, nz: n.nz, key, bricks: bricksOf().bricks, light })), (b) => new Uint8Array(deflateRawSync(b))));
+      return Promise.resolve(of.length === 0 ? null : encodeFarLightTile(of[0]!.level, of.map((n) => ({ nx: n.nx, ny: n.ny, nz: n.nz, key, bricks: bricksOf().bricks, light })), (b) => b));
     },
   };
   return { source, reads };
@@ -57,7 +56,7 @@ function drawn() {
     writeLightPage: (_r: unknown, at: THREE.Vector3, table: Uint8Array) => void pages.set(`${at.x}`, table),
   } as unknown as FarBrickAtlas;
   const at = new Map<string, THREE.Vector3>();
-  const light = new FarBakedLight({ atlas: () => atlas, renderer: () => ({}) as VoxelGridRenderer, page: (k) => at.get(k) }, new FarLightUniforms(), (b) => Promise.resolve(new Uint8Array(inflateRawSync(b))));
+  const light = new FarBakedLight({ atlas: () => atlas, renderer: () => ({}) as VoxelGridRenderer, page: (k) => at.get(k), colours: () => Promise.resolve(null) }, new FarLightUniforms(), (b) => Promise.resolve(b));
   let now = 0;
   return {
     light,
@@ -95,6 +94,15 @@ describe('the far field’s baked light on the page', () => {
     const by = (deg: number): number[] => [Math.sin((deg * Math.PI) / 180), Math.cos((deg * Math.PI) / 180), 0];
     expect(bakeFor(m, DAY, by(2.9))).not.toBeNull();
     expect(bakeFor(m, DAY, by(3.1))).toBeNull();
+  });
+
+  it('a preset a script changed only the picture of is still that preset; with other light it is none', () => {
+    const view = (patch: object, preset: string | null = 'night') => ({ weights: [['night~1', 1]] as const, overrides: { 'night~1': { preset, patch } } });
+    expect(shownPresetOf({ weights: [['day', 1]], overrides: {} })).toBe('day');
+    expect(shownPresetOf(view({ post: { grading: { gamma: 1.2 } } }))).toBe('night');
+    expect(shownPresetOf(view({ fog: { mode: 'none' } }, null))).toBe('');
+    expect(shownPresetOf(view({ sky: { intensity: 2 } }))).toBeNull();
+    expect(shownPresetOf({ weights: [['day', 0.5], ['night', 0.5]], overrides: {} })).toBeNull();
   });
 
   it('a drawn node’s page names its lit bricks’ light, then the light fades in, and all of it is given back', async () => {

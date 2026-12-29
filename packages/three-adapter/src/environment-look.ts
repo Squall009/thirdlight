@@ -11,7 +11,7 @@
 import { blendEnvironment, blendEnvironmentOver, blendTouchesLights, blendWinds, type EnvironmentBlendView } from '@thirdlight/runtime';
 
 import { layerEnvironment, environmentHasLook, type EnvironmentLayerLike, type EnvironmentLike, type EnvironmentRenderer } from './environment';
-import type { ShownLook } from './voxel-far-baked-light';
+import { shownPresetOf, type ShownLook } from './voxel-far-baked-light';
 import type { LightmapSet } from './lightmaps';
 import { DEFAULT_WIND_LIKE, type MaterialLibrary, type WindLike } from './material-library';
 import type { SceneLights } from './lights-shadows';
@@ -119,8 +119,8 @@ export class EnvironmentLook {
     const key = plain ? '' : `${JSON.stringify(view.weights)}|${JSON.stringify(view.overrides)}|${JSON.stringify(view.scene ?? null)}|${lights.revision}|${JSON.stringify(this.layer)}`;
     if (key === this.appliedKey) return;
     this.appliedKey = key;
-    // A look on its way is no bake's (a patched preset's key is no preset's id: no bake was made for it either).
-    this.shownPreset = plain ? '' : fading ? null : (view.weights.find(([, w]) => w > 0.999)?.[0] ?? null);
+    // A look on its way is no bake's.
+    this.shownPreset = plain ? '' : fading ? null : shownPresetOf(view);
     this.tellShown();
     if (plain) {
       if (!this.blendActive) return;

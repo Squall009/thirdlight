@@ -247,6 +247,11 @@ export class SceneVoxels {
   readonly views: SceneVoxelViews;
   /** What the worlds' distant views miss of the changes applied, and the ask to bring one up to date now. */
   readonly farViews = new SceneFarViews((m) => this.post(m));
+  /** What lights a world's far view as it is shown now (a bake of its far light is made of it), and a world's far light baked or taken away. */
+  readonly farLight = {
+    look: (world: string, frame: () => Promise<void>): Promise<FarLightLook | string> => this.draws.farLight.look(world, frame),
+    baked: (world: string): void => this.draws.farLight.baked(world),
+  };
   /** The levels the worlds are drawn at (their batches' one mask): where stamped models and large plants draw instead of their cells. */
   readonly levels: VoxelDrawnLevels = drawnLevelsOf(() => this.draws, () => this.coverTints.now());
   /** The ground's colour where its cover ends, read from the cover species' models as Play reads them (`coverTintsOf`). */
@@ -740,16 +745,6 @@ export class SceneVoxels {
   }
 
   /** A world's route as the backend answers it now (its manifest, its grids' files, places, last regenerate reports and hand-edit counts); null: no source or not read. */
-  /** What lights a world's far view as it is shown now (a bake of its far light is made of it). */
-  farLightLook(world: string, frame: () => Promise<void>): Promise<FarLightLook | string> {
-    return this.draws.farLightLook(world, frame);
-  }
-
-  /** A world's far light was baked or taken away. */
-  lightBaked(world: string): void {
-    this.draws.lightBaked(world);
-  }
-
   async worldInfo(world: string): Promise<Record<string, unknown> | null> {
     const source = this.host.source;
     if (source === null) return null;

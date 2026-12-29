@@ -46,7 +46,7 @@
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial } from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
-import { DISTANCE_BRICK_CELLS, FAR_FINE_TOP_LEVEL, MATERIAL_BITS, farFineOctants, FAR_POSITION_ORIGIN_CELLS, FAR_SEEN_STRIDE, FAR_VERTEX_BYTES, farBrickCount, farBricksInside, mipNodeKey, POSITION_STEPS_PER_CELL, VOXEL_SIZE_M, type ChunkGrid, type FarDrawKind, type FarDrawWire, type FarBricks, type FarGlowPalette, type FarNodeDraw, type FarPalette, type FarSeenWire, type FloatingOrigin, type MipNode } from '@thirdlight/voxel';
+import { DISTANCE_BRICK_CELLS, FAR_FINE_TOP_LEVEL, MATERIAL_BITS, farFineOctants, FAR_POSITION_ORIGIN_CELLS, FAR_SEEN_STRIDE, FAR_VERTEX_BYTES, farBrickCount, farBricksInside, mipNodeKey, POSITION_STEPS_PER_CELL, VOXEL_SIZE_M, type ChunkGrid, type FarDrawKind, type FarDrawWire, type FarBricks, type FarGlowPalette, type FarNodeDraw, type FarSeenWire, type FloatingOrigin, type MipNode } from '@thirdlight/voxel';
 import { frameArbiter, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { cameraRelative } from './camera-relative';
 import { choosesWhatIsDrawn } from './draw-hooks';
@@ -227,7 +227,15 @@ export class VoxelFarView {
     () => this.opts.renderer !== undefined,
   );
   /** The light baked for the look shown (voxel-far-baked-light.ts; drawn by the visibility pass's shade). */
-  readonly light = new FarBakedLight({ atlas: () => this.atlas, renderer: () => this.uploader(), page: (key) => this.pages.get(key) }, new FarLightUniforms());
+  readonly light = new FarBakedLight({ atlas: () => this.atlas, renderer: () => this.uploader(), page: (key) => this.pages.get(key), colours: async () => {
+    const p = this.palette;
+    while (p.busy) await nextFrame();
+    if (p.stale || p.palette === null) {
+      p.busy = true;
+      await this.refreshPalette(p);
+    }
+    return p.palette === null ? null : { palette: p.palette, glow: p.glow };
+  } }, new FarLightUniforms());
   triangles = 0;
   /** Bricks drawn (the bricks mode). */
   bricks = 0;
@@ -267,9 +275,8 @@ export class VoxelFarView {
   private unresident: (() => void) | null = null;
   /** ms the last batch's group rebuilds took. */
   lastBuildMs = 0;
-  /** The fine nodes' GPU build (made with the first fine node; null before, or on WebGL 2). */
-  private fine: FineBrickBuilder | null = null;
-  private fineTried = false;
+  /** The fine nodes' GPU build (made with the first fine node: undefined before; null: none, as on WebGL 2). */
+  private fine: FineBrickBuilder | null | undefined = undefined;
   /** Far changes waiting for their fine nodes' builds, oldest first. */
   private readonly held: Array<{ readonly far: FarDrawWire; readonly results: Map<number, FineBrickResult>; pending: number }> = [];
   /** Fine builds still to check against the CPU build ({@link checkFine}). */
@@ -438,8 +445,8 @@ export class VoxelFarView {
 
   /** The fine build on the renderer's WebGPU device (null on WebGL 2: fine nodes draw nothing there, said once). */
   private fineBuilder(): FineBrickBuilder | null {
-    if (this.fine !== null || this.fineTried) return this.fine;
-    this.fineTried = true;
+    if (this.fine !== undefined) return this.fine;
+    this.fine = null;
     const device = fineDeviceOf(this.uploader());
     if (device === null) {
       console.warn('far bricks: fine nodes need WebGPU; on WebGL 2 the near field draws past the detail ring instead');
@@ -459,7 +466,7 @@ export class VoxelFarView {
   /** The fine build's counts (null: none made). */
   get fineState(): (FineBrickBuilder['stats'] & { readonly pending: number; readonly held: number; readonly heldChanges: number; readonly drawn: readonly number[]; readonly gpuBytes: number; readonly checks: readonly FineBrickCheck[]; readonly texture: FarFineTexture | null; readonly fadeM: readonly [number, number] | null }) | null {
     const f = this.fine;
-    return f === null ? null : { ...f.stats, latencyMs: [...f.stats.latencyMs], pending: f.pending, held: this.held.length, heldChanges: this.heldChanges, drawn: [...this.fineDrawn], gpuBytes: f.gpuBytes, checks: [...f.checks], texture: this.fineShade === null ? null : this.fineShade.textured ? this.fineShade.texture : 'off', fadeM: this.fineFade };
+    return f == null ? null : { ...f.stats, latencyMs: [...f.stats.latencyMs], pending: f.pending, held: this.held.length, heldChanges: this.heldChanges, drawn: [...this.fineDrawn], gpuBytes: f.gpuBytes, checks: [...f.checks], texture: this.fineShade === null ? null : this.fineShade.textured ? this.fineShade.texture : 'off', fadeM: this.fineFade };
   }
 
   private applyFar(far: FarDrawWire, fine: ReadonlyMap<number, FineBrickResult> | null): void {
@@ -653,17 +660,6 @@ export class VoxelFarView {
   /** The next round also reads the visibility target back and reduces it on the CPU (a check of the GPU's reduction). */
   checkFeedback(): void {
     if (this.feedback !== null) this.feedback.checkNext = true;
-  }
-
-  /** Every material's far colour and glow as of now (null: they could not be drawn): what a light bake sends light back by. */
-  async colours(): Promise<{ readonly palette: FarPalette; readonly glow: FarGlowPalette } | null> {
-    const p = this.palette;
-    while (p.busy) await nextFrame();
-    if (p.stale || p.palette === null) {
-      p.busy = true;
-      await this.refreshPalette(p);
-    }
-    return p.palette === null ? null : { palette: p.palette, glow: p.glow };
   }
 
   /**

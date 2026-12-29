@@ -63,9 +63,9 @@ export type VolumeBox = readonly [readonly number[], readonly number[]];
 /**
  * The volume's lamp table from the clustered lights' record: the point and spot lights on, with a range, and the area
  * lights on, lit, not an effect's, whose reach meets one of `boxes` (metres, low and high corner: what each set of
- * windows covers).
+ * windows covers). `savedOnly`: those a bake may hold (their mode is baked or mixed).
  */
-export function volumeLampSet(lights: ClusterLights | null, boxes: readonly VolumeBox[]): VolumeLampSet {
+export function volumeLampSet(lights: ClusterLights | null, boxes: readonly VolumeBox[], savedOnly = false): VolumeLampSet {
   if (lights === null || lights.count === 0) return NO_VOLUME_LAMPS;
   const found: number[] = [];
   const keys: string[] = [];
@@ -77,7 +77,7 @@ export function volumeLampSet(lights: ClusterLights | null, boxes: readonly Volu
     const kind = field & 3;
     // An effect's lights are not held by the lighting stores; a point or spot light without a range has no reach to
     // list it by (on an area light the same bit means two-sided: its reach is always its range's).
-    if ((field & CLUSTER_UNCACHED) !== 0 || (kind < CLUSTER_RECT && (field & CLUSTER_UNBOUNDED) !== 0) || lights.visible[i] !== 1) continue;
+    if ((field & CLUSTER_UNCACHED) !== 0 || (kind < CLUSTER_RECT && (field & CLUSTER_UNBOUNDED) !== 0) || lights.visible[i] !== 1 || (savedOnly && lights.saved[i] !== 1)) continue;
     const r = lights.reach[i]!;
     const x = lights.position[i * 3]!;
     const y = lights.position[i * 3 + 1]!;

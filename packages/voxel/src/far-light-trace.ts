@@ -28,7 +28,7 @@ export interface FarLightLook {
   readonly sun: { readonly dir: readonly number[]; readonly colour: readonly number[] } | null;
   /** The sky's radiance: twelve numbers, first-order SH, RGB of band 0 and of the y, z and x terms. */
   readonly sky: readonly number[];
-  /** {@link LIGHT_LAMP_WORDS} numbers a lamp. */
+  /** The lamps whose bounce is kept, {@link LIGHT_LAMP_WORDS} numbers each (their direct light is drawn live). */
   readonly lamps: readonly number[];
   /** By material id: its colour (share of light sent back) and its glow (radiance), six numbers. */
   readonly materials: Readonly<Record<string, readonly number[]>>;
@@ -503,10 +503,8 @@ export class FarLightTracer {
       this.aim(nx, ny, nz, a, b);
       L[0] = L[1] = L[2] = 0;
       this.radiance(x, y, z, quality.bounces, L);
-      const e = this.e;
-      e[0] = e[1] = e[2] = 0;
-      if (this.lamps.length > 0) this.lampLight(x, y, z, nx, ny, nz);
-      for (let c = 0; c < 3; c++) sum[c]! += L[c]! * Math.PI + e[c]!;
+      // A lamp's own light on it is drawn live: what is kept is the bounce.
+      for (let c = 0; c < 3; c++) sum[c]! += L[c]! * Math.PI;
       used++;
       if (this.sun !== null && (k & 1) === 0) {
         suns++;
@@ -561,7 +559,7 @@ export function farLightPoints(n: MipNode, edge: number, b: FarBricks, each: (in
   }
 }
 
-/** The brightest lamp light a bake's range makes room for (irradiance): only the wall right at a strong lamp is clipped, and the dim steps stay fine. */
+/** The brightest lamp bounce a bake's range makes room for (irradiance): only the wall right at a strong lamp is clipped, and the dim steps stay fine. */
 const LAMP_RANGE = 4;
 
 /** The irradiance a look's full byte stands for: above what its sky, sun bounce and nearest lamps give. */

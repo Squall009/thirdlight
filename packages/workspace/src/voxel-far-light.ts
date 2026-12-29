@@ -323,10 +323,18 @@ export function clearFarLight(dir: string, sceneId?: string, presetId?: string):
 
 /**
  * Bakes the looks of a world from its far cache (current with its world: the caller's to see to) into `dir`: each
- * takes the place of the bake of its scene and preset, the others stay. Nothing is replaced before every file is
+ * takes the place of the bake of its scene and preset (looks lit the same share one), the others stay. Nothing is replaced before every file is
  * written; a stopped bake leaves what was there.
  */
-export async function bakeFarLight(worldDir: string, farDir: string, dir: string, asks: readonly FarLightAsk[], opts: FarLightBakeOptions = {}): Promise<FarLightManifest> {
+export async function bakeFarLight(worldDir: string, farDir: string, dir: string, wanted: readonly FarLightAsk[], opts: FarLightBakeOptions = {}): Promise<FarLightManifest> {
+  // Looks lit the same (a preset of the picture or the air alone) are baked once: their bakes name the same files.
+  const alike = new Map<string, number>();
+  const asks: FarLightAsk[] = [];
+  const bakeOf = wanted.map((a) => {
+    const key = JSON.stringify(a.look);
+    if (!alike.has(key)) alike.set(key, asks.push(a) - 1);
+    return alike.get(key)!;
+  });
   const t0 = performance.now();
   const reader = new FarCacheReader(farDir);
   const m = reader.manifest;
@@ -428,9 +436,13 @@ export async function bakeFarLight(worldDir: string, farDir: string, dir: string
     throw e;
   }
   const millis = Math.round(performance.now() - t0);
-  const made = asks.map((a, l): FarLightBake => ({ id: ids[l]!, sceneId: a.sceneId, presetId: a.presetId, sun: a.look.sun === null ? null : (a.look.sun.dir.slice(0, 3) as [number, number, number]), max: looks[l]!.max, createdAt, revision: m.revision, millis, files: files[l]!.sort((x, y) => (x.name < y.name ? -1 : 1)) }));
+  for (const f of files) f.sort((x, y) => (x.name < y.name ? -1 : 1));
+  const made = wanted.map((a, i): FarLightBake => {
+    const l = bakeOf[i]!;
+    return { id: ids[l]!, sceneId: a.sceneId, presetId: a.presetId, sun: a.look.sun === null ? null : (a.look.sun.dir.slice(0, 3) as [number, number, number]), max: looks[l]!.max, createdAt, revision: m.revision, millis, files: files[l]! };
+  });
   const had = readFarLightManifest(dir);
-  const stay = had === null || had.worldId !== m.worldId ? [] : had.bakes.filter((b) => !asks.some((a) => a.sceneId === b.sceneId && a.presetId === b.presetId));
+  const stay = had === null || had.worldId !== m.worldId ? [] : had.bakes.filter((b) => !wanted.some((a) => a.sceneId === b.sceneId && a.presetId === b.presetId));
   const next: FarLightManifest = { version: FAR_LIGHT_VERSION, worldId: m.worldId, bakes: [...stay, ...made] };
   writeManifest(dir, next);
   return next;

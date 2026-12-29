@@ -100,6 +100,17 @@ describe('the far light bake', () => {
     expect(existsSync(dir)).toBe(false);
   });
 
+  it('bakes looks lit the same once, and keeps the files while one of them stays', async () => {
+    const dir = join(root, 'alike');
+    const m = await bakeFarLight(worldDir, farDir, dir, [ask('', DAY), ask('misty', DAY), ask('night', NIGHT)]);
+    expect(m.bakes.map((b) => b.presetId)).toEqual(['', 'misty', 'night']);
+    expect(m.bakes[1]).toEqual({ ...m.bakes[0], presetId: 'misty' });
+    expect(m.bakes[2]!.id).not.toBe(m.bakes[0]!.id);
+    expect(readdirSync(dir)).toHaveLength(1 + m.bakes[0]!.files.length + m.bakes[2]!.files.length);
+    clearFarLight(dir, 's', '');
+    for (const f of m.bakes[1]!.files) expect(existsSync(join(dir, f.name))).toBe(true);
+  });
+
   it('says what is wrong with looks sent', () => {
     expect(farLightAsksProblem([ask('', DAY), ask('night', NIGHT)])).toBeNull();
     expect(farLightAsksProblem([])).toMatch(/1 to/);

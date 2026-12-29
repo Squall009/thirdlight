@@ -340,6 +340,11 @@ distance and a dense one stays.
   never a hole; along the near field's edge both draw for one chunk, the far
   field behind all of the near field there, so the near ground always wins
   where it has geometry and the far field only fills gaps.
+- **Its light.** With a baked far light (Window → Lighting, [Bake far
+  light](../lighting.md#the-far-light-of-voxel-worlds)) the shadows and the
+  indirect light of everything out there are traced ones, for each of the
+  game's looks, at every quality level. Without one, the sun's shadow is
+  marched and the rest is a flat fill.
 - **What it shows.** Each far voxel takes its material's colour (its texture
   set's mean colour where it has one) and its wetness; kit pieces, relief
   and openings narrower than 1 m are not drawn there. A game's runtime edits

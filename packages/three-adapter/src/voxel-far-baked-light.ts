@@ -15,8 +15,9 @@
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
-import { DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_FINE_TOP_LEVEL, FAR_LIGHT_BYTES, farLightCode, farLightFileName, farLightKey, farLightOf, farLightTile, mipNodeKey, readFarLightTile, type FarBricks, type FarLightBake, type FarLightEntry, type FarLightManifest, type FarLightSource, type MipNode } from '@thirdlight/voxel';
+import { DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_FINE_TOP_LEVEL, FAR_LIGHT_BYTES, farLightCode, farLightFileName, farLightKey, farLightOf, farLightTile, mipNodeKey, readFarLightTile, type FarBricks, type FarGlowPalette, type FarLightBake, type FarLightEntry, type FarLightManifest, type FarLightSource, type FarPalette, type MipNode } from '@thirdlight/voxel';
 
+import type { EnvironmentBlendView } from '@thirdlight/runtime';
 import type { N } from './effects-tsl';
 import type { FarBrickAtlas } from './voxel-far-bricks';
 import type { VoxelGridRenderer } from './voxel-grid-store';
@@ -57,6 +58,18 @@ export function shownLookOf(scene: object): ShownLook | null {
   return shownLooks.get(scene) ?? null;
 }
 
+/** The parts of a look the baked light is made of: a script's change of any other (the air, the picture) leaves its bake fitting. */
+const LIGHT_PARTS: ReadonlySet<string> = new Set(['sky', 'lights']);
+
+/** The preset a view shows whole ('': the look as it is), one a script changed only the air or the picture of included; null: none. */
+export function shownPresetOf(view: Pick<EnvironmentBlendView, 'weights' | 'overrides'>): string | null {
+  const key = view.weights.find(([, w]) => w > 0.999)?.[0];
+  if (key === undefined) return null;
+  const o = view.overrides[key];
+  if (o === undefined) return key;
+  return Object.keys(o.patch).some((k) => LIGHT_PARTS.has(k)) ? null : (o.preset ?? '');
+}
+
 /** The bake made for the look shown, with the sun shown (null: none). */
 export function bakeFor(m: FarLightManifest | null, look: ShownLook | null, sun: readonly number[] | null): FarLightBake | null {
   if (m === null || look?.presetId === null) return null;
@@ -84,6 +97,8 @@ export interface FarBakedLightHost {
   renderer(): VoxelGridRenderer;
   /** A drawn node's page (undefined: it has none). */
   page(key: string): THREE.Vector3 | undefined;
+  /** Every material's far colour and glow as of now (null: they could not be drawn): what a bake sends light back by. */
+  colours(): Promise<{ readonly palette: FarPalette; readonly glow: FarGlowPalette } | null>;
 }
 
 /** A light node held: nodes wanting it, and its bricks once read. */
@@ -136,6 +151,11 @@ export class FarBakedLight {
     readonly uniforms: FarLightUniforms,
     private readonly inflate: (b: Uint8Array) => Promise<Uint8Array> = inflated,
   ) {}
+
+  /** The far colours a bake of it is told (`FarBakedLightHost.colours`). */
+  colours(): ReturnType<FarBakedLightHost['colours']> {
+    return this.host.colours();
+  }
 
   /** Where the world's light is read (null: nowhere). */
   setSource(source: FarLightSource | null): void {

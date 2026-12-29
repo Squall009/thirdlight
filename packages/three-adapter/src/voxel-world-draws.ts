@@ -78,9 +78,9 @@
  */
 import type { ClusterLights } from './cluster-build';
 import * as THREE from 'three';
-import { frameArbiter, residentBytes, threadProfiler, wallClock } from '@thirdlight/shared';
+import { frameArbiter, pageFlagOn, residentBytes, threadProfiler, wallClock } from '@thirdlight/shared';
 import type { FogWindowGrid, FogWindowRenderer, FogWindowStats } from './fog-density-window';
-import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkDrawWire, type ChunkEdge, type FarLightLook, type FarLightSource, type FarSeenWire, type GridPlaceWire, type LiquidPart, type CellBox, type ReliefSettings, GridFrame } from '@thirdlight/voxel';
+import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SKY_NONE, SkyColumns, VOXEL_SIZE_M, WETNESS_MAX, type ChunkDrawBatch, type ChunkDrawWire, type ChunkEdge, type FarLightSource, type FarSeenWire, type GridPlaceWire, type LiquidPart, type CellBox, type ReliefSettings, GridFrame } from '@thirdlight/voxel';
 import { farGlowPalette } from './voxel-far-glow';
 import type { WarmDraw } from './program-warmer';
 import type { FarLooks } from './voxel-far-palette';
@@ -119,10 +119,9 @@ import { pageSearch } from './renderer-factory';
 import { gpuPassHides, type GpuPassHide } from './gpu-pass-hides';
 import { fineDeviceOf } from './voxel-fine-bricks';
 import { VoxelWalkGpu } from './voxel-walk-gpu';
-import { SkyProbe } from './surface-probe-sky';
-import { shownLookOf, type FarBakedLight } from './voxel-far-baked-light';
-import { farLightLook, settledSky } from './voxel-far-light-look';
-import { keyLight, type VoxelLightVolume } from './voxel-light-volume';
+import type { FarBakedLight } from './voxel-far-baked-light';
+import { FAR_LIGHT_URL_PARAM, WorldsFarLight } from './voxel-far-light-look';
+import type { VoxelLightVolume } from './voxel-light-volume';
 import type { VoxelFocusRooms } from './voxel-focus-rooms';
 import type { PictureEye } from './voxel-fluid-handover';
 import { WorldPictures } from './voxel-world-pictures';
@@ -509,7 +508,22 @@ export class VoxelWorldDraws {
   /** The worlds lost with a graphics device: how often they were asked for again, whether that answer is still to come, and which they are. */
   private readonly again = { asked: 0, owed: false, worlds: [] as readonly string[] };
 
+  /** The worlds' baked far light: what a bake of it is told, and its bakes read again (voxel-far-light-look.ts). */
+  readonly farLight: WorldsFarLight;
+
   constructor(private readonly opts: VoxelWorldDrawsOptions) {
+    const draws = this.worlds;
+    this.farLight = new WorldsFarLight({
+      scene: () => opts.scene(),
+      renderer: () => opts.renderer(),
+      lamps: () => opts.lamps?.() ?? null,
+      on: opts.farLight !== undefined && pageFlagOn(pageSearch(), FAR_LIGHT_URL_PARAM),
+      *worlds() {
+        for (const [name, w] of draws) if (!w.shared) yield [name, w.view.far.light] as const;
+      },
+      ids: () => this.fluidRecords.flatMap((m) => (m.voxel === undefined ? [] : [m.voxel.id])),
+      again: () => opts.applied?.(),
+    });
     const worlds = this.worlds;
     this.looks = new WorldLooks({
       opts,
@@ -864,48 +878,8 @@ export class VoxelWorldDraws {
       if (!w.shared) bytes -= w.surface.gridRoom.frame(r, bytes).bytes;
       bytes -= w.view.far.trimmer.frame(bytes);
     }
-    this.farLightFrame(r);
+    this.farLight.frame(r);
     for (const g of this.walks.values()) bytes -= g.frame(bytes);
-  }
-
-  /** The far field's baked light, for the look and the sun the scene has now (voxel-far-baked-light.ts). */
-  private farLightFrame(r: VoxelGridRenderer | null): void {
-    const scene = this.opts.scene();
-    if (scene === null || r === null || this.opts.farLight === undefined) return;
-    const key = keyLight(scene);
-    const shown = key !== null && key.visible && key.intensity > 0 ? key : null;
-    const maps = (r as unknown as { shadowMap?: { enabled?: boolean } }).shadowMap?.enabled === true;
-    const sun = shown === null ? null : { dir: this.sunTo.setFromMatrixPosition(shown.matrixWorld).sub(this.sunAt.setFromMatrixPosition(shown.target.matrixWorld)).normalize().toArray(), colour: [shown.color.r * shown.intensity, shown.color.g * shown.intensity, shown.color.b * shown.intensity], casts: maps && shown.castShadow };
-    let more = false;
-    for (const w of this.worlds.values()) if (!w.shared) more = w.view.far.light.frame(shownLookOf(scene), sun) || more;
-    if (more) this.opts.applied?.();
-  }
-
-  private readonly sunTo = new THREE.Vector3();
-  private readonly sunAt = new THREE.Vector3();
-
-  /**
-   * The look a world is shown with now, for a bake of its far light (voxel-far-light-look.ts), once the sky has settled;
-   * `frame` draws one. Why not, in words, where it cannot be told.
-   */
-  async farLightLook(world: string, frame: () => Promise<void>): Promise<FarLightLook | string> {
-    const scene = this.opts.scene();
-    const r = this.opts.renderer();
-    const w = this.worlds.get(world);
-    if (scene === null || r === null || w === undefined) return `voxel world ${world} is not drawn here`;
-    this.lookSky ??= new SkyProbe();
-    const sky = await settledSky(this.lookSky, r, scene, frame);
-    const colours = await w.view.far.colours();
-    if (colours === null) return `voxel world ${world}'s far colours could not be drawn`;
-    const ids = this.fluidRecords.flatMap((m) => (m.voxel === undefined ? [] : [m.voxel.id]));
-    return farLightLook(scene, sky, this.opts.lamps?.() ?? null, ids, colours.palette, colours.glow);
-  }
-
-  private lookSky: SkyProbe | null = null;
-
-  /** A world's light was baked or taken away: its bakes are read again. */
-  lightBaked(world: string): void {
-    void this.worlds.get(world)?.view.far.light.again().then(() => this.opts.applied?.());
   }
 
   /**
@@ -1316,6 +1290,7 @@ export class VoxelWorldDraws {
     this.kits.unlisten = null;
     this.closeAll();
     this.fluidLooks?.dispose();
+    this.farLight.dispose();
     this.fluidLooks = null;
   }
 }

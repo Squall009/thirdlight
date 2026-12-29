@@ -55,15 +55,15 @@ describe('the far field’s traced light', () => {
     expect(r).toBeLessThan(0.05 * Math.PI);
   });
 
-  it('a lamp overhead gives its light over the square of the distance, and none through a slab', () => {
-    // Four metres up, reach far enough that its window hardly dims it.
+  it('a lamp gives what the wall it lights sends back, none on open ground: its own light is drawn live', () => {
     const lamp = [32, 8 + 4, 32, 40, 16, 16, 16, 2, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-    const q = { rays: 64, bounces: 0 };
-    const [r] = light(box(), { lamps: lamp }, [64, 16, 64], [0, 1, 0], FLAT, q);
-    expect(r).toBeGreaterThan(0.95);
-    expect(r).toBeLessThan(1.05);
-    const [shut] = light(box((_x, y) => (y === 20 ? 1 : 0)), { lamps: lamp }, [64, 16, 64], [0, 1, 0], FLAT, q);
-    expect(shut).toBe(0);
+    const at = (cells: LightCells): number => light(cells, { lamps: lamp }, [64, 16, 64], [0, 1, 0], FLAT, { rays: 256, bounces: 0 })[0]!;
+    expect(at(box())).toBe(0);
+    const wall = at(box((x, y) => (x >= 72 && y < 32 ? 1 : 0)));
+    expect(wall).toBeGreaterThan(0.02);
+    expect(wall).toBeLessThan(0.5);
+    // The wall in the dark: a slab between it and the lamp.
+    expect(at(box((x, y) => ((x >= 72 && y < 32) || y === 20 ? 1 : 0)))).toBe(0);
   });
 
   it('a glowing wall lights the ground before it', () => {

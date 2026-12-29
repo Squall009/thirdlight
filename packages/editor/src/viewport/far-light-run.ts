@@ -13,6 +13,7 @@ import type { FarLightLook, FarLightManifest } from '@thirdlight/voxel';
 import type { SessionClient } from '../session/client';
 import type { ProjectedEntity } from '../session/projection';
 import type { Viewport } from './viewport';
+import type { EnvironmentPreview } from './viewport-look';
 
 /** A world's bakes and the one running, as the backend tells them. */
 export interface FarLightInfo {
@@ -39,7 +40,9 @@ export function voxelWorldsOf(entities: readonly ProjectedEntity[], sceneId: str
 export function farLightSummary(infos: readonly FarLightInfo[], sceneId: string): string | null {
   const bakes = infos.flatMap((i) => i.manifest?.bakes ?? []).filter((b) => b.sceneId === sceneId);
   if (bakes.length === 0) return null;
-  const bytes = bakes.reduce((n, b) => n + b.files.reduce((m, f) => m + f.bytes, 0), 0);
+  // Looks lit the same share their files.
+  const files = new Map(bakes.flatMap((b) => b.files.map((f) => [f.name, f.bytes] as const)));
+  const bytes = [...files.values()].reduce((n, b) => n + b, 0);
   const looks = new Set(bakes.map((b) => b.presetId)).size;
   return `${looks} look${looks === 1 ? '' : 's'}, ${(bytes / 1048576).toFixed(1)} MB`;
 }
@@ -56,7 +59,7 @@ export function farLightBehind(infos: readonly FarLightInfo[], sceneId: string, 
 
 export interface FarLightRunDeps {
   readonly client: Pick<SessionClient, 'projection' | 'getEnvironment' | 'getTags' | 'farLight'>;
-  readonly viewport: Pick<Viewport, 'getLighting' | 'setLighting' | 'previewEnvironmentBlend' | 'environmentPreview' | 'farLightLook' | 'voxelWorlds'>;
+  readonly viewport: Pick<Viewport, 'getLighting' | 'setLighting' | 'previewEnvironmentBlend' | 'voxelWorlds'>;
   readonly sceneId: string;
   readonly onProgress: (text: string, fraction: number) => void;
   readonly signal?: AbortSignal;
@@ -73,23 +76,24 @@ export async function runFarLightBake(deps: FarLightRunDeps): Promise<{ ok: true
   const looks = [{ id: '', name: "the scene's own look" }, ...presets];
   const asks = new Map(worlds.map((w) => [w, [] as Array<{ sceneId: string; presetId: string; look: FarLightLook }>]));
   const tags = new Map(client.getTags().map((t) => [t.name, t.bit]));
-  const before = viewport.environmentPreview();
+  let before: EnvironmentPreview | undefined;
   const mode = viewport.getLighting();
   if (mode !== 'game') viewport.setLighting('game');
   try {
     let colours = '';
     for (const [i, l] of looks.entries()) {
       deps.onProgress(`looking at ${l.name}`, (0.15 * i) / looks.length);
-      viewport.previewEnvironmentBlend(l.id === '' ? null : { weights: [[l.id, 1]] }, tags);
+      const was = viewport.previewEnvironmentBlend(l.id === '' ? null : { weights: [[l.id, 1]] }, tags);
+      if (before === undefined) before = was;
       for (const w of worlds) {
-        let look = await viewport.farLightLook(w);
+        let look = await viewport.voxelWorlds.farLightLook(w);
         for (let n = 0; i === 0 && n < COLOUR_READS && typeof look !== 'string'; n++) {
           const now = JSON.stringify(look.materials);
           if (now === colours) break;
           colours = now;
           if (signal?.aborted === true) return STOPPED;
           await wait(COLOUR_READ_MS);
-          look = await viewport.farLightLook(w);
+          look = await viewport.voxelWorlds.farLightLook(w);
         }
         if (signal?.aborted === true) return STOPPED;
         if (typeof look === 'string') return { ok: false, message: look };
@@ -97,7 +101,7 @@ export async function runFarLightBake(deps: FarLightRunDeps): Promise<{ ok: true
       }
     }
   } finally {
-    viewport.previewEnvironmentBlend(before, tags);
+    viewport.previewEnvironmentBlend(before ?? null, tags);
     if (mode !== 'game') viewport.setLighting(mode);
   }
   const infos: FarLightInfo[] = [];
@@ -114,7 +118,7 @@ export async function runFarLightBake(deps: FarLightRunDeps): Promise<{ ok: true
         millis += j.millis;
         break;
       }
-      deps.onProgress(j.state === 'waiting' ? 'the far view is being brought up to date' : `baking ${looks.length} look${looks.length === 1 ? '' : 's'} of ${w}`, at(j.total > 0 ? j.done / j.total : 0));
+      deps.onProgress(j.state === 'waiting' ? 'the far view is being brought up to date' : `baking ${looks.length} look${looks.length === 1 ? '' : 's'} of ${w}: ${Math.floor((100 * j.done) / Math.max(1, j.total))} %`, at(j.total > 0 ? j.done / j.total : 0));
       await wait(POLL_MS);
       info = await client.farLight(w, signal?.aborted === true ? { cancel: true } : undefined);
     }
