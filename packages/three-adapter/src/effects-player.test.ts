@@ -389,7 +389,8 @@ describe('WebGPU executor plumbing', () => {
     next.sort(r, eye);
     batches.flushDraw(r, eye);
     expect(computes).toHaveLength(2);
-    expect(Array.isArray(computes[0]!.node) && (computes[0]!.node as unknown[]).length).toBe(2);
+    // (Nothing is born in it.)
+    expect(Array.isArray(computes[0]!.node) && (computes[0]!.node as unknown[]).length).toBe(1);
     // Once cleared, a paused frame only gathers.
     computes.length = 0;
     next.gather(r);
@@ -418,7 +419,8 @@ describe('WebGPU executor plumbing', () => {
         p.sort(r, eye);
       }
       batches.flushDraw(r, eye);
-      return computes.map((c) => [...new Set((c.node as { count: number }[]).map((pass) => pass.count))]);
+      const threads = (pass: { count: number | null; dispatchSize: number[] | null; workgroupSize: number[] }): number => pass.count ?? pass.dispatchSize![0]! * pass.workgroupSize[0]!;
+      return computes.map((c) => [...new Set((c.node as Parameters<typeof threads>[0][]).map(threads))]);
     };
     expect(frame(plays)).toEqual([[3 * C], [3 * sorted, C]]);
     // The one in the middle left: the last one still stands in the third slot.
@@ -489,9 +491,25 @@ describe('WebGPU executor plumbing', () => {
     // One call for the step (update + spawn over every slot), one for the sort and every play's gather.
     expect(one.calls).toBe(2);
     expect(many.calls).toBe(2);
-    // The sort's passes are the batch's (64 slots of 48: a 64-slot segment each): 1 fill + 21 steps; one gather per play.
-    expect(one.passes).toBe(2 + 1 + 21 + 1);
-    expect(many.passes).toBe(2 + 1 + 21 + 16);
+    // The sort is the batch's (64 slots of 48: a 64-slot segment each, all in one pass); one gather per play.
+    expect(one.passes).toBe(2 + 1 + 1);
+    expect(many.passes).toBe(2 + 1 + 16);
+  });
+
+  it('a step in which no play has anything born leaves that pass out', () => {
+    const { r, computes } = stubRenderer();
+    const batches = new GpuEffectBatches();
+    const plays = [1, 2].map(() => new GpuEffectExecutor(BURST, { capacityLimit: 1000, sortedSystems: new Set(), batches }));
+    /** How many passes a step has in which these plays go on. */
+    const passes = (...on: number[]): number => {
+      computes.length = 0;
+      for (const i of on) plays[i]!.step(r, 1 / 60, {});
+      batches.flushStep(r);
+      return (computes[0]!.node as unknown[]).length;
+    };
+    // Each has its one burst in its first step.
+    expect([passes(0), passes(0), passes(0, 1), passes(0, 1)]).toEqual([2, 1, 2, 1]);
+    for (const p of plays) p.dispose(r);
   });
 });
 

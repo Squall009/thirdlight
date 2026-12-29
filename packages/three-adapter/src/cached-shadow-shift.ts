@@ -15,6 +15,7 @@ import * as TSLTyped from 'three/tsl';
 import type { N } from './effects-tsl';
 import { readbackOwner } from './frame-parts';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
+import { casterMeetsRegion, castsForMany, castsWithin, type CasterRegionTest } from './shadow-casters';
 
 const TSL: N = TSLTyped;
 const { ivec2, screenCoordinate, textureLoad, vec4 } = TSL;
@@ -360,6 +361,24 @@ export function worldBoxOf(object: THREE.Object3D, out: THREE.Box3): THREE.Box3 
   out.copy(local).applyMatrix4(object.matrixWorld);
   if (!Number.isFinite(out.min.x + out.min.y + out.min.z + out.max.x + out.max.y + out.max.z)) return null;
   return out;
+}
+
+/**
+ * Whether what `o` casts can lie in a region, told by the tightest bounds known of it (none known: it can): those of
+ * its parts, else the sphere it lies in and its own box. The sphere is asked first, which is a fraction of the work:
+ * most of a city lies nowhere near the part of a map that is drawn. `sphere` and `box` test the region; the scratch
+ * bounds are the caller's. `once`: `sphere` is a function of this one question (`CasterBoundsTest`).
+ */
+export function casterReaches(o: THREE.Object3D, sphere: CasterRegionTest, box: (b: THREE.Box3) => boolean, scratch: THREE.Sphere, scratchBox: THREE.Box3, once = false): boolean {
+  const parts = casterMeetsRegion(o, sphere, scratch, once ? null : undefined);
+  if (parts !== null) return parts;
+  const within = castsWithin(o, scratch);
+  if (within !== null) {
+    if (!sphere(within)) return false;
+    if (castsForMany(o)) return true;
+  }
+  const bounds = worldBoxOf(o, scratchBox);
+  return bounds === null || box(bounds);
 }
 
 /** Approximate GPU bytes for a static shadow render target's depth attachment. */

@@ -139,11 +139,16 @@ beforeEach(() => {
   const bits = new Proxy({}, { get: () => 0 });
   for (const name of ['GPUBufferUsage', 'GPUShaderStage', 'GPUMapMode', 'GPUTextureUsage']) vi.stubGlobal(name, bits);
   vi.stubGlobal('self', { requestAnimationFrame: () => 1, cancelAnimationFrame() {} });
+  // Three and the pacer pause a build once it took them long: the clock stands, so a slow machine builds in as many tasks as a fast one.
+  vi.spyOn(performance, 'now').mockReturnValue(0);
 });
-afterEach(() => void vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
-/** Two steps' passes, the sort's (eight particles: its keys and six exchanges). */
-const SHARED = 9;
+/** The step's two passes and the sort's one. */
+const SHARED = 3;
 
 describe('effect passes built while frames are drawn', () => {
   it('two plays of one new effect wait for the passes they share, each built once', async () => {
@@ -166,7 +171,7 @@ describe('effect passes built while frames are drawn', () => {
     s.player.dispose();
   });
 
-  it('three looks only at what a frame has something new for: the plays\' slots, and where the eye is', async () => {
+  it('three looks at none of them again: what a frame has new, the plays\' slots and where the eye is, goes up on its own', async () => {
     const s = await stage();
     s.start(1);
     s.start(2);
@@ -175,8 +180,8 @@ describe('effect passes built while frames are drawn', () => {
     s.d.ran.length = 0;
     s.looked.passes = 0;
     s.frame();
-    // The first pass of the step and the first of the order; the others, both gathers among them, run as they were.
-    expect({ ran: s.d.ran.length, looked: s.looked.passes }).toEqual({ ran: SHARED + 2, looked: 2 });
+    // The step's, the order's and both gathers run as they were.
+    expect({ ran: s.d.ran.length, looked: s.looked.passes }).toEqual({ ran: SHARED + 2, looked: 0 });
     s.player.dispose();
   });
 

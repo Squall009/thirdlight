@@ -207,6 +207,8 @@ export class VoxelPieceBatches {
   private readonly reaches = new WeakMap<THREE.Sphere, Reach>();
   private reachAsks: CasterRegionTest | null = null;
   private reachKinds: ReadonlySet<Batch> = new Set();
+  /** The kinds in a region that is no sphere, as last asked. */
+  private readonly askedKinds = new Set<Batch>();
   /** Flushes that changed something. */
   private flushes = 0;
   /** A culler draws the view's draws (as the last draw that met a scene found): new ones are made for it. */
@@ -613,13 +615,21 @@ export class VoxelPieceBatches {
   }
 
   /**
-   * The kinds with a chunk that can reach into `region`. The lamps ask it of every kind, each lamp for the sphere it
-   * lights, frame after frame, and neither they nor the chunks move: it is found for all the kinds at once, and again
-   * when the sphere, the runs or the place of the world are others. `asks`: a function of the one question at hand.
+   * The kinds with a chunk that can reach into `region`, found for all the kinds at once. The lamps ask it of every
+   * kind, each lamp for the sphere it lights, frame after frame, and neither they nor the chunks move: that is kept, and
+   * found again when the sphere, the runs or the place of the world are others. `region` null: a region that is no
+   * sphere, found for each question. `asks`: a function of the one question at hand.
    */
-  private kindsIn(region: THREE.Sphere, asks: CasterRegionTest): ReadonlySet<Batch> {
+  private kindsIn(region: THREE.Sphere | null, asks: CasterRegionTest): ReadonlySet<Batch> {
     if (this.reachAsks === asks) return this.reachKinds;
     this.reachAsks = asks;
+    if (region === null) {
+      const kinds = this.askedKinds;
+      kinds.clear();
+      for (const chunk of this.chunks.values()) if (asks(this.worldSphere(chunk, sphere))) for (const r of chunk.runs) kinds.add(r.batch);
+      this.reachKinds = kinds;
+      return kinds;
+    }
     let reach = this.reaches.get(region);
     if (reach === undefined) this.reaches.set(region, (reach = { of: new Float64Array(REACH_NUMBERS), flushes: -1, kinds: new Set() }));
     const { of, kinds } = reach;

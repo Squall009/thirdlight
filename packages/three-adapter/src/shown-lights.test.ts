@@ -11,7 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CachedShadowNode } from './cached-shadow';
 import { ABILITY_KEPT_MS } from './light-abilities';
 import { isLayeredLight, lightsObject, applyObjectLightLayers } from './light-layers';
-import { createSceneLights } from './lights-shadows';
+import { SHADOW_PROFILE } from './lighting';
+import { SUN_FAR_REACH_M, createSceneLights } from './lights-shadows';
 import { isProbeHeld } from './probe-lighting';
 import { StaticShadowRevision } from './shadow-casters';
 import { recordingRenderer, shadowInside } from './shadow-renderer-fixture';
@@ -28,6 +29,7 @@ beforeEach(() => {
 afterEach(() => {
   frameArbiter.endFrame();
   frameArbiter.setInterval(null);
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -90,6 +92,8 @@ function stage(o: { readonly turns?: boolean; readonly cached?: boolean; readonl
     return { shade, maps: n as unknown as CachedShadowNode };
   };
   const setUp = new Set<CachedShadowNode>();
+  /** What the sun's kept map and the one drawn every frame have held so far. */
+  const held = { static: new Set<THREE.Object3D>(), dynamic: new Set<THREE.Object3D>() };
   let frameId = 0;
   const further = o.further ?? [];
   /** Where the sun stood as each picture of the last frame was drawn, in the order they were. */
@@ -119,6 +123,7 @@ function stage(o: { readonly turns?: boolean; readonly cached?: boolean; readonl
           stood.push({ camera: seen, x: sun().target.position.x });
           (maps as unknown as { updateBefore(f: unknown): void }).updateBefore({ renderer, scene, camera: seen, frameId });
         }
+        for (const r of renders) if (r.scene === scene) for (const m of r.drawn) held[r.target === inner.dynamicNode.shadowMap ? 'dynamic' : 'static'].add(m);
         const dynamic = renders.filter((r) => r.target === inner.dynamicNode.shadowMap && r.scene === scene).length;
         passes = { dynamic, static: renders.filter((r) => r.scene === scene).length - dynamic };
       }
@@ -138,7 +143,7 @@ function stage(o: { readonly turns?: boolean; readonly cached?: boolean; readonl
   /** The way the sun shines, as three reads it. */
   const shines = (l = sun()): THREE.Vector3 => l.target.position.clone().sub(l.position).normalize();
   const along = (l: Lit): THREE.Vector3 => new THREE.Vector3(...(l['direction'] as [number, number, number])).normalize();
-  return { scene, camera, lights, load, unload, select, frame, turned, turns, told, retired, of, sun, shadeOf, shines, along, stood };
+  return { scene, camera, lights, load, unload, select, frame, turned, turns, told, retired, of, sun, shadeOf, shines, along, stood, held };
 }
 
 describe('a border between two scenes', () => {
@@ -456,6 +461,35 @@ describe('where nothing is on the screen, or no turns are kept', () => {
     expect(s.sun().shadow).toBe(shadow);
     expect([shadow.mapSize.x, shadow.camera.right, s.sun().intensity]).toEqual([2048, 32, 1]);
   });
+});
+
+it.each([
+  { search: '', reach: SHADOW_PROFILE.distance },
+  { search: '?sunReach=far', reach: SUN_FAR_REACH_M },
+])("what stands or moves up to $reach m toward the sun is in its maps, and what is farther is not (page '$search')", ({ search, reach }) => {
+  vi.stubGlobal('location', { search });
+  const s = stage();
+  const at = (metres: number, stands: boolean): THREE.Mesh => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(2, 4, 2), new THREE.MeshStandardNodeMaterial());
+    // From the ground under the camera, where the maps' square stands.
+    m.position.set(s.camera.position.x, 0, s.camera.position.z).addScaledVector(s.along(DUSK), -metres);
+    m.castShadow = true;
+    if (stands) m.userData[STATIC_KEY] = 'scene-main';
+    s.scene.add(m);
+    return m;
+  };
+  const [house, tree] = [at(reach - 5, true), at(reach - 5, false)];
+  // The static map begins some metres nearer to the sun than the other.
+  const [hill, bird] = [at(reach + 20, true), at(reach + 20, false)];
+  s.scene.updateMatrixWorld(true);
+  s.load(0, { dusk: DUSK });
+  s.select();
+  s.frame(4);
+  s.turned();
+  s.frame(4);
+  expect([s.held.static.has(house), s.held.dynamic.has(tree)]).toEqual([true, true]);
+  expect([s.held.static.has(hill), s.held.dynamic.has(bird)]).toEqual([false, false]);
+  s.lights.dispose();
 });
 
 it('an ambient light in a probe bake is held as long as it is the one that is on', () => {

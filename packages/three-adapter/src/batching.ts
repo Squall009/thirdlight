@@ -462,6 +462,8 @@ export interface AutoBatcherOptions {
    * drawn through a batch or a merged cell instead of alone changes no shadow.
    */
   readonly staticChanged?: (where: THREE.Object3D | null) => void;
+  /** The same of a mesh that is no static caster: it was touched where it stands. */
+  readonly changedInPlace?: (mesh: THREE.Object3D) => void;
   /** Culls the batches' members and the merged cells' objects against the view (`view-cull.ts`). */
   readonly viewCull?: ViewCuller;
   /** A skinned batch's draw was made (its program is its own: a host builds it ahead of its first draw). */
@@ -505,8 +507,8 @@ export interface AutoBatcherDiagnostics {
 export interface BatchMembership {
   /** `o` entered the scene: it and the meshes below it may be batched. */
   listed(o: THREE.Object3D): void;
-  /** `o` left the scene: its meshes leave their groups. */
-  unlisted(o: THREE.Object3D): void;
+  /** `o` left the scene: its meshes leave their groups. `byLevel`: the thing it is one level of detail of is drawn in another from now on, or in none, from as far off as it is. */
+  unlisted(o: THREE.Object3D, byLevel?: boolean): void;
   /** `o`'s world matrix (and those below it) was written this frame. */
   moved(o: THREE.Object3D): void;
   /** `o` (listed or not now: a LOD level not drawn) is gone for good: what was copied of it goes. */
@@ -743,6 +745,11 @@ function shown(m: Member): boolean {
 function markBatch(g: Group, mesh: THREE.Object3D): void {
   mesh.userData['tlBatch'] = true;
   if (g.parts.sprite === null) mesh.userData[STAND_INS_KEY] = () => g.members.map((m) => m.mesh);
+}
+
+/** The shadow maps hear that `o`, if it is a mesh, was touched where it stands. */
+function tellShadows(o: THREE.Object3D, { staticChanged, changedInPlace }: AutoBatcherOptions): void {
+  if ((o as THREE.Mesh).isMesh === true) (isStaticCaster(o) ? staticChanged : changedInPlace)?.(o);
 }
 
 export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOptions = {}): AutoBatcher {
@@ -1115,7 +1122,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       o.traverse((x) => {
         const m = members.get(x as THREE.Mesh);
         if (m !== undefined) dirty.add(m);
-        if ((x as THREE.Mesh).isMesh === true && isStaticCaster(x)) options.staticChanged?.(x);
+        tellShadows(x, options);
       });
     },
     touchAll() {

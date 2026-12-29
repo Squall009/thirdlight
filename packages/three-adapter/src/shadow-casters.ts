@@ -19,6 +19,13 @@
  *   its vertices (wind, a graph's vertex offset: `positionNode`) or whose
  *   alpha changes with time (`CHANGING_ALPHA_KEY`).
  *
+ * What may move mostly does not: a door, a crate, a pane. Where the maps reach
+ * past the houses ({@link sunReachesFar}), one that has stood for a while
+ * ({@link StandingCasters}) is in the static map too, from the next time that
+ * is drawn or added to, until it is moved, goes or casts otherwise
+ * (`strayed`): the map is then drawn again where it stood, and it casts
+ * through the dynamic one until it has stood long enough again.
+ *
  * Whatever changes what the static map shows is reported here, and the map is
  * drawn again on the next frame:
  *
@@ -49,6 +56,12 @@ export const STATIC_CASTER_KEY = '__tlStaticCaster';
 
 /** `object.userData[MOVING_CASTER_KEY]`: posed every frame (an animated hierarchy's part): never in the static map. */
 export const MOVING_CASTER_KEY = '__tlMovingCaster';
+
+/**
+ * `object.userData[HANGING_CASTER_KEY]`: a part of such a hierarchy that is posed in the frames it moves in alone (cloth
+ * that hangs, hanging-cloth.ts): between them it stands, as a placed model does.
+ */
+export const HANGING_CASTER_KEY = '__tlHangingCaster';
 
 /**
  * `material.userData[CHANGING_ALPHA_KEY]`: its opacity or alpha clip reads the
@@ -89,6 +102,14 @@ export function isStaticCaster(o: THREE.Object3D): boolean {
     return true;
   }
   return !changesOwnShadow(m);
+}
+
+/** Who knows which casters that are not marked static stand where they are, for now (scene-movers.ts). */
+export interface StandingCasters {
+  /** Whether `o`, or what is drawn in its place as another level of detail, does: it was not moved for a while, and nothing else changes its shadow. */
+  stands(o: THREE.Object3D): boolean;
+  /** `o` was found to cast otherwise than it did: it stands once it has stayed as it is for a while. */
+  stirs(o: THREE.Object3D): void;
 }
 
 /** Whether a material `o` wears moves or cuts its own shadow (wind, a vertex offset, a clock-driven alpha): it casts every frame. */
@@ -134,6 +155,11 @@ export function reportsOwnCasts(o: THREE.Object3D, sphere: ((out: THREE.Sphere) 
   else selfReporting.set(o, sphere);
 }
 
+/** Whether `o` draws many objects and reports their changes to the static map itself. */
+export function castsForMany(o: THREE.Object3D): boolean {
+  return selfReporting.has(o);
+}
+
 /** The world sphere a self-reporting draw's copies lie in, written to `out` (null: not one, or not known now). */
 export function casterSphereOf(o: THREE.Object3D, out: THREE.Sphere): THREE.Sphere | null {
   return selfReporting.get(o)?.(out) ?? null;
@@ -143,11 +169,12 @@ export function casterSphereOf(o: THREE.Object3D, out: THREE.Sphere): THREE.Sphe
 export type CasterRegionTest = (sphere: THREE.Sphere) => boolean;
 
 /**
- * Whether anything a draw casts can lie in a region: `meets` tests a sphere against it. `region`: the sphere the
- * region is, where it is one; `meets` is then a function of this one question, of the sphere as it is now, asked of
- * many draws in turn (a lamp asks them all, every frame, from where it hangs).
+ * Whether anything a draw casts can lie in a region: `meets` tests a sphere against it. `region` given: `meets` is a
+ * function of this one question, of the region as it is now, asked of many draws in turn, which may be answered for
+ * all of them at once: the sphere the region is (a lamp asks every draw, every frame, from where it hangs), or null
+ * where it is none (a part of the sun's map).
  */
-export type CasterBoundsTest = (meets: CasterRegionTest, scratch: THREE.Sphere, region?: THREE.Sphere) => boolean;
+export type CasterBoundsTest = (meets: CasterRegionTest, scratch: THREE.Sphere, region?: THREE.Sphere | null) => boolean;
 
 const casterRegions = new WeakMap<THREE.Object3D, CasterBoundsTest>();
 
@@ -158,7 +185,7 @@ export function setCasterBoundsTest(o: THREE.Object3D, test: CasterBoundsTest | 
 }
 
 /** Test `o`'s registered multi-sphere bounds against `meets` (`region`: as {@link CasterBoundsTest} takes it), or `null` when none is registered. */
-export function casterMeetsRegion(o: THREE.Object3D, meets: CasterRegionTest, scratch: THREE.Sphere, region?: THREE.Sphere): boolean | null {
+export function casterMeetsRegion(o: THREE.Object3D, meets: CasterRegionTest, scratch: THREE.Sphere, region?: THREE.Sphere | null): boolean | null {
   const fn = casterRegions.get(o);
   return fn === undefined ? null : fn(meets, scratch, region);
 }
@@ -191,6 +218,17 @@ export function castsNear(o: THREE.Object3D, region: THREE.Sphere): boolean {
   return casterMeetsRegion(o, (part) => part.intersectsSphere(region), scratchSphere, region) !== false;
 }
 
+/** A caster that stands for now, as it was drawn into a map: what it wore, and the sphere it was within. */
+interface Stood {
+  readonly material: unknown;
+  readonly look: number;
+  readonly at: THREE.Sphere;
+}
+
+/** Of those that stand for now, as many are looked at a frame at least, and all of them within so many frames. */
+const LOOKS_LEAST = 64;
+const LOOKS_ROUND = 32;
+
 /**
  * The casters a static map was drawn with and what each wore (its material
  * and their versions). A change made in place, which reports nothing (a
@@ -201,12 +239,22 @@ export function castsNear(o: THREE.Object3D, region: THREE.Sphere): boolean {
  * Self-reporting draws (instance sets') are not walked one by one: their set reports a swap or a turn to moving,
  * and the frame's poll looks once at each distinct material they wear (its version, and whether it moves its own
  * shadow now), a few hundred draws sharing a hundred or so materials.
+ *
+ * Those that only stand for now ({@link StandingCasters}) are kept apart, each with the place it was drawn at: one
+ * that changes takes nothing but itself out of the map ({@link leaves}). There can be thousands of them, so a frame
+ * looks at some ({@link lookAtStanding}).
  */
 export class DrawnCasters {
   private readonly drawn = new Map<THREE.Object3D, { material: unknown; look: number }>();
   private readonly reporting = new Set<THREE.Object3D>();
   private readonly looks = new Map<THREE.Material | THREE.Material[], number>();
-  /** The LODs a level of which is among them. */
+  /** Those that only stand for now, where they stood when they were drawn. */
+  private readonly standing = new Map<THREE.Object3D, Stood>();
+  /** The meshes among those of each LOD that has any. */
+  private readonly standingOf = new Map<unknown, THREE.Object3D[]>();
+  /** How far the looks at them have come. */
+  private look: Iterator<[THREE.Object3D, Stood], unknown> | null = null;
+  /** The LODs a level of which is among the casters. */
   private readonly things = new Set<unknown>();
 
   /** The map is being drawn again: forget the last drawing. */
@@ -214,6 +262,9 @@ export class DrawnCasters {
     this.drawn.clear();
     this.reporting.clear();
     this.looks.clear();
+    this.standing.clear();
+    this.standingOf.clear();
+    this.look = null;
     this.things.clear();
   }
 
@@ -227,7 +278,67 @@ export class DrawnCasters {
       if (m !== undefined && !this.looks.has(m)) this.looks.set(m, lookOfMaterial(m));
       return;
     }
-    this.drawn.set(o, { material: m, look: lookOfMaterial(m) });
+    const worn = { material: m, look: lookOfMaterial(m) };
+    if (isStaticCaster(o)) {
+      this.drawn.set(o, worn);
+      return;
+    }
+    const at = new THREE.Sphere();
+    if (castsWithin(o, at) === null) at.set(scratchCentre.set(0, 0, 0), Number.POSITIVE_INFINITY);
+    const known = this.standing.has(o);
+    this.standing.set(o, { ...worn, at });
+    if (thing === undefined || known) return;
+    const beside = this.standingOf.get(thing);
+    if (beside === undefined) this.standingOf.set(thing, [o]);
+    else beside.push(o);
+  }
+
+  /**
+   * `o`, which stood for a while, is not where or as it was: the map is without it from now on, and without any other
+   * level of detail of the thing it is one of. True: it held some of that, all of it within `out`.
+   */
+  leaves(o: THREE.Object3D, out: THREE.Sphere): boolean {
+    const thing: unknown = o.userData[LOD_OWNER_KEY];
+    const all = thing === undefined ? undefined : this.standingOf.get(thing);
+    if (all === undefined) {
+      const was = this.standing.get(o);
+      if (was === undefined) return false;
+      out.copy(was.at);
+      this.standing.delete(o);
+      return true;
+    }
+    out.makeEmpty();
+    for (const x of all) {
+      out.union(this.standing.get(x)!.at);
+      this.standing.delete(x);
+    }
+    this.standingOf.delete(thing);
+    this.things.delete(thing);
+    return true;
+  }
+
+  /** Look at some of those that stand for now, at others the next time: `strays` is told of each that `stands` says does not any more, or that casts otherwise than it was drawn. */
+  lookAtStanding(stands: (o: THREE.Object3D) => boolean, strays: (o: THREE.Object3D) => void): void {
+    for (let left = Math.max(LOOKS_LEAST, Math.ceil(this.standing.size / LOOKS_ROUND)); left > 0; left -= 1) {
+      const next = (this.look ??= this.standing.entries()).next();
+      if (next.done === true) {
+        this.look = null;
+        return;
+      }
+      const [o, was] = next.value;
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (m !== was.material || lookOfMaterial(m) !== was.look || !o.castShadow || !stands(o)) strays(o);
+    }
+  }
+
+  /** Visit those that stand for now, each with the sphere it was drawn within. */
+  forEachStanding(fn: (o: THREE.Object3D, at: THREE.Sphere) => void): void {
+    for (const [o, was] of this.standing) fn(o, was.at);
+  }
+
+  /** How many stand for now. */
+  get standingCount(): number {
+    return this.standing.size;
   }
 
   /**
@@ -247,17 +358,22 @@ export class DrawnCasters {
 
   /** What `gone` takes of what the map was drawn with is not in it any more. */
   drop(gone: (o: THREE.Object3D) => boolean): void {
-    for (const list of [this.drawn, this.reporting]) {
+    for (const list of [this.drawn, this.reporting, this.standing]) {
       for (const o of list.keys()) {
         if (!gone(o)) continue;
         list.delete(o);
-        this.things.delete(o.userData[LOD_OWNER_KEY]);
+        const thing: unknown = o.userData[LOD_OWNER_KEY];
+        this.things.delete(thing);
+        const beside = list === this.standing ? this.standingOf.get(thing) : undefined;
+        if (beside === undefined) continue;
+        beside.splice(beside.indexOf(o), 1);
+        if (beside.length === 0) this.standingOf.delete(thing);
       }
     }
   }
 
   has(o: THREE.Object3D): boolean {
-    return this.drawn.has(o) || this.reporting.has(o);
+    return this.drawn.has(o) || this.reporting.has(o) || this.standing.has(o);
   }
 
   /** Whether `o` casts from the map: it was drawn into it, or another level of detail of the thing it is one of was. */
@@ -267,7 +383,7 @@ export class DrawnCasters {
     return thing !== undefined && this.things.has(thing);
   }
 
-  /** Visit every caster object recorded in the last drawing. */
+  /** Visit every caster of the last drawing that is static (those that stand for now: {@link forEachStanding}). */
   forEachObject(fn: (o: THREE.Object3D) => void): void {
     for (const o of this.drawn.keys()) fn(o);
     for (const o of this.reporting) fn(o);
@@ -287,9 +403,10 @@ export class DrawnCasters {
 /**
  * Who reported a change where it happened (counted by the static map's redraws it causes): a voxel view's level-0
  * chunk, coarser node or seam shown or taken away, its kit pieces built again, a portal's caster, an instance set let
- * go or arrived, a model's shared draws turning, a scene mesh entering or leaving (a LOD switch, a hide, a batch).
+ * go or arrived, a model's shared draws turning, a scene mesh entering or leaving (a LOD switch, a hide, a batch), one
+ * that stood for a while moving on.
  */
-export type StaticChangeSource = 'voxel chunk' | 'voxel node' | 'voxel seam' | 'voxel pieces' | 'portal' | 'set left' | 'set arrived' | 'share' | 'mesh' | 'other';
+export type StaticChangeSource = 'voxel chunk' | 'voxel node' | 'voxel seam' | 'voxel pieces' | 'portal' | 'set left' | 'set arrived' | 'share' | 'mesh' | 'stood' | 'other';
 
 /** Changes reported where they happened that are kept between two looks at most (more count as anywhere). */
 const CHANGES_KEPT = 4096;
@@ -333,6 +450,14 @@ export interface LocalShadowChanges {
   readonly levels?: ArrayLike<number>;
 }
 
+/** What a static map holds of the casters that only stand for now. */
+export interface StoodInMap {
+  /** Whether it holds `o`, or another level of detail of the thing `o` is one of. */
+  stands(o: THREE.Object3D): boolean;
+  /** `o` is not where or as it was: the map is without it, and those levels, from now on (true: it held some of that, all of it within `out`). */
+  leaves(o: THREE.Object3D, out: THREE.Sphere): boolean;
+}
+
 /** What changed among the static shadow casters since the map last looked. */
 export class StaticShadowRevision {
   /** Bumped by a change anywhere (the map compares it with the one it was drawn at). */
@@ -341,7 +466,11 @@ export class StaticShadowRevision {
   changeCount = 0;
   /** Monotonic stamp bumped whenever the cached static shadow map's drawn caster set updates. */
   drawnStamp = 0;
+  /** Who knows what stands though it is not marked static (null: nobody, a static map holds what is marked alone). */
+  standing: StandingCasters | null = null;
   private drawnCheck: ((o: THREE.Object3D) => boolean) | null = null;
+  /** What that map holds of those ({@link DrawnCasters.stands}, {@link DrawnCasters.leaves}). */
+  private stood: StoodInMap | null = null;
   /** Whether that map reaches an object (null: not asked, it is the only map). */
   private reachCheck: ((o: THREE.Object3D) => boolean) | null = null;
   /** The looks of further static maps at the same changes ({@link beside}), and the one this is a further look of. */
@@ -379,6 +508,7 @@ export class StaticShadowRevision {
   beside(): StaticShadowRevision {
     const r = new StaticShadowRevision(this.now);
     r.of = this;
+    r.standing = this.standing;
     // The shadow atlas reads the changes here alone.
     r.localAll = true;
     r.holds = this.holds - (this.arriving ? 1 : 0);
@@ -395,10 +525,11 @@ export class StaticShadowRevision {
     this.of = null;
   }
 
-  /** Register (or clear with null) the live static map's drawn-caster lookup, and what the map reaches. */
-  setDrawnCheck(check: ((o: THREE.Object3D) => boolean) | null, reach: ((o: THREE.Object3D) => boolean) | null = null): void {
+  /** Register (or clear with null) the live static map's drawn-caster lookup, what the map reaches, and what of it only stands for now. */
+  setDrawnCheck(check: ((o: THREE.Object3D) => boolean) | null, reach: ((o: THREE.Object3D) => boolean) | null = null, stood: StoodInMap | null = null): void {
     this.drawnCheck = check;
     this.reachCheck = reach;
+    this.stood = stood;
     this.markDrawnUpdated();
   }
 
@@ -556,15 +687,44 @@ export class StaticShadowRevision {
       this.bumped();
       return;
     }
-    if (this.used < LEVELS_KEPT) {
-      const k = this.slot('mesh');
-      k.sphere.copy(scratchSphere);
-      k.level = true;
-      k.at = this.now();
-    }
+    this.keepLevel('mesh');
     if (this.localAll || this.localLevels.length >= LEVELS_KEPT * 4) return;
     const { center: c, radius } = scratchSphere;
     this.localLevels.push(c.x, c.y, c.z, radius);
+  }
+
+  /**
+   * `o`, which is not marked static and stood for a while, was moved, went or casts otherwise from now on: a static map
+   * that holds it, or another level of detail of the thing it is one of, is without it at once and drawn again where it
+   * was. `speck`: it is not drawn any more from as far off as it is, and its place can wait as another level's does.
+   */
+  strayed(o: THREE.Object3D, speck = false): void {
+    for (const r of this.others) r.strayed(o, speck);
+    if (this.stood?.leaves(o, scratchSphere) !== true) return;
+    if (speck) this.keepLevel('stood');
+    else if (this.used >= CHANGES_KEPT) this.overflow();
+    else this.slot('stood').sphere.copy(scratchSphere);
+  }
+
+  /** `o` is another level of detail of what stood for a while: a static map that holds that takes it along with what is drawn there ({@link levelled}). */
+  relevelled(o: THREE.Object3D): void {
+    for (const r of this.others) r.relevelled(o);
+    if (this.stood?.stands(o) === true && placeOf(o, scratchSphere)) this.keepLevel('stood');
+  }
+
+  /** Another level of detail within `scratchSphere`: a map does not miss it (past a good many none is kept). */
+  private keepLevel(source: StaticChangeSource): void {
+    if (this.used >= LEVELS_KEPT) return;
+    const k = this.slot(source);
+    k.sphere.copy(scratchSphere);
+    k.level = true;
+    k.at = this.now();
+  }
+
+  /** More changes than are kept: they count as one anywhere. */
+  private overflow(): void {
+    this.used = 0;
+    this.bumped();
   }
 
   /**
@@ -576,8 +736,7 @@ export class StaticShadowRevision {
     this.keepLocal(x, y, z, radius, box);
     // Changes nothing drains (no cached map to draw) are not kept without end: past a few thousand, anywhere.
     if (this.used >= CHANGES_KEPT) {
-      this.used = 0;
-      this.bumped();
+      this.overflow();
       return;
     }
     const { sphere } = this.slot(source, box);
@@ -671,6 +830,12 @@ export class StaticShadowRevision {
     return hit;
   }
 
+  /** Whether a change `source` reported waits to be drawn, but for another level of detail. */
+  keeps(source: StaticChangeSource): boolean {
+    for (let i = 0; i < this.used; i += 1) if (this.kept[i]!.source === source && !this.kept[i]!.level) return true;
+    return false;
+  }
+
   /** Go through the kept changes that meet `reach`, in the order they were reported: those `take` answers true to are forgotten (the map is drawn again where they lie). */
   takeKept(reach: ChangeReach, take: (change: KeptChange) => boolean): void {
     let left = 0;
@@ -735,6 +900,18 @@ export function sceneShadowsOf(scene: object): SceneShadowLink | null {
 
 /** The page flag that draws every caster into one shadow map every frame (`?shadowcache=off`: a diagnostic comparison). */
 export const SHADOW_CACHE_URL_PARAM = 'shadowcache';
+
+/** The page flag that has the sun's maps reach past the houses toward the sun (`?sunReach=far`: a comparison). */
+export const SUN_REACH_URL_PARAM = 'sunReach';
+
+/**
+ * Whether they do ({@link SUN_REACH_URL_PARAM}), and what only stands for now is in the static one with it: that map
+ * begins a little nearer to the sun than the dynamic one, and holds of a house there and a crate behind it the house
+ * alone. Not by itself: a street that was lit to look well without the shade of the next houses is much darker with it.
+ */
+export function sunReachesFar(search: string): boolean {
+  return new URLSearchParams(search).get(SUN_REACH_URL_PARAM) === 'far';
+}
 
 /** Whether `renderer` is inside a precompile (`compileAsync` collecting or building its work): shadow maps are not drawn then. */
 export function isPreCompiling(renderer: unknown): boolean {

@@ -84,13 +84,13 @@ export function computeProgram(node: unknown, renderer: WebGPURenderer = wgslRen
 
 /**
  * Run a compute node's program here, as often as it is dispatched (its `dispatchSize`), over the arrays its storage
- * buffers hold: a workgroup's threads in step, each as far as its next barrier. For passes that count and pick in single
- * whole numbers: no vectors, textures or atomics, and none that wraps below zero.
+ * buffers hold: a workgroup's threads in step, each as far as its next barrier. For passes that count, pick and compare
+ * single numbers: no vectors, textures or atomics, and no whole one that wraps below zero.
  */
 export function runCompute(node: unknown): void {
   const { wgsl, buffers, values } = computeProgram(node);
   const threads = Number(/@workgroup_size\( (\d+), 1, 1 \)/.exec(wgsl)![1]);
-  const shared = [...wgsl.matchAll(/var<workgroup> (\w+): array< u32, (\d+) >/g)].map((m) => ({ name: m[1]!, length: Number(m[2]) }));
+  const shared = [...wgsl.matchAll(/var<workgroup> (\w+): array< (u32|f32), (\d+) >/g)].map((m) => ({ name: m[1]!, of: m[2] === 'f32' ? Float32Array : Uint32Array, length: Number(m[3]) }));
   const own = [...wgsl.matchAll(/var<private> (\w+) : \w+;/g)].map((m) => `let ${m[1]!} = 0;`);
   const main = wgsl.indexOf('fn main(');
   const body = wgsl
@@ -105,7 +105,7 @@ export function runCompute(node: unknown): void {
   const [nx, ny] = (node as { dispatchSize: readonly number[] }).dispatchSize as [number, number];
   for (let y = 0; y < ny; y += 1) {
     for (let x = 0; x < nx; x += 1) {
-      const arrays = shared.map((a) => new Uint32Array(a.length));
+      const arrays = shared.map((a) => new a.of(a.length));
       let live = Array.from({ length: threads }, (_, l) => thread(...Object.values(buffers), ...arrays, values, { x: x * threads + l, y, z: 0 }, { x, y, z: 0 }, { x: l, y: 0, z: 0 }, { x: nx, y: ny, z: 1 }));
       while (live.length > 0) live = live.filter((t) => t.next().done !== true);
     }
