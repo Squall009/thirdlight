@@ -200,6 +200,7 @@ interface Brick {
   /** What the baked light was asked for it, and gave it (voxel-light-volume-baked.ts). */
   asked?: number;
   baked?: string;
+  held?: boolean;
 }
 
 /** How far the volume's light has caught up. */
@@ -582,7 +583,7 @@ export class VoxelLightVolume {
       // The light stopped moving: every brick's history cut to the follow's window, so the refining goes on from the
       // last estimates (the sun's old places fade out) and the volume is refined only once that is done.
       const cut = followCutUpdates(this.tuning.at(this.deps.level()).followWindow);
-      for (const b of this.bricks.values()) if (!this.stale.has(b)) b.updates = Math.min(b.updates, cut);
+      for (const b of this.bricks.values()) if (!this.stale.has(b) && b.held !== true) b.updates = Math.min(b.updates, cut);
       this.refiner.changed();
     }
     if (this.albedoDirty.size > 0) {
@@ -835,6 +836,7 @@ export class VoxelLightVolume {
 
   /** A brick took a slot: its lamp list is built for it and found by it. */
   private slotTaken(b: Brick): void {
+    b.held = false;
     this.windows.put(b);
     this.listJobs.set(b.slot, b);
   }
@@ -1020,6 +1022,7 @@ export class VoxelLightVolume {
       if (b.updates === 0) this.windows.firstUpdate(b);
       b.updates++;
       b.samples++;
+      b.held = false;
       b.seen = this.frames;
       if (b.updates >= b.target) this.stale.delete(b);
     }
