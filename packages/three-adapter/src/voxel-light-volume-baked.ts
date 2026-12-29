@@ -21,8 +21,11 @@ const TAKE_MS = 1.5;
  * The share of a brick's baked light from which a lamp's bounce there is told from none, and what surfaces send back of
  * a lamp's light (a lamp of the night still on by day changes next to nothing round it).
  */
-const LAMP_TELLS_SHARE = 0.05;
-const LAMP_SENT_BACK = 0.4;
+const LAMP_TELLS_SHARE = 0.08;
+const LAMP_SENT_BACK = 0.15;
+/** A lamp whose strength stays between this share of what it was reckoned at and the whole is reckoned as before (one that flickers), and one that moved less than this (metres). */
+const LAMP_HOLD_SHARE = 0.4;
+const LAMP_HOLD_M = 0.25;
 /** The least distance a lamp is taken to stand from a brick (metres). */
 const LAMP_LEAST_M = 1;
 /** How far a lamp may differ from the baked one and be the same: metres, and the share of its colour. */
@@ -85,7 +88,8 @@ export function lampsUnlike(baked: ArrayLike<number>, now: Pick<VolumeLampSet, '
       return [0, 1, 2].every((k) => Math.abs(baked[b + 4 + k]! - d[o + 4 + k]!) <= LAMP_NEAR_SHARE * most && Math.abs(baked[b + 7 + k]! - d[o + 8 + k]!) <= LAMP_NEAR_M);
     };
     let found = -1;
-    for (let dx = -1; found < 0 && dx <= 1; dx++) for (let dy = -1; found < 0 && dy <= 1; dy++) for (let dz = -1; found < 0 && dz <= 1; dz++) {
+    const steps = [0, 1, 2].map((k) => [0, -1, 1].filter((v) => v === 0 || Math.floor(d[o + k]! + v * LAMP_NEAR_M) !== Math.floor(d[o + k]!)));
+    for (const dx of steps[0]!) for (const dy of steps[1]!) for (const dz of steps[2]!) if (found < 0) {
       found = at.get(cell(d[o]! + dx * LAMP_NEAR_M, d[o + 1]! + dy * LAMP_NEAR_M, d[o + 2]! + dz * LAMP_NEAR_M))?.find((i) => !lit.has(i) && near(i)) ?? -1;
     }
     if (found >= 0) lit.add(found);
@@ -103,7 +107,7 @@ export class VolumeBaked<B extends VolumeBakedBrick> {
   private near: NearBakedLight | null = null;
   private epoch = 0;
   private seen = -1;
-  private lamps: readonly number[][] = [];
+  private lamps: readonly (readonly number[])[] = [];
   private lampKey: string | null = null;
   /** Bricks still to be asked for since the bake came: those settled without it too. */
   private queue: B[] = [];
@@ -122,7 +126,15 @@ export class VolumeBaked<B extends VolumeBakedBrick> {
     this.lampKey = key;
     const meets = (x: number, y: number, z: number, r: number): boolean => windows.some(([lo, hi]) => x + r >= lo[0]! && y + r >= lo[1]! && z + r >= lo[2]! && x - r <= hi[0]! && y - r <= hi[1]! && z - r <= hi[2]!);
     const next = lampsUnlike(this.near?.bake?.nearLamps ?? [], set, meets);
-    if (JSON.stringify(next) === JSON.stringify(this.lamps)) return;
+    // A flame's flicker and a sway change nothing here: each is reckoned at the most it was, until it is far from that.
+    const held = this.lamps;
+    let same = next.length === held.length;
+    for (const [i, l] of next.entries()) {
+      const h = held[i];
+      if (h !== undefined && l[4]! <= h[4]! && l[4]! >= h[4]! * LAMP_HOLD_SHARE && l[3] === h[3] && [0, 1, 2].every((k) => Math.abs(l[k]! - h[k]!) <= LAMP_HOLD_M)) next[i] = h as number[];
+      else same = false;
+    }
+    if (same) return;
     this.lamps = next;
     this.epoch++;
   }

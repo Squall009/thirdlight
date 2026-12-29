@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClusterLights } from './cluster-build';
 import { computeTestDevice } from './compute-device-fixture';
 import { VoxelLightVolume } from './voxel-light-volume';
-import { lampsUnlike } from './voxel-light-volume-baked';
+import { lampsUnlike, VolumeBaked } from './voxel-light-volume-baked';
 import { volumeDecode } from './voxel-light-volume-layout';
 import { volumePredicateSource } from './voxel-light-volume-reference';
 import { benchRoomSolid } from './voxel-light-volume-room-fixture';
@@ -182,6 +182,27 @@ describe('the light volume over a baked near light', () => {
     expect(r.state().lampsLive).toBe(0);
     expect(r.bricks().every((b) => b.updates === HISTORY)).toBe(true);
     r.volume.dispose();
+  });
+});
+
+describe('a lamp that flickers', () => {
+  it('has the bricks asked for again only where it is far from what it was', () => {
+    const brick = { level: 0, bx: 0, by: 0, bz: 0, slot: 0, updates: 1, samples: 1, variance: 1, published: true };
+    let asked = 0;
+    const chunk = { level: () => 0.01 };
+    const near = { epoch: 0, bake: { id: 'a', nearLamps: [] }, strange: () => [], stats: { chunks: 0 }, bytes: 0, brick: () => (asked++, { whole: true, chunk, index: 0 }) } as unknown as NearBakedLight;
+    const none = (): void => undefined;
+    const baked = new VolumeBaked({ near: () => near, bricks: { values: () => [brick] }, stale: [brick], write: none, first: none, settled: none, again: none });
+    const shine = (k: number, x = 1): number => {
+      const at = asked;
+      baked.frame({ key: `${k},${x}`, count: 1, data: Float32Array.from([x, 1, 1, 8, 5 * k, 4 * k, 3 * k, 2, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) } as never, [], HISTORY);
+      return asked - at;
+    };
+    expect(shine(1)).toBeGreaterThan(0);
+    expect([0.9, 0.6, 1, 0.75].map((k) => shine(k, 1.1))).toEqual([0, 0, 0, 0]);
+    expect(shine(0.1)).toBe(1);
+    expect(shine(2)).toBe(1);
+    expect(shine(2, 3)).toBe(1);
   });
 });
 
