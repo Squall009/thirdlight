@@ -174,7 +174,7 @@ describe('effect timeline (WebGPU executor, stub renderer)', () => {
     const { r, freed } = stubRenderer();
     const gpu = new GpuEffectExecutor(STREAM, { capacityLimit: 1000, sortedSystems: new Set() });
     gpu.dispose(r);
-    // Per system: state, serial numbers, free list, its count, 4 draw buffers; plus the slot table and the noise table (its batch empties).
-    expect(freed.filter((x) => x !== null && x !== undefined).length).toBe(10);
+    // Its system's serial numbers, free list and its count; the slot table and the noise table (its batch empties); the particles and where they are seen from (it had them to itself).
+    expect(freed.filter((x) => x !== null && x !== undefined).length).toBe(7);
   });
 });

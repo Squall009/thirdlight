@@ -57,6 +57,7 @@ import {
 import { releaseStorage } from './dispose';
 import { GpuFlock } from './effects-gpu-flock';
 import { listSort, type ListSort } from './list-sort';
+import type { SharedStorage, StorageRun } from './shared-storage';
 import { curveNode, gradientNode, hash32, hashFloat, hexLinear, normalize0, permutationTable, rotate, toLocalPoint, toLocalVector, toWorldDirection, toWorldPoint, toWorldVector, TslNoise, TslRng, type N, type OriginNodes } from './effects-tsl';
 
 /** TSL untyped (see effects-tsl.ts). */
@@ -149,11 +150,12 @@ export interface SharedUniforms {
 
 /**
  * Particle state of one system. The six vec4 fields live interleaved in one
- * storage buffer (`state`, 6 vec4 per slot: WebGPU guarantees only 8 storage
- * buffers per shader stage) — each field is a view with `.element(i)`.
+ * storage buffer (6 vec4 per slot: WebGPU guarantees only 8 storage buffers
+ * per shader stage), the same for every system of every effect: what draws
+ * them binds one buffer (`GpuParticleMemory`). Each field is a view of this
+ * system's run in it, with `.element(i)`.
  */
 export interface GpuParticleBuffers {
-  state: N;
   posAge: N;
   velLife: N;
   color: N;
@@ -164,9 +166,18 @@ export interface GpuParticleBuffers {
   dead: N;
   deadCount: N;
 }
-/** vec4s per slot in `state`, and each field's index. */
+/** Where the particles of every system lie, and the order those are drawn in that blend. */
+export interface GpuParticleMemory {
+  readonly state: SharedStorage;
+  readonly order: SharedStorage;
+}
+
+/** vec4s per slot in the state, and each field's index. */
 export const GPU_STATE_STRIDE = 6;
 export const GPU_STATE_FIELDS = { posAge: 0, velLife: 1, color: 2, baseColor: 3, sizeRot: 4, massRand: 5 } as const;
+
+/** Field `k` ({@link GPU_STATE_FIELDS}) of particle `i` of the whole state. */
+export const storedField = (state: N, i: N, k: number): N => state.element(i.mul(GPU_STATE_STRIDE).add(k));
 
 interface ParticleVars {
   pos: N;
@@ -416,9 +427,12 @@ export class GpuSystem {
   /** The pass that moves its particles on, and the first of a step that reads their plays' slots for certain. */
   readonly updatePass: N;
   private readonly spawnPass: N;
+  /** Its particles' run of the shared state, slot after slot, and that of the order they are drawn in (null: they have none), `sortSize` a slot. */
+  readonly state: StorageRun;
+  readonly order: StorageRun | null;
   /** What puts each slot's particles into the order they are drawn in (null: they have none). */
   private readonly sort: ListSort | null;
-  private readonly sortSize: number;
+  readonly sortSize: number;
   /** What its particles read of those near them (its Flock block; null: none). */
   private readonly flock: GpuFlock | null;
   /** The slot and its values in the pass being built (set at the start of each pass's function). */
@@ -435,6 +449,7 @@ export class GpuSystem {
     slots: number,
     /** Where the particles are seen from that are sorted next (a buffer of one vec4). */
     eye: N,
+    private readonly memory: GpuParticleMemory,
   ) {
     const C = program.capacity;
     this.capacity = C;
@@ -443,13 +458,11 @@ export class GpuSystem {
     const dead = new Uint32Array(T);
     for (let s = 0; s < slots; s++) for (let i = 0; i < C; i++) dead[s * C + i] = C - 1 - i;
     const deadCount = new Int32Array(slots).fill(C);
-    const stateArray = new Float32Array(T * GPU_STATE_STRIDE * 4);
-    // Every slot starts dead (massRand = mass 1, random 0, alive 0).
-    for (let i = 0; i < T; i++) stateArray[(i * GPU_STATE_STRIDE + GPU_STATE_FIELDS.massRand) * 4] = 1;
-    const state = instancedArray(stateArray, 'vec4');
-    const field = (k: number): N => ({ element: (i: N): N => state.element(uint(i).mul(GPU_STATE_STRIDE).add(k)) });
+    // (Each slot is cleared by its play's first step: its run may hold what another system left.)
+    this.state = memory.state.take(T);
+    const first = uniform(this.state.at, 'uint');
+    const field = (k: number): N => ({ element: (i: N): N => storedField(this.state.part.node, first.add(uint(i)), k) });
     this.buffers = {
-      state,
       posAge: field(GPU_STATE_FIELDS.posAge),
       velLife: field(GPU_STATE_FIELDS.velLife),
       color: field(GPU_STATE_FIELDS.color),
@@ -469,37 +482,14 @@ export class GpuSystem {
         : new GpuFlock(program.flock, C, slots, { alive: (i) => b.massRand.element(i).z.greaterThan(0.5), position: (i) => b.posAge.element(i).xyz, velocity: (i) => b.velLife.element(i).xyz }, { stepping: (slot) => this.stepping(reader.flags(slot).toVar()), step: (slot) => reader.step(slot) });
     this.updatePass = this.buildUpdate(effectSeed)().compute(T);
     this.spawnPass = this.buildSpawn(effectSeed)().compute(T);
-    this.sort = this.sorted ? listSort(this.sortSize, slots, (slot, local) => this.nearness(slot, local, eye)) : null;
+    this.order = this.sorted ? memory.order.take(this.sortSize * slots) : null;
+    this.sort = this.order === null ? null : listSort(this.sortSize, slots, (slot, local) => this.nearness(slot, local, eye), { node: this.order.part.node, at: uniform(this.order.at, 'uint') });
   }
 
   /** A pass's thread → its slot and the particle's index in the slot (`per` threads a slot). */
   private slotOf(per: number): { slot: N; local: N } {
     const slot = instanceIndex.div(uint(per)).toVar();
     return { slot, local: instanceIndex.sub(slot.mul(uint(per))).toVar() };
-  }
-
-  /**
-   * A play's copy of its slot into draw buffers (in sorted order when sorted;
-   * dead slots get size 0), as a pass of its own: each play draws from its
-   * own buffers.
-   */
-  gatherInto(draw: { posAge: N; velLife: N; color: N; sizeRot: N }, slot: number): N {
-    const b = this.buffers;
-    const idx = this.sort?.order ?? null;
-    const C = this.capacity;
-    const base = uniform(slot * C, 'uint');
-    const sortBase = uniform(slot * this.sortSize, 'uint');
-    return Fn(() => {
-      const i = instanceIndex;
-      const g = base.add(idx !== null ? idx.element(sortBase.add(i)) : i).toVar();
-      const mr = b.massRand.element(g).toVar();
-      const alive = mr.z.greaterThan(0.5);
-      const sr = b.sizeRot.element(g).toVar();
-      draw.posAge.element(i).assign(b.posAge.element(g));
-      draw.velLife.element(i).assign(b.velLife.element(g));
-      draw.color.element(i).assign(b.color.element(g));
-      draw.sizeRot.element(i).assign(vec4(select(alive, sr.x, float(0)), sr.y, sr.z, mr.y));
-    })().compute(C);
   }
 
   private world(): boolean {
@@ -1072,7 +1062,7 @@ export class GpuSystem {
     return this.sort?.passes ?? NONE;
   }
 
-  /** Every pass the system can run (its draws' gathers aside). */
+  /** Every pass the system can run. */
   passes(): N[] {
     return [...(this.flock?.passes() ?? []), this.updatePass, this.spawnPass, ...(this.sort?.passes ?? NONE)];
   }
@@ -1080,8 +1070,10 @@ export class GpuSystem {
   dispose(renderer?: THREE.WebGPURenderer | null): void {
     for (const n of this.passes()) n.dispose?.();
     this.flock?.dispose(renderer);
-    const buffers = [this.buffers.state, this.buffers.serial, this.buffers.dead, this.buffers.deadCount, ...(this.sort?.buffers ?? NONE)].map((b) => (b as N | null)?.value ?? null);
+    const buffers = [this.buffers.serial, this.buffers.dead, this.buffers.deadCount, ...(this.sort?.buffers ?? NONE)].map((b) => (b as N | null)?.value ?? null);
     for (const b of buffers) b?.dispose?.();
     releaseStorage(renderer, buffers);
+    this.memory.state.give(this.state, this.capacity * this.slots);
+    if (this.order !== null) this.memory.order.give(this.order, this.sortSize * this.slots);
   }
 }
