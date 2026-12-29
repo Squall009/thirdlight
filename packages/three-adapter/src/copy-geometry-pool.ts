@@ -41,6 +41,7 @@ type TypedArrayView = ArrayBufferView &
     readonly BYTES_PER_ELEMENT: number;
     readonly length: number;
     set(array: ArrayLike<number>, offset?: number): void;
+    subarray(from: number, to: number): TypedArrayView;
   };
 type TypedArrayCtor = new (length: number) => TypedArrayView;
 
@@ -131,6 +132,11 @@ export interface CopyGeometryPoolOptions {
   /** Index capacity for standard chunks (default {@link COPY_POOL_CHUNK_INDICES}). */
   readonly chunkIndices?: number;
   /**
+   * How many times the standard capacity a chunk may have (default 1). What draws a pool takes a draw a chunk, so a pool
+   * that grows large does it in few steps: a new chunk holds as much as its standard chunks do together, up to that.
+   */
+  readonly grows?: number;
+  /**
    * Each pool keeps one standard chunk that fell empty for the next mesh that finds no room in the others. Where large
    * meshes are made again and again one after another, the new one comes before the old one goes: without a spare each
    * would have the whole chunk made and sent.
@@ -205,8 +211,18 @@ export function geometryLayoutKey(geometry: THREE.BufferGeometry): string {
   return describeGeometryLayout(geometry).key;
 }
 
+/** A part of a geometry: so many vertices from one on, and so many indices. */
+export interface GeometryPart {
+  readonly vertex: number;
+  readonly vertices: number;
+  readonly index: number;
+  readonly indices: number;
+}
+
+/** Copies vertices `from` to `from + vertexCount` of `src` to `vertexOffset` and on of `dst`. */
 function copyAttributeSlice(
   src: AnyBufferAttribute,
+  from: number,
   dst: THREE.BufferAttribute,
   vertexOffset: number,
   vertexCount: number,
@@ -221,7 +237,7 @@ function copyAttributeSlice(
     const stride = inter.data.stride;
     const offset = inter.offset;
     for (let v = 0; v < vertexCount; v += 1) {
-      const s = v * stride + offset;
+      const s = (from + v) * stride + offset;
       const d = dstStart + v * itemSize;
       for (let c = 0; c < itemSize; c += 1) dstArr[d + c] = srcArr[s + c]!;
     }
@@ -229,11 +245,7 @@ function copyAttributeSlice(
   }
 
   const srcArr = (src as THREE.BufferAttribute).array as unknown as TypedArrayView;
-  const needed = vertexCount * itemSize;
-  if (srcArr.length === needed) dstArr.set(srcArr, dstStart);
-  else {
-    for (let i = 0; i < needed; i += 1) dstArr[dstStart + i] = srcArr[i]!;
-  }
+  dstArr.set(srcArr.subarray(from * itemSize, (from + vertexCount) * itemSize), dstStart);
 }
 
 function sliceOfGeometry(geometry: THREE.BufferGeometry): {
@@ -373,10 +385,18 @@ export class CopyGeometryChunk {
     indexOffset: number,
     indexCount: number,
   ): CopyGeometryUploadRange[] {
+    return this.writePart(geometry, { vertex: 0, vertices: vertexCount, index: 0, indices: indexCount }, vertexOffset, indexOffset);
+  }
+
+  /** Copy `part` of a mesh whose vertices and indices lie from `meshVertex` and `meshIndex` on, and queue its upload ranges. */
+  writePart(geometry: THREE.BufferGeometry, part: GeometryPart, meshVertex: number, meshIndex: number): CopyGeometryUploadRange[] {
+    const { vertices: vertexCount, indices: indexCount } = part;
+    const vertexOffset = meshVertex + part.vertex;
+    const indexOffset = meshIndex + part.index;
     const written: CopyGeometryUploadRange[] = [];
-    for (const [name, dst] of this.ownedAttributes) {
+    if (vertexCount > 0) for (const [name, dst] of this.ownedAttributes) {
       const src = geometry.attributes[name] as AnyBufferAttribute;
-      copyAttributeSlice(src, dst, vertexOffset, vertexCount);
+      copyAttributeSlice(src, part.vertex, dst, vertexOffset, vertexCount);
       const offset = vertexOffset * dst.itemSize;
       const count = vertexCount * dst.itemSize;
       const elemBytes = (dst.array as unknown as TypedArrayView).BYTES_PER_ELEMENT;
@@ -400,10 +420,7 @@ export class CopyGeometryChunk {
     if (this.indexAttribute !== null && geometry.index !== null && indexCount > 0) {
       const srcIdx = geometry.index.array as unknown as TypedArrayView;
       const dstIdx = this.indexAttribute.array as unknown as TypedArrayView;
-      if (srcIdx.length === indexCount) dstIdx.set(srcIdx, indexOffset);
-      else {
-        for (let i = 0; i < indexCount; i += 1) dstIdx[indexOffset + i] = srcIdx[i]!;
-      }
+      dstIdx.set(srcIdx.subarray(part.index, part.index + indexCount), indexOffset);
       const elemBytes = dstIdx.BYTES_PER_ELEMENT;
       this.indexAttribute.addUpdateRange(indexOffset, indexCount);
       this.indexAttribute.needsUpdate = true;
@@ -460,6 +477,7 @@ export class CopyGeometryPool {
   readonly key: string;
   readonly vertexCapacity: number;
   readonly indexCapacity: number;
+  private readonly grows: number;
   private readonly spare: boolean;
   readonly chunks: CopyGeometryChunk[] = [];
   private readonly placements = new Map<THREE.BufferGeometry, InternalPlacement>();
@@ -477,6 +495,7 @@ export class CopyGeometryPool {
     this.key = layout.key;
     this.vertexCapacity = Math.max(1, Math.floor(options?.chunkVertices ?? COPY_POOL_CHUNK_VERTICES));
     this.indexCapacity = Math.max(1, Math.floor(options?.chunkIndices ?? COPY_POOL_CHUNK_INDICES));
+    this.grows = Math.max(1, Math.floor(options?.grows ?? 1));
     this.spare = options?.spare === true;
     this.onEmpty = onEmpty;
   }
@@ -549,8 +568,9 @@ export class CopyGeometryPool {
     }
 
     if (chunk === null || alloc === null) {
-      const capV = dedicated ? slice.vertexCount : this.vertexCapacity;
-      const capI = slice.indexed ? (dedicated ? slice.indexCount : this.indexCapacity) : 0;
+      const times = dedicated ? 1 : this.nextTimes();
+      const capV = dedicated ? slice.vertexCount : times * this.vertexCapacity;
+      const capI = slice.indexed ? (dedicated ? slice.indexCount : times * this.indexCapacity) : 0;
       chunk = new CopyGeometryChunk(this, geometry, this.layout, capV, capI, dedicated);
       alloc = chunk.tryAlloc(slice.vertexCount, slice.indexCount);
       if (alloc === null) {
@@ -577,6 +597,13 @@ export class CopyGeometryPool {
       refCount: 1,
       indexAllocCount: slice.indexCount,
     };
+  }
+
+  /** How many times the standard capacity the next chunk has: as many as there are, within what is allowed. */
+  private nextTimes(): number {
+    let have = 0;
+    for (const c of this.chunks) if (!c.dedicated) have += c.vertexCapacity / this.vertexCapacity;
+    return Math.min(this.grows, Math.max(1, have));
   }
 
   private releasePlacement(placement: InternalPlacement): void {
@@ -702,6 +729,12 @@ export class CopyGeometryPools {
       throw new Error('Copy geometry pool requires a single-material mesh');
     }
     return this.acquire(mesh.geometry);
+  }
+
+  /** Copy `parts` of `lease`'s geometry, written since it was placed, to where it lies. */
+  rewrite({ chunk, placement, vertexOffset, indexOffset }: CopyGeometryPoolLease, parts: readonly GeometryPart[]): void {
+    for (const part of parts) chunk.writePart(placement.geometry, part, vertexOffset, indexOffset);
+    this.pendingUploadFlag = true;
   }
 
   /**

@@ -235,6 +235,8 @@ export function copyTextureCubes(renderer: RegionTextureRenderer, from: THREE.Te
 /** What {@link takeGpuTexture} reads and writes of three's WebGPU backend: the record it keeps for a texture. */
 export interface TakeTextureRenderer extends LevelCopyRenderer {
   readonly backend: Omit<LevelCopyRenderer['backend'], 'get'> & { has(object: object): boolean; get(object: object): { texture?: unknown; textureDescriptorGPU?: unknown; format?: unknown } };
+  /** three's own record of its textures: the version it has sent. */
+  readonly _textures?: { has(t: THREE.Texture): boolean; get(t: THREE.Texture): { initialized?: boolean; version?: number } } | null;
 }
 
 /** Whether three holds a GPU texture for `t`. */
@@ -244,8 +246,9 @@ export function isOnGpu(renderer: TakeTextureRenderer, t: THREE.Texture): boolea
 
 /**
  * Gives `texture` the GPU texture made for `next` (its size and levels too) and lets both the old one and `next` go:
- * what draws with `texture` draws from the new one from the next frame, with nothing copied or sent. three makes a
- * texture's storage once, so `texture` is let go (its bind groups with it) and made again one block large, and that
+ * what draws with `texture` draws from the new one from the next frame, with nothing copied or sent. Every
+ * one of its draws is made anew (`texture-exchange.ts` spares them that where it can): three makes a texture's storage
+ * once, so `texture` is let go (its bind groups with it) and made again one block large, and that
  * stand-in is exchanged before anything binds it. WebGPU only; the caller gives `texture` its real image and levels
  * afterwards, without marking it changed (three would send them), and its source not ready where nothing backs it.
  */

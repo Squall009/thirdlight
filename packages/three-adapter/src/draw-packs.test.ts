@@ -2,16 +2,20 @@
  * Draw packs: what comes out of a recording, with which numbers, and what sends a draw or a whole recording back to
  * the way each draw goes by itself. three's own renderer, programs and records; the graphics card only notes.
  */
-import { MeshStandardNodeMaterial } from 'three/webgpu';
+import { MeshStandardNodeMaterial, StorageBufferAttribute } from 'three/webgpu';
 import * as THREE from 'three';
 import { uniform, vec3 } from 'three/tsl';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { createAttributeInstancedMesh, CULLED_COPIES_KEY, type CulledCopies } from './attribute-instancing';
 import { rendererWithoutCard } from './cardless-renderer-fixture';
 import { choosesWhatIsDrawn } from './draw-hooks';
-import { DrawPacks } from './draw-packs';
+import { DrawPacks, exchangeNamed } from './draw-packs';
+import { flatSceneOf } from './flat-scene';
 import { installKeptDraws, keptDrawsOf } from './kept-draws';
 import { setInputRefresh } from './node-inputs';
+import { stirred, TELLS_KEY } from './object-news';
+import { LOOK_FRAMES, type PassedBy } from './resting-draws';
 import { installInputRefresh, staticDrawsFrame } from './static-draws';
 
 type Buffer = { data: Uint32Array; destroy(): void };
@@ -33,9 +37,29 @@ describe('draw packs', () => {
   /** What had gone to three when they were executed. */
   let before: THREE.Object3D[] = [];
   let made: { destroy(): void }[] = [];
+  /** Whether the pass walks the scene, as the frame's does (what rests is passed by), and what cast of what was; and the objects it looked at. */
+  let walks = false;
+  let casters: THREE.Object3D[] = [];
+  let looked: THREE.Object3D[] = [];
+  /** Who knows those that were passed by, and the ranks of those of `casters` among them, the last ones. */
+  let passedBy: PassedBy | null = null;
+  let ranks: number[] = [];
 
   const inner = (): { _nodes: { nodeFrame: { renderId: number; frameId: number } }; _renderContexts: { get(t: null): object }; _currentRenderContext: object | null; lighting: { getNode(s: THREE.Scene): unknown }; info: { calls: number; render: { calls: number } }; renderObject(...a: unknown[]): void } => card.r as never;
   const backend = (): { get(o: object): Record<string, unknown> } => card.r.backend as never;
+
+  const walk = (meshes: THREE.Mesh[]): THREE.Mesh[] => {
+    scene.children = meshes;
+    const listed: THREE.Object3D[] = [];
+    casters = [];
+    looked = [];
+    ranks = [];
+    passedBy = packs.passedBy();
+    flatSceneOf(scene).look(scene, (o) => void (looked.push(o), packs.take(o) || listed.push(o)), () => undefined, passedBy);
+    const also = packs.walked(casters, ranks);
+    if (also !== null) listed.push(also);
+    return listed as THREE.Mesh[];
+  };
 
   /** One frame of a pass over `meshes`: which went to three one by one (what the recordings drew: {@link recorded}). */
   const frame = (...meshes: THREE.Mesh[]): THREE.Object3D[] => {
@@ -52,10 +76,10 @@ describe('draw packs', () => {
     card.drawn.length = 0;
     const lights = i.lighting.getNode(scene);
     packs.begin(scene, camera);
-    const listed = [sky, near, ...meshes].filter((m) => m.visible && !packs.take(m));
+    const listed = walks ? walk([sky, near, ...meshes]) : [sky, near, ...meshes].filter((m) => m.visible && !packs.take(m));
     const alone = (...a: unknown[]): void => i.renderObject(...a);
     for (const m of listed) {
-      packs.first(scene, camera, m.material as THREE.Material, lights as never, alone as never);
+      packs.first(m, scene, camera, m.material as THREE.Material, lights as never, alone as never);
       packs.drawing();
       i.renderObject(m, scene, camera, m.geometry, m.material, null, lights, null, undefined);
       packs.drew(m, m.material as THREE.Material);
@@ -80,6 +104,7 @@ describe('draw packs', () => {
   beforeEach(async () => {
     card = await rendererWithoutCard();
     made = [];
+    walks = false;
     const thing = (): { buffer: { destroy(): void } } => {
       const buffer = { destroy: () => undefined };
       made.push(buffer);
@@ -88,11 +113,14 @@ describe('draw packs', () => {
     const attribute = (a: object): void => void Object.assign(backend().get(a), thing());
     Object.assign(card.r.backend, {
       isWebGPUBackend: true,
-      createAttribute: attribute, createIndexAttribute: attribute,
+      createAttribute: attribute, createIndexAttribute: attribute, createStorageAttribute: attribute,
       // (Its numbers' buffer is the test's.)
       createIndirectStorageAttribute: () => undefined,
       destroyAttribute: (a: object) => (backend().get(a)['buffer'] as { destroy(): void }).destroy(),
-      createBindings: (g: object) => void (backend().get(g)['group'] = {}),
+      createBindings: (g: { bindings: readonly { isStorageBuffer?: boolean; attribute?: object }[] }) => {
+        backend().get(g)['group'] = {};
+        for (const b of g.bindings) if (b.isStorageBuffer === true) Object.assign(backend().get(b), { attribute: b.attribute, generation: 0 });
+      },
       device: {
         limits: { maxUniformBufferBindingSize: 65536 },
         createBuffer: ({ size }: { size: number }): Buffer => ({ data: new Uint32Array(size / 4), destroy: () => undefined }),
@@ -241,6 +269,33 @@ describe('draw packs', () => {
     expect(frame(a, b)).toEqual([b]);
   });
 
+  it.each([false, true])('are made again with the draws they have where one thing takes the place of another they name (resting: %s)', (resting) => {
+    walks = resting;
+    const material = new THREE.MeshStandardMaterial();
+    const [a, b, waits] = [still(material), still(material), still(material)];
+    for (let i = 0; i < (resting ? 3 : 1); i += 1) settle(a, b);
+    const [old] = executed;
+    const drew = recorded();
+    const place = backend().get(b.geometry.getAttribute('position'));
+    const was = place['buffer'] as { destroy(): void };
+    const now = { destroy: () => undefined };
+    packs.takeCounts();
+    place['buffer'] = now;
+    exchangeNamed(was, now);
+    was.destroy();
+    // At once, and with nothing gone to three.
+    expect(frame(a, b)).toEqual([]);
+    expect(executed).not.toContain(old);
+    expect(recorded()).toEqual(drew);
+    expect(packs.takeCounts()).toMatchObject({ recordings: 1, left: 0, dissolved: 0 });
+    for (let i = 0; i < 5; i += 1) expect(frame(a, b)).toEqual([]);
+    expect(packs.takeCounts()).toMatchObject({ recordings: 0, left: 0 });
+    // One more joins them, and what is there now goes for good.
+    settle(a, b, waits);
+    now.destroy();
+    expect(frame(a, b, waits)).toEqual([b]);
+  });
+
   it('record a draw anew with what it was watched with, whatever three has for it by then', () => {
     const material = new THREE.MeshStandardMaterial();
     const [a, b, c] = [still(material), still(material), still(material)];
@@ -255,6 +310,249 @@ describe('draw packs', () => {
     expect(executed[0]!.calls).toHaveLength(3);
     expect(executed[0]!.named).toContain(was);
     expect(executed[0]!.named).not.toContain(other);
+  });
+
+  describe('of what nothing happens to', () => {
+    /** One whose matrices only its owner writes, as the render graph's. */
+    const placed = (material: THREE.Material, x = 0, geometry: THREE.BufferGeometry = new THREE.BoxGeometry(1, 1, 1)): THREE.Mesh => {
+      const mesh = still(material, geometry);
+      mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
+      mesh.castShadow = true;
+      put(mesh, x);
+      return mesh;
+    };
+    const put = (mesh: THREE.Mesh, x: number): void => {
+      // (All within the view of an eye at the origin, but for one that is far.)
+      mesh.matrixWorld.makeTranslation(x / 10, 0, 0);
+      stirred(mesh);
+    };
+    const rest = (...meshes: THREE.Mesh[]): void => {
+      settle(...meshes);
+      expect(looked.filter((o) => meshes.includes(o as THREE.Mesh))).toEqual([]);
+    };
+    beforeEach(() => void (walks = true));
+
+    it('are drawn, and cast, without a look at them', () => {
+      const material = new THREE.MeshStandardMaterial();
+      const all = [placed(material), placed(material, 1, new THREE.PlaneGeometry())];
+      rest(...all);
+      packs.takeCounts();
+      expect(frame(...all)).toEqual([]);
+      expect(recorded().sort((x, y) => x[0]! - y[0]!)).toEqual([[6, 1, 0], [36, 1, 0]]);
+      expect(casters).toEqual(all);
+      expect(packs.takeCounts()).toMatchObject({ drawn: 2, recordings: 0, left: 0 });
+    });
+
+    it('come and go with the view', () => {
+      const material = new THREE.MeshStandardMaterial();
+      const all = [placed(material), placed(material, 1)];
+      rest(...all);
+      camera.position.x = 1000;
+      camera.updateMatrixWorld(true);
+      near.frustumCulled = false;
+      expect(frame(...all)).toEqual([]);
+      expect(recorded()).toEqual([]);
+      camera.position.x = 0;
+      camera.updateMatrixWorld(true);
+      expect(frame(...all)).toEqual([]);
+      expect(recorded()).toHaveLength(2);
+      expect(looked).toHaveLength(2);
+    });
+
+    it('stay at rest where another comes or goes before them, wherever they are listed then', () => {
+      const material = new THREE.MeshStandardMaterial();
+      const all = [0, 1, 2, 3].map((x) => placed(material, x));
+      const [a, b, c, d] = all as [THREE.Mesh, THREE.Mesh, THREE.Mesh, THREE.Mesh];
+      rest(...all);
+      const guest = still(new THREE.MeshBasicMaterial());
+      for (const order of [[guest, a, b, c, d], [a, b, c, d], [d, b, c, a], [c, d, guest, b, a]]) {
+        expect(frame(...order)).toEqual(order.includes(guest) ? [guest] : []);
+        expect(recorded()).toHaveLength(4);
+        expect(looked.filter((o) => all.includes(o as THREE.Mesh))).toEqual([]);
+      }
+      // One that is gone is not drawn, and one that is back is.
+      expect(frame(d, b, a)).toEqual([]);
+      expect(recorded()).toHaveLength(3);
+      expect(casters).toHaveLength(3);
+      expect(frame(d, b, c, a)).toEqual([]);
+      expect(recorded()).toHaveLength(4);
+    });
+
+    it.each([true, false])('may be a batch of copies that says when it draws others (it says so: %s)', (tells) => {
+      const batch = createAttributeInstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial(), 16);
+      const mesh = batch.mesh as THREE.Mesh;
+      const hold = (count: number, x = 0): void => {
+        for (let i = 0; i < count; i += 1) new THREE.Matrix4().makeTranslation(x + i / 10, 0, 0).toArray(batch.array, i * 16);
+        batch.count = count;
+        batch.markChanged();
+      };
+      mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
+      mesh.castShadow = true;
+      mesh.userData[TELLS_KEY] = tells;
+      hold(3);
+      settle(mesh);
+      expect(looked.includes(mesh)).toBe(!tells);
+      expect(recorded()).toEqual([[36, 3, 0]]);
+      expect(casters).toEqual(tells ? [mesh] : []);
+      // Another pass asks for another count: this one's is what it was.
+      (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = 0;
+      expect(frame(mesh)).toEqual([]);
+      expect(recorded()).toEqual([[36, 3, 0]]);
+      // Fewer of them, and more, are drawn at once, and out of the recording.
+      for (const count of [2, 5]) {
+        hold(count);
+        expect(frame(mesh)).toEqual([]);
+        expect(looked).toContain(mesh);
+        expect(recorded()).toEqual([[36, count, 0]]);
+      }
+      settle(mesh);
+      expect(looked.includes(mesh)).toBe(!tells);
+      // None of them is in view, though what holds them all is.
+      const hook = mesh.onBeforeRender;
+      mesh.onBeforeRender = choosesWhatIsDrawn(() => void ((mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = 0));
+      stirred(mesh);
+      settle(mesh);
+      expect(looked.includes(mesh)).toBe(!tells);
+      expect(recorded()).toEqual([]);
+      mesh.onBeforeRender = hook;
+      stirred(mesh);
+      settle(mesh);
+      expect(recorded()).toEqual([[36, 5, 0]]);
+      // They go where the view does not reach, all of them, and come back.
+      hold(5, 1e5);
+      expect(frame(mesh)).toEqual([]);
+      expect(recorded()).toEqual([]);
+      hold(1);
+      expect(frame(mesh)).toEqual([]);
+      expect(recorded()).toEqual([[36, 1, 0]]);
+    });
+
+    it('may be a batch the card could cull copy by copy, for as long as its culler has it drawn whole', () => {
+      const pool = (): StorageBufferAttribute => new StorageBufferAttribute(new Float32Array(64), 4);
+      const listed: { -readonly [K in keyof CulledCopies]: CulledCopies[K] } = { matrices: pool(), slots: pool(), lists: pool(), base: 0, copies: 0, cap: 16, list: 0, depth: null };
+      const batch = createAttributeInstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial(), 16);
+      const mesh = batch.mesh as THREE.Mesh;
+      mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
+      mesh.userData[CULLED_COPIES_KEY] = listed;
+      batch.markCulled(true);
+      batch.count = 3;
+      batch.markChanged();
+      settle(mesh);
+      expect(looked).not.toContain(mesh);
+      expect(recorded()).toEqual([[36, 3, 0]]);
+      // It is drawn by the culler's list now, and says so: the recording it was in is not.
+      listed.list = 1;
+      stirred(mesh);
+      expect(frame(mesh)).toEqual([mesh]);
+      expect(recorded()).toEqual([]);
+      // The pools it names are made anew while it is drawn whole again.
+      listed.list = 0;
+      stirred(mesh);
+      settle(mesh);
+      expect(looked).not.toContain(mesh);
+      listed.matrices = pool();
+      stirred(mesh);
+      expect(frame(mesh)).toEqual([mesh]);
+    });
+
+    it('have one of them listed where nothing else is', () => {
+      const material = new THREE.MeshStandardMaterial();
+      const all = [placed(material), placed(material, 1)];
+      rest(...all);
+      near.visible = false;
+      const drawn = frame(...all);
+      expect(drawn).toHaveLength(1);
+      expect(recorded()).toHaveLength(1);
+      expect(casters).toHaveLength(2);
+    });
+
+    it('draw each thing once in every frame, as it is by then, whatever changes', () => {
+      const material = new THREE.MeshStandardMaterial();
+      const other = new THREE.MeshStandardMaterial();
+      const all = Array.from({ length: 7 }, (_, i) => placed(material, i));
+      rest(...all);
+      let shown = all.length;
+      const changes: (() => void)[] = [
+        () => void (material.roughness = 0.3),
+        () => void (all[0]!.material = other),
+        () => void (all[1]!.receiveShadow = true),
+        () => void (all[2]!.geometry = new THREE.BoxGeometry(2, 2, 2)),
+        () => void (all[3]!.geometry.getAttribute('position').needsUpdate = true),
+        () => all[4]!.geometry.setAttribute('uv1', all[4]!.geometry.getAttribute('uv')),
+        () => all[5]!.geometry.dispose(),
+        () => all[5]!.geometry.setDrawRange(0, 12),
+        () => put(all[2]!, 5),
+        () => void ((all[6]!.visible = false), (shown -= 1)),
+        () => put(all[4]!, (shown -= 1) * 1000),
+        () => void ((all[6]!.visible = true), (shown += 1)),
+      ];
+      for (const change of changes) {
+        change();
+        for (let i = 0; i < SETTLED + 20; i += 1) expect(frame(...all).length + recorded().length).toBe(shown);
+        expect(frame(...all)).toEqual([]);
+        expect(looked.length).toBeLessThanOrEqual(3);
+      }
+      expect(recorded().filter((n) => n[0] === 12)).toHaveLength(1);
+    });
+
+    it('are asked once whether a map holds them, until it lost something or something happened to them', () => {
+      let seed = 7;
+      const random = (n: number): number => (seed = (seed * 48271) % 2147483647) % n;
+      const material = new THREE.MeshStandardMaterial();
+      let all = Array.from({ length: 12 }, (_, i) => placed(material, i % 6));
+      const map = { losses: 1, changes: 1 };
+      let count = 1;
+      const held = new Set<THREE.Object3D>();
+      let asked = 0;
+      /** What of the casters that rest the map does not hold, and how many were asked for that. */
+      const lacks = (): THREE.Object3D[] => {
+        const out: THREE.Object3D[] = [];
+        asked = 0;
+        passedBy!.notHeld(map, casters, casters.length - ranks.length, ranks, (o) => ((asked += 1), held.has(o)), (o) => void out.push(o));
+        return out;
+      };
+      const gone: THREE.Mesh[] = [];
+      let resting = 0;
+      let asks = 0;
+      rest(...all);
+      for (let step = 0; step < 400; step += 1) {
+        const one = all[random(all.length)]!;
+        const what = random(12);
+        if (what === 0 && held.size > 0) {
+          held.delete([...held][random(held.size)]!);
+          map.losses = map.changes = count += 1;
+        } else if (what < 4) {
+          held.add(one);
+          map.changes = count += 1;
+        } else if (what === 4) put(one, random(6));
+        else if (what === 5) all = [...all].reverse();
+        else if (what === 6 && all.length > 6) gone.push(...all.splice(random(all.length), 1));
+        else if (what === 7 && gone.length > 0) all.splice(random(all.length), 0, gone.pop()!);
+        frame(...all);
+        const passed = casters.slice(casters.length - ranks.length);
+        expect(lacks(), `step ${step}`).toEqual(passed.filter((o) => !held.has(o)));
+        const again = lacks();
+        expect(again).toEqual(passed.filter((o) => !held.has(o)));
+        // (Of those that rest still: some were woken once the walk was done.)
+        expect(asked).toBeLessThanOrEqual(again.length + 1);
+        resting += passed.length;
+        asks += asked;
+      }
+      expect(resting).toBeGreaterThan(1000);
+      expect(asks).toBeLessThan(resting / 2);
+    });
+
+    it('are looked at in turns for what tells nothing', () => {
+      const material = new THREE.MeshStandardMaterial();
+      const [a, b] = [placed(material), placed(material, 1)];
+      rest(a, b);
+      let drawn = 0;
+      a.onBeforeRender = () => void (drawn += 1);
+      for (let i = 0; i <= LOOK_FRAMES; i += 1) expect(frame(a, b).length + recorded().length).toBe(2);
+      expect(drawn).toBeGreaterThan(0);
+      expect(looked).toContain(a);
+      expect(looked).not.toContain(b);
+    });
   });
 
   describe('of what the card counts itself', () => {
@@ -292,6 +590,24 @@ describe('draw packs', () => {
       mesh.visible = true;
       frame(mesh, other.mesh);
       expect(from(args)).toEqual([40]);
+    });
+
+    it('draw near ones first, of whatever material, within one render order', () => {
+      const three = [[-20, 0], [-10, 0], [-5, 1]].map(([z, order], i) => {
+        const c = counted(i);
+        // (Copies stand anywhere: the middle of the geometry's bounds tells where.)
+        c.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, z), 2);
+        c.mesh.renderOrder = order!;
+        return c;
+      });
+      const order = (): number[] => executed.flatMap((b) => three.flatMap(({ args }, i) => (b.calls.some((c) => (c.buffer as object) === args) ? [i] : [])));
+      settle(...three.map((c) => c.mesh));
+      expect(order()).toEqual([1, 0, 2]);
+      packs.takeCounts();
+      three[1]!.geometry.boundingSphere!.center.z = -30;
+      frame(...three.map((c) => c.mesh));
+      expect(order()).toEqual([0, 1, 2]);
+      expect(packs.takeCounts().recordings).toBe(0);
     });
 
     it('draw it as before once the page counts it, or its numbers are in another buffer', () => {
@@ -377,6 +693,69 @@ describe('draw packs', () => {
     settle(mesh);
     expect(recorded()).toHaveLength(1);
     expect(before).toEqual([sky]);
+  });
+
+  it('come after what three draws before the recorded draw that is listed, a player’s hands', () => {
+    const wall = still(new THREE.MeshStandardMaterial());
+    const [hand, far] = [still(new THREE.MeshPhysicalMaterial()), still(new THREE.MeshPhysicalMaterial())];
+    settle(wall);
+    // (Listed in the order three sorts them in.)
+    const listed = near;
+    near = hand;
+    frame(wall, listed, far);
+    expect(executed).toHaveLength(1);
+    expect(before).toEqual([sky, hand]);
+    // Not after one that is farther: what they hide of it would be coloured first.
+    hand.position.z = -3;
+    hand.updateMatrixWorld(true);
+    frame(wall, listed, far);
+    expect(before).toEqual([sky]);
+    hand.position.z = 0;
+    hand.updateMatrixWorld(true);
+    // One of a later order does not come before them, whatever became of the listed one.
+    hand.renderOrder = 1;
+    frame(wall, listed, far);
+    expect(before).toEqual([sky]);
+  });
+
+  it('list one of the usual order beside one that is drawn before all others', () => {
+    const early = still(new THREE.MeshStandardMaterial());
+    const usual = still(new THREE.MeshStandardMaterial());
+    const other = still(usual.material as THREE.Material);
+    early.renderOrder = -1;
+    settle(early, usual, other);
+    const listed = near;
+    near = early;
+    expect(frame(usual, other, listed)).toEqual([usual]);
+    expect(before).toEqual([sky, early]);
+    near = listed;
+  });
+
+  it('are recorded near first, and again once the eye went to where near things come late', () => {
+    const material = new THREE.MeshStandardMaterial();
+    const row = [20, 10, 30].map((d, i) => {
+      const m = still(material, new THREE.BoxGeometry(8, 8, 1 + i));
+      m.position.z = -d;
+      m.updateMatrixWorld(true);
+      return m;
+    });
+    const order = (): number[] => executed.flatMap((b) => b.named).map((v) => row.findIndex((m) => backend().get(m.geometry.getAttribute('position'))['buffer'] === v)).filter((i) => i >= 0);
+    settle(...row);
+    expect(order()).toEqual([1, 0, 2]);
+    packs.takeCounts();
+    // A step: the order is as good as it was.
+    camera.position.z = -1;
+    camera.updateMatrixWorld(true);
+    for (let i = 0; i < 20; i += 1) frame(...row);
+    expect(packs.takeCounts().recordings).toBe(0);
+    // From behind.
+    camera.position.z = -40;
+    camera.rotation.y = Math.PI;
+    camera.updateMatrixWorld(true);
+    for (let i = 0; i < 20; i += 1) expect(frame(...row)).toEqual([]);
+    expect(order()).toEqual([2, 0, 1]);
+    expect(recorded()).toHaveLength(3);
+    expect(packs.takeCounts()).toMatchObject({ recordings: 1, left: 0, dissolved: 0 });
   });
 
   it('start each pass with a recorded draw that is in view', () => {

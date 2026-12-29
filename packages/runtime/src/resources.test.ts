@@ -48,6 +48,66 @@ describe('resource manager', () => {
     expect(m.holders('model', 'm1')).toEqual(['scene:b']);
   });
 
+  describe('with room for what no one holds', () => {
+    const letGo = async (m: ReturnType<typeof createResourceManager>, key: string, c: { load: () => Promise<LoadedResource<string>> }): Promise<void> => {
+      await m.acquire('texture', key, 'thing', c.load);
+      m.release('texture', key, 'thing');
+      m.settle();
+    };
+
+    it('keeps it for the next to ask, who has it at once', async () => {
+      const m = createResourceManager({ keepUnheld: { texture: 100_000 } });
+      const c = counted('bark', 50_000);
+      await letGo(m, 'bark', c);
+      expect(c.frees).toEqual([]);
+      expect(m.observe()).toMatchObject({ resident: { texture: { count: 1, bytes: 50_000 } }, waiting: 0, kept: 1 });
+      expect(m.peek('texture', 'bark')).toBe('bark');
+      expect(m.hold('texture', 'bark', 'thing')).toBe(true);
+      expect(m.observe().kept).toBe(0);
+      expect(c.loads).toBe(1);
+      // Let go again, it is the last let go again.
+      m.release('texture', 'bark', 'thing');
+      expect(m.settle()).toBe(0);
+    });
+
+    it('frees what does not fit beside those let go after it, and other kinds as ever', async () => {
+      const m = createResourceManager({ keepUnheld: { texture: 100_000 } });
+      const [a, b, d, model] = [counted('a', 40_000), counted('b', 40_000), counted('d', 50_000), counted('m', 1)];
+      await letGo(m, 'a', a);
+      await letGo(m, 'b', b);
+      // Asked for again meanwhile: let go after `b` now.
+      await letGo(m, 'a', a);
+      await letGo(m, 'd', d);
+      expect([a.frees, b.frees, d.frees]).toEqual([[], ['b'], []]);
+      const huge = counted('huge', 100_001);
+      await letGo(m, 'huge', huge);
+      expect([a.frees, d.frees, huge.frees]).toEqual([[], [], ['huge']]);
+      await m.acquire('model', 'm', 'thing', model.load);
+      m.release('model', 'm', 'thing');
+      expect(m.settle()).toBe(1);
+      expect(model.frees).toEqual(['m']);
+    });
+
+    it('frees what a kept one that grew leaves no room for, and everything when it closes', async () => {
+      const m = createResourceManager({ keepUnheld: { texture: 100_000 } });
+      const [a, b] = [counted('a', 10_000), counted('b', 10_000)];
+      await letGo(m, 'a', a);
+      await letGo(m, 'b', b);
+      m.resize('texture', 'b', 'b', 95_000);
+      expect(m.settle()).toBe(1);
+      expect([a.frees, b.frees]).toEqual([['a'], []]);
+      m.dispose();
+      expect(b.frees).toEqual(['b']);
+    });
+
+    it('does not keep one whose size is not known for nothing', async () => {
+      const m = createResourceManager({ keepUnheld: { texture: 10_000 } });
+      const all = [counted('a', 0), counted('b', 0), counted('c', 0)];
+      for (const [i, c] of all.entries()) await letGo(m, `t${i}`, c);
+      expect(all.map((c) => c.frees.length)).toEqual([1, 0, 0]);
+    });
+  });
+
   it('a holder holding twice is one hold', async () => {
     const m = createResourceManager();
     const c = counted(1);

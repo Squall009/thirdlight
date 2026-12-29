@@ -50,6 +50,23 @@ export interface HealthRecord {
   current: number;
 }
 
+/** By their objects' ids, in order. */
+const sorted = <T>(m: ReadonlyMap<string, T>): [string, T][] => [...m].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+/** Every object's health, by its id. */
+export type HealthsView = Readonly<Record<string, { readonly current: number; readonly max: number }>>;
+
+/** Whether `said` tells of exactly these healths as they are now. */
+function saysHealths(said: HealthsView, healths: ReadonlyMap<string, HealthRecord>): boolean {
+  let told = 0;
+  for (const id in said) {
+    const h = healths.get(id);
+    if (h === undefined || h.current !== said[id]!.current || h.max !== said[id]!.max) return false;
+    told += 1;
+  }
+  return told === healths.size;
+}
+
 interface Collectible {
   id: string;
   counter: string;
@@ -259,6 +276,8 @@ const frozen3 = (v: readonly number[]): readonly [number, number, number] => Obj
 
 export class Primitives {
   private readonly healths = new Map<string, HealthRecord>();
+  /** What {@link healthsView} said last. */
+  private healthsSaid: HealthsView = {};
   private readonly collectibles = new Map<string, Collectible>();
   private readonly patrols = new Map<string, Patrol>();
   private readonly falls = new Map<string, Fall>();
@@ -744,14 +763,15 @@ export class Primitives {
     return h === undefined ? null : { current: h.current, max: h.max };
   }
 
-  /** Every object's health (id order; the HUD's bindings). */
-  healthsView(): Record<string, { current: number; max: number }> {
-    const out: Record<string, { current: number; max: number }> = {};
-    for (const id of [...this.healths.keys()].sort()) {
-      const h = this.healths.get(id)!;
-      out[id] = { current: h.current, max: h.max };
+  /**
+   * Every object's health (id order; the HUD's bindings): the same object until one of them changes. It is asked for in
+   * every step, and who passes changes on compares it with the last by what it is.
+   */
+  healthsView(): HealthsView {
+    if (!saysHealths(this.healthsSaid, this.healths)) {
+      this.healthsSaid = Object.fromEntries(sorted(this.healths).map(([id, h]) => [id, { current: h.current, max: h.max }]));
     }
-    return out;
+    return this.healthsSaid;
   }
 
   /** Take `amount` from an object's health (not below 0); false without health, at 0 already, or for a bad amount. */
@@ -874,7 +894,6 @@ export class Primitives {
 
   saveState(): PrimitivesSaveState {
     const out: PrimitivesSaveState = {};
-    const sorted = <T>(m: Map<string, T>): [string, T][] => [...m].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     if (this.healths.size > 0) out.health = Object.fromEntries(sorted(this.healths).map(([id, h]) => [id, h.current]));
     const collected = sorted(this.collectibles).filter(([, k]) => k.collected);
     if (collected.length > 0) out.collected = Object.fromEntries(collected.map(([id, k]) => [id, k.timer]));

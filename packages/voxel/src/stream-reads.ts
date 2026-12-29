@@ -30,6 +30,15 @@ export const DEFAULT_STREAM_READS = 8;
 const VELOCITY_SMOOTH_S = 0.25;
 /** A focus that has not moved for this long has no velocity. */
 const STILL_AFTER_MS = 500;
+/**
+ * A step this long (cells; 6 m) that is also this many times as long as the pace before it makes in a tick is a cut:
+ * the view was put somewhere else (a player back at a start, another camera), which says nothing of how fast it goes.
+ * Shorter ones are motion whatever came before: a 150 m/s flight that begins at once makes 5 m in a 30 Hz frame.
+ */
+const CUT_CELLS = 12;
+const CUT_PACES = 4;
+/** The least time (s) a step is measured by: ticks reach the streamer unevenly, so two may come a moment apart and hold a frame's way each. */
+const LEAST_TICK_S = 0.1;
 
 /**
  * A focus that has not moved for this long has stopped, for level 0's hold: its derives and its drawing come back at
@@ -81,7 +90,11 @@ export interface WantedChunk {
 /**
  * The focus's motion, for prefetch. `move` is called with each new focus
  * (cells) and the time; `lead` is where the focus will be `seconds` later,
- * capped at `maxCells` from it.
+ * capped at `maxCells` from it. A step that is no part of the way before it
+ * ({@link CUT_CELLS}) is a cut and counts for nothing: read as speed, a
+ * walker put 17 m away went 70 m/s, and all that is drawn in detail round
+ * them was let go and built again. Two such steps in a row are travel that
+ * begins at once, seen in few frames.
  */
 export class FocusMotion {
   private vx = 0;
@@ -92,6 +105,8 @@ export class FocusMotion {
   private movedAt = 0;
   /** When the current run of steps began: motion is only what has lasted a smoothing window. */
   private since = 0;
+  /** The last step was a cut. */
+  private cut = false;
 
   /** `maxJump` (cells): a step longer than this is a jump and resets the velocity. */
   constructor(private readonly maxJump: number) {}
@@ -107,10 +122,12 @@ export class FocusMotion {
     const dz = f.z - p.z;
     if (dx === 0 && dy === 0 && dz === 0) return;
     const dist = Math.hypot(dx, dy, dz);
-    // A jump by its length alone: steps reach the streamer at the simulation's ticks, not the frames that made them,
-    // so two can come a fraction of a millisecond apart and a speed read from one step is noise (it reset a
+    // By its length against the way before it, never by the speed of the one step: steps reach the streamer at the
+    // simulation's ticks, not the frames that made them, so two can come a fraction of a millisecond apart (it reset a
     // 150 m/s flight's velocity several times a second, and the ring widened and refilled each time).
-    if (!(dt > 0) || dist > this.maxJump) {
+    const cut = !this.cut && dist > CUT_CELLS && dist > CUT_PACES * Math.hypot(this.vx, this.vy, this.vz) * Math.max(dt, LEAST_TICK_S);
+    this.cut = cut;
+    if (!(dt > 0) || dist > this.maxJump || cut) {
       this.vx = this.vy = this.vz = 0;
       this.movedAt = 0;
       return;

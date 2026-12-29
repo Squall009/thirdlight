@@ -268,6 +268,38 @@ describe('with projected decals', () => {
   });
 });
 
+describe('what is told of the decals that changed', () => {
+  const at = (x: number): { min: number[]; max: number[]; layerMask: number } => ({ min: [x, 0, 0], max: [x + 1, 1, 1], layerMask: 1 });
+
+  it('one that is written again where it is changed nothing', () => {
+    const decals = new ProjectedDecals();
+    decals.setBoxes([at(0), at(10)]);
+    const { revision } = decals;
+    decals.setBox(0, at(0));
+    decals.setBox(4, undefined);
+    expect(decals.revision).toBe(revision);
+    expect(decals.boxesSince(revision)).toEqual([]);
+    decals.setBox(0, { ...at(0), layerMask: 2 });
+    decals.setBox(1, undefined);
+    expect(decals.boxesSince(revision)).toEqual([at(0), { ...at(0), layerMask: 2 }, at(10)]);
+    expect(decals.count).toBe(1);
+  });
+
+  it('whoever asked in the last frame is told where, however many changed before', () => {
+    const decals = new ProjectedDecals();
+    decals.setBoxes([at(0)]);
+    const { revision: first } = decals;
+    let last = first;
+    for (let k = 1; k < 2000; k += 1) {
+      decals.setBox(0, at(k));
+      if (k % 5 !== 0) continue;
+      expect(decals.boxesSince(last), `after ${k}`).toHaveLength(10);
+      last = decals.revision;
+    }
+    expect(decals.boxesSince(first)).toBeNull();
+  });
+});
+
 describe('decal layers on drawables', () => {
   it('absent: every layer, a skinned mesh none; set: the mask, which builds nothing', () => {
     const mesh = new THREE.Mesh();

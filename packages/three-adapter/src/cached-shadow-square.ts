@@ -752,6 +752,7 @@ export class ShadowSquare {
       os.draws = this.staticDrawCount;
     }
     casters.held = this.holdsStatic;
+    casters.holding = s.drawnWith;
     casters.stands = s.casters.stands;
     casters.reach = this.reaches;
     casters.outside = this.pendingSlice === null && this.ahead === null ? this.staticOutside : null;

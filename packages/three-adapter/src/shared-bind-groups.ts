@@ -9,6 +9,9 @@
  *
  * What three keeps as a bind group is then a `PlacedGroup`: the group they share, and this one's offsets. A pass that
  * is given one sets the group with them.
+ *
+ * What a shared group binds can be exchanged for all who hold it ({@link SharedBindGroups.exchange}): a texture that
+ * comes in another size is another texture to WebGPU, and nothing else to its thousand draws.
  */
 import { pageSearch } from './renderer-factory';
 
@@ -26,6 +29,7 @@ export interface BindEntry {
 }
 
 export interface BindGroupDescriptor {
+  readonly label?: string;
   readonly layout?: object;
   readonly entries: Iterable<BindEntry>;
 }
@@ -52,13 +56,23 @@ export interface Piece {
   readonly size: number;
 }
 
+/** A group as it is now, and what it binds. */
+interface Shared {
+  group: object;
+  readonly label: string;
+  readonly layout: object;
+  readonly entries: BindEntry[];
+  /** It as it is held where nothing in it is found by an offset. */
+  readonly plain: PlacedGroup | null;
+}
+
 /** A group others share, with this one's offsets: it stands where three keeps a bind group. */
 class PlacedGroup {
-  constructor(
-    readonly group: object,
-    readonly offsets: Uint32Array,
-  ) {}
+  shared!: Shared;
+  constructor(readonly offsets: Uint32Array) {}
 }
+
+const NOWHERE = new Uint32Array(0);
 
 const taught = new WeakSet<object>();
 
@@ -68,7 +82,10 @@ export function teachEncoder(encoder: Encoder): void {
   taught.add(encoder);
   const { setBindGroup } = encoder;
   encoder.setBindGroup = function setPlacedGroup(this: Encoder, i, group, offsets, from, count): void {
-    if (group instanceof PlacedGroup) setBindGroup.call(this, i, group.group, group.offsets, 0, group.offsets.length);
+    if (group instanceof PlacedGroup) {
+      if (group.offsets.length === 0) setBindGroup.call(this, i, group.shared.group);
+      else setBindGroup.call(this, i, group.shared.group, group.offsets, 0, group.offsets.length);
+    }
     else if (offsets === undefined) setBindGroup.call(this, i, group);
     else if (from === undefined) setBindGroup.call(this, i, group, offsets);
     else setBindGroup.call(this, i, group, offsets, from, count);
@@ -86,7 +103,7 @@ export class SharedBindGroups {
   /** By layout: which of its entries are found by an offset. */
   private readonly layouts = new WeakMap<object, readonly number[]>();
   private readonly ids = new WeakMap<object, number>();
-  private readonly groups = new Map<string, WeakRef<object>>();
+  private readonly groups = new Map<string, WeakRef<Shared>>();
   private nextId = 1;
   private asked = 0;
   private made = 0;
@@ -125,26 +142,52 @@ export class SharedBindGroups {
     if (moved === undefined) return make();
     this.asked += 1;
     const offsets: number[] = [];
-    let key = `${this.id(d.layout!)}`;
     for (const e of d.entries) {
-      const r = e.resource as Partial<Piece>;
-      if (moved.includes(e.binding)) {
-        offsets.push(r.offset ?? 0);
-        e.resource = { ...r, offset: 0 };
-        key += `,${this.id(r.buffer!)}+${r.size ?? ''}`;
-      } else key += r.buffer === undefined ? `,${this.id(r)}` : `,${this.id(r.buffer)}@${r.offset ?? 0}+${r.size ?? ''}`;
+      if (!moved.includes(e.binding)) continue;
+      const r = e.resource as Piece;
+      offsets.push(r.offset ?? 0);
+      e.resource = { ...r, offset: 0 };
     }
-    let group = this.groups.get(key)?.deref();
-    if (group === undefined) {
-      this.groups.set(key, new WeakRef((group = make())));
+    const key = this.keyOf(d.layout!, d.entries);
+    let shared = this.groups.get(key)?.deref();
+    if (shared === undefined) {
+      shared = { group: make(), label: d.label ?? '', layout: d.layout!, entries: [...d.entries].map(({ binding, resource }) => ({ binding, resource })), plain: moved.length === 0 ? new PlacedGroup(NOWHERE) : null };
+      if (shared.plain !== null) shared.plain.shared = shared;
+      this.groups.set(key, new WeakRef(shared));
       this.made += 1;
       if (this.groups.size >= this.sweepAt) this.sweep();
     }
-    return moved.length === 0 ? group : new PlacedGroup(group, Uint32Array.from(offsets));
+    if (shared.plain !== null) return shared.plain;
+    const placed = new PlacedGroup(Uint32Array.from(offsets));
+    placed.shared = shared;
+    return placed;
+  }
+
+  /** Every group that binds one of `was` binds `now` in its place, for all who hold it (`make` makes one). A recording that was made with it has the one of before. */
+  exchange(was: ReadonlySet<unknown>, now: object, make: (d: BindGroupDescriptor) => object): void {
+    for (const [key, ref] of [...this.groups]) {
+      const shared = ref.deref();
+      if (shared === undefined || !shared.entries.some((e) => was.has(e.resource))) continue;
+      for (const e of shared.entries) if (was.has(e.resource)) e.resource = now;
+      shared.group = make({ label: shared.label, layout: shared.layout, entries: shared.entries });
+      this.made += 1;
+      this.groups.delete(key);
+      this.groups.set(this.keyOf(shared.layout, shared.entries), ref);
+    }
   }
 
   counts(): SharedGroupCounts {
     return { asked: this.asked, made: this.made };
+  }
+
+  /** What a group of `entries` is found by, those in a page at its beginning. */
+  private keyOf(layout: object, entries: Iterable<BindEntry>): string {
+    let key = `${this.id(layout)}`;
+    for (const { resource } of entries) {
+      const r = resource as Partial<Piece>;
+      key += r.buffer === undefined ? `,${this.id(r)}` : `,${this.id(r.buffer)}@${r.offset ?? 0}+${r.size ?? ''}`;
+    }
+    return key;
   }
 
   private id(of: object): number {

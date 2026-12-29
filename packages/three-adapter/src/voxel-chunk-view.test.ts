@@ -34,8 +34,10 @@ import {
   WORLD_RULES,
   worldPieceTable,
   jobRadius,
+  joinChangedSurfaces,
   joinSectionsForDraw,
   MATERIAL_BITS,
+  MESH_CHANGED,
   SHADER_CONSTRUCTION_BIT,
   PLACEHOLDER_RULES,
   SHADER_BORDER_CELLS,
@@ -46,15 +48,18 @@ import {
   VOXEL_ROLE,
   VOXEL_SIZE_M,
   WETNESS_MAX,
+  type CellBox,
   type ChunkDrawBatch,
   type DerivedData,
   type FaceSeam,
   type JoinedDraw,
   type PaletteStore,
   type StreamEvent,
+  type SurfaceBuffer,
 } from '@thirdlight/voxel';
 
-import { VoxelChunkView, voxelStandInLook, voxelSurfaceGeometry } from './voxel-chunk-view';
+import { drawsRound, VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
+import { voxelSurfaceGeometry } from './voxel-surface-geometry';
 import { applyChunkDrawBatch, VoxelBatchStage } from './voxel-batch-stage';
 import { evalCameraRelativeModelView32 } from './camera-relative';
 import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
@@ -110,22 +115,27 @@ function world(): PaletteStore {
   return s;
 }
 
-/** A chunk's 16³ sections derived with one apron (the worker's path), joined for drawing. */
-function joined(s: PaletteStore, cx: number, cy: number, cz: number, cells: Uint16Array): JoinedDraw {
+/** What a chunk's event says when `changed` (DERIVED_PART bits) is another than it was, somewhere in it. */
+const news = (changed: number) => ({ shaderOnly: (changed & DERIVED_PART.mesh) === 0, reliefOnly: false, parts: changed, changed, within: { minX: 0, minY: 0, minZ: 0, maxX: 31, maxY: 31, maxZ: 31 }, surfaces: new Map<number, number>() });
+
+/** A chunk's 16³ sections derived with one apron (the worker's path). */
+function derived(s: PaletteStore, cx: number, cy: number, cz: number): (DerivedData | null)[] {
   const n = grid.edge / SECTION;
   const ids = Array.from({ length: n * n * n }, (_, i) => i);
-  const results = deriveSectionsWithApron(grid, PLACEHOLDER_RULES, buildApron(s, cx, cy, cz, R), (out) => s.exportChunk(cx, cy, cz, out), SECTION, ids);
-  return joinSectionsForDraw(grid.edge, SECTION, results.map((r) => r.assembly), cells);
+  return deriveSectionsWithApron(grid, PLACEHOLDER_RULES, buildApron(s, cx, cy, cz, R), (out) => s.exportChunk(cx, cy, cz, out), SECTION, ids).map((r) => r.assembly);
 }
 
-/** A geometry's triangles as sorted position triples (cm), to compare as multisets. */
+/** They joined for drawing. */
+const joined = (s: PaletteStore, cx: number, cy: number, cz: number, cells: Uint16Array): JoinedDraw => joinSectionsForDraw(grid.edge, SECTION, derived(s, cx, cy, cz), cells);
+
+/** A geometry's triangles (those with an area) as sorted position triples (cm), to compare as multisets. */
 function triangles(geo: THREE.BufferGeometry | null): string[] {
   if (geo === null) return [];
   const p = geo.getAttribute('position');
   const idx = geo.index!;
   const out: string[] = [];
   const v = (i: number): string => [p.getX(i), p.getY(i), p.getZ(i)].map((c) => Math.round(c * 1000)).join(',');
-  for (let t = 0; t < idx.count; t += 3) out.push([v(idx.getX(t)), v(idx.getX(t + 1)), v(idx.getX(t + 2))].join('|'));
+  for (let t = 0; t < idx.count; t += 3) if (idx.getX(t) !== idx.getX(t + 1)) out.push([v(idx.getX(t)), v(idx.getX(t + 1)), v(idx.getX(t + 2))].join('|'));
   return out.sort();
 }
 
@@ -218,6 +228,8 @@ describe('the voxel chunk view', () => {
     view.setShader(0, 0, 0, -1, 0, new Uint16Array([7, 8]));
     const list2 = view.materialUses();
     expect(list2.some((u) => u.materials.length === 2 && u.materials[0] === 7 && u.materials[1] === 8)).toBe(true);
+    // One record for as long as a surface is drawn: a change of one chunk makes nothing anew for the others.
+    expect(list2.every((u) => firstChunk.includes(u))).toBe(true);
     expect(list2.length).toBe(firstChunk.length);
     view.remove(0, 0, 0, 0);
     expect(view.materialUses().length).toBeLessThan(firstChunk.length);
@@ -228,7 +240,7 @@ describe('the voxel chunk view', () => {
   it('tells what draws its surfaces together which of them changed: a chunk or a node with other values, and with a node the seams shaded from it', () => {
     const told: string[] = [];
     const tell = (what: string) => (mesh?: THREE.Mesh) => void told.push(`${what} ${mesh === undefined ? 'every one' : mesh.name === '' ? mesh.parent?.name : mesh.name}`);
-    const near = { add: tell('add'), remove: tell('remove'), touch: tell('touch'), listAgain: () => undefined, dispose: () => undefined };
+    const near = { add: tell('add'), remove: tell('remove'), touch: tell('touch'), wrote: tell('wrote'), listAgain: () => undefined, dispose: () => undefined };
     const { view } = setup(null, { grid: () => near } as never);
     const heard = (): string[] => told.splice(0);
     const s = world();
@@ -240,9 +252,13 @@ describe('the voxel chunk view', () => {
     view.setSeam(1, 0, 0, 0, 1, seam);
     view.setSeam(1, 1, 0, 0, 0, seam);
     heard();
+    // Other entries where the ones before lay are read as they are; one entry for the whole of it is another value.
     view.setShader(0, 0, 0, -1);
-    expect(heard()).toEqual(['touch voxel-chunk 0,0,0']);
     view.setShader(0, 0, 0, -1, 1);
+    expect(heard()).toEqual([]);
+    view.setShader(0, 0, 0, 5);
+    expect(heard()).toEqual(['touch voxel-chunk 0,0,0']);
+    view.setShader(0, 0, 0, 5, 1);
     expect(heard()).toEqual(['touch voxel-node 1:0,0,0', 'touch voxel-seam 1,0,0,0,1']);
     view.set(0, 0, 0, draw, 1);
     expect(heard().filter((t) => t.includes('seam'))).toEqual(['touch voxel-seam 1,0,0,0,1', 'touch voxel-seam 1,0,0,0,1']);
@@ -290,6 +306,115 @@ describe('the voxel chunk view', () => {
     expect(view.instances).toBe(0);
     expect(view.regions).toBe(0);
     expect(view.pickable).toHaveLength(0);
+  });
+
+  it('puts the surfaces of the sections an edit changed into the mesh that shows the chunk: what a whole draw would be, reported as that one place', () => {
+    const s = world();
+    const revision = new StaticShadowRevision();
+    const told: string[] = [];
+    const { view, r } = setup(revision, { grid: () => ({ add: () => undefined, remove: () => told.push('removed'), touch: () => told.push('touched'), wrote: (_: THREE.Mesh, parts: unknown[]) => told.push(`wrote ${parts.length}`), listAgain: () => undefined, dispose: () => undefined }) } as never);
+    view.setDecalSurfaces({ added: () => void told.push('decals: added'), removed: () => void told.push('decals: removed'), moved: () => undefined });
+    view.set(0, 0, 0, joined(s, 0, 0, 0, view.cells));
+    view.root.updateMatrixWorld(true);
+    const mesh = surfaceOf(view.root.children.find((c) => c.name === 'voxel-chunk 0,0,0')!);
+    const heightAt = (x: number, z: number): number => new THREE.Raycaster(new THREE.Vector3(x, 15, z).multiplyScalar(VOXEL_SIZE_M), new THREE.Vector3(0, -1, 0)).intersectObjects(view.pickable)[0]!.point.y / VOXEL_SIZE_M;
+    const text = (b: SurfaceBuffer | undefined): string => `${b?.vertices} ${b?.indices}`;
+    /** The chunk derived again, and what of it came out another put in; what it draws is then what a whole draw of it is. */
+    const edited = (within: CellBox): void => {
+      const was = derivedNow;
+      derivedNow = derived(s, 0, 0, 0);
+      const changed = new Map(derivedNow.map((d, id) => [id, (text(d?.ground) === text(was[id]?.ground) ? 0 : MESH_CHANGED.ground) | (text(d?.base) === text(was[id]?.base) ? 0 : MESH_CHANGED.base)] as const).filter(([, bits]) => bits !== 0));
+      expect(changed.size).toBeGreaterThan(0);
+      expect(changed.size).toBeLessThan(derivedNow.length / 2);
+      const whole = joinSectionsForDraw(grid.edge, SECTION, derivedNow, view.cells);
+      told.length = 0;
+      revision.takeLocal();
+      const uploads = r.uploads.length;
+      const bytes = view.setSurfaces(0, 0, 0, joinChangedSurfaces(derivedNow, changed)!, { solid: whole.solid, materials: whole.materials! }, within);
+      expect(triangles(mesh.geometry)).toEqual(triangles(voxelSurfaceGeometry([whole.ground, whole.base])));
+      expect(view.pickable).toEqual([mesh]);
+      expect(view.chunkBytes()).toEqual([0, 0, 0, bytes]);
+      expect([view.triangles, view.vertices]).toEqual([mesh.geometry.index!.count / 3, mesh.geometry.getAttribute('position').count]);
+      // Its grid goes where it lies, and one place is reported: round what changed, a metre more for the pieces.
+      expect(r.uploads.slice(uploads).map((u) => u.at)).toEqual([r.uploads[0]!.at]);
+      const { spheres, all } = revision.takeLocal();
+      expect([spheres.length / 4, all]).toEqual([1, false]);
+      const middle = [within.minX + within.maxX + 1, within.minY + within.maxY + 1, within.minZ + within.maxZ + 1].map((c) => (c / 2) * VOXEL_SIZE_M);
+      expect(Array.from(spheres).slice(0, 3)).toEqual(middle);
+    };
+    let derivedNow = derived(s, 0, 0, 0);
+    // The wall loses a cell, then the one beside it: the first hole needs more room than came with the draw, then there is some.
+    const first = mesh.geometry;
+    s.setVoxel(2, 8, 0, { material: 0, role: VOXEL_ROLE.air, shape: 0, wetness: 0 });
+    edited({ minX: 0, minY: 5, minZ: 0, maxX: 5, maxY: 11, maxZ: 3 });
+    expect(told).toEqual(['touched', 'decals: removed', 'decals: added']);
+    const grown = mesh.geometry;
+    expect(grown).not.toBe(first);
+    s.setVoxel(3, 8, 0, { material: 0, role: VOXEL_ROLE.air, shape: 0, wetness: 0 });
+    edited({ minX: 0, minY: 5, minZ: 0, maxX: 6, maxY: 11, maxZ: 3 });
+    expect(told).toEqual(['wrote 1', 'decals: removed', 'decals: added']);
+    // A heap comes to lie on the ground of a section.
+    const before = heightAt(12.5, 12.5);
+    s.setVoxel(12, 5, 12, { material: 1, role: VOXEL_ROLE.terrain, shape: 15, wetness: 0 });
+    edited({ minX: 9, minY: 2, minZ: 9, maxX: 15, maxY: 8, maxZ: 15 });
+    expect(told).toContain('wrote 1');
+    expect(heightAt(12.5, 12.5)).toBeGreaterThan(before + 0.2);
+    expect(mesh.geometry).toBe(grown);
+    // A chunk that is not drawn has nothing to put it in.
+    expect(view.setSurfaces(3, 0, 0, [], { solid: 0 })).toBe(0);
+    view.dispose();
+  });
+
+  it('gives pieces the kits their materials name once their chunk is derived; a repaint alone leaves them', () => {
+    const s = world();
+    const revision = new StaticShadowRevision();
+    const { view } = setup(revision);
+    const kits: VoxelKitRecordLike[] = [];
+    const kitMeshes = new VoxelKitMeshes();
+    for (const [name, material, size] of [['stone', 3, 0.5], ['brick', 5, 0.4]] as const) {
+      const mesh = { assetId: name, digest: name[0]!.repeat(64) };
+      kits.push({ voxelKitId: name, materials: [material], slots: { 'edge-out-top': { meshes: [{ mesh }] } } });
+      kitMeshes.add(mesh, new THREE.BoxGeometry(size, 0.06, 0.06));
+    }
+    const table = worldPieceTable(kits, 0);
+    view.setKits(kitMeshes.set(table, kits));
+    const drawOf = (): JoinedDraw => joinSectionsForDraw(grid.edge, grid.edge, [deriveWithApron(grid, WORLD_RULES, buildApron(s, 0, 0, 0, jobRadius(WORLD_RULES)), (out) => s.exportChunk(0, 0, 0, out), undefined, 0, { table, chunk: [0, 0, 0] })], view.cells);
+    const widths = (): number[] => [...view.pieces.drawnKinds()].map((k) => { k.geometry.computeBoundingBox(); return Math.round((k.geometry.boundingBox!.max.x - k.geometry.boundingBox!.min.x) * 10) / 10; }).sort();
+    const was = drawOf();
+    view.set(0, 0, 0, was);
+    const stone = widths();
+    expect(stone).toContain(0.5);
+    expect(stone).not.toContain(0.4);
+    const n = view.instances;
+    const paint = (material: number): void => {
+      for (let x = -6; x < 6; x++) for (let y = 4; y < 12; y++) s.setVoxel(x, y, 0, { material, role: VOXEL_ROLE.wall, shape: 15, wetness: 0 });
+    };
+    paint(5);
+    const now = drawOf();
+    expect(now.instances.count).toBe(was.instances.count);
+    view.setShader(0, 0, 0, now.solid);
+    expect(widths()).toEqual(stone);
+    const within = { minX: 0, minY: 4, minZ: 0, maxX: 5, maxY: 11, maxZ: 0 };
+    const radii = (): number[] => Array.from(revision.takeLocal().spheres).filter((_, i) => i % 4 === 3).map((r) => Math.round(r * 100) / 100);
+    const chunk = Math.round((8 * Math.sqrt(3) + 1) * 100) / 100;
+    radii();
+    view.setSurfaces(0, 0, 0, [], { solid: now.solid }, within);
+    expect(widths()).toContain(0.4);
+    expect(widths()).not.toContain(0.5);
+    expect(view.instances).toBe(n);
+    // Where the others stood, and where these do, may be anywhere in the chunk.
+    expect(radii()).toEqual([chunk]);
+    // A whole draw in place of this one is another only there; in place of one whose pieces were of other kits, anywhere.
+    view.commit(view.prepare(0, 0, 0, drawOf()), within);
+    const [place, ...rest] = radii();
+    expect(place).toBeLessThan(chunk / 2);
+    expect(rest).toEqual([]);
+    paint(3);
+    view.setShader(0, 0, 0, drawOf().solid);
+    view.commit(view.prepare(0, 0, 0, drawOf()), within);
+    expect(widths()).toEqual(stone);
+    expect(radii()).toEqual([chunk, chunk]);
+    view.dispose();
   });
 
   it('lets go of every removed chunk in three\'s own render objects: after many moves only the drawn ones are held', async () => {
@@ -364,7 +489,7 @@ describe('the voxel chunk view', () => {
     }, { schedule: (f) => (flush = f), inPlace: true });
     const emit = (e: StreamEvent): void => listeners.forEach((l) => l(e));
     const corner = [[-1, 0, -1], [-1, 0, 0], [0, 0, -1], [0, 0, 0]] as const;
-    for (const [cx, cy, cz] of corner) emit({ type: 'chunk', cx, cy, cz, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
+    for (const [cx, cy, cz] of corner) emit({ type: 'chunk', cx, cy, cz, ...news(ALL_DERIVED_PARTS) });
     // One batch at the end of the task: nothing is drawn before it, everything with it.
     expect(view.count).toBe(0);
     flush();
@@ -372,7 +497,7 @@ describe('the voxel chunk view', () => {
     expect(view.count).toBe(4);
     for (const [cx, cy, cz] of corner) expect(parts.get(`${cx},${cy},${cz}:mesh`)).toBeGreaterThan(0);
     const builds = view.meshBuilds;
-    emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: true, reliefOnly: false, parts: DERIVED_PART.shader });
+    emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, ...news(DERIVED_PART.shader) });
     flush();
     expect(view.meshBuilds).toBe(builds);
     expect(batches.at(-1)!.chunks.map((c) => c.kind)).toEqual(['shader']);
@@ -404,14 +529,14 @@ describe('the voxel chunk view', () => {
       batcher.drawn(done.chunkBytes, done.coarseBytes);
     }, { schedule: (f) => (flush = f), inPlace: true });
     const emit = (e: StreamEvent): void => listeners.forEach((l) => l(e));
-    emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
+    emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, ...news(ALL_DERIVED_PARTS) });
     flush();
     expect(view.liquids.triangles).toBe(0);
     expect(view.liquids.looks.built).toBe(false);
     const dry = parts.get('0,0,0:mesh')!;
     // A pool on the ground (x 8 … 12: its top cell is y 5), two cells deep, the upper one half filled.
     for (let x = 8; x <= 12; x++) for (let z = 8; z <= 12; z++) for (const [y, shape] of [[5, 15], [6, 7]] as const) s.setVoxel(x, y, z, { material: 6, role: VOXEL_ROLE.liquid, shape, wetness: 0 });
-    emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
+    emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, ...news(ALL_DERIVED_PARTS) });
     flush();
     const water = (): THREE.Mesh | undefined => view.root.getObjectByName('voxel liquid') as THREE.Mesh | undefined;
     // Its top, a quad a cell (the corners' shore distances differ), and its side toward the lower ground at −x where it
@@ -433,7 +558,7 @@ describe('the voxel chunk view', () => {
     view.root.position.set(16, 0, -32);
     view.root.updateMatrix();
     view.root.updateMatrixWorld(true);
-    emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: true, reliefOnly: false, parts: DERIVED_PART.liquid });
+    emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, ...news(DERIVED_PART.liquid) });
     flush();
     // The new mesh stands where its chunk is drawn.
     expect(water()!.matrixWorld.elements.slice(12, 15)).toEqual(water()!.parent!.matrixWorld.elements.slice(12, 15));
@@ -444,7 +569,7 @@ describe('the voxel chunk view', () => {
     expect(view.liquids.triangles).toBe(2 * (25 + 5));
     // Drained: the mesh goes, the chunk stays drawn.
     for (let x = 8; x <= 12; x++) for (let z = 8; z <= 12; z++) s.setVoxel(x, 5, z, { material: 0, role: 0, shape: 0, wetness: 0 });
-    emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: true, reliefOnly: false, parts: DERIVED_PART.liquid });
+    emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, ...news(DERIVED_PART.liquid) });
     flush();
     expect(water()).toBeUndefined();
     expect(view.liquids.triangles).toBe(0);
@@ -463,7 +588,7 @@ describe('the voxel chunk view', () => {
       batcher.drawn(done.chunkBytes, done.coarseBytes);
     }, { schedule: (f) => (flush = f), inPlace: true });
     const emit = (): void => {
-      listeners.forEach((l) => l({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS }));
+      listeners.forEach((l) => l({ type: 'chunk', cx: 0, cy: 0, cz: 0, ...news(ALL_DERIVED_PARTS) }));
       flush();
     };
     // A pool (x, z 8 … 12) of a full row 5 and row 6 filled to 7: its surface at row 6 + 7/15.
@@ -589,7 +714,7 @@ describe('the voxel chunk view', () => {
     const emit = (e: StreamEvent): void => listeners.forEach((l) => l(e));
     const children = [[-2, -2, -2], [-1, -2, -2], [-2, -1, -2], [-1, -1, -2], [-2, -2, -1], [-1, -2, -1], [-2, -1, -1], [-1, -1, -1]] as const;
     // Chunks under the node stream in while level 0 is drawn elsewhere: not drawn (not chosen at level 0).
-    for (const [cx, cy, cz] of children) emit({ type: 'chunk', cx, cy, cz, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
+    for (const [cx, cy, cz] of children) emit({ type: 'chunk', cx, cy, cz, ...news(ALL_DERIVED_PARTS) });
     flush();
     expect(view.count).toBe(0);
     // Level 0 across the node's +x face is drawn by a swap: those chunks join then.
@@ -912,5 +1037,16 @@ describe('the voxel chunk view', () => {
     expect([m.castShadow, m.receiveShadow, isStaticCaster(m)]).toEqual([false, false, false]);
     expect(revision.takeLocal().spheres.length).toBe(0);
     view.dispose();
+  });
+});
+
+describe('where a view draws in full detail', () => {
+  it('counts the surfaces of whole chunks near a point, on the ground and at any height, and no coarser ones', () => {
+    const half = 8;
+    const at = (x: number, z: number, level = 0) => ({ x, y: 200, z, radius: half * 2 ** level * Math.sqrt(3), materials: new Uint16Array(1) });
+    const near = (uses: ReturnType<typeof at>[]): boolean => drawsRound({ grid: chunkGrid(32), materialUses: () => uses }, [100, 2, -50], 32);
+    // Its side, not its middle, within the distance.
+    expect([near([at(140, -50)]), near([at(141, -50)]), near([at(100, -90)]), near([at(100, -91)])]).toEqual([true, false, true, false]);
+    expect([near([at(100, -50, 1)]), near([at(100, -50, 1), at(100, -50)]), near([])]).toEqual([false, true, false]);
   });
 });

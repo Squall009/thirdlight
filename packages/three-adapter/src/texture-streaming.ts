@@ -50,8 +50,9 @@ import { decodeKtx2, type TexelSize } from './ktx2';
 import { planMipLevels, residentBytes, type MipCandidate } from './texture-budget';
 import { updateSceneMatrices } from './scene-matrices';
 import type { TakeTextureRenderer } from './region-texture';
+import { exchangeable, exchangeGpuTexture } from './texture-exchange';
 import { TextureNeeds, type AskedTexture } from './texture-needs';
-import { TextureStages } from './texture-stages';
+import { TextureStages, textureLike } from './texture-stages';
 import type { ViewLens } from './view-eyes';
 
 /** One part of a streamed texture's file (the catalog's `mipParts` row). */
@@ -377,6 +378,13 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
     for (const t of [s.root, ...s.copies]) {
       t.mipmaps = mips as unknown as THREE.CompressedTexture['mipmaps'];
       if (taken?.has(t) === true) continue;
+      if (gpu !== null && !isArray(s) && exchangeable(gpu, t)) {
+        // Sent whole beside it, and exchanged for it: what draws with it stays as it is.
+        const next = textureLike(s, s.resident, t, t.mipmaps as THREE.CompressedTexture['mipmaps']);
+        gpu.initTexture(next);
+        exchangeGpuTexture(gpu, t, next);
+        continue;
+      }
       // Let the GPU texture go (and the bind groups using it); the next draw uploads the new chain.
       t.dispatchEvent({ type: 'dispose' });
       t.needsUpdate = true;

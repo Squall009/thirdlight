@@ -266,7 +266,7 @@ async function open(m: Extract<SceneVoxelsIn, { t: 'open' }>): Promise<void> {
   streamer.on((e) => {
     if (e.type === 'loaded') w.resident.set(chunkKey(world.grid, e.cx, e.cy, e.cz), { cx: e.cx, cy: e.cy, cz: e.cz });
     else if (e.type === 'unloaded') w.resident.delete(chunkKey(world.grid, e.cx, e.cy, e.cz));
-    if (e.type === 'unloaded' || (e.type === 'chunk' && !e.shaderOnly)) overlays.touched(w.name);
+    if (e.type === 'unloaded' || (e.type === 'chunk' && e.changed !== 0 && !e.shaderOnly)) overlays.touched(w.name);
   });
   // Its open regions, as a game's host stitches them; the debug views follow each slice.
   const rooms = new SceneRooms(streamer, () => {

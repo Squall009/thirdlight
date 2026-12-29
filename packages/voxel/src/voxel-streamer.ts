@@ -73,9 +73,9 @@ import { CollisionPasses } from './collision-pass';
 import { copyCoverage, countGround, emptyCoverage, type GroundCoverage, type GroundQuery } from './stream-coverage';
 import { checkRadius } from './apron';
 import type { JoinedChunk, JoinedDraw, JoinTimes } from './chunk-join';
-import type { SectionCollision } from './derived-collision';
+import type { DerivedData } from './derived-data';
 import { jobRadius, type AssemblyRuleSet } from './assembly';
-import { ALL_DERIVED_PARTS, DEFAULT_SAVED_FIELDS, MATERIAL_AIR, type VoxelRecord } from './record';
+import { ALL_DERIVED_PARTS, DEFAULT_SAVED_FIELDS, DERIVED_PART, MATERIAL_AIR, type VoxelRecord } from './record';
 import { payloadTransfer } from './chunk-wire';
 import type { PieceTable } from './piece-table';
 import { StreamPieces } from './stream-pieces';
@@ -603,7 +603,7 @@ export class VoxelStreamer {
                 this.emit(e);
                 // A chunk's drawn surfaces changed: the seams reading them follow (a group's own are rebuilt in its swap), and it may be drawable now.
                 if (e.type === 'chunk' && !e.shaderOnly) {
-                  this.mips?.seams.chunkChanged(e.cx, e.cy, e.cz);
+                  if ((e.changed & DERIVED_PART.mesh) !== 0) this.mips?.seams.chunkChanged(e.cx, e.cy, e.cz);
                   this.mips?.lod.changed();
                 }
               },
@@ -909,18 +909,22 @@ export class VoxelStreamer {
    * when the chunk has nothing derived with assembly rules. Given `cells`,
    * the join is as a renderer uploads it ({@link JoinedDraw}): the shader
    * grid's entries are written there (side³) unless it is one solid entry,
-   * so no palette is packed only to be expanded again.
+   * so no palette is packed only to be expanded again; `parts`: only these
+   * of it are joined.
    */
   joinedChunk(cx: number, cy: number, cz: number, times?: JoinTimes): JoinedChunk | null;
-  joinedChunk(cx: number, cy: number, cz: number, times: JoinTimes | undefined, cells: Uint16Array): JoinedDraw | null;
-  joinedChunk(cx: number, cy: number, cz: number, times?: JoinTimes, cells?: Uint16Array): JoinedChunk | JoinedDraw | null {
+  joinedChunk(cx: number, cy: number, cz: number, times: JoinTimes | undefined, cells: Uint16Array, parts?: number): JoinedDraw | null;
+  joinedChunk(cx: number, cy: number, cz: number, times?: JoinTimes, cells?: Uint16Array, parts?: number): JoinedChunk | JoinedDraw | null {
     if (this.derives === null) return null;
-    return cells === undefined ? this.derives.joinedChunk(cx, cy, cz, times) : this.derives.joinedDraw(cx, cy, cz, cells, times);
+    return cells === undefined ? this.derives.joinedChunk(cx, cy, cz, times) : this.derives.joinedDraw(cx, cy, cz, cells, times, parts);
   }
 
-  /** What a chunk's bodies are made of, by derive section, as its last `chunk` event left it (null: nothing derived). */
-  collisionSections(cx: number, cy: number, cz: number): SectionCollision | null {
-    return this.derives?.collisionSections(cx, cy, cz) ?? null;
+  /**
+   * What {@link joinedChunk} joins, by derive section, as the chunk's last `chunk` event left it (null: nothing derived):
+   * what its bodies are made of, and the surfaces that event names.
+   */
+  sectionResults(cx: number, cy: number, cz: number): ReadonlyArray<DerivedData | null> | null {
+    return this.derives?.sectionResults(cx, cy, cz) ?? null;
   }
 
   /** Every derive section with a current result. */

@@ -40,6 +40,17 @@ export function objectNumber(initial: number, type: 'float' | 'int' | 'uint', re
 /** What finds the number of `node` at the object drawn (undefined: not one of {@link objectNumber}). */
 export const readerOf = (node: object): ((object: Object3D) => number) | undefined => readers.get(node);
 
+const ofCopies = new WeakSet<object>();
+
+/** Say that what `node` reads of the object drawn changes only as its copies do, which a draw of copies tells of (`object-news.ts` `TELLS_KEY`); returns it. */
+export function readsCopiesOnly<T extends object>(node: T): T {
+  ofCopies.add(node);
+  return node;
+}
+
+/** Whether `node` was said to be ({@link readsCopiesOnly}). */
+export const isCopiesNode = (node: object): boolean => ofCopies.has(node);
+
 const ofMaterial = new WeakSet<object>([TSLTyped.materialEnvIntensity, TSLTyped.materialEnvRotation]);
 
 /** Say that `node` reads nothing of the object drawn but its material (in a shadow pass: what stands for it, or the one worn); returns it. */

@@ -623,7 +623,7 @@ describe('createSceneAdapter with the models block (M4 C64-4)', () => {
 // ---- the resource manager: files held by entities and prepared scenes ------
 
 describe('models in the resource manager', () => {
-  const realize = (resources: ReturnType<typeof createResourceManager>, port: GlbLoaderPort, pieces?: ReadonlyMap<string, string>) => {
+  const realize = (resources: ReturnType<typeof createResourceManager>, port: GlbLoaderPort, pieces?: ReadonlyMap<string, string>, asked?: string[]) => {
     const scene = v3Scene({ withRoles: false });
     const holders = new Map<string, THREE.Object3D>();
     const r = createModelsRealization({
@@ -636,6 +636,8 @@ describe('models in the resource manager', () => {
       allowAbsent: true,
       resources,
       holderFor: (id) => {
+        asked?.push(id);
+        if (id === 'placeless') return null;
         let h = holders.get(id);
         if (h === undefined) holders.set(id, (h = new THREE.Group()));
         return h;
@@ -675,6 +677,18 @@ describe('models in the resource manager', () => {
     resources.settle();
     expect(resources.observe().resident).toEqual({});
     expect(counter.releases).toBe(2);
+  });
+
+  it('an object added while its file is there is attached alone: the others of the file are not gone through again', async () => {
+    const asked: string[] = [];
+    const r = realize(createResourceManager(), createGltfLoaderPort(), undefined, asked);
+    await waitSettled(r.settled());
+    r.addEntities(one('placeless'));
+    asked.length = 0;
+    r.addEntities({ ...one('b1'), models: new Map([['b1', 'asset-courier'], ['b2', 'asset-courier']]) });
+    expect(asked).toEqual(['b1', 'b2']);
+    expect([r.instanceOf('b1'), r.instanceOf('b2')]).not.toContain(null);
+    r.dispose();
   });
 
   it('a piece its file no longer holds leaves out that object only: the rest is drawn and starts, and the failure is listed until the object goes', async () => {

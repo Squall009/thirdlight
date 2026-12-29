@@ -184,8 +184,9 @@ export class OcclusionCuller implements OcclusionSwitch {
   private readonly counts = { tested: 0, culled: 0, pass1Culled: 0, pass2Drawn: 0, gpuMs: null as number | null, ms: 0, standins: 0 };
   /** Stand-in draws so far in this frame (the last frame's when `update` starts the next). */
   private standinDraws = 0;
-  /** The occludees culled copy by copy (instanced draws, terrain pages' nodes), and those culled whole (null: to be listed). */
+  /** The occludees culled copy by copy (instanced draws, terrain pages' nodes), and those culled whole (null: to be listed); `chosen`: of the former only those whose copies are worth testing. */
   private instancedDraws: THREE.Object3D[] | null = null;
+  private chosen = false;
   private wholeDraws: Occludee[] = [];
   /** The cameras the frame is drawn from (reused). */
   private readonly cameras: THREE.Camera[] = [];
@@ -310,6 +311,7 @@ export class OcclusionCuller implements OcclusionSwitch {
     } else if (this.walk() || this.instancedDraws === null) {
       // The instanced draws the GPU may cull, listed again only when the scene's draws changed.
       this.instancedDraws = [];
+      this.chosen = false;
       this.wholeDraws = [];
       for (const o of this.registry.values()) {
         if (o.kind === 'instanced' || o.kind === 'terrain') this.instancedDraws.push(o.object);
@@ -323,6 +325,10 @@ export class OcclusionCuller implements OcclusionSwitch {
     if (table !== null) {
       table.attach(this.deps.scene);
       table.setAllDraws(path === 'hiz');
+      if (path === 'hiz' && !this.chosen && this.instancedDraws !== null) {
+        this.instancedDraws = table.worthTesting(this.instancedDraws);
+        this.chosen = true;
+      }
       // Off the pyramid's path only the copy sets' rows are listed (their levels, thinning and frustum in compute).
       const cameras = view !== null ? view.camerasInto(this.cameras) : camera === null ? [] : [camera];
       const wholes = path === 'hiz' && this.frame !== null ? this.frame.wholes.update(this.wholeDraws, cameras, this.wholeOccluderFn) : undefined;

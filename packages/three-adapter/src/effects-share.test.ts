@@ -7,7 +7,9 @@ import { describe, expect, it } from 'vitest';
 
 import { compileEffect, EffectInstance, type CompiledNode } from '@thirdlight/effects';
 
-import { CpuParticleSource, createOutputRenderer, LightPool, type DrawContext, type OutputRenderer } from './effects-draw';
+import { CpuParticleSource, createOutputRenderer, GpuParticleSource, LightPool, type DrawContext, type OutputRenderer } from './effects-draw';
+import { fx } from './effects-fixture';
+import { GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
 import { EffectShapes } from './effects-share';
 import { programRenderer } from './test-programs';
 
@@ -68,6 +70,22 @@ describe('effect draws that share a program', () => {
     expect(ctx.shapes.size).toBe(1);
   });
 
+  it.each(['output.billboard', 'output.ribbon'])('%s: nothing is seen of a particle until its picture is there; one that has none, or whose picture cannot be had, is white', async (type) => {
+    const ctx: DrawContext = { ...context(new EffectShapes()), loadTexture: async (id) => (id === 'gone' ? null : image(id)) };
+    const programOf = await programRenderer();
+    const [there, gone, plain] = ['t', 'gone', ''].map((texture) => draw(ctx, { texture }, type));
+    const read = (): string[][] => [there!, gone!, plain!].map((r) => programOf(r.object).textures);
+    const before = read();
+    expect(before[0]).toContain('effect unseen');
+    expect(before[1]).toContain('effect unseen');
+    expect(before[2]).toContain('effect untextured');
+    await loaded();
+    const after = read();
+    expect(after[0]).toContain('t');
+    expect(after[1]).toContain('effect untextured');
+    expect(after.flat()).not.toContain('effect unseen');
+  });
+
   it.each([
     ['filtered', THREE.LinearFilter],
     ['nearest', THREE.NearestFilter],
@@ -88,6 +106,19 @@ describe('effect draws that share a program', () => {
       const declared = built.fragmentShader.match(/_sampler : sampler;/g)?.length ?? 0;
       expect(declared, `drawn at step ${at}`).toBe(built.bindings.flatMap((g) => g.bindings).filter((b) => b.isSampler === true && b.isSampledTexture !== true).length);
     }
+  });
+
+  it('ends a pixel that shows nothing before it is lit, where the blend leaves what is behind it alone', async () => {
+    const programOf = await programRenderer();
+    const wgsl = (fields: Record<string, unknown>): string => (programOf(draw(context(new EffectShapes()), { shading: 'lit', ...fields }).object).state as { fragmentShader: string }).fragmentShader;
+    for (const blend of ['alpha', 'additive']) {
+      const f = wgsl({ blend });
+      expect(f, blend).toMatch(/DiffuseColor\.w <= 0\.0[\s\S]*discard/);
+      // (Before the first thing its light is worked out from.)
+      expect(f.indexOf('discard'), blend).toBeLessThan(f.indexOf('Roughness = '));
+    }
+    // These add colour whatever their opacity is.
+    for (const blend of ['premultiplied', 'multiply']) expect(wgsl({ blend }), blend).not.toMatch(/discard/);
   });
 
   it('draws any number of particles through it', async () => {
@@ -111,6 +142,27 @@ describe('effect draws that share a program', () => {
     const programOf = await programRenderer();
     const looks = [{}, { orient: 'velocity' }, { blend: 'multiply' }, { soft: true }, { shading: 'lit' }, { flipbook: 'fps', columns: 2 }].map((f) => programOf(draw(ctx, f).object).state);
     expect(new Set(looks).size).toBe(looks.length);
+  });
+
+  it('of plays on the graphics card, of whatever effects, read their particles where its passes left them, each from its own first on', async () => {
+    const ctx = context(new EffectShapes());
+    const programOf = await programRenderer();
+    const batches = new GpuEffectBatches();
+    const [small, large] = [8, 100].map((maxParticles) => fx(`of ${maxParticles}`, {}, { maxParticles }));
+    const plays = [small!, large!, small!].map((def) => new GpuEffectExecutor(def, { capacityLimit: 1000, sortedSystems: new Set(['s']), batches }));
+    const drawn = plays.map((p) => createOutputRenderer(block('output.billboard', { shading: 'lit', orient: 'velocity' }), new GpuParticleSource(p.systems[0]!), null, ctx) as OutputRenderer & { object: THREE.Mesh });
+    const states = drawn.map((d) => programOf(d.object).state as { vertexShader: string; fragmentShader: string });
+    expect(new Set(states).size).toBe(1);
+    const storage = (wgsl: string): number => (wgsl.match(/var<storage/g) ?? []).length;
+    // The particles and their order, read once a corner and never by a pixel.
+    expect([storage(states[0]!.vertexShader), storage(states[0]!.fragmentShader)]).toEqual([2, 0]);
+    expect(Object.keys(drawn[0]!.object.geometry.attributes).filter((n) => n.startsWith('fx'))).toEqual([]);
+    // No two of them have a particle, or a place in the order, in common.
+    for (const at of ['state', 'order'] as const) {
+      const runs = plays.map((p) => p.systems[0]!).map((s) => [s[at]!.first, s[at]!.first + s.capacity] as const).sort((a, b) => a[0] - b[0]);
+      runs.slice(1).forEach((r, i) => expect(r[0]).toBeGreaterThanOrEqual(runs[i]![1]));
+    }
+    for (const p of plays) p.dispose();
   });
 
   it('ribbons share theirs too', async () => {

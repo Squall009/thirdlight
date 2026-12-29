@@ -81,32 +81,32 @@ describe('effects in several pictures of one frame', () => {
     }
   });
 
-  it('move once; those that blend are sorted for each picture just before it is drawn, the others gathered once', () => {
+  it('move once; those that blend are sorted for each picture just before it is drawn, the others as they lie', () => {
     const [first, second] = [pictureFrom(0, 20), pictureFrom(1, -20)];
     const p = playing([SMOKE, SPARKS], 'webgpu', [first, second]);
     const eyes = sortedFor();
-    // The step of both effects in one call (update and births), then what has no order.
-    expect(p.frame()).toEqual([4, 1]);
+    // The step of both effects in one call, in two passes they share (one moves, one gives birth).
+    expect(p.frame()).toEqual([2]);
     expect(eyes).toEqual([]);
     p.player.enter(second);
     p.player.enter(first);
     expect(eyes).toEqual([-20, 20]);
-    // The sort is one pass; then the one gather.
-    expect(p.passes()).toEqual([4, 1, 2, 2]);
+    // The sort is one pass.
+    expect(p.passes()).toEqual([2, 1, 1]);
     p.player.dispose();
   });
 
-  it('of one picture are sorted with the frame, in the one call that gathers the others', () => {
+  it('of one picture are sorted with the frame', () => {
     const first = pictureFrom(0, 20);
     const p = playing([SMOKE, SPARKS], 'webgpu', [first]);
     const eyes = sortedFor();
-    expect(p.frame()).toEqual([4, 3]);
+    expect(p.frame()).toEqual([2, 1]);
     p.player.enter(first);
-    expect(p.passes()).toEqual([4, 3]);
+    expect(p.passes()).toEqual([2, 1]);
     expect(eyes).toEqual([20]);
     // The second picture goes: the first is told as one that is alone again.
     p.frame([first, pictureFrom(1, -20)]);
-    expect(p.frame([first])).toEqual([4, 3]);
+    expect(p.frame([first])).toEqual([2, 1]);
     p.player.dispose();
   });
 
@@ -119,11 +119,14 @@ describe('effects in several pictures of one frame', () => {
       const shownIn = (c: THREE.Camera): boolean => mesh.visible && c.layers.test(mesh.layers);
       expect([shownIn(first), shownIn(away)]).toEqual([true, false]);
       p.frame();
-      const filled = (mesh.geometry.getAttribute('fxPosAge') as THREE.BufferAttribute).version;
+      // (On the graphics card there is nothing to fill in.)
+      const version = (): number | undefined => (mesh.geometry.getAttribute('fxPosAge') as THREE.BufferAttribute | undefined)?.version;
+      const filled = version();
+      expect(filled === undefined).toBe(api === 'webgpu');
       const before = p.passes().length;
       p.player.enter(away);
       expect(p.passes()).toHaveLength(before);
-      expect((mesh.geometry.getAttribute('fxPosAge') as THREE.BufferAttribute).version).toBe(filled);
+      expect(version()).toBe(filled);
       // It turns round: both see it. Then nobody does.
       away.lookAt(0, 0, 0);
       p.frame();

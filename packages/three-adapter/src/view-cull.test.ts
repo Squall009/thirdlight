@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createAttributeInstancedMesh } from './attribute-instancing';
 import { BATCH_KEY, createAutoBatcher } from './batching';
+import { hearObject, TELLS_KEY } from './object-news';
 import { STATIC_KEY } from './static-merge';
 import { acrossLight, SphereSide, VIEW_CULL_KEY, VIEW_REST_TURNS, ViewCuller, type CullView, type ShadowCover, type ViewCullable } from './view-cull';
 
@@ -61,6 +62,54 @@ describe('view culling inside a draw', () => {
     // A matrix written since the cull: all are drawn until the next cull.
     inst.markChanged();
     expect(drawnFor(inst.mesh, cam)).toBe(4);
+  });
+
+  it('a draw of many copies tells of itself when the view draws others of it, and only then', () => {
+    const inst = createAttributeInstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 8);
+    [at(0, -50), at(0, -5), at(200, -10)].forEach((m, i) => m.toArray(inst.array, i * 16));
+    inst.count = 3;
+    inst.markChanged();
+    inst.mesh.updateMatrixWorld();
+    const culler = new ViewCuller();
+    culler.add(inst);
+    const cam = viewCamera();
+    let told = 0;
+    expect(inst.mesh.userData[TELLS_KEY]).toBe(true);
+    hearObject(inst.mesh, { stirred: () => void (told += 1) });
+    const columns = (inst.mesh.geometry.getAttribute('tlInstanceMatrix0') as THREE.InterleavedBufferAttribute).data;
+    let drawn = -1;
+    let version = -1;
+    /** The view as it is now: whether another count or other copies than in the last picture were told of. */
+    const picture = (): { told: boolean; other: boolean } => {
+      told = 0;
+      culler.update(cam);
+      const n = drawnFor(inst.mesh, cam);
+      const other = n !== drawn || columns.version !== version;
+      drawn = n;
+      ({ version } = columns);
+      return { told: told > 0, other };
+    };
+    expect(picture()).toEqual({ told: true, other: true });
+    // Still, then a small step, then a turn that no copy comes into view or leaves it by.
+    expect(picture()).toEqual({ told: false, other: false });
+    cam.position.x = 0.5;
+    cam.updateMatrixWorld();
+    expect(picture()).toEqual({ told: false, other: false });
+    cam.rotation.y = 0.05;
+    cam.updateMatrixWorld();
+    expect(picture()).toEqual({ told: false, other: false });
+    // Round to the one at the side, then to where none is.
+    cam.rotation.y = -Math.PI / 2;
+    cam.updateMatrixWorld();
+    expect(picture()).toEqual({ told: true, other: true });
+    cam.rotation.y = Math.PI;
+    cam.updateMatrixWorld();
+    expect(picture()).toEqual({ told: true, other: true });
+    expect(drawn).toBe(0);
+    expect(picture()).toEqual({ told: false, other: false });
+    // A copy that is written where it stands.
+    inst.markChanged();
+    expect(told).toBe(1);
   });
 
   it('a draw the view had copies of draws none once its last copy is gone, though it is shown', () => {

@@ -741,7 +741,7 @@ export class AdapterFrame {
     // keep their casters where the key light's maps, followed to this camera above, take them).
     viewCull.view.setShadowCover(p.lights.keyShadowCover(), p.clusters.shadowCasterReach(this.poseLights).length > 0);
     viewCull.update(cameras);
-    level.movers.update();
+    level.movers.update({ eyes: viewCull.view.eyes, count: viewCull.view.eyeCount });
     p.isolation.sweep();
     p.leftOut.hide();
     // Ground cover around the view's eye, and the eye every pass reads distance from (foliage's wind distance).

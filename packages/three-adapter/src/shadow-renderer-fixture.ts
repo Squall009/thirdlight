@@ -9,10 +9,11 @@ import type { TexelRect } from './cached-shadow-shift';
 
 type RenderObjectFn = (object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, group: unknown) => void;
 
-/** One render: its scene, where its camera stands, the tile of its target it drew into (the viewport) and the part of it alone it could write (null: all), the objects three's walk met, and the meshes it drew. */
+/** One render: its scene, where its camera stands and how it projects the world, the tile of its target it drew into (the viewport) and the part of it alone it could write (null: all), the objects three's walk met, and the meshes it drew. */
 export interface RecordedRender {
   readonly scene: THREE.Scene;
   readonly eye: THREE.Vector3;
+  readonly projects: THREE.Matrix4;
   readonly target: THREE.RenderTarget | null;
   readonly tile: readonly number[];
   readonly scissor: readonly number[] | null;
@@ -66,7 +67,7 @@ export function recordingRenderer() {
     render(scene: THREE.Scene, camera: THREE.Camera): void {
       pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       frustum.setFromProjectionMatrix(pv, camera.coordinateSystem);
-      const render: RecordedRender = { scene, eye: new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld), target, tile: target?.viewport.toArray() ?? [], scissor: target?.scissorTest === true ? target.scissor.toArray() : null, met: 0, drawn: [] };
+      const render: RecordedRender = { scene, eye: new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld), projects: pv.clone(), target, tile: target?.viewport.toArray() ?? [], scissor: target?.scissorTest === true ? target.scissor.toArray() : null, met: 0, drawn: [] };
       renders.push(render);
       // Three walks the whole scene before it draws any of it.
       const met: THREE.Object3D[] = [];

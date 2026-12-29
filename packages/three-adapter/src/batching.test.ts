@@ -17,7 +17,8 @@ import { installMotionVectors } from './motion-vectors';
 import { OCCLUDER_EARLY_RENDER_ORDER } from './occluders';
 import { ROOM_VERTEX_KEYS } from './light-layers';
 import { rowsRenderer } from './sprite-rows-fixture';
-import { STATIC_KEY } from './static-merge';
+import { OBJECT_FRAME_KEY, STATIC_KEY } from './static-merge';
+import { ViewCuller } from './view-cull';
 
 const camera = (): THREE.PerspectiveCamera => {
   const c = new THREE.PerspectiveCamera(50, 1, 0.1, 1000);
@@ -45,7 +46,9 @@ function batchesOf(scene: THREE.Scene): BatchView[] {
     if (o.userData['tlBatch'] !== true) return;
     const mesh = o as THREE.Mesh;
     const geometry = mesh.geometry as THREE.InstancedBufferGeometry;
-    const column = geometry.getAttribute(`${INSTANCE_MATRIX_ATTRIBUTE}0`) as THREE.InterleavedBufferAttribute;
+    const column = geometry.getAttribute(`${INSTANCE_MATRIX_ATTRIBUTE}0`) as THREE.InterleavedBufferAttribute | undefined;
+    // (A merged cell is marked as a batch is.)
+    if (column === undefined) return;
     out.push({
       mesh,
       count: geometry.instanceCount,
@@ -306,6 +309,43 @@ describe('auto batcher', () => {
     expect(meshes.every(drawnAlone)).toBe(true);
   });
 
+  it('a material changed in place groups the members of each group that wears it again, and of no other', () => {
+    const scene = new THREE.Scene();
+    const changed = new THREE.MeshStandardMaterial();
+    const same = new THREE.MeshStandardMaterial();
+    const add = (g: THREE.BufferGeometry, m: THREE.Material): THREE.Mesh => {
+      const mesh = new THREE.Mesh(g, m);
+      mesh.userData[BATCH_KEY] = true;
+      scene.add(mesh);
+      return mesh;
+    };
+    const two = (m: THREE.Material): THREE.Mesh[] => {
+      const g = new THREE.BoxGeometry();
+      return [add(g, m), add(g, m)];
+    };
+    const wearing = [...two(changed), ...two(changed)];
+    const others = two(same);
+    const b = batcherOf(scene, { minGroup: 2 });
+    b.update(camera());
+    expect(b.diagnostics()).toMatchObject({ groups: 3, batched: 6 });
+    changed.transparent = true;
+    changed.needsUpdate = true;
+    b.update(camera());
+    expect(wearing.every(drawnAlone)).toBe(true);
+    expect(others.some(drawnAlone)).toBe(false);
+    expect(b.diagnostics()).toMatchObject({ groups: 1, batched: 2 });
+    // One that nothing wore while it changed is what it is once something wears it again.
+    changed.transparent = false;
+    changed.needsUpdate = true;
+    for (const m of wearing) b.touch(m);
+    b.update(camera());
+    expect(wearing.some(drawnAlone)).toBe(false);
+    changed.transparent = true;
+    changed.needsUpdate = true;
+    b.update(camera());
+    expect(wearing.every(drawnAlone)).toBe(true);
+  });
+
   it('box hints: one draw for boxes of every size, each instance scaled by its size', () => {
     const scene = new THREE.Scene();
     const unit = unitBoxGeometry(addBoxLightmapUv);
@@ -394,6 +434,42 @@ describe('auto batcher', () => {
     expect(work(b)).toEqual([0, 1]);
   });
 
+  it('copies that are culled one by one are one draw wherever they stand, however detailed', () => {
+    const scene = new THREE.Scene();
+    const detailed = new THREE.SphereGeometry(1, 32, 16);
+    const mat = new THREE.MeshBasicMaterial();
+    const at = (x: number): THREE.Mesh => {
+      const m = new THREE.Mesh(detailed, mat);
+      m.position.x = x;
+      m.userData[BATCH_KEY] = true;
+      scene.add(m);
+      return m;
+    };
+    const near = at(0);
+    at(1);
+    const far = at(500);
+    const culler = new ViewCuller();
+    const b = batcherOf(scene, { viewCull: culler });
+    const eye = camera();
+    const inView = (): number => {
+      b.update(eye);
+      culler.update(eye);
+      const [batch, ...more] = batchesOf(scene);
+      expect(more).toEqual([]);
+      batch!.mesh.onBeforeRender(null as never, scene, eye, batch!.mesh.geometry, mat, null as never);
+      return (batch!.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount;
+    };
+    expect(inView(), 'the one far to the side is not in view').toBe(2);
+    near.position.x = 900;
+    near.updateMatrixWorld();
+    b.moved(near);
+    expect(inView(), 'one goes far away: the same draw').toBe(1);
+    far.position.x = 2;
+    far.updateMatrixWorld();
+    b.moved(far);
+    expect(inView()).toBe(2);
+  });
+
   it('disabling or disposing restores every member', () => {
     const { scene, meshes } = scene3();
     const b = batcherOf(scene, { minGroup: 2 });
@@ -409,14 +485,15 @@ describe('auto batcher', () => {
     expect(scene.children.some((c) => c.name === 'tl-batches')).toBe(false);
   });
 
-  it('by default a group needs four members; slots double from 16 (instance sets: above the uniform-buffer limit)', () => {
+  it('by default four still members share a draw, three merge into their cell; slots double from 16 (instance sets: above the uniform-buffer limit)', () => {
     const { scene, meshes, mat, geo } = scene3();
-    const b = batcherOf(scene);
+    for (const m of meshes) m.userData[STATIC_KEY] = 'scene';
+    const b = batcherOf(scene, { now: () => 10_000 });
     b.update(camera());
-    expect(batchesOf(scene)).toHaveLength(0);
-    expect(meshes.every(drawnAlone)).toBe(true);
+    expect(b.diagnostics()).toMatchObject({ groups: 0, merging: { cells: 1, merged: 3 } });
     const fourth = new THREE.Mesh(geo, mat);
     fourth.userData[BATCH_KEY] = true;
+    fourth.userData[STATIC_KEY] = 'scene';
     scene.add(fourth);
     b.listed(fourth);
     b.update(camera());
@@ -425,6 +502,31 @@ describe('auto batcher', () => {
     expect(batch!.capacity).toBe(16);
     expect([1, 16, 17, 100].map(batchCapacity)).toEqual([16, 16, 32, 128]);
     expect([1, 100, 1025, 1026, 3000].map(instanceCapacity)).toEqual([1025, 1025, 1025, 2050, 4100]);
+  });
+
+  it('two that merge into nothing share a draw: they move, or their material reads their own frame', () => {
+    const { scene, meshes, mat } = scene3();
+    const [a, b, c] = meshes as [THREE.Mesh, THREE.Mesh, THREE.Mesh];
+    const swaying = new THREE.MeshLambertMaterial();
+    swaying.userData[OBJECT_FRAME_KEY] = true;
+    const plants = [0, 1].map((i) => {
+      const m = new THREE.Mesh(a.geometry, swaying);
+      m.position.set(0, 0, 300 * i);
+      m.userData[BATCH_KEY] = true;
+      m.userData[STATIC_KEY] = 'scene';
+      scene.add(m);
+      return m;
+    });
+    c.visible = false;
+    const batcher = batcherOf(scene);
+    batcher.update(camera());
+    const drawn = (): Record<string, number> => Object.fromEntries(batchesOf(scene).map((x) => [x.mesh.material === mat ? 'moving' : 'plants', x.count]));
+    expect(drawn()).toEqual({ moving: 2, plants: 2 });
+    b.visible = plants[1]!.visible = false;
+    for (const m of [b, plants[1]!]) batcher.touch(m);
+    batcher.update(camera());
+    expect(drawn(), 'one alone is drawn alone').toEqual({});
+    expect([a, plants[0]!].every(drawnAlone)).toBe(true);
   });
 
   it('the page flag turns batching off', () => {

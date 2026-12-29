@@ -114,8 +114,9 @@ export interface VoxelKitImageRef {
   readonly digest: string;
 }
 
-/** What draws one kit piece: its mesh and material, and a key equal for draws that can share an instanced mesh. */
+/** What draws one kit piece: its mesh and material, and how it is placed. */
 export interface VoxelKitDraw {
+  /** Equal for pieces placed alike: the kit, its slot, the slot's mesh and the mirror. Pieces of several keys share an instanced mesh where they share a geometry and a material. */
   readonly key: string;
   readonly geometry: THREE.BufferGeometry;
   readonly material: THREE.Material;
