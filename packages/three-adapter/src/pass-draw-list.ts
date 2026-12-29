@@ -71,6 +71,9 @@ export type StandsSince = (o: THREE.Object3D) => number;
 /** Nobody knows of any: only what is marked static stands. */
 const NONE_STANDS: StandsSince = () => 0;
 
+/** Of a caster: it does not stand. */
+const MOVES = -1;
+
 /** Whether everything `o` hangs in is shown. */
 function visibleAbove(o: THREE.Object3D): boolean {
   for (let p = o.parent; p !== null; p = p.parent) if (!p.visible) return false;
@@ -120,6 +123,9 @@ export class PassDrawList {
   private readonly handed: THREE.Object3D[] = [];
   /** Where each caster is (x, y, z, r; r infinite: not known), when the casters alone were collected. */
   private readonly places: number[] = [];
+  /** What each caster that is drawn as one object is to every region ({@link lookAt}; as many as were looked at, with gaps). */
+  private readonly sinces: number[] = [];
+  private readonly looks: number[] = [];
   private placing = false;
   private standsSince: StandsSince = NONE_STANDS;
   /** The regions asked for since the casters were collected (the first `regions` of the entries, kept to be filled again). */
@@ -245,13 +251,12 @@ export class PassDrawList {
 
   /** The casters of `near` that can stand though they are not marked static, the members of its batches one by one. */
   private eachStanding({ region, standing, mixed }: NearCasters, see: (o: THREE.Object3D) => void): void {
-    const meets = (part: THREE.Sphere): boolean => part.intersectsSphere(region);
     for (const list of [standing, mixed]) {
       for (let i = 0; i < list.length; i += 1) {
         const o = list[i]!;
         if (isStaticCaster(o)) continue;
         const batch = passCastersOf(o);
-        if (batch?.eachMember !== undefined) batch.eachMember(meets, see);
+        if (batch?.eachMember !== undefined) batch.eachMember(region, see);
         else see(o);
       }
     }
@@ -283,7 +288,7 @@ export class PassDrawList {
   }
 
   private empty(): void {
-    for (const list of [this.inView, this.transparent, this.casters, this.whole, this.parents, this.parentsChildren, this.handed, this.places]) list.length = 0;
+    for (const list of [this.inView, this.transparent, this.casters, this.whole, this.parents, this.parentsChildren, this.handed, this.places, this.sinces, this.looks]) list.length = 0;
     for (let i = 0; i < this.regions; i += 1) this.near[i]!.standing.length = this.near[i]!.moving.length = this.near[i]!.mixed.length = 0;
     this.regions = 0;
   }
@@ -340,16 +345,22 @@ export class PassDrawList {
       const r = places[p + 3]! + region.radius;
       if (dx * dx + dy * dy + dz * dz > r * r) continue;
       const o = casters[i]!;
-      if (!o.visible || casterMeetsRegion(o, meets, _sphere, region) === false) continue;
-      if (isStaticCaster(o)) {
-        near.standing.push(o);
-        steady = (steady + lookOf(o, 0)) | 0;
+      if (!o.visible) continue;
+      const batch = passCastersOf(o);
+      // (A batch's members are each tested against the region below: whether any meets it need not be asked first.)
+      const many = batch?.eachMember !== undefined && !isStaticCaster(o);
+      if (!many) {
+        if (casterMeetsRegion(o, meets, _sphere, region) === false) continue;
+        const since = this.lookAt(i, o);
+        if (since === MOVES) near.moving.push(o);
+        else {
+          near.standing.push(o);
+          steady = (steady + this.looks[i]!) | 0;
+        }
         continue;
       }
       standing = moving = false;
-      const batch = passCastersOf(o);
-      if (batch?.eachMember !== undefined) batch.eachMember(meets, sort);
-      else sort(o);
+      batch!.eachMember!(region, sort);
       if (standing && moving) near.mixed.push(o);
       else if (standing) near.standing.push(o);
       else if (moving) near.moving.push(o);
@@ -362,6 +373,20 @@ export class PassDrawList {
     }
     near.steady = steady;
     return near;
+  }
+
+  /** Since when the caster `o` at `i` stands (0: it is static; {@link MOVES}: it does not), and into `looks` how it does: found once for all regions. */
+  private lookAt(i: number, o: THREE.Object3D): number {
+    const known = this.sinces[i];
+    if (known !== undefined) return known;
+    let since = 0;
+    if (!isStaticCaster(o)) {
+      since = this.standsSince(o);
+      if (since === 0) since = MOVES;
+    }
+    if (since !== MOVES) this.looks[i] = lookOf(o, since);
+    this.sinces[i] = since;
+    return since;
   }
 
   /** The scene's children are the list, until {@link end}. */
