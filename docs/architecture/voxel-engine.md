@@ -1453,7 +1453,8 @@ what a frame asks holds until something it reads changed:
   hidden in two running is not listed, prepared or drawn in the view (it casts its shadow all the same). An answer is a few frames
   old, so the question is whether it is hidden from all of the way the eye will have gone until then, as it went in the last frames, and from 6 cm
   or a quarter of that way round it (`hidden-things-rule.ts`: a rim on the side the eye goes to, as wide as that way over the distance of what hides it,
-  less what the thing itself moves over the picture); a moving thing's box holds where it is going. Drawn as before: what crosses
+  less what the thing itself moves over the picture). The way is asked in four grades and the answer names the longest one that
+  holds, so a thing stays left out for as much of the way as the eye really went; a moving thing's box holds where it is going. Drawn as before: what crosses
   the edge of the screen, whatever the eye or the thing itself outran the answer of, what shows through walls or moves its vertices without
   a bound, and everything when two views take turns. `?hiddenThings=off` leaves nothing out; the diagnostics' `occlusion.things` count.
 - *The guarded view* (`view-cull.ts` `GuardedView`): what only decides whether a draw may be needed (a table row whose
