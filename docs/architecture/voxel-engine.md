@@ -1498,9 +1498,8 @@ what a frame asks holds until something it reads changed:
   A batch rests as well: it says when the view draws others of its copies (`object-news.ts` `TELLS_KEY`), and until then
   its hook and its columns are not asked. One whose copies the GPU may cull rests for as long as it is drawn whole
   (nearly all of small groups are: too few triangles in view to be worth the test); the culler says so when it lists it.
-  The sun's moving map asks once whether the kept one holds all of a batch
-  (`pass-casters.ts` `heldWhole`), and again when the batch changed or something left the kept map. Of what rests it
-  asks not even that a second time: beside each lies what the kept map had lost when it was found there (`notHeld`).
+  The sun's moving map asks once whether the kept one holds a caster: that stands until something left the kept map
+  (`pass-draw-list.ts` `KnownHeld`).
 - *A sharper texture* (`texture-exchange.ts`): a streamed texture that comes in another size is another texture to the
   card, but not to its draws. The bind groups that name it are few, as draws of one material share them
   (`shared-bind-groups.ts`): those are made again for all who hold them, and the recordings that name it are recorded
@@ -1522,7 +1521,9 @@ what a frame asks holds until something it reads changed:
   (nearest first) and sent to the GPU, once a frame. A batch in which nothing changed is not touched: that the list was
   gone through for this view (`CullView.settled`) says for all of them that their order holds. Which batches are worth
   testing copy by copy for what hides them is asked when the scene's draws change, and a material changed in place is
-  found by the materials worn, not by the groups that wear them (`batching.ts` `Groups`). The lamps read the same list.
+  found by the materials worn, not by the groups that wear them (`batching.ts` `Groups`). The lamps read the same list,
+  and so do the sun's maps: the one of what moves takes the batches with a copy that is read there and that the kept one
+  has not got (`eachOver`), a strip of the kept one those with a copy in it (`eachCasting`).
 - *Levels of detail* are picked again only once the camera has come far enough to reach an object's nearest switch
   (`lodSwitchGap`): exact, nothing changes level later than it did. All of them are gone through once every 2 m of
   travel; between, only those that come due before the next time.

@@ -265,10 +265,10 @@ export class PassShadowNode extends ShadowNodeBase {
       return;
     }
     const list = passDrawListOf((frame as { scene: THREE.Object3D }).scene);
-    const { holding, holdsWhole, walked } = this.casters;
+    const { casters } = this;
     if (list === null) this.hideHeld(this.staticDrawnWith);
-    else if (holding === null) list.beginCasters(walked);
-    else list.beginCastersOver(holding, holdsWhole, walked);
+    else if (casters.holding === null) list.beginCasters(casters.walked);
+    else list.beginCastersOver(casters);
     this.list = list;
     try {
       super.renderShadow(frame);
@@ -461,7 +461,8 @@ export class PassShadowNode extends ShadowNodeBase {
           );
           this.mergedDraws = merged;
         }
-        list?.beginCasters((o) => casters.mayStand(o, reach), shown);
+        const { adding } = casters;
+        list?.beginCasters((o) => casters.mayStand(o, reach), shown, meets, adding === null ? null : (o) => isAdded(adding, o));
         this.list = list;
         renderer.render(scene, this.shadow.camera);
       }, reach);

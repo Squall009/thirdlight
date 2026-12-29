@@ -2,21 +2,24 @@
  * The members of a scene's batches side by side: where each is, whether the view sees it, and whether it stands.
  *
  * A batch keeps its members in arrays of its own, which suits whoever draws it. The view asks all batches of the scene
- * which of their members it sees, and each lamp a frame draws which it reaches and which of those stand
- * (`pass-draw-list.ts`). In a level whose things are drawn in thousands of groups of three they went from one such array
- * to the next, and from each member to all that tells whether it stands: nearly all of that time went into finding them
- * in memory. Here they go along one list of numbers, and touch only what is another than it was.
+ * which of their members it sees, each lamp a frame draws which it reaches and which of those stand, and the sun's map
+ * of what moves which of them the kept one has not got (`pass-draw-list.ts`). In a level whose things are drawn in
+ * thousands of groups of three they went from one such array to the next, and from each member to all that tells whether
+ * it stands: nearly all of that time went into finding them in memory. Here they go along one list of numbers, and touch
+ * only what is another than it was.
  *
  * A batch tells when copies of it were written, and when what its members wear or who they are is another. What the view
  * was found to see of a member holds until it went far enough for another answer (`view-slack.ts`): only the batches in
  * which that changed are put in order again. That a member stands is asked once and holds while its copy stays where it
- * is. What nobody tells is found in turns: each batch is looked at anew once in {@link LOOK_FRAMES} frames.
+ * is; that a kept map holds it, until that map lost something. What nobody tells is found in turns: each batch is looked
+ * at anew once in {@link LOOK_FRAMES} frames.
  */
 import * as THREE from 'three';
 
 import { INSTANCE_MATRIX_FLOATS, type AttributeInstancedMesh } from './attribute-instancing';
 import { lookOf, NONE_STANDS, thingLook, thingOf, type StandsSince } from './caster-looks';
-import { isStaticCaster, shadowMovesWithin } from './shadow-casters';
+import { sphereAt, type CastersOver } from './pass-casters';
+import { isStaticCaster, shadowMovesWithin, type CasterRegionTest } from './shadow-casters';
 import type { CullView, ViewCullable } from './view-cull';
 import { SeenSpheres, SPHERE_NUMBERS } from './view-slack';
 
@@ -80,6 +83,8 @@ export class BatchMembers implements ViewCullable {
   /** What it looks like where it stands ({@link lookOf}), and as a thing ({@link thingLook}; 0 of one marked static). */
   private looks = new Int32Array(FIRST_ROWS);
   private thingLooks = new Int32Array(FIRST_ROWS);
+  /** What a kept map had lost when it was found to hold it, or in its first row all of its batch ({@link eachOver}; 0: none was). */
+  private heldAt = new Int32Array(FIRST_ROWS);
   private end = 0;
   private frame = 0;
   private standsSince: StandsSince = NONE_STANDS;
@@ -171,10 +176,64 @@ export class BatchMembers implements ViewCullable {
   look(standsSince: StandsSince): void {
     this.frame += 1;
     this.standsSince = standsSince;
+    this.casting();
+    for (let b = this.frame % LOOK_FRAMES; b < this.entries.length; b += LOOK_FRAMES) this.lookAnew(b);
+  }
+
+  /** Renders of shadow maps are about to ask: the batches that cast are those that do now. */
+  casting(): void {
     this.takeWritten();
-    const { meshes, casts, entries } = this;
+    const { meshes, casts } = this;
     for (let b = 0; b < meshes.length; b += 1) casts[b] = meshes[b]!.visible && meshes[b]!.castShadow;
-    for (let b = this.frame % LOOK_FRAMES; b < entries.length; b += LOOK_FRAMES) this.lookAnew(b);
+  }
+
+  /** Each batch that casts with a member that `meets` accepts and `takes` takes (null: any). */
+  eachCasting(meets: CasterRegionTest | null, takes: ((member: THREE.Object3D) => boolean) | null, see: (mesh: THREE.Object3D) => void): void {
+    const { meshes, casts, from, counts, members } = this;
+    for (let b = 0; b < meshes.length; b += 1) {
+      if (!casts[b]!) continue;
+      for (let i = from[b]!, to = i + counts[b]!; i < to; i += 1) {
+        const o = members[i];
+        if (o === undefined || (meets !== null && !meets(this.sphereOf(i))) || (takes !== null && !takes(o))) continue;
+        see(meshes[b]!);
+        break;
+      }
+    }
+  }
+
+  /** Each batch of which a map that goes over a kept one draws something: a member, where it is read, that the kept one has not got. */
+  eachOver(over: CastersOver, see: (mesh: THREE.Object3D) => void): void {
+    const { meshes, casts, statics, from, counts, members, heldAt } = this;
+    const { losses } = over.holding!;
+    for (let b = 0; b < meshes.length; b += 1) {
+      if (!casts[b]! || counts[b] === 0) continue;
+      const mesh = meshes[b]!;
+      const first = from[b]!;
+      // (One caster to both maps.)
+      if (statics[b]! || !over.byMember) {
+        if (heldAt[first] === losses) continue;
+        if (over.holdsWhole(mesh)) heldAt[first] = losses;
+        else if (over.walked(mesh)) see(mesh);
+        continue;
+      }
+      for (let i = first, to = first + counts[b]!; i < to; i += 1) {
+        if (heldAt[i] === losses || !over.meetsView(this.sphereOf(i))) continue;
+        const o = members[i];
+        if (o === undefined) continue;
+        if (over.holdsMember(o)) {
+          heldAt[i] = losses;
+          continue;
+        }
+        see(mesh);
+        break;
+      }
+    }
+  }
+
+  private sphereOf(i: number): THREE.Sphere {
+    const { spheres } = this;
+    const p = i * SPHERE_NUMBERS;
+    return sphereAt(spheres[p]!, spheres[p + 1]!, spheres[p + 2]!, spheres[p + 3]!);
   }
 
   /**
@@ -277,7 +336,7 @@ export class BatchMembers implements ViewCullable {
     e.written = e.others = false;
     if (n > e.room) this.moveTo(e, n);
     this.disorder(e);
-    const { spheres, copies, members, known, asked, inView, batchOf } = this;
+    const { spheres, copies, members, known, asked, heldAt, inView, batchOf } = this;
     const { array } = batch;
     const now = batch.slotSpheres();
     const first = this.from[at]!;
@@ -290,7 +349,7 @@ export class BatchMembers implements ViewCullable {
       inView.put(i, now[k * SPHERE_NUMBERS]!, now[k * SPHERE_NUMBERS + 1]!, now[k * SPHERE_NUMBERS + 2]!, now[k * SPHERE_NUMBERS + 3]!);
       batchOf[i] = e;
       members[i] = o;
-      known[i] = 0;
+      known[i] = heldAt[i] = 0;
       asked[i] = -1;
     }
     this.leave(first + n, first + this.counts[at]!);
@@ -308,8 +367,13 @@ export class BatchMembers implements ViewCullable {
 
   /** What nobody may have told of the batch at `b`. */
   private lookAnew(b: number): void {
-    this.statics[b] = isStaticCaster(this.meshes[b]!);
-    for (let i = this.from[b]!, to = i + this.counts[b]!; i < to; i += 1) this.known[i] = 0;
+    const isStatic = isStaticCaster(this.meshes[b]!);
+    const turned = isStatic !== this.statics[b];
+    this.statics[b] = isStatic;
+    for (let i = this.from[b]!, to = i + this.counts[b]!; i < to; i += 1) {
+      this.known[i] = 0;
+      if (turned) this.heldAt[i] = 0;
+    }
   }
 
   /** `e` gets room for `n` members, after all others. */
@@ -342,7 +406,7 @@ export class BatchMembers implements ViewCullable {
   }
 
   private copyRow(from: number, to: number): void {
-    const { spheres, copies, members, things, batchOf, inView, known, asked, stood, looks, thingLooks } = this;
+    const { spheres, copies, members, things, batchOf, inView, known, asked, stood, looks, thingLooks, heldAt } = this;
     spheres.copyWithin(to * SPHERE_NUMBERS, from * SPHERE_NUMBERS, (from + 1) * SPHERE_NUMBERS);
     copies.copyWithin(to * INSTANCE_MATRIX_FLOATS, from * INSTANCE_MATRIX_FLOATS, (from + 1) * INSTANCE_MATRIX_FLOATS);
     members[to] = members[from];
@@ -355,10 +419,11 @@ export class BatchMembers implements ViewCullable {
     stood[to] = stood[from]!;
     looks[to] = looks[from]!;
     thingLooks[to] = thingLooks[from]!;
+    heldAt[to] = heldAt[from]!;
   }
 
   private grow(rows: number): void {
-    const { spheres, copies, known, asked, stood, looks, thingLooks } = this;
+    const { spheres, copies, known, asked, stood, looks, thingLooks, heldAt } = this;
     (this.spheres = new Float32Array(rows * SPHERE_NUMBERS)).set(spheres);
     (this.copies = new Float32Array(rows * INSTANCE_MATRIX_FLOATS)).set(copies);
     (this.known = new Uint8Array(rows)).set(known);
@@ -366,6 +431,7 @@ export class BatchMembers implements ViewCullable {
     (this.stood = new Uint8Array(rows)).set(stood);
     (this.looks = new Int32Array(rows)).set(looks);
     (this.thingLooks = new Int32Array(rows)).set(thingLooks);
+    (this.heldAt = new Int32Array(rows)).set(heldAt);
   }
 }
 

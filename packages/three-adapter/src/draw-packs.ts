@@ -1127,10 +1127,10 @@ export class DrawPacks {
   }
 
   /** The walk is done: what rests and casts goes to `casters`, and what of it is in view is drawn. Returns one of those to be listed, if no other was (the recordings are drawn at a draw of the pass). */
-  walked(casters: THREE.Object3D[], ranks: number[] | null = null): THREE.Object3D | null {
+  walked(casters: THREE.Object3D[]): THREE.Object3D | null {
     if (!this.due || this.now === null) return null;
     const { rests } = this.now;
-    rests.castersTo(casters, null, false, ranks);
+    rests.castersTo(casters);
     this.taken += this.now.gather(this.planes);
     if (this.listed !== null) return null;
     const one = rests.wakeOne();

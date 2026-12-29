@@ -8,7 +8,7 @@
 import * as THREE from 'three/webgpu';
 
 import { LOD_OWNER_KEY } from './lod-switch';
-import { passCastersOf, type CastersOfPass, type MemberTest } from './pass-casters';
+import { passCastersOf, type CastersOfPass, type CastersOver, type MemberTest } from './pass-casters';
 import { casterMeetsRegion, casterSphereOf, castsWithin, isStaticCaster, type HeldState } from './shadow-casters';
 import type { ViewFootprint } from './shadow-view-footprint';
 
@@ -24,7 +24,7 @@ export function isAdded({ casters, things }: AddedCasters, o: THREE.Object3D): b
   return thing !== undefined && things.has(thing);
 }
 
-export class MapCasters {
+export class MapCasters implements CastersOver {
   /** The casters the light's shadow caster mask lets in (null: every caster). */
   allows: ((o: THREE.Object3D) => boolean) | null = null;
   /**
@@ -117,8 +117,15 @@ export class MapCasters {
   };
 
   private readonly seeMoving = (o: THREE.Object3D): void => {
-    if (!this.moves && this.held?.(o) !== true) this.moves = true;
+    if (!this.moves && !this.holdsMember(o)) this.moves = true;
   };
+
+  /** Whether the static map holds members of batches each for itself: it holds what stands for now. */
+  get byMember(): boolean {
+    return this.stands !== null && this.held !== null;
+  }
+
+  readonly holdsMember = (o: THREE.Object3D): boolean => this.held?.(o) === true;
 
   /** Whether three looks at `o` for a part of the static map: a static caster `meets` takes, one that stands for now, or a batch (its members are asked as it is drawn). */
   mayStand(o: THREE.Object3D, meets: (o: THREE.Object3D) => boolean): boolean {

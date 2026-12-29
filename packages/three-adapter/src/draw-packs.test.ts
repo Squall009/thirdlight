@@ -15,7 +15,7 @@ import { flatSceneOf } from './flat-scene';
 import { installKeptDraws, keptDrawsOf } from './kept-draws';
 import { setInputRefresh } from './node-inputs';
 import { stirred, TELLS_KEY } from './object-news';
-import { LOOK_FRAMES, type PassedBy } from './resting-draws';
+import { LOOK_FRAMES } from './resting-draws';
 import { installInputRefresh, staticDrawsFrame } from './static-draws';
 
 type Buffer = { data: Uint32Array; destroy(): void };
@@ -41,9 +41,6 @@ describe('draw packs', () => {
   let walks = false;
   let casters: THREE.Object3D[] = [];
   let looked: THREE.Object3D[] = [];
-  /** Who knows those that were passed by, and the ranks of those of `casters` among them, the last ones. */
-  let passedBy: PassedBy | null = null;
-  let ranks: number[] = [];
 
   const inner = (): { _nodes: { nodeFrame: { renderId: number; frameId: number } }; _renderContexts: { get(t: null): object }; _currentRenderContext: object | null; lighting: { getNode(s: THREE.Scene): unknown }; info: { calls: number; render: { calls: number } }; renderObject(...a: unknown[]): void } => card.r as never;
   const backend = (): { get(o: object): Record<string, unknown> } => card.r.backend as never;
@@ -53,10 +50,8 @@ describe('draw packs', () => {
     const listed: THREE.Object3D[] = [];
     casters = [];
     looked = [];
-    ranks = [];
-    passedBy = packs.passedBy();
-    flatSceneOf(scene).look(scene, (o) => void (looked.push(o), packs.take(o) || listed.push(o)), () => undefined, passedBy);
-    const also = packs.walked(casters, ranks);
+    flatSceneOf(scene).look(scene, (o) => void (looked.push(o), packs.take(o) || listed.push(o)), () => undefined, packs.passedBy());
+    const also = packs.walked(casters);
     if (also !== null) listed.push(also);
     return listed as THREE.Mesh[];
   };
@@ -493,53 +488,6 @@ describe('draw packs', () => {
         expect(looked.length).toBeLessThanOrEqual(3);
       }
       expect(recorded().filter((n) => n[0] === 12)).toHaveLength(1);
-    });
-
-    it('are asked once whether a map holds them, until it lost something or something happened to them', () => {
-      let seed = 7;
-      const random = (n: number): number => (seed = (seed * 48271) % 2147483647) % n;
-      const material = new THREE.MeshStandardMaterial();
-      let all = Array.from({ length: 12 }, (_, i) => placed(material, i % 6));
-      const map = { losses: 1, changes: 1 };
-      let count = 1;
-      const held = new Set<THREE.Object3D>();
-      let asked = 0;
-      /** What of the casters that rest the map does not hold, and how many were asked for that. */
-      const lacks = (): THREE.Object3D[] => {
-        const out: THREE.Object3D[] = [];
-        asked = 0;
-        passedBy!.notHeld(map, casters, casters.length - ranks.length, ranks, (o) => ((asked += 1), held.has(o)), (o) => void out.push(o));
-        return out;
-      };
-      const gone: THREE.Mesh[] = [];
-      let resting = 0;
-      let asks = 0;
-      rest(...all);
-      for (let step = 0; step < 400; step += 1) {
-        const one = all[random(all.length)]!;
-        const what = random(12);
-        if (what === 0 && held.size > 0) {
-          held.delete([...held][random(held.size)]!);
-          map.losses = map.changes = count += 1;
-        } else if (what < 4) {
-          held.add(one);
-          map.changes = count += 1;
-        } else if (what === 4) put(one, random(6));
-        else if (what === 5) all = [...all].reverse();
-        else if (what === 6 && all.length > 6) gone.push(...all.splice(random(all.length), 1));
-        else if (what === 7 && gone.length > 0) all.splice(random(all.length), 0, gone.pop()!);
-        frame(...all);
-        const passed = casters.slice(casters.length - ranks.length);
-        expect(lacks(), `step ${step}`).toEqual(passed.filter((o) => !held.has(o)));
-        const again = lacks();
-        expect(again).toEqual(passed.filter((o) => !held.has(o)));
-        // (Of those that rest still: some were woken once the walk was done.)
-        expect(asked).toBeLessThanOrEqual(again.length + 1);
-        resting += passed.length;
-        asks += asked;
-      }
-      expect(resting).toBeGreaterThan(1000);
-      expect(asks).toBeLessThan(resting / 2);
     });
 
     it('are looked at in turns for what tells nothing', () => {
