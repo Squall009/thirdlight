@@ -11,7 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CachedShadowNode } from './cached-shadow';
 import { ABILITY_KEPT_MS } from './light-abilities';
 import { isLayeredLight, lightsObject, applyObjectLightLayers } from './light-layers';
-import { SUN_CASTER_REACH_M, createSceneLights } from './lights-shadows';
+import { SHADOW_PROFILE } from './lighting';
+import { SUN_FAR_REACH_M, createSceneLights } from './lights-shadows';
 import { isProbeHeld } from './probe-lighting';
 import { StaticShadowRevision } from './shadow-casters';
 import { recordingRenderer, shadowInside } from './shadow-renderer-fixture';
@@ -28,6 +29,7 @@ beforeEach(() => {
 afterEach(() => {
   frameArbiter.endFrame();
   frameArbiter.setInterval(null);
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -461,7 +463,11 @@ describe('where nothing is on the screen, or no turns are kept', () => {
   });
 });
 
-it('a house or a tree 60 m toward a low sun is in its maps, standing or moving, and one past their reach is not', () => {
+it.each([
+  { search: '', reach: SHADOW_PROFILE.distance },
+  { search: '?sunReach=far', reach: SUN_FAR_REACH_M },
+])("what stands or moves up to $reach m toward the sun is in its maps, and what is farther is not (page '$search')", ({ search, reach }) => {
+  vi.stubGlobal('location', { search });
   const s = stage();
   const at = (metres: number, stands: boolean): THREE.Mesh => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(2, 4, 2), new THREE.MeshStandardNodeMaterial());
@@ -472,8 +478,9 @@ it('a house or a tree 60 m toward a low sun is in its maps, standing or moving, 
     s.scene.add(m);
     return m;
   };
-  const [house, tree] = [at(60, true), at(60, false)];
-  const [hill, bird] = [at(SUN_CASTER_REACH_M + 10, true), at(SUN_CASTER_REACH_M + 10, false)];
+  const [house, tree] = [at(reach - 5, true), at(reach - 5, false)];
+  // The static map begins some metres nearer to the sun than the other.
+  const [hill, bird] = [at(reach + 20, true), at(reach + 20, false)];
   s.scene.updateMatrixWorld(true);
   s.load(0, { dusk: DUSK });
   s.select();

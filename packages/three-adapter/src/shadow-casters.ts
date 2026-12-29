@@ -19,11 +19,12 @@
  *   its vertices (wind, a graph's vertex offset: `positionNode`) or whose
  *   alpha changes with time (`CHANGING_ALPHA_KEY`).
  *
- * What may move mostly does not: a door, a crate, a pane. One that has stood
- * for a while ({@link StandingCasters}) is in the static map too, from the
- * next time that is drawn or added to, until it is moved, goes or casts
- * otherwise (`strayed`): the map is then drawn again where it stood, and it
- * casts through the dynamic one until it has stood long enough again.
+ * What may move mostly does not: a door, a crate, a pane. Where the maps reach
+ * past the houses ({@link sunReachesFar}), one that has stood for a while
+ * ({@link StandingCasters}) is in the static map too, from the next time that
+ * is drawn or added to, until it is moved, goes or casts otherwise
+ * (`strayed`): the map is then drawn again where it stood, and it casts
+ * through the dynamic one until it has stood long enough again.
  *
  * Whatever changes what the static map shows is reported here, and the map is
  * drawn again on the next frame:
@@ -900,8 +901,17 @@ export function sceneShadowsOf(scene: object): SceneShadowLink | null {
 /** The page flag that draws every caster into one shadow map every frame (`?shadowcache=off`: a diagnostic comparison). */
 export const SHADOW_CACHE_URL_PARAM = 'shadowcache';
 
-/** The page flag that keeps what only stands for now out of the static map (`?stoodShadows=off`: a diagnostic comparison). */
-export const STOOD_SHADOWS_URL_PARAM = 'stoodShadows';
+/** The page flag that has the sun's maps reach past the houses toward the sun (`?sunReach=far`: a comparison). */
+export const SUN_REACH_URL_PARAM = 'sunReach';
+
+/**
+ * Whether they do ({@link SUN_REACH_URL_PARAM}), and what only stands for now is in the static one with it: that map
+ * begins a little nearer to the sun than the dynamic one, and holds of a house there and a crate behind it the house
+ * alone. Not by itself: a street that was lit to look well without the shade of the next houses is much darker with it.
+ */
+export function sunReachesFar(search: string): boolean {
+  return new URLSearchParams(search).get(SUN_REACH_URL_PARAM) === 'far';
+}
 
 /** Whether `renderer` is inside a precompile (`compileAsync` collecting or building its work): shadow maps are not drawn then. */
 export function isPreCompiling(renderer: unknown): boolean {

@@ -38,11 +38,12 @@ import type { CachedShadowCounts, ShadowMaps, StaticShiftMode } from './cached-s
 import type { TurnsLike } from './light-abilities';
 import { decideShadows, deriveShadowCamera, directionalShadowSettings, SHADOW_PROFILE, type AuthoredLight, type ShadowOutcome, type ShadowReason, type ShadowRegion } from './lighting';
 import { selectSceneLights, type SceneLightEntry, type SceneLightKind, type SceneLightSelection } from './scene-lights';
-import type { StaticShadowRevision } from './shadow-casters';
+import { sunReachesFar, type StaticShadowRevision } from './shadow-casters';
 import { shownLightNeeds, ShownLights, type SunValues } from './shown-lights';
 import { textureHolds } from './texture-holds';
 import type { ShadowCover } from './view-cull';
 import { markProbeHeld } from './probe-lighting';
+import { pageSearch } from './renderer-factory';
 import {
   isLayeredLight,
   LayeredAmbientLight,
@@ -123,16 +124,16 @@ const isLocal = (kind: SceneLightKind): boolean => kind === 'point' || kind === 
 const DOWN: readonly [number, number, number] = [0, -1, 0];
 
 /**
- * How far before its square the sun's maps hold casters (metres along the light). A house, a tree or a hill stands that
- * far off and still shades the ground at the square's middle: under a sun 27° high everything up to 46 m over it, and
- * lower down the lower the sun stands. What stands farther off shades through a voxel world's sun heights alone, which
- * know the columns' tops and are read where a mesh has its corners: enough for a tower's shade across a district, too
- * coarse for the next house's on the street in front of it.
+ * How far before its square the sun's maps hold casters where they reach far (`sunReachesFar`; metres along the light).
+ * A house, a tree or a hill stands that far off and still shades the ground at the square's middle: under a sun 27° high
+ * everything up to 46 m over it, and lower down the lower the sun stands. What stands farther off shades through a voxel
+ * world's sun heights alone, which know the columns' tops and are read where a mesh has its corners: enough for a
+ * tower's shade across a district, too coarse for the next house's on the street in front of it.
  */
-export const SUN_CASTER_REACH_M = 100;
+export const SUN_FAR_REACH_M = 100;
 
-/** A directional light's record: its shadow decided, and planned for the square it asks for. */
-function sunOf(l: AuthoredLight, masks: LightMasks, mapCap: number): SunRec {
+/** A directional light's record: its shadow decided, and planned for the square it asks for, with the casters `reach` metres before it. */
+function sunOf(l: AuthoredLight, masks: LightMasks, mapCap: number, reach: number): SunRec {
   const { mapSize, bias, normalBias, extent } = directionalShadowSettings(l);
   const direction = l.direction ?? DOWN;
   // Its size alone is read of the plan: where the square lies follows the camera.
@@ -142,12 +143,12 @@ function sunOf(l: AuthoredLight, masks: LightMasks, mapCap: number): SunRec {
   const { halfExtent, camera } = outcome.ok ? outcome.plan : deriveShadowCamera(region, direction);
   const light = new LayeredDirectionalLight(new THREE.Color(l.color), l.intensity);
   setLightMasks(light, masks);
-  // The plan's light stands closer: what lies behind the square stays in the map as before. A bias is a share of the
-  // map's depth, authored for the plan's: the same length of the deeper map's.
-  const far = camera.far + SUN_CASTER_REACH_M - SHADOW_PROFILE.distance;
+  // Where the plan's light stands closer, what lies behind the square stays in the map all the same. A bias is a share of
+  // the map's depth, authored for the plan's: the same length of a deeper map's.
+  const far = camera.far + reach - SHADOW_PROFILE.distance;
   return {
     light, authored: l, outcome, direction, casts: outcome.ok && outcome.shadows === 'on',
-    maps: { mapSize: Math.min(mapSize, mapCap), halfExtent, near: camera.near, far, distance: SUN_CASTER_REACH_M, bias: (bias * (camera.far - camera.near)) / (far - camera.near), normalBias, casters: masks.shadowCasterMask },
+    maps: { mapSize: Math.min(mapSize, mapCap), halfExtent, near: camera.near, far, distance: reach, bias: (bias * (camera.far - camera.near)) / (far - camera.near), normalBias, casters: masks.shadowCasterMask },
   };
 }
 
@@ -300,6 +301,7 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
   const bakedAway = (id: string, l: { type: string; mode?: string }): boolean => l.mode === 'baked' && l.type !== 'ambient' && l.type !== 'hemisphere' && o.bakedLight(id);
   /** The quality level's largest shadow map (endless: each light's own size). */
   let shadowMapCap = Number.POSITIVE_INFINITY;
+  const sunReach = sunReachesFar(pageSearch()) ? SUN_FAR_REACH_M : SHADOW_PROFILE.distance;
   /** Every realized light by entity, switched on and off by `select`. */
   const switchable = new Map<string, { kind: SceneLightKind; light: THREE.Light }>();
   /** The lights presets and scripts may change. */
@@ -340,7 +342,7 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
     if (bakedAway(id, l)) return null;
     const colour = new THREE.Color(l.color);
     if (l.type === 'directional') {
-      const sun = sunOf(l as AuthoredLight, masks, shadowMapCap);
+      const sun = sunOf(l as AuthoredLight, masks, shadowMapCap, sunReach);
       suns.set(id, sun);
       return sun.light;
     }

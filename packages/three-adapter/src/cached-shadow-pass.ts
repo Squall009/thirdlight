@@ -818,12 +818,11 @@ const WHOLE_MAP = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0];
  * each view reads (or the whole map), each texel reading the static texel at
  * the same place (`offset` texels away) and writing its depth moved into the
  * dynamic range (`depth × scale + shift`). Texels where the static map holds
- * nothing, or a caster past that range's far end, are left as they are. The
- * static map begins some metres nearer to the light than the dynamic one: a
- * caster from there is written at the dynamic map's near end (`pressed`). It
- * shades what lies behind it, and what stands right behind it is in neither map
- * but under it. From one static map into the next it is left out, as a whole
- * drawing of that one would clip it.
+ * nothing, or a caster outside that range, are left as they are: a single map
+ * would have clipped it. Where the static map holds what stands for now as well
+ * (`pressed`), one before the range's near end is written at that end: the
+ * static map begins some metres nearer to the light, so what stands right
+ * behind such a caster is in neither map, and has to be under its shade.
  */
 export class ShadowUnderlay {
   readonly mesh: THREE.Mesh;

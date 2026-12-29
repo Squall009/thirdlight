@@ -12,9 +12,10 @@
  *   longer static), its region stepped, the light turned past the quality
  *   tier's `staticShadowTurnDeg` (a moving sun redraws it at each such
  *   step, not every frame: {@link StaticMapSchedule}), or a new renderer
- *   draws it. What may move and has stood for a while is in it as well (a
- *   furnished town has hundreds of doors, crates and panes), until it moves:
- *   the place it stood in is then drawn again without it;
+ *   draws it. Where the maps reach past the houses (`sunReachesFar`), what may
+ *   move and has stood for a while is in it as well (a furnished town has
+ *   hundreds of doors, crates and panes), until it moves: the place it stood
+ *   in is then drawn again without it;
  * - the **dynamic map** is drawn every frame: first the static map's depths
  *   copied in (`ShadowUnderlay`), then every other caster on top, so the map
  *   holds the nearer of the two at each texel. Both only where the views the
@@ -409,7 +410,7 @@ export class CachedShadowNode extends ShadowBaseNodeBase {
     if (shared.underlay === null) {
       const target = first.staticNode!.shadowMap!;
       shared.reversedDepth = builder.renderer.reversedDepthBuffer === true;
-      shared.underlay = new ShadowUnderlay(target.depthTexture as THREE.DepthTexture, target.width, shared.reversedDepth, true);
+      shared.underlay = new ShadowUnderlay(target.depthTexture as THREE.DepthTexture, target.width, shared.reversedDepth, this.revision.standing !== null);
     }
     return Fn((b: N) => {
       this.setupShadowPosition(b);
