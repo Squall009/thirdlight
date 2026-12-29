@@ -1,8 +1,18 @@
-# Types (VoxelGasLook to WindOctave)
+# Types (VoxelFluid to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-voxel-fluid"></a>
+### VoxelFluid
+
+Declared in `packages/project-model/src/voxel-fluid.ts`.
+
+```ts
+/** A liquid material's fluid block as stored: every group and field optional. */
+type VoxelFluid = { -readonly [G in FluidGroup]?: GroupValue<G> } & { preset?: string };
+```
 
 <a id="type-voxel-gas-look"></a>
 ### VoxelGasLook

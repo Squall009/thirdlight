@@ -32,8 +32,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Types (AcknowledgeBehaviorTrustArgs to FloodEdit)](types-a-f.md) | 100 sections |
 | [Types (FloodValue to OwnedComponent)](types-f-o.md) | 95 sections |
 | [Types (PackedChannel to SPRITE_TURNS)](types-p-s.md) | 95 sections |
-| [Types (SpriteAnimation to VoxelFluid)](types-s-v.md) | 75 sections |
-| [Types (VoxelGasLook to WindOctave)](types-v-w.md) | 17 sections |
+| [Types (SpriteAnimation to VoxelEditCommand)](types-s-v.md) | 76 sections |
+| [Types (VoxelFluid to WindOctave)](types-v-w.md) | 18 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |

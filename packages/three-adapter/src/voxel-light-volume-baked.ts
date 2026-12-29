@@ -17,8 +17,14 @@ import type { NearBakedLight } from './voxel-near-baked-light';
 
 /** Time a frame spends taking baked bricks (ms); eight at the least. */
 const TAKE_MS = 1.5;
-/** Metres past a lamp's reach that its bounce is told from none. */
-const LAMP_PAST_M = 4;
+/**
+ * The share of a brick's baked light from which a lamp's bounce there is told from none, and what surfaces send back of
+ * a lamp's light (a lamp of the night still on by day changes next to nothing round it).
+ */
+const LAMP_TELLS_SHARE = 0.05;
+const LAMP_SENT_BACK = 0.4;
+/** The least distance a lamp is taken to stand from a brick (metres). */
+const LAMP_LEAST_M = 1;
 /** How far a lamp may differ from the baked one and be the same: metres, and the share of its colour. */
 const LAMP_NEAR_M = 0.05;
 const LAMP_NEAR_SHARE = 0.03;
@@ -55,7 +61,7 @@ export interface VolumeBakedHost<B> {
   again(b: B): void;
 }
 
-/** The lamps by which the light now is not the baked: x, y, z, reach (metres) of each on now and not in the bake as it is, and of each in it that is not on. */
+/** The lamps by which the light now is not the baked: x, y, z, reach (metres) and strength (its brightest colour × intensity) of each on now and not in the bake as it is, and of each in it that is not on. */
 export function lampsUnlike(baked: ArrayLike<number>, now: Pick<VolumeLampSet, 'data' | 'count'>, meets: (x: number, y: number, z: number, r: number) => boolean): number[][] {
   const W = NEAR_LAMP_WORDS;
   const cell = (x: number, y: number, z: number): string => `${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`;
@@ -83,11 +89,11 @@ export function lampsUnlike(baked: ArrayLike<number>, now: Pick<VolumeLampSet, '
       found = at.get(cell(d[o]! + dx * LAMP_NEAR_M, d[o + 1]! + dy * LAMP_NEAR_M, d[o + 2]! + dz * LAMP_NEAR_M))?.find((i) => !lit.has(i) && near(i)) ?? -1;
     }
     if (found >= 0) lit.add(found);
-    else out.push([d[o]!, d[o + 1]!, d[o + 2]!, d[o + 3]!]);
+    else out.push([d[o]!, d[o + 1]!, d[o + 2]!, d[o + 3]!, Math.max(d[o + 4]!, d[o + 5]!, d[o + 6]!)]);
   }
   for (let i = 0; i * W < baked.length; i++) {
     const [x, y, z, r] = [0, 1, 2, 3].map((k) => baked[i * W + k]!) as [number, number, number, number];
-    if (!lit.has(i) && meets(x, y, z, r)) out.push([x, y, z, r]);
+    if (!lit.has(i) && meets(x, y, z, r)) out.push([x, y, z, r, Math.max(baked[i * W + 4]!, baked[i * W + 5]!, baked[i * W + 6]!)]);
   }
   return out;
 }
@@ -101,6 +107,7 @@ export class VolumeBaked<B extends VolumeBakedBrick> {
   private lampKey: string | null = null;
   /** Bricks still to be asked for since the bake came: those settled without it too. */
   private queue: B[] = [];
+  private queueAt = -1;
   private readonly light = new Float32Array(VOLUME_BRICK_TEXELS * 3);
   private readonly words = new Uint32Array(VOLUME_BRICK_TEXELS);
   readonly stats = { taken: 0, started: 0, takeMs: 0 };
@@ -120,8 +127,10 @@ export class VolumeBaked<B extends VolumeBakedBrick> {
     this.epoch++;
   }
 
-  private lampLit(b: B): boolean {
-    return this.lamps.some((l) => {
+  /** Whether the lamps the bake does not know change the light of a brick that holds `level` of it. */
+  private lampLit(b: B, level: number): boolean {
+    let sum = 0;
+    for (const l of this.lamps) {
       let d2 = 0;
       const at = [b.bx, b.by, b.bz];
       for (let a = 0; a < 3; a++) {
@@ -129,8 +138,12 @@ export class VolumeBaked<B extends VolumeBakedBrick> {
         const d = Math.max(0, lo - l[a]!, l[a]! - lo - VOLUME_BRICK_M);
         d2 += d * d;
       }
-      return d2 < (l[3]! + LAMP_PAST_M) ** 2;
-    });
+      const r2 = l[3]! ** 2;
+      if (d2 >= r2) continue;
+      const end = 1 - (d2 / r2) ** 2;
+      sum += (l[4]! * end * end) / Math.max(LAMP_LEAST_M ** 2, d2);
+    }
+    return sum * LAMP_SENT_BACK > LAMP_TELLS_SHARE * level;
   }
 
   /** Once a frame, before the update lists what is stale. `cap`: the updates of a brick's whole history; `all`: take what there is, however long it takes. */
@@ -162,28 +175,39 @@ export class VolumeBaked<B extends VolumeBakedBrick> {
     const t0 = performance.now();
     let n = 0;
     const more = (): boolean => all || (++n & 7) !== 0 || performance.now() - t0 < TAKE_MS;
-    let going = true;
     for (const b of this.host.stale) {
       if (b.level !== 0 || b.slot < 0 || b.asked === this.epoch) continue;
-      if (this.take(b, near, cap) && !more()) {
-        going = false;
-        break;
+      if (this.take(b, near, cap) === true && !more()) return this.took(t0);
+    }
+    if (this.queueAt !== this.epoch) {
+      this.queueAt = this.epoch;
+      let kept = 0;
+      let going = true;
+      for (const b of this.queue) {
+        if (going && (b.slot < 0 || b.baked === bake)) continue;
+        // One the bake has nothing for (its chunk may not be read yet) is asked for again when that changes.
+        const got = going ? this.take(b, near, cap) : null;
+        if (got === null) this.queue[kept++] = b;
+        else if (got && !more()) {
+          going = false;
+          this.queueAt = -1;
+        }
       }
+      this.queue.length = kept;
     }
-    while (going && this.queue.length > 0) {
-      const b = this.queue.pop()!;
-      // (One not read yet is asked for again with the next of the bake's chunks: it is left to be found stale, or as it is.)
-      if (b.slot >= 0 && b.baked !== bake && b.asked !== this.epoch && this.take(b, near, cap) && !more()) going = false;
-    }
-    if (n > 0) this.stats.takeMs = performance.now() - t0;
+    if (n > 0) this.took(t0);
   }
 
-  /** Gives `b` what the bake has for it; whether anything was written. */
-  private take(b: B, near: NearBakedLight, cap: number): boolean {
+  private took(t0: number): void {
+    this.stats.takeMs = performance.now() - t0;
+  }
+
+  /** Gives `b` what the bake has for it: whether anything was written (null: the bake has nothing for it). */
+  private take(b: B, near: NearBakedLight, cap: number): boolean | null {
     b.asked = this.epoch;
     const r = near.brick(b.bx, b.by, b.bz);
-    if (r === null) return false;
-    const whole = r.whole && !this.lampLit(b);
+    if (r === null) return null;
+    const whole = r.whole && !this.lampLit(b, r.chunk.level(r.index));
     // One that is lit by itself goes on from there.
     if (!whole && (b.published || b.updates > 0)) return false;
     this.write(b.slot, r.chunk, r.index);
