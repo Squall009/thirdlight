@@ -59,9 +59,11 @@ import { installUniformPages } from './uniform-pages';
 import { installPrecompileTurns } from './precompile-turns';
 import { installLightsCompare } from './observer-refresh';
 import { installInputRefresh } from './static-draws';
+import { installPlainMatrices } from './plain-matrices';
 import { installTexelReads } from './texel-reads';
 import { setPaintStreamDevice } from './vertex-paint-draw';
 import { installFrameParts } from './frame-parts';
+import { installValuesOnKeys } from './values-on-keys';
 import { drawsWithWebGl2, pageGpu, requestPageAdapter, WEBGPU_PROBE_TIMEOUT_MS, withTimeout, type GpuDeviceLike, type GpuLike } from './page-gpu';
 import { PROFILE_CAPTURE_QUERY } from '@thirdlight/shared';
 
@@ -404,6 +406,8 @@ const BROWSER_DEPS: RendererFactoryDeps = {
  * `state: 'failed'` with the reason.
  */
 export function createRenderer(o: CreateRendererOptions): RendererHandle {
+  // Before the first model is read: from then on no code that reads its lists may meet a matrix.
+  installPlainMatrices();
   const deps: RendererFactoryDeps = { ...BROWSER_DEPS, ...o.deps };
   const canvas = o.canvas as RendererCanvasLike | null;
   const antialias = o.antialias ?? true;
@@ -561,6 +565,7 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
       () => {
         if (disposed || node !== r) return;
         initialised = true;
+        installValuesOnKeys(r);
         // Node programs and pipelines made from now on, as marks (what a changing scene still builds).
         installProgramKeys(r);
         installProgramText(r);

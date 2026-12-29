@@ -10,7 +10,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { occludeeClassOf } from '@thirdlight/runtime';
 import { type OcclusionCulling } from '@thirdlight/project-model';
 
-import { markHostDrawing, markOccludee, markOccludeeGroup, occludeeCandidates, occludeeFactsOf, occludeeKindOf, OccludeeRegistry, occludeeWorldBounds } from './occludees';
+import { markHostDrawing, markOccludee, markOccludeeGroup, OccludeeArrivals, occludeeCandidates, occludeeCandidatesAt, followOccludees, occludeeFactsOf, occludeeKindOf, OccludeeRegistry, occludeeWorldBounds } from './occludees';
 import { OCCLUSION_NO_PATH_PROBLEM, OCCLUSION_SWITCH_KEY, OcclusionCuller, occlusionFromUrl, occlusionPyramidFromUrl, type OcclusionSwitch } from './occlusion';
 import { createQualityControl } from './quality-control';
 import { createRenderControl } from './render-control';
@@ -146,6 +146,79 @@ describe('the walk for occludees', () => {
       frames += 1;
     }
     expect(frames).toBeLessThanOrEqual(6);
+  });
+});
+
+describe('what comes and goes, followed on its own', () => {
+  it('leaves the registry as a walk of the whole scene would, whatever comes, goes, is hidden or moves between groups', () => {
+    const scene = new THREE.Scene();
+    followOccludees(scene);
+    const arrivals = new OccludeeArrivals();
+    arrivals.listen(true);
+    onTestFinished(() => arrivals.listen(false));
+    const own = new OccludeeRegistry();
+    const whole = new OccludeeRegistry();
+    const out: THREE.Object3D[] = [];
+    const follow = (o: THREE.Object3D): void => void own.came(o, occludeeCandidatesAt(scene, o, out));
+    const groups = [new THREE.Group(), new THREE.Group()];
+    for (const g of groups) markOccludeeGroup(g);
+    scene.add(...groups);
+    expect(arrivals.take(follow), 'the first time nothing is told apart').toBe(false);
+    own.sync(occludeeCandidates(scene.children, out));
+    let seed = 11;
+    const rnd = (n: number): number => (seed = (seed * 16807) % 2147483647) % n;
+    const made: THREE.Object3D[] = [];
+    let most = 0;
+    for (let frame = 0; frame < 300; frame += 1) {
+      for (let k = rnd(4); k > 0; k -= 1) {
+        const places = [scene, ...groups];
+        if (made.length < 8 || rnd(2) === 0) {
+          const m = box(1, rnd(4) === 0);
+          if (rnd(3) > 0) markOccludee(m, 'single');
+          const node = new THREE.Group();
+          node.visible = rnd(4) > 0;
+          const o = rnd(2) === 0 ? m : node.add(m);
+          made.push(o);
+          places[rnd(3)]!.add(o);
+        } else {
+          const o = made[rnd(made.length)]!;
+          if (rnd(2) === 0) o.removeFromParent();
+          else places[rnd(3)]!.add(o);
+        }
+      }
+      // A group goes with all it holds, and comes back.
+      if (rnd(20) === 0) (groups[0]!.parent === null ? scene.add(groups[0]!) : scene.remove(groups[0]!));
+      expect(arrivals.take(follow)).toBe(true);
+      whole.sync(occludeeCandidates(scene.children, out));
+      const ids = (r: OccludeeRegistry): number[] => [...r.values()].map((o) => o.object.id).sort((a, b) => a - b);
+      expect(ids(own), `frame ${frame}`).toEqual(ids(whole));
+      expect(own.counts()).toEqual(whole.counts());
+      most = Math.max(most, own.size);
+    }
+    expect(most).toBeGreaterThan(8);
+  });
+
+  it('tells its revision only when something changed, and gives up telling apart past a flood', () => {
+    const r = new OccludeeRegistry();
+    const scene = new THREE.Scene();
+    followOccludees(scene);
+    const a = box();
+    scene.add(a);
+    r.sync(scene.children);
+    const { revision } = r;
+    r.sync(scene.children);
+    expect([r.came(a, [a]), r.revision]).toEqual([false, revision]);
+    expect(r.came(a, [])).toBe(true);
+    expect(r.revision).toBeGreaterThan(revision);
+    const arrivals = new OccludeeArrivals();
+    arrivals.listen(true);
+    onTestFinished(() => arrivals.listen(false));
+    arrivals.take(() => undefined);
+    for (let i = 0; i < 2000; i += 1) scene.add(new THREE.Object3D());
+    let told = 0;
+    expect([arrivals.take(() => (told += 1)), told]).toEqual([false, 0]);
+    scene.add(box());
+    expect([arrivals.take(() => (told += 1)), told]).toEqual([true, 1]);
   });
 });
 

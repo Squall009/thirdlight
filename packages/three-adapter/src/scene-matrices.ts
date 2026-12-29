@@ -23,6 +23,20 @@ export function markOwnMatrices(root: THREE.Object3D): void {
   root.userData[OWN_MATRICES_KEY] = true;
 }
 
+/**
+ * Below `root`, as far as something is left to do there. What draws nothing below it and has both of its matrices
+ * written by its owner (each part of a model, by the render graph: most of a scene) takes nothing from a walk, forced or
+ * not, so it is not entered. (The scene's own matrix is composed every frame, which forces all of its children.)
+ */
+function walkChildren(children: readonly THREE.Object3D[], force: boolean, ancestorChanged: boolean): void {
+  for (let i = 0, l = children.length; i < l; i += 1) {
+    const c = children[i]!;
+    if (!c.matrixAutoUpdate && !c.matrixWorldAutoUpdate && c.children.length === 0 && c.updateMatrixWorld === baseUpdateMatrixWorld) {
+      if (c.matrixWorldNeedsUpdate) c.matrixWorldNeedsUpdate = false;
+    } else walkSceneMatrices(c, force, ancestorChanged);
+  }
+}
+
 function walkSceneMatrices(root: THREE.Object3D, force: boolean, ancestorChanged: boolean): void {
   if (root.updateMatrixWorld !== baseUpdateMatrixWorld) {
     root.updateMatrixWorld(force);
@@ -32,7 +46,7 @@ function walkSceneMatrices(root: THREE.Object3D, force: boolean, ancestorChanged
   // At rest (its place set by hand and not since, nothing above it moved): only what is below it may have.
   if (!force && !ancestorChanged && !root.matrixAutoUpdate && !root.matrixWorldNeedsUpdate) {
     if (children.length === 0 || root.userData[OWN_MATRICES_KEY] === true) return;
-    for (let i = 0, l = children.length; i < l; i += 1) walkSceneMatrices(children[i]!, false, false);
+    walkChildren(children, false, false);
     return;
   }
   if (root.userData[OWN_MATRICES_KEY] === true) {
@@ -93,9 +107,7 @@ function walkSceneMatrices(root: THREE.Object3D, force: boolean, ancestorChanged
       nextAncestorChanged = true;
     }
   }
-  for (let i = 0, l = children.length; i < l; i += 1) {
-    walkSceneMatrices(children[i]!, force, nextAncestorChanged);
-  }
+  walkChildren(children, force, nextAncestorChanged);
 }
 
 /** Update world matrices matching `Object3D.updateMatrixWorld(force)`, skipping unchanged self-managed subtrees when `!force`. */

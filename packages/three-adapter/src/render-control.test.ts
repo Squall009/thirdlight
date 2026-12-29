@@ -47,7 +47,8 @@ interface Played {
 /**
  * Play at a quality level on a machine: the real pacing and the real dynamic resolution, a display and a GPU of
  * numbers. The browser gives the page no callback while the GPU is more than a frame behind, and one held up by the
- * page's own work runs late for the last refresh gone by. The first `settle` seconds are not counted.
+ * page's own work runs late for the last refresh gone by. The first second is quick, as a loading screen's: it shows
+ * the page how fast the display is. The first `settle` seconds are not counted.
  */
 function play(level: 'medium' | 'high', m: Machine, seconds = 120, settle = 15): Played {
   const refresh = 1000 / m.hz;
@@ -75,9 +76,10 @@ function play(level: 'medium' | 'high', m: Machine, seconds = 120, settle = 15):
     control.apply(env);
     const scale = control.diagnostics().scale;
     if (scale !== scales.at(-1)) scales.push(scale);
-    const cpu = (m.hitch !== undefined && ++drawn % 20 === 0 ? m.hitch : m.cpu) * jitter();
-    const timed = (m.fixed + m.pixels * scale * scale) * jitter();
-    pageFree = now + cpu + (frames.length % 2 === 0 ? (m.besides ?? 0) * jitter() : 0);
+    const quick = t < 1000 ? 0.1 : 1;
+    const cpu = (m.hitch !== undefined && ++drawn % 20 === 0 ? m.hitch : m.cpu) * jitter() * quick;
+    const timed = (m.fixed + m.pixels * scale * scale) * jitter() * quick;
+    pageFree = now + cpu + (frames.length % 2 === 0 ? (m.besides ?? 0) * jitter() * quick : 0);
     gpuFree = Math.max(now + cpu * 0.6, gpuFree) + timed + (m.untimed ?? 0);
     if (t > settle * 1000) frames.push(n);
     measured.push({ at: gpuFree + 5, ms: timed });
@@ -112,15 +114,18 @@ describe('the rate and the resolution a page settles at', () => {
     expect(r.scales.at(-1)).toBe(1);
   });
 
-  it('a fast display draws an even part of its refreshes, and no faster rate is tried that the GPU is known not to hold', () => {
+  it('a fast display shows what the GPU makes, at full resolution from 60 a second on', () => {
     const at120 = play('high', { hz: 120, cpu: 5, fixed: 3.5, pixels: 6.5 });
-    expect(at120).toMatchObject({ uneven: 0, rates: [1, 2] });
-    expect(at120.fps).toBeCloseTo(60, 6);
-    // Two refreshes of a 144 Hz display are 13.9 ms: a frame of 15 ms is over them, though not over a sixtieth.
-    const at144 = play('high', { hz: 144, cpu: 4, fixed: 5, pixels: 10 });
-    expect(at144).toMatchObject({ uneven: 0, rates: [1, 2] });
+    expect(at120).toMatchObject({ rates: [1], scales: [1] });
+    expect(at120.fps).toBeGreaterThan(90);
+    // Evenly, where that is as many: 13 ms are two refreshes of a 144 Hz display.
+    const at144 = play('high', { hz: 144, cpu: 4, fixed: 4, pixels: 9 });
+    expect(at144).toMatchObject({ uneven: 0, rates: [1, 2], scales: [1] });
     expect(at144.fps).toBeCloseTo(72, 6);
-    expect(5 + 10 * at144.scales.at(-1)! ** 2).toBeLessThan(2000 / 144);
+    // One that makes fewer draws fewer pixels until it makes 60.
+    const slow = play('high', { hz: 120, cpu: 5, fixed: 5, pixels: 13 });
+    expect(slow.scales.at(-1)).toBeLessThan(1);
+    expect(slow.fps).toBeGreaterThan(59.5);
   });
 
   it('GPU time no timestamp holds is found by the frames that wait for it', () => {
@@ -140,9 +145,11 @@ describe('the rate and the resolution a page settles at', () => {
     expect(play('high', { hz: 60, cpu: 8, hitch: 40, fixed: 4, pixels: 8 }).scales).toEqual([1]);
     // Its other tasks make frames late that it was done with in time: not the GPU's either, which is timed at 8 ms of 33.
     const busy = play('high', { hz: 120, cpu: 25, besides: 14, fixed: 2, pixels: 6 });
-    expect(busy).toMatchObject({ rates: [1, 2, 3, 4], scales: [1] });
-    // At four refreshes and five by turns nothing is to be evened out: as many are drawn as can be.
+    expect(busy).toMatchObject({ rates: [1], scales: [1] });
+    // As many are drawn as can be, by a page that is held up more in one frame than in the next as well.
     expect(busy.fps).toBeGreaterThan(play('high', { hz: 120, cpu: 32, fixed: 2, pixels: 6 }).fps * 0.88);
+    // And its GPU is given as long as it takes itself: 17 ms are no reason for fewer pixels where the page takes 25.
+    expect(play('high', { hz: 120, cpu: 25, fixed: 5, pixels: 12 }).scales.at(-1)).toBe(1);
   });
 
   it('a try at the faster rate that fails is over within a second, and the next one comes later', () => {

@@ -249,8 +249,9 @@ export class SpringTouch {
           }
           dx = b.x + dx * slides; dy = b.y + dy * slides; dz = b.z + dz * slides;
         }
-        const most = Math.max((b === null ? 0 : b.length()) + throws, Math.hypot(before[i]! - was[i]!, before[i + 1]! - was[i + 1]!, before[i + 2]! - was[i + 2]!));
-        const less = Math.min(1, most / (Math.hypot(dx, dy, dz) || 1));
+        const fx = before[i]! - was[i]!, fy = before[i + 1]! - was[i + 1]!, fz = before[i + 2]! - was[i + 2]!;
+        const most = Math.max((b === null ? 0 : b.length()) + throws, Math.sqrt(fx * fx + fy * fy + fz * fz));
+        const less = Math.min(1, most / (Math.sqrt(dx * dx + dy * dy + dz * dz) || 1));
         was[i] = x[i]! - dx * less; was[i + 1] = x[i + 1]! - dy * less; was[i + 2] = x[i + 2]! - dz * less;
       }
     }

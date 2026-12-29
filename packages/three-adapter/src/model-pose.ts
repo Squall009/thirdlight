@@ -402,6 +402,19 @@ export class ModelPose implements PosedPlaces {
     _r.fromArray(this.now, at).premultiply(_q).premultiply(_t).premultiply(_q.invert()).toArray(this.now, at);
   }
 
+  /**
+   * The joints of a model no clip plays on, whose rotations something else writes from now on: into the list returned,
+   * four numbers for each joint from the place named for it. {@link write} and {@link place} go by them.
+   */
+  turned(joints: readonly THREE.Object3D[]): { readonly list: Float64Array; readonly at: Int32Array } {
+    const at = Int32Array.from(joints, (o) => {
+      const node = this.index.get(o)!;
+      this.move(node * PARTS + ROTATION);
+      return node * NODE_FLOATS + PART_AT[ROTATION];
+    });
+    return { list: this.now, at };
+  }
+
   /** The pose is as it is to be: the nodes three composes, or those whose own transform is to have it, get it. */
   write(): void {
     if (this.placed === null) this.writeOut(this.now, () => true);
@@ -523,6 +536,15 @@ export class ModelPose implements PosedPlaces {
     this.unsettled = order;
     const shown = (this.shown ??= this.toShow());
     for (let n = 0; n < shown.length; n += 1) placeTo(shown[n]!.elements, places, shown[n]!.at);
+  }
+
+  /** Whether what the model hangs on stands elsewhere than when it was last placed. */
+  get left(): boolean {
+    if (this.placed === null) return false;
+    const e = (this.nodes[0]!.parent?.matrixWorld ?? NOWHERE).elements;
+    const { places } = this;
+    for (let c = 0; c < 4; c += 1) for (let r = 0; r < 3; r += 1) if (places[c * 3 + r] !== e[c * 4 + r]) return true;
+    return false;
   }
 
   /** Every node this placed has its own world matrix right, until the next {@link place}. */
