@@ -81,7 +81,7 @@ import { grownCapacity } from '@thirdlight/shared';
 
 import { createAttributeInstancedMesh, type AttributeInstancedMesh, type AttributeInstancingOptions } from './attribute-instancing';
 import { morphsInBatch, morphTableOf } from './batch-morphs';
-import { LAST_PLACES_KEY, LastPlaces } from './last-places';
+import { LAST_PLACES_KEY, LAST_PLACES_OF_KEY, LastPlaces } from './last-places';
 import { motionVectorsInstalled } from './motion-vectors';
 import type { RegionUploadRenderer } from './region-texture';
 import { updateSceneMatrices } from './scene-matrices';
@@ -786,6 +786,7 @@ class MovedMembers {
       rows[m.slot] = m.lastPlace;
       if (m.lastPlace > 0) any = true;
     }
+    inst.mesh.userData[LAST_PLACES_OF_KEY] = this.places;
     if (any) inst.mesh.userData[LAST_PLACES_KEY] = this.places;
     else delete inst.mesh.userData[LAST_PLACES_KEY];
   }

@@ -11,7 +11,7 @@ import { createAttributeInstancedMesh } from './attribute-instancing';
 import { rendererWithoutCard } from './cardless-renderer-fixture';
 import { choosesWhatIsDrawn } from './draw-hooks';
 import { installKeptDraws, takeKeptDrawCounts } from './kept-draws';
-import { LAST_PLACES_KEY, LastPlaces } from './last-places';
+import { LAST_PLACES_KEY, LAST_PLACES_OF_KEY, LastPlaces } from './last-places';
 import { installMotionVectors, MOTION_TARGET, motionFrameBegins, motionVectorOutput } from './motion-vectors';
 import { setInputRefresh } from './node-inputs';
 import { addRefreshRule, watched } from './observer-refresh';
@@ -564,23 +564,45 @@ describe('kept draws', () => {
     }
   });
 
-  it('go through three when what is written into their buffers comes with another value of the object: the places a batch had its moved copies at', () => {
+  it('of a batch stand while its copies start and stop moving: how many places they had is written, in the texture it is drawn with all along', () => {
     const target = new THREE.RenderTarget(1, 1, { count: 2 });
     ['output', 'velocity'].forEach((name, i) => void (target.textures[i]!.name = name));
     card.r.setRenderTarget(target);
     card.r.setMRT(mrt({ output, velocity: motionVectorOutput() } as never));
     const { mesh } = createAttributeInstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), 4, { lastPlaces: true });
     const columns = Object.values(mesh.geometry.attributes).flatMap((a) => ((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? [(a as THREE.InterleavedBufferAttribute).data] : []))[0]!;
+    const places = new LastPlaces();
+    mesh.userData[LAST_PLACES_OF_KEY] = places;
     for (let i = 0; i < 6; i += 1) frame(mesh);
     columns.needsUpdate = true;
     expect(frame(mesh)).toBe(1);
-    const places = new LastPlaces();
-    places.add(new THREE.Matrix4().elements, 0);
+    for (let i = 0; i < 3; i += 1) places.add(new THREE.Matrix4().elements, 0);
+    /** A frame in which the batch is sent: the counts sent for it. */
+    const counts = (): number[] => {
+      columns.needsUpdate = true;
+      card.sent.length = 0;
+      expect(frame(mesh)).toBe(1);
+      return card.sent.flatMap((g) => {
+        const group = g as { groupNode: { shared: boolean }; buffer: Float32Array };
+        return group.groupNode.shared ? [] : [...new Int32Array(group.buffer.buffer, group.buffer.byteOffset, group.buffer.length)];
+      });
+    };
     mesh.userData[LAST_PLACES_KEY] = places;
+    expect(counts()).toContain(3);
+    delete mesh.userData[LAST_PLACES_KEY];
+    const none = counts();
+    expect(none.length).toBeGreaterThan(0);
+    expect(none).not.toContain(3);
+    // Another texture, once the list outgrows the one it has: its draw is worked out anew, and the one before is there until then.
+    const before = places.texture;
+    let gone = 0;
+    before.addEventListener('dispose', () => void (gone += 1));
+    while (places.texture === before) places.add(new THREE.Matrix4().elements, 0);
+    expect(gone).toBe(0);
     columns.needsUpdate = true;
-    card.sent.length = 0;
     expect(frame(mesh)).toBe(0);
-    expect(card.sent.map((b) => (b as { name: string }).name)).toContain('object');
+    places.dispose();
+    expect(gone).toBe(1);
   });
 
   it('let code that only chooses what is drawn run once a draw, before it, whichever way the draw goes', () => {

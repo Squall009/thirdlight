@@ -10,7 +10,7 @@ import { pageFlagOn } from '@thirdlight/shared';
 
 import { INSTANCE_MATRIX_ATTRIBUTE } from './attribute-instancing';
 import { BATCH_KEY, BATCHED_LAYER, BATCHING_URL_PARAM, batchCapacity, batchKey, batchKeyParts, batchRefusal, BATCH_DETAILED_TRIANGLES, createAutoBatcher, instanceCapacity, markBatchable, splitsByCell, triangleCount, unitBoxGeometry } from './batching';
-import { LAST_PLACES_KEY, type LastPlaces } from './last-places';
+import { LAST_PLACES_KEY, LAST_PLACES_OF_KEY, type LastPlaces } from './last-places';
 import { addBoxLightmapUv } from './lightmaps';
 import { OVERRIDES_KEY } from './material-graph';
 import { installMotionVectors } from './motion-vectors';
@@ -605,6 +605,20 @@ describe('where the members that move were drawn last', () => {
     const told = batchesOf(s.scene)[0]!.version;
     s.frame();
     expect(batchesOf(s.scene)[0]!.version).toBe(told);
+  });
+
+  it('is looked for in the same list by a batch whether any of its copies moves or not', () => {
+    const s = row([0, 10, 20, 30]);
+    const list = (): unknown => batchesOf(s.scene)[0]!.mesh.userData[LAST_PLACES_OF_KEY];
+    const from = list();
+    expect(from).toBeDefined();
+    s.move(1, 11);
+    s.frame();
+    expect(list()).toBe(from);
+    expect(batchesOf(s.scene)[0]!.mesh.userData[LAST_PLACES_KEY]).toBe(from);
+    s.frame();
+    expect(list()).toBe(from);
+    expect(batchesOf(s.scene)[0]!.mesh.userData[LAST_PLACES_KEY]).toBeUndefined();
   });
 
   it('is the last picture, not a frame that was prepared and never drawn', () => {

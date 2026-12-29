@@ -41,6 +41,8 @@ export class LastPlaces {
   private lines = 1;
   private data = new Float32Array(ROWS_A_LINE * ROW_FLOATS);
   private table = tableOf(this.data, LINE_TEXELS, 1);
+  /** Those the list outgrew: a batch that stands since is still drawn with one, and reads nothing there. */
+  private readonly outgrown: THREE.DataTexture[] = [];
   private listed = 0;
   /** Copies of the list the GPU has. */
   private sent = 0;
@@ -70,7 +72,7 @@ export class LastPlaces {
     const data = new Float32Array(this.lines * ROWS_A_LINE * ROW_FLOATS);
     data.set(this.data);
     this.data = data;
-    this.table.dispose();
+    this.outgrown.push(this.table);
     this.table = tableOf(data, LINE_TEXELS, this.lines);
     this.sent = 0;
   }
@@ -99,6 +101,7 @@ export class LastPlaces {
   }
 
   dispose(): void {
+    for (const t of this.outgrown) t.dispose();
     this.table.dispose();
   }
 }
@@ -106,13 +109,20 @@ export class LastPlaces {
 /** `mesh.userData[LAST_PLACES_KEY]`: the {@link LastPlaces} a batch's copies are on (absent: all of them stand). */
 export const LAST_PLACES_KEY = '__tlLastPlaces';
 
-/** What a draw none of whose copies moved binds (never read). It is never disposed, where a list's own texture goes as the list outgrows it. */
+/**
+ * `mesh.userData[LAST_PLACES_OF_KEY]`: the {@link LastPlaces} a batch's copies are put on as they move. It is drawn with
+ * that list's texture whether any of them does or not: with another one each time one starts and stops, its draw would be
+ * worked out anew each time (`kept-draws.ts`).
+ */
+export const LAST_PLACES_OF_KEY = '__tlLastPlacesOf';
+
+/** What a draw binds whose copies are put on no list (never read). */
 const NOWHERE = tableOf(new Float32Array(4), 1, 1);
 const rows: N = texelTexture(NOWHERE);
 /** Rows the drawn object's copies may name (0: they all stand), and on the way the texture its build binds. */
 const listed: N = readsCopiesOnly((TSL.uniform(0, 'int') as N).onObjectUpdate(({ object }: { object: THREE.Object3D }) => {
   const places = object.userData[LAST_PLACES_KEY] as LastPlaces | undefined;
-  rows.value = places?.texture ?? NOWHERE;
+  rows.value = (places ?? (object.userData[LAST_PLACES_OF_KEY] as LastPlaces | undefined))?.texture ?? NOWHERE;
   return places?.size ?? 0;
 }));
 
