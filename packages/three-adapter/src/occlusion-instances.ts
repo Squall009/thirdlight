@@ -57,8 +57,8 @@ import { readbackOwner } from './frame-parts';
 import { releaseReadback, releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import { drawTrianglesOf, OCCLUDEE_KIND_KEY } from './occludees';
-import { copiesInViewWorthCulling, copiesWorthCulling, COPY_BOX_FLOAT, COPY_BYTES, COPY_FLOATS, type CopyMergedPath, drawsFirstInstance, LARGE_SCENE_COPIES, LARGE_SCENE_ROWS, largeScenePools, LIST_WORDS, PLACE_BYTES, poolCopiesLimit, type PoolDeviceLimits, poolPlacesLimit, PoolRefusals, selectCopyMergedPath } from './occlusion-instances-rule';
-import { PoolPlaces } from './pool-places';
+import { copiesInViewWorthCulling, copiesWorthCulling, COPY_BOX_FLOAT, COPY_BYTES, COPY_FLOATS, type CopyMergedPath, drawsFirstInstance, LARGE_SCENE_ROWS, LIST_WORDS, PLACE_BYTES, poolCopiesLimit, type PoolDeviceLimits, poolPlacesLimit, PoolRefusals, selectCopyMergedPath } from './occlusion-instances-rule';
+import { LargeSceneRoom, PoolPlaces } from './pool-places';
 import { grownInPlace } from './growing-array';
 import { growStorageByCopy } from './storage-growth';
 import { LateCopiesFrame, type LateCopiesCount } from './occlusion-late';
@@ -75,6 +75,8 @@ import { occlusionMayTestFor } from './view-hidden';
 
 /** Copies, and places of lists and state, the pools hold at first (each grows as draws come). */
 const POOL_COPIES = 4096;
+/** Rows the table and its arguments hold at first (doubled as draws come). */
+const FIRST_ROWS = 64;
 /** Frames between read-backs of the drawn counts (diagnostics only). */
 const READBACK_FRAMES = 60;
 
@@ -244,11 +246,9 @@ export class InstanceOcclusion implements InstanceCullerHost {
   private readonly wholeCopies = new Map<number, number>();
   private pools: CullPools;
   private generation = 0;
-  /** The pools hold what a large scene goes on to need ({@link roomForLargeScene}). */
-  private roomy = false;
+  private readonly largeRoom: LargeSceneRoom;
   private table: StorageBufferAttribute;
   private args: IndirectStorageBufferAttribute;
-  private rows = 0;
   private readonly frameRows: Row[] = [];
   private readonly dirty = { matrices: new DirtyRanges(), spheres: new DirtyRanges(), slots: new DirtyRanges(), visible: new DirtyRanges() };
   /** Stored copies' sets (their rows join every frame they are shown, on every occlusion path). */
@@ -300,8 +300,9 @@ export class InstanceOcclusion implements InstanceCullerHost {
     poolLimit?: number,
     rowMerge = true,
     /** The graphics memory a game may take on this machine (bytes; null: not known): what a large scene's pools are sized by. */
-    private readonly gameBytes: () => number | null = () => null,
+    gameBytes: () => number | null = () => null,
   ) {
+    this.largeRoom = new LargeSceneRoom(gameBytes);
     const device = (renderer as { backend?: { device?: { features?: { has?(name: string): boolean }; limits?: PoolDeviceLimits } | null } }).backend?.device;
     this.mergedPath = selectCopyMergedPath(drawsFirstInstance(renderer), rowMerge);
     this.refusals = new PoolRefusals(this.room.copies, this.room.places, onProblem);
@@ -327,9 +328,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
     // drawn as without culling), reported in the diagnostics' error.
     if (!culledCopiesSupported()) this.failed = 'three has no NodeMaterial.setupObserver to refresh culled draws by';
     this.pools = makeOcclusionPools(this.room.copies.size, this.room.places.size, null);
-    this.rows = 64;
-    this.table = makeTableAttr(this.rows);
-    this.args = makeArgsAttr(this.rows);
+    this.table = makeTableAttr(FIRST_ROWS);
+    this.args = makeArgsAttr(FIRST_ROWS);
     const self = this;
     this.dispatches = new CullDispatches(
       renderer,
@@ -676,7 +676,14 @@ export class InstanceOcclusion implements InstanceCullerHost {
    */
   update(meshes: Iterable<THREE.Object3D>, camera: THREE.Camera | null, wholes?: (host: InstanceOcclusion) => void, view: CullView | null = null): void {
     if (this.failed !== null) return;
-    this.roomForLargeScene();
+    // Before a frame's draws take their places: the pools they had are on the graphics card, which then copies them by itself.
+    const large = this.largeRoom.due(this.pools.copies, this.pools.places);
+    if (large !== null) {
+      this.room.reach(large.copies, large.places);
+      // (Of the places in lists, about half are copy sets'.)
+      this.copyRows.drawTable.reach(LARGE_SCENE_ROWS, large.copies);
+      if (rowsIn(this.args) < LARGE_SCENE_ROWS) this.makeRows(LARGE_SCENE_ROWS);
+    }
     this.copyRows.drawTable.retireOldBuffers();
     this.otherDraws.last = this.otherDraws.now;
     this.otherDraws.now = 0;
@@ -821,7 +828,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
   /** What the frame's rows are tested by: boxes only where a row has them (the sphere-only dispatch is lighter), the far draws' depth mapping only where one is drawn in it. */
   private rowTests(): RowTests {
     const boxes = this.frameRows.some((d) => d.whole === true || (d.copy !== true && d.box));
-    return { first: this.anyFirst(), boxes, farDepth: boxes && this.frameRows.some((d) => d.whole !== true && d.copy !== true && d.box && d.handle.farDepth === true), several: this.cameras.length > 1 };
+    return { first: anyFirst(this.frameRows), boxes, farDepth: boxes && this.frameRows.some((d) => d.whole !== true && d.copy !== true && d.box && d.handle.farDepth === true), several: this.cameras.length > 1 };
   }
 
   /**
@@ -874,13 +881,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
     }
   }
 
-  /** Whether a row has a first list: only draws the first pass draws do (cut-out scatter and cover are drawn in the second only). */
-  private anyFirst(): boolean {
-    return this.frameRows.some((d) => d.whole !== true && d.firstPass && !(d.copy === true && d.otherOnly));
-  }
-
   private early_(camera: THREE.Camera | null): void {
-    if (this.disposed || !this.anyFirst()) return;
+    if (this.disposed || !anyFirst(this.frameRows)) return;
     this.dispatches.runEarly(camera);
     this.ranEarly = true;
   }
@@ -914,7 +916,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
 
   diagnostics(): InstanceOcclusionDiagnostics {
     const p = this.pools;
-    const bytes = p.copies * COPY_BYTES + p.places * PLACE_BYTES + this.rows * (TABLE_STRIDE + ARGS_STRIDE) * 4 + (this.readback?.maxByteLength ?? 0);
+    const bytes = p.copies * COPY_BYTES + p.places * PLACE_BYTES + rowsIn(this.args) * (TABLE_STRIDE + ARGS_STRIDE) * 4 + (this.readback?.maxByteLength ?? 0);
     let draws = 0;
     for (const d of this.frameRows) if (d.whole !== true && d.copy !== true) draws += 1;
     const c = this.copyRows.diagnostics();
@@ -1012,27 +1014,10 @@ export class InstanceOcclusion implements InstanceCullerHost {
     return true;
   }
 
-  /**
-   * A scene that has proven large gets the room it goes on to need at once ({@link largeScenePools}): before a frame's
-   * draws take theirs, so that the pools it had are on the graphics card, which then copies them by itself.
-   */
-  private roomForLargeScene(): void {
-    if (this.roomy || (this.pools.copies < LARGE_SCENE_COPIES && this.pools.places < LARGE_SCENE_COPIES * 2)) return;
-    const bytes = this.gameBytes();
-    if (bytes === null) return;
-    this.roomy = true;
-    const { copies, places } = largeScenePools(bytes);
-    this.room.reach(copies, places);
-    // (Of the places in lists, about half are copy sets'.)
-    this.copyRows.drawTable.reach(LARGE_SCENE_ROWS, copies);
-    if (this.rows < LARGE_SCENE_ROWS) this.makeRows(LARGE_SCENE_ROWS);
-  }
-
   /** The table and the arguments of `rows` rows, which the frame that asks for them writes whole. */
   private makeRows(rows: number): void {
     releaseStorage(this.renderer, [this.table, this.args]);
     this.dropReadback();
-    this.rows = rows;
     this.table = makeTableAttr(rows);
     this.args = makeArgsAttr(rows);
     this.generation += 1;
@@ -1132,7 +1117,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
 
   private writeTable(): boolean {
     const rows = this.frameRows.length;
-    if (rows > this.rows) this.makeRows(Math.max(rows, this.rows * 2));
+    if (rows > rowsIn(this.args)) this.makeRows(Math.max(rows, rowsIn(this.args) * 2));
     const t = this.table.array as Uint32Array;
     let dirtyMin = rows * TABLE_STRIDE;
     let dirtyMax = 0;
@@ -1251,7 +1236,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     }
     const args = this.args;
     const bytes = rows.length * ARGS_STRIDE * 4;
-    this.readback ??= new ReadbackBuffer(this.rows * ARGS_STRIDE * 4);
+    this.readback ??= new ReadbackBuffer(rowsIn(args) * ARGS_STRIDE * 4);
     const target = this.readback;
     void readbackOwner('occlusion', () => this.renderer.getArrayBufferAsync(args as never, target as never, 0, bytes))
       .then(() => {
@@ -1363,6 +1348,12 @@ function makeTableAttr(rows: number): StorageBufferAttribute {
   t.name = 'tl-occlusion-table';
   return t;
 }
+
+/** Whether one of `rows` has a first list: only draws the first pass draws do (cut-out scatter and cover are drawn in the second only). */
+const anyFirst = (rows: readonly Row[]): boolean => rows.some((d) => d.whole !== true && d.firstPass && !(d.copy === true && d.otherOnly));
+
+/** The rows arguments were made for. */
+const rowsIn = (args: IndirectStorageBufferAttribute): number => args.count / ARGS_STRIDE;
 
 function makeArgsAttr(rows: number): IndirectStorageBufferAttribute {
   const a = new IndirectStorageBufferAttribute(new Uint32Array(ARGS_STRIDE * rows), 1);
