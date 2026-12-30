@@ -56,7 +56,8 @@ export function texturesThere(renderer: object, material: THREE.Material): boole
   const from = performance.now();
   for (const t of missing) {
     if (room <= 0) break;
-    const bytes = textureByteSize(t);
+    // (One with no data behind it is filled from another on the GPU as three makes it: `texture-stages.ts`.)
+    const bytes = t.source.dataReady ? textureByteSize(t) : 0;
     if (bytes > whole && of.left < whole) continue;
     r.initTexture(t);
     missing.delete(t);

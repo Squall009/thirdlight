@@ -75,6 +75,12 @@ export class DrawnLevels implements LevelSelection {
     return k >= 0 && this.byLevel[level]!.has(k);
   }
 
+  /** The drawn node itself (undefined: not drawn). */
+  node(level: number, nx: number, ny: number, nz: number): LevelNode | undefined {
+    const k = this.key(level, nx, ny, nz);
+    return k < 0 ? undefined : this.byLevel[level]!.get(k);
+  }
+
   /** Whether the rings wanted this node split (whatever was drawn). */
   wasSplit(level: number, nx: number, ny: number, nz: number): boolean {
     const k = this.key(level, nx, ny, nz);
@@ -218,12 +224,16 @@ export function chooseLevels(c: LevelChoice): { readonly drawn: DrawnLevels; rea
     return dist(level, nx, nz, level) < c.rings.radii[level]! + (g.edge << (level + 1)) + kept;
   };
 
+  // Most of what is chosen was drawn before: a walk through a world chooses thousands of nodes several times a second,
+  // each choice kept until the next.
+  const node = (level: number, nx: number, ny: number, nz: number): LevelNode => c.previous?.node(level, nx, ny, nz) ?? { level, nx, ny, nz };
+
   /** Covers node (level, nx, ny, nz) into `list`; true when every part of it is covered. */
   const cover = (level: number, nx: number, ny: number, nz: number, list: LevelNode[], asStandIn: boolean): boolean => {
     if (!inWorldAt(g, level, nx, ny, nz) || outside(level, nx, ny, nz) || (asStandIn && (c.standIns === false || !standIn(level, nx, ny, nz)))) return false;
     if (level === 0) {
       if (!c.ready(0, nx, ny, nz)) return false;
-      list.push({ level: 0, nx, ny, nz });
+      list.push(node(0, nx, ny, nz));
       return true;
     }
     const r = c.rings.radii[level - 1]! + (c.previous?.wasSplit(level, nx, ny, nz) === true ? c.rings.hysteresis : 0);
@@ -247,7 +257,7 @@ export function chooseLevels(c: LevelChoice): { readonly drawn: DrawnLevels; rea
     if (split && all) return true;
     if (isReady ?? c.ready(level, nx, ny, nz)) {
       list.length = mark;
-      list.push({ level, nx, ny, nz });
+      list.push(node(level, nx, ny, nz));
       return true;
     }
     return all;

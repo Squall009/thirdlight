@@ -347,7 +347,8 @@ more texels than one 1024² texture. Only a KTX2 mip chain streams: a PNG or JPE
 streams once it is imported with a KTX2 encoding (the encode makes the chain).
 A texture array streams as one: a level of every layer at a time, at the size
 the nearest object that samples it needs, so layers used in the same places
-belong in the same array; the page keeps no copy of it in memory. With WebGPU
+belong in the same array. With WebGPU the page keeps no copy in memory of the
+levels the graphics card has, and
 an array's new level, and any that would send more than 4 MiB at once (a
 2048² picture's, compressed), goes to the graphics card over several frames and
 is drawn once it is whole, so no frame is late for it. The build cuts each streamed KTX2 into parts by
