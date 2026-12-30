@@ -46,6 +46,9 @@ the exact fields and ops are in `tl_docs`.
   Problems, not in the game's `state`.
 - **Object and asset references start as `null`**, never `""`; a property
   default must be a literal.
+- **A step that takes too long slows the game, not the picture**: the frame
+  rate stays high while everything moves in slow motion. Look at the
+  simulation in the profiler (`features/profiler`).
 - **Library variables are shared** by every script importing the library;
   per-object state goes in the script's `state`.
 - **Changing a library recompiles its users**; the change is refused while
