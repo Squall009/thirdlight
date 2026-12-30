@@ -84,8 +84,6 @@ export class InteractorView {
   private longest = 0;
   private frame = 0;
   private at: number | null = null;
-  /** The middle of each field now. */
-  private readonly middles: THREE.Vector3[] = [];
   /** Those away from every field, counted in this frame; the one of them measured in it all the same. */
   private away = 0;
   private turn = 0;
@@ -149,10 +147,10 @@ export class InteractorView {
       this.subjectBend.update(cameras[0]!, now);
       return;
     }
-    const { fields, middles } = this;
+    const { fields } = this;
     if (fields === null || this.gpuHidden) return this.gather(dt);
     fields.follow(cameras, fields.first.window.side / 2, 0, (field, from) => field.startFrom(renderer, from));
-    middles.length = 0;
+    const middles: THREE.Vector3[] = [];
     fields.each((_field, { middle }) => void middles.push(middle));
     this.gather(dt, middles);
     let changing = false;
