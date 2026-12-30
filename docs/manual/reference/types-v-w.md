@@ -1,8 +1,77 @@
-# Types (VoxelFluid to WindOctave)
+# Types (VOXEL_TEXTURE_MAPS to WindOctave)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-voxel-texture-maps"></a>
+### VOXEL_TEXTURE_MAPS
+
+Declared in `packages/project-model/src/voxel-materials.ts`.
+
+```ts
+/**
+ * The maps of a texture set (texture layout v1 as amended): albedo with the height 0–1 in its alpha (1 the surface;
+ * an albedo without one gets a height from its brightness, as a layered surface's does), the tangent-space normal
+ * (its alpha unused), occlusion/roughness/metal.
+ */
+const VOXEL_TEXTURE_MAPS: readonly ["albedo", "normal", "orm"];
+```
+
+<a id="type-voxel-baked-light-mode"></a>
+### VoxelBakedLightMode
+
+Declared in `packages/project-model/src/quality-levels.ts`.
+
+```ts
+type VoxelBakedLightMode = (typeof VOXEL_BAKED_LIGHT_MODES)[number];
+```
+
+<a id="type-voxel-damage"></a>
+### VoxelDamage
+
+Declared in `packages/project-model/src/voxel-damage.ts`.
+
+```ts
+interface VoxelDamage {
+  /** The highest integrity that shows cracks, above the first look's (absent: 14; 0: none). Read with `looks`: without any, its kit's stages show. */
+  cracks?: number;
+  /** What its cells are drawn in as they break, in order, at most {@link VOXEL_DAMAGE_LIMITS.looksMax}. */
+  looks?: VoxelDamageLook[];
+  /** The highest integrity drawn as a hole, below the last look's (absent or 0: none); on a cut wall, the one from which hardly anything is left. Read with `looks`. */
+  hole?: number;
+  /** How what is left of it ends round a hole (absent: `ragged` with looks, `square` without). */
+  edge?: DamageEdge;
+  /** What the broken faces of a cut wall, or the backs of its torn sheets, show: a materialId of the project, one with a voxel part (absent: its first look, without looks itself). A square edge has none to show it on. */
+  inside?: string;
+  /** What it leaves when it breaks (absent: nothing). */
+  rubble?: VoxelRubble;
+}
+```
+
+<a id="type-voxel-damage-look"></a>
+### VoxelDamageLook
+
+Declared in `packages/project-model/src/voxel-damage.ts`.
+
+```ts
+/** One look of a damaged cell: the material it is drawn in from integrity `from` down. */
+interface VoxelDamageLook {
+  /** A materialId of the project (one with a voxel part). */
+  material: string;
+  /** The highest integrity that wears it, 1–14: below the look before it. */
+  from: number;
+}
+```
+
+<a id="type-voxel-edit-command"></a>
+### VoxelEditCommand
+
+Declared in `packages/voxel/src/edit-command.ts`.
+
+```ts
+type VoxelEditCommand = BrushEdit | FillEdit | StampEdit | SetEdit | DigEdit | FloodEdit | CopyEdit;
+```
 
 <a id="type-voxel-fluid"></a>
 ### VoxelFluid

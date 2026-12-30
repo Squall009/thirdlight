@@ -1,8 +1,68 @@
-# Types (PackedChannel to SPRITE_TURNS)
+# Types (OCCLUSION_CULLING_MODES to ShellSimulate)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-occlusion-culling-modes"></a>
+### OCCLUSION_CULLING_MODES
+
+Declared in `packages/project-model/src/render-settings.ts`.
+
+```ts
+/**
+ * Occlusion culling: what solid things in front hide is not drawn. `on`
+ * culls with a depth pyramid on WebGPU (WebGL 2 has no culling path and
+ * draws everything); `auto` (and a project that does not set it) culls where
+ * a voxel world's far field draws: there the pyramid saves the GPU far more
+ * than its two-pass frame costs the page; elsewhere it culls nothing; `off`
+ * draws everything in view.
+ * Culling draws the same picture as without it, so `on` changes cost, never
+ * the look.
+ */
+const OCCLUSION_CULLING_MODES: readonly ["off", "auto", "on"];
+```
+
+<a id="type-occlusion-culling"></a>
+### OcclusionCulling
+
+Declared in `packages/project-model/src/render-settings.ts`.
+
+```ts
+type OcclusionCulling = (typeof OCCLUSION_CULLING_MODES)[number];
+```
+
+<a id="type-online-config"></a>
+### OnlineConfig
+
+Declared in `packages/project-model/src/online.ts`.
+
+```ts
+interface OnlineConfig {
+  port?: number;
+  rate?: number;
+  menu?: boolean;
+  scene?: string;
+  mode?: string;
+  options?: GameOption[];
+}
+```
+
+<a id="type-owned-component"></a>
+### OwnedComponent
+
+Declared in `packages/commands/src/change-types.ts`.
+
+```ts
+/** Every `setComponent`-owned component (the base five plus the six v3 ones). */
+type OwnedComponent =
+  | 'box'
+  | 'camera'
+  | 'model'
+  | 'collider'
+  | 'controller'
+  | V3OwnedComponent;
+```
 
 <a id="type-packed-channel"></a>
 ### PackedChannel
@@ -1472,77 +1532,4 @@ Declared in `packages/project-model/src/shell.ts`.
 ```ts
 /** What runs while a shell screen shows. */
 type ShellSimulate = 'pause' | 'scripts';
-```
-
-<a id="type-sky-config"></a>
-### SkyConfig
-
-Declared in `packages/project-model/src/materials.ts`.
-
-```ts
-/** The sky (background + image-based lighting). */
-interface SkyConfig {
-  /** procedural: physically based (Preetham); gradient: three colours; texture: an equirect or six-face image; color: solid. */
-  mode: 'procedural' | 'gradient' | 'texture' | 'color';
-  turbidity?: number;
-  rayleigh?: number;
-  mieCoefficient?: number;
-  mieDirectionalG?: number;
-  /** true (default): the sun sits opposite the scene's directional light; false: sunElevation/sunAzimuth. */
-  sunFromLight?: boolean;
-  sunElevation?: number;
-  sunAzimuth?: number;
-  /** The physical sky's clouds: the share of the sky they cover (0: clear) and how solid they are (0: none). They drift along the scene's global wind. */
-  cloudCoverage?: number;
-  cloudDensity?: number;
-  /** Seconds of drift behind the clouds when the clock starts: every run (and replay) starts on the same sky. */
-  cloudTime?: number;
-  topColor?: string;
-  horizonColor?: string;
-  bottomColor?: string;
-  color?: string;
-  /** An equirectangular texture asset. */
-  texture?: string;
-  /** Six texture assets px, nx, py, ny, pz, nz (instead of `texture`). */
-  cube?: [string, string, string, string, string, string];
-  /**
-   * A texture sky's turn about +Y in degrees (absent: 0), counter-clockwise
-   * seen from above: the background and the image-based lighting turn
-   * together, so a painted sun can be lined up with the key light.
-   */
-  rotation?: number;
-  /** Background brightness. */
-  intensity?: number;
-  /** Image-based lighting strength from the sky (0 = none). */
-  environmentIntensity?: number;
-}
-```
-
-<a id="type-sprite-directions"></a>
-### SPRITE_DIRECTIONS
-
-Declared in `packages/project-model/src/sprite-sheet.ts`.
-
-```ts
-/** The directions in the order a figure turns through them, 45 degrees each, from facing the player to its left side. */
-const SPRITE_DIRECTIONS: readonly ["front", "front-right", "right", "back-right", "back", "back-left", "left", "front-left"];
-```
-
-<a id="type-sprite-sheet-format"></a>
-### SPRITE_SHEET_FORMAT
-
-Declared in `packages/project-model/src/sprite-sheet.ts`.
-
-```ts
-const SPRITE_SHEET_FORMAT: 1;
-```
-
-<a id="type-sprite-turns"></a>
-### SPRITE_TURNS
-
-Declared in `packages/project-model/src/sprite.ts`.
-
-```ts
-/** Where a figure faces when it is not one side fixed to every view. */
-const SPRITE_TURNS: readonly ["object", "movement"];
 ```

@@ -18,10 +18,12 @@
  */
 import { useCallback, useEffect, useState, type DragEvent, type JSX } from 'react';
 
+import type { MaterialDef } from '@thirdlight/project-model';
 import type { VoxelBrushTools } from '../shell/useVoxelBrush';
-import { addLayerArgs, ADDABLE_LAYER_KINDS, deleteArgs, dropArgs, LAYER_BRUSH_START, LAYER_KIND_INFO, layerRows, progressLine, renameArgs, stepArgs, switchArgs, targetLine, type BrushLayerTarget, type LayerBrushState, type LayerRail, type LayerStackRead } from '../../session/voxel-layers';
+import { addLayerArgs, ADDABLE_LAYER_KINDS, deleteArgs, dropArgs, groupsOf, LAYER_BRUSH_START, LAYER_KIND_INFO, layerRows, progressLine, renameArgs, stepArgs, switchArgs, targetLine, type BrushLayerTarget, type LayerBrushState, type LayerRail, type LayerStackRead } from '../../session/voxel-layers';
 import { Section, Segmented } from './controls';
 import { BiomePicker } from './world-biome';
+import { MaterialGroupsEditor } from './world-groups';
 import { Glyph } from './glyphs';
 
 /** How often the panel reads the stack again while its compile runs (ms). */
@@ -79,17 +81,19 @@ export function useWorldLayers(tools: VoxelBrushTools, world: string | null): Wo
 }
 
 /** The panel: the rows, Add, the target line, Mask and Erase, the compile's progress. */
-export function LayersSection({ tools, world, layers, rail, target }: { tools: VoxelBrushTools; world: string; layers: WorldLayers; rail: LayerRail; target: BrushLayerTarget | null }): JSX.Element {
+export function LayersSection({ tools, world, layers, rail, target, materials }: { materials: readonly MaterialDef[]; tools: VoxelBrushTools; world: string; layers: WorldLayers; rail: LayerRail; target: BrushLayerTarget | null }): JSX.Element {
   const { read, state, set, refresh } = layers;
   const [problem, setProblem] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<number | null>(null);
   const [dragged, setDragged] = useState<number | null>(null);
+  const [grouping, setGrouping] = useState(false);
   const stack = read?.layers ?? null;
-  const run = async (op: string, args: Record<string, unknown> | null): Promise<void> => {
-    if (args === null) return;
+  const run = async (op: string, args: Record<string, unknown> | null): Promise<boolean> => {
+    if (args === null) return false;
     const r = await tools.layerCommand(op, args);
     setProblem(r.ok ? null : r.message);
     refresh();
+    return r.ok;
   };
   const rows = stack === null ? [] : layerRows(stack);
   const selected = stack?.find((l) => l.id === state.selected) ?? null;
@@ -158,7 +162,11 @@ export function LayersSection({ tools, world, layers, rail, target }: { tools: V
             + {LAYER_KIND_INFO[k].label}
           </button>
         ))}
+        <button type="button" className="tl-btn tl-btn--small" aria-label="edit the material groups" aria-pressed={grouping} title={LAYER_KIND_INFO.groups.hint} onClick={() => setGrouping((g) => !g)}>
+          {LAYER_KIND_INFO.groups.label}
+        </button>
       </div>
+      {(grouping || selected?.kind === 'groups') && <MaterialGroupsEditor key={world} world={world} stack={stack} materials={materials} send={(args) => run('setMaterialGroups', args)} />}
       {selectedRow?.masked === true && (
         <Segmented
           aria="layer brush writes"

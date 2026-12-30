@@ -78,7 +78,7 @@ A building that writes its own grid of a voxel world: change a field and the bac
 |---|---|---|---|---|
 | `world` | string, id, 1–64 chars |  |  | **World.** The voxel world it is built in (a voxelWorld object of this scene names it). (required; written by a tool; format id) |
 | `grid` | int |  | 1 – 4294967295, step 1 | **Grid.** Its own grid of the world (given by the backend when the structure is made; its files are voxels/<world>/grid-<id>/). (required; written by a tool) |
-| `footprint` | JSON: `FootprintPolygon[]` ([FootprintPolygon](types-f-o.md#type-footprint-polygon)) |  |  | **Footprint.** Polygons [{id, points: [[x, z], …]}] with right-angled corners in cells; a second polygon makes an L, a T or a wing. (required) |
+| `footprint` | JSON: `FootprintPolygon[]` ([FootprintPolygon](types-f-n.md#type-footprint-polygon)) |  |  | **Footprint.** Polygons [{id, points: [[x, z], …]}] with right-angled corners in cells; a second polygon makes an L, a T or a wing. (required) |
 | `storeys` | int | `1` | ≥ 1, step 1 | **Storeys.** Floors stacked on the ground floor. (required) |
 | `storeyHeight` | int | `6` | ≥ 2, step 1 | **Storey height.** Cells a storey, its floor slab included (6 = 3 m: a 2.5 m room under a floor). (required) |
 | `foundationDepth` | int | `2` | ≥ 0, step 1 | **Foundation depth.** Cells of foundation below the ground floor (the building leaves the ground alone: dig or fill the site). (required) |
@@ -94,6 +94,7 @@ A building that writes its own grid of a voxel world: change a field and the bac
 | `materials.stair` | int |  | 1 – 4095, step 1 | **Stairs.** The voxel material (its id, 1-4095) of the stairs; a material's kit draws it. (required) |
 | `openings` | JSON: `StructureOpening[]` ([StructureOpening](types-s-v.md#type-structure-opening)) |  |  | **Openings.** Doors and windows [{id, polygon, edge, storey, at, width, height, sill, prop?}] on an outside wall, in cells. (required) |
 | `stairs` | JSON: `StructureStair[]` ([StructureStair](types-s-v.md#type-structure-stair)) |  |  | **Stairs.** Flights [{id, polygon, from, at: [x, z], facing}] from a storey to the next, two cells wide. (required) |
+| `materialGroups` | JSON: `MaterialGroups` ([MaterialGroups](types-f-n.md#type-material-groups)) |  |  | **Material groups.** Its materials broken up with others in patches {seed?, groups: [{material, members: [{material, percent, patchM?}]}]}: each member covers its percent of that material in patches about patchM metres wide (12 when left out). Give two like buildings different seeds. |
 | `generator` | int |  | ≥ 1, step 1 | **Generator.** The building generator version that last wrote its voxels; a newer engine regenerates every structure in one undoable step (Regenerate structures). (required; written by a tool) |
 
 <a id="component-waterBody"></a>

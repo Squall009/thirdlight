@@ -351,9 +351,10 @@ export type SetMaps = 'full' | 'albedo';
  * it samples no more than with one class. Every read inside it is by explicit gradients, made before the branch of how
  * far the point moves (`at.dp`), or by level. Past the near distance the normal fades to flat and the ORM to its side's
  * mean (`at.fade`) whichever class the set holds: a class move changes only how sharp the albedo is.
- * `lod`: the reads' mip level from the tile (absent: by `at.dp`).
+ * `lod`: the reads' mip level from the tile (absent: by `at.dp`). `shows` (near only; absent: everywhere): whether the
+ * pixel shows any of the set; where it does not no map is read, and what is answered must weigh nothing.
  */
-export function textureSetAt(src: TextureSetSource, m: N, at: TextureSetPoint, mode: SetProjectionMode = 'blend', lod?: TileLevel, maps: SetMaps = 'full'): { albedo: N; normal: N; orm: N; height: N; glowRB: N; glowMask: N } {
+export function textureSetAt(src: TextureSetSource, m: N, at: TextureSetPoint, mode: SetProjectionMode = 'blend', lod?: TileLevel, maps: SetMaps = 'full', shows?: N): { albedo: N; normal: N; orm: N; height: N; glowRB: N; glowMask: N } {
   const { n } = at;
   const P = setProjection(src, m, at, mode, lod);
   const { l, tiles, ls, built, onBuilt, slots, gt, frame, read, weighted, axis } = P;
@@ -371,12 +372,13 @@ export function textureSetAt(src: TextureSetSource, m: N, at: TextureSetPoint, m
     return { albedo: s.albedo, normal: n, orm: ormMean.xyz, height: s.height, glowRB, glowMask: ormMean.w };
   }
   const fade = at.fade ?? float(0);
-  const full = slots.albedo.has.and(fade.lessThan(1)).toVar();
+  const near = slots.albedo.has.and(fade.lessThan(1));
+  const full = (shows === undefined ? near : near.and(shows)).toVar();
   const a = vec4(0).toVar();
   // The set's normal and ORM before the fade (its geometry normal and side's mean where it reads no slot).
   const sn = vec3(n).toVar();
   const so = vec4(ormMean).toVar();
-  If(full, () => {
+  const whole = If(full, () => {
     a.assign(weighted(read(src.maps.albedo, slots.albedo)));
     // On one axis the read is turned by that axis's frame alone (its weight 1).
     const bn = axis ?? at.bn;
@@ -389,9 +391,12 @@ export function textureSetAt(src: TextureSetSource, m: N, at: TextureSetPoint, m
     const onAxes = vec3(t[0].z.mul(sideOf(n.x)), t[0].y, t[0].x).mul(bn.x).add(vec3(t[1].x, t[1].z.mul(sideOf(n.y)), t[1].y).mul(bn.y)).add(vec3(t[2].x, t[2].y, t[2].z.mul(sideOf(n.z))).mul(bn.z));
     sn.assign(select(slots.normal.has, mix(onAxes, onGrid, onBuilt).normalize(), n));
     so.assign(select(slots.orm.has, o, ormMean));
-  }).Else(() => {
-    a.assign(weighted(read(src.maps.quarter, quarter, undefined, VOXEL_QUARTER_LEVELS)));
   });
+  const small = (): void => {
+    a.assign(weighted(read(src.maps.quarter, quarter, undefined, VOXEL_QUARTER_LEVELS)));
+  };
+  if (shows === undefined) whole.Else(small);
+  else whole.ElseIf(shows, small);
   const s = surfaced(full.or(quarter.has), a, select(full, slots.albedo.noHeight, quarter.noHeight));
   // Into a variable first: the pick below is a branch, and a sample inside it would vary per pixel.
   const band = src.bands == null ? null : texture(src.bands, gt).toVar();

@@ -32,6 +32,8 @@ terrain and generated architecture: [the migration note](../migration.md#retired
    biome brush.
    [Cities from maps](cities.md): streets and tall buildings built from four
    images and a table, imported again when the maps change.
+   [Material groups](material-groups.md): a repeating ground or wall broken
+   up with other materials in natural patches, by percentage, in one call.
 7. [Structures, openings and stairs](structures.md): buildings that write
    their own grid of a world.
 8. [Water bodies](water.md): lakes and ponds whose shore follows the

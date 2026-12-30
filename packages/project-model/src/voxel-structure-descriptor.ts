@@ -38,6 +38,7 @@ export const voxelStructure: ComponentDescriptor = {
     ], { required: true }),
     json('openings', 'Openings', 'Doors and windows [{id, polygon, edge, storey, at, width, height, sill, prop?}] on an outside wall, in cells.', { required: true, shape: 'StructureOpening[]' }),
     json('stairs', 'Stairs', 'Flights [{id, polygon, from, at: [x, z], facing}] from a storey to the next, two cells wide.', { required: true, shape: 'StructureStair[]' }),
+    json('materialGroups', 'Material groups', 'Its materials broken up with others in patches {seed?, groups: [{material, members: [{material, percent, patchM?}]}]}: each member covers its percent of that material in patches about patchM metres wide (12 when left out). Give two like buildings different seeds.', { shape: 'MaterialGroups' }),
     int('generator', 'Generator', 'The building generator version that last wrote its voxels; a newer engine regenerates every structure in one undoable step (Regenerate structures).', { min: 1, required: true, readOnly: true }),
   ]),
   add: { kind: 'never', reason: 'a structure is made with its definition (createEntity or setComponent with the building, or the structure mode); the backend gives it its grid and writes its voxels' },

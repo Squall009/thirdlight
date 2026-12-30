@@ -163,7 +163,7 @@ Shared TypeScript and JSON modules every script can import as @lib/<id>.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `scriptLibraries` | list of JSON: `ScriptLibrary` ([ScriptLibrary](types-p-s.md#type-script-library)) | `[]` |  | **Script libraries.** The project's libraries (each its own file). |
+| `scriptLibraries` | list of JSON: `ScriptLibrary` ([ScriptLibrary](types-o-s.md#type-script-library)) | `[]` |  | **Script libraries.** The project's libraries (each its own file). |
 
 <a id="content-voxelKits"></a>
 ## voxelKits — Voxel kits

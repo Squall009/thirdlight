@@ -277,6 +277,19 @@ export type VoxelWorldOpArgs =
       args: { world: string; layer: number };
     }
   | {
+      op: 'setMaterialGroups';
+      /**
+       * The world's material groups, whole (they replace what it had; an empty list takes them away): each breaks up
+       * `material` wherever it lies in the world, however it got there (painted, stamped, imported, a biome's), with
+       * its members in natural patches. A member covers `percent` of that material's surface in patches about `patchM`
+       * metres wide (1 … 512, 12 when left out); what the members leave (100 less their sum) stays `material`. No
+       * count is capped. `seed` draws other patches (absent: the one the world has, 0 at first). The patches go into
+       * the world's cells as it compiles, nearest the Scene view's camera first; painting, stamping and importing go
+       * on naming `material`. A world that is no stack yet becomes one first. One undo step on the project's line.
+       */
+      args: { world: string; groups: Array<{ material: number; members: Array<{ material: number; percent: number; patchM?: number }> }>; seed?: number };
+    }
+  | {
       op: 'editLayer';
       /**
        * A column stroke on a height or paint layer's own grid, or on its mask (`editLayer` v1: one brush drag, sent at

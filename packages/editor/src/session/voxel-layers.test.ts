@@ -3,11 +3,11 @@
  * parser where the format has one), where each tool's stroke lands, a brush stroke made a column stroke, the status
  * line's words for a stroke under a layer that writes over it, and the compile's progress.
  */
-import { canonicalEditCommand, canonicalEditLayer, LAYER_HEIGHT_STEPS, VOXEL_ROLE } from '@thirdlight/voxel';
+import { canonicalEditCommand, canonicalEditLayer, canonicalMaterialGroups, LAYER_HEIGHT_STEPS, VOXEL_ROLE } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
 
 import { voxelStrokeCommand } from './voxel-brush';
-import { addLayerArgs, biomeTableArgs, brushLayerTarget, deleteArgs, dropArgs, LAYER_BRUSH_START, LAYER_RAISE_STEPS, layerRows, layerStrokeRequest, overNote, progressLine, renameArgs, stepArgs, switchArgs, targetLine, type StackLayer } from './voxel-layers';
+import { addLayerArgs, biomeTableArgs, brushLayerTarget, deleteArgs, dropArgs, groupArgs, groupRest, groupsOf, LAYER_BRUSH_START, LAYER_RAISE_STEPS, layerRows, layerStrokeRequest, newMember, overNote, progressLine, renameArgs, stepArgs, switchArgs, targetLine, type StackLayer } from './voxel-layers';
 
 const layer = (id: number, kind: StackLayer['kind'], name: string, on = true): StackLayer => ({ id, kind, name, on, files: [] });
 /** A stack as a world is made one, with a height layer (4) and a paint layer (5) added. */
@@ -154,5 +154,35 @@ describe("a biome layer's brush", () => {
     expect(biomeTableArgs('w', STACK_B, { kind: 'paint', layer: 2, erase: false })).toBeNull();
     expect(targetLine(STACK_B, { kind: 'biome', layer: 7, biome: 'tundra', id: null }, 'paint')).toBe("Strokes paint tundra into Biomes's map (the first stroke adds it to the layer's biomes).");
     expect(targetLine(STACK_B, { kind: 'biome', layer: 7, biome: 'desert', id: 3 }, 'paint')).toBe("Strokes paint desert into Biomes's map.");
+  });
+});
+
+describe('material groups', () => {
+  const members = [{ material: 7, percent: 70, patchM: 16 }, { material: 8, percent: 20, patchM: 4 }];
+  const groups = [{ material: 2, members }, { material: 5, members: [{ material: 7, percent: 10, patchM: 12 }] }];
+
+  it('changes one group and sends the others as they are; a group goes with its last member', () => {
+    const sent = groupArgs('w', groups, 2, members.slice(1));
+    expect(sent['world']).toBe('w');
+    expect(canonicalMaterialGroups(sent['groups'])).toEqual([{ material: 2, members: [members[1]] }, groups[1]]);
+    expect(groupArgs('w', groups, 2, [])['groups']).toEqual([groups[1]]);
+  });
+
+  it('offers a new member no more than what is left, and none twice', () => {
+    expect(groupRest(groups[0]!)).toBe(10);
+    expect(newMember(groups[0]!, 9)).toMatchObject({ material: 9, percent: 10 });
+    expect([2, 7].map((id) => newMember(groups[0]!, id))).toEqual([null, null]);
+    expect(newMember({ material: 2, members: [{ material: 7, percent: 100, patchM: 12 }] }, 9)).toBeNull();
+  });
+
+  it('reads them off the stack, where their row stays on top', () => {
+    const row: StackLayer = { ...layer(9, 'groups', 'Material groups'), settings: { seed: 0, groups } } as StackLayer;
+    const stack = [...STACK.slice(0, -1), row, STACK.at(-1)!];
+    expect(groupsOf(stack)).toEqual(groups);
+    expect(groupsOf(STACK)).toEqual([]);
+    const shown = layerRows(stack).find((r) => r.layer.id === 9)!;
+    expect([shown.movable, shown.switchable]).toEqual([false, true]);
+    // A layer added over the topmost paint layer goes under the groups.
+    expect(addLayerArgs('w', stack, 'sculpt', 5)).toEqual({ world: 'w', kind: 'sculpt', below: 9 });
   });
 });

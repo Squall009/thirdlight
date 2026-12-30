@@ -287,7 +287,12 @@ page in the same commit.
   below giving the material of the top surface to its depth; a biome's rule change recompiles the regions whose grid
   headers list it), `city` (the region files its import wrote from a city's maps, workspace `city-maps.ts` and
   `city-write.ts`: a column it holds a cell in is its own from its lowest cell up; it goes over the generated ground
-  and under the splines, and its world is baked to 0.5 m so distant walls keep their windows); `stamp` has a row the
+  and under the splines, and its world is baked to 0.5 m so distant walls keep their windows), `groups` (material groups, `material-groups.ts`: a
+  grouped material's body cells within 2 cells of the open become one of its members or stay, by a pure function of
+  the cell and the seed: per member turned 3D gradient noise at five scales against a threshold read off the noise's
+  own quantiles, members asked smallest patches first with `share / left`, so percentages hold for any count; over
+  every layer but the props row; a structure's `materialGroups` runs the same picker over its generated cells);
+  `stamp` has a row the
   compile does not fold yet. 2D layers keep `TLVC` column grids tiled a chunk column a tile, with an optional mask; they act on the
   column's top surface only (an overhang's top, never the ground under it), every dither by one column hash. **Hand
   edits land only on manual layers** (`sculpt`, `height`, `paint`, `stamp`): `editVoxels` v8 names a sculpt `layer`

@@ -1197,8 +1197,8 @@ describe('descriptor registry', () => {
       // a quality level's vignette, water, fog and ground cover, and the graphics menu with the settings it may leave out,
       // about 2.9 KB; what walls do to sound — a voxel material's acoustics, a collider's and a sound's own muffling, the
       // echo and how strong both are in a project —, about 1.7 KB; a game's own menu screens, a stick's look and the run
-      // switched by a press, about 2.7 KB)
-      expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(461_800);
+      // switched by a press, about 2.7 KB, a structure's material groups, about 0.4 KB)
+      expect(JSON.stringify(DESCRIPTORS).length).toBeLessThan(462_200);
     for (const c of DESCRIPTORS.components) expect(c.value.key).toBe(c.name);
   });
 

@@ -1,8 +1,81 @@
-# Types (SpriteAnimation to VoxelEditCommand)
+# Types (SkyConfig to VOXEL_SURFACES)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 The declarations the ops' arguments and the JSON-valued fields name, as the source declares them (doc comments included).
+
+<a id="type-sky-config"></a>
+### SkyConfig
+
+Declared in `packages/project-model/src/materials.ts`.
+
+```ts
+/** The sky (background + image-based lighting). */
+interface SkyConfig {
+  /** procedural: physically based (Preetham); gradient: three colours; texture: an equirect or six-face image; color: solid. */
+  mode: 'procedural' | 'gradient' | 'texture' | 'color';
+  turbidity?: number;
+  rayleigh?: number;
+  mieCoefficient?: number;
+  mieDirectionalG?: number;
+  /** true (default): the sun sits opposite the scene's directional light; false: sunElevation/sunAzimuth. */
+  sunFromLight?: boolean;
+  sunElevation?: number;
+  sunAzimuth?: number;
+  /** The physical sky's clouds: the share of the sky they cover (0: clear) and how solid they are (0: none). They drift along the scene's global wind. */
+  cloudCoverage?: number;
+  cloudDensity?: number;
+  /** Seconds of drift behind the clouds when the clock starts: every run (and replay) starts on the same sky. */
+  cloudTime?: number;
+  topColor?: string;
+  horizonColor?: string;
+  bottomColor?: string;
+  color?: string;
+  /** An equirectangular texture asset. */
+  texture?: string;
+  /** Six texture assets px, nx, py, ny, pz, nz (instead of `texture`). */
+  cube?: [string, string, string, string, string, string];
+  /**
+   * A texture sky's turn about +Y in degrees (absent: 0), counter-clockwise
+   * seen from above: the background and the image-based lighting turn
+   * together, so a painted sun can be lined up with the key light.
+   */
+  rotation?: number;
+  /** Background brightness. */
+  intensity?: number;
+  /** Image-based lighting strength from the sky (0 = none). */
+  environmentIntensity?: number;
+}
+```
+
+<a id="type-sprite-directions"></a>
+### SPRITE_DIRECTIONS
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+/** The directions in the order a figure turns through them, 45 degrees each, from facing the player to its left side. */
+const SPRITE_DIRECTIONS: readonly ["front", "front-right", "right", "back-right", "back", "back-left", "left", "front-left"];
+```
+
+<a id="type-sprite-sheet-format"></a>
+### SPRITE_SHEET_FORMAT
+
+Declared in `packages/project-model/src/sprite-sheet.ts`.
+
+```ts
+const SPRITE_SHEET_FORMAT: 1;
+```
+
+<a id="type-sprite-turns"></a>
+### SPRITE_TURNS
+
+Declared in `packages/project-model/src/sprite.ts`.
+
+```ts
+/** Where a figure faces when it is not one side fixed to every view. */
+const SPRITE_TURNS: readonly ["object", "movement"];
+```
 
 <a id="type-sprite-animation"></a>
 ### SpriteAnimation
@@ -1440,73 +1513,4 @@ Declared in `packages/project-model/src/voxel-materials.ts`.
 ```ts
 /** The surfaces a voxel material dresses (picked by role and face direction). */
 const VOXEL_SURFACES: readonly ["wall", "floor", "ceiling"];
-```
-
-<a id="type-voxel-texture-maps"></a>
-### VOXEL_TEXTURE_MAPS
-
-Declared in `packages/project-model/src/voxel-materials.ts`.
-
-```ts
-/**
- * The maps of a texture set (texture layout v1 as amended): albedo with the height 0–1 in its alpha (1 the surface;
- * an albedo without one gets a height from its brightness, as a layered surface's does), the tangent-space normal
- * (its alpha unused), occlusion/roughness/metal.
- */
-const VOXEL_TEXTURE_MAPS: readonly ["albedo", "normal", "orm"];
-```
-
-<a id="type-voxel-baked-light-mode"></a>
-### VoxelBakedLightMode
-
-Declared in `packages/project-model/src/quality-levels.ts`.
-
-```ts
-type VoxelBakedLightMode = (typeof VOXEL_BAKED_LIGHT_MODES)[number];
-```
-
-<a id="type-voxel-damage"></a>
-### VoxelDamage
-
-Declared in `packages/project-model/src/voxel-damage.ts`.
-
-```ts
-interface VoxelDamage {
-  /** The highest integrity that shows cracks, above the first look's (absent: 14; 0: none). Read with `looks`: without any, its kit's stages show. */
-  cracks?: number;
-  /** What its cells are drawn in as they break, in order, at most {@link VOXEL_DAMAGE_LIMITS.looksMax}. */
-  looks?: VoxelDamageLook[];
-  /** The highest integrity drawn as a hole, below the last look's (absent or 0: none); on a cut wall, the one from which hardly anything is left. Read with `looks`. */
-  hole?: number;
-  /** How what is left of it ends round a hole (absent: `ragged` with looks, `square` without). */
-  edge?: DamageEdge;
-  /** What the broken faces of a cut wall, or the backs of its torn sheets, show: a materialId of the project, one with a voxel part (absent: its first look, without looks itself). A square edge has none to show it on. */
-  inside?: string;
-  /** What it leaves when it breaks (absent: nothing). */
-  rubble?: VoxelRubble;
-}
-```
-
-<a id="type-voxel-damage-look"></a>
-### VoxelDamageLook
-
-Declared in `packages/project-model/src/voxel-damage.ts`.
-
-```ts
-/** One look of a damaged cell: the material it is drawn in from integrity `from` down. */
-interface VoxelDamageLook {
-  /** A materialId of the project (one with a voxel part). */
-  material: string;
-  /** The highest integrity that wears it, 1–14: below the look before it. */
-  from: number;
-}
-```
-
-<a id="type-voxel-edit-command"></a>
-### VoxelEditCommand
-
-Declared in `packages/voxel/src/edit-command.ts`.
-
-```ts
-type VoxelEditCommand = BrushEdit | FillEdit | StampEdit | SetEdit | DigEdit | FloodEdit | CopyEdit;
 ```

@@ -1053,7 +1053,8 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
           const at = { ...setPoint(b, n), dp: [p.dFdx().toVar(), p.dFdy().toVar()] as const, fade: smoothstep(VOXEL_POOL_NEAR_METRES, VOXEL_POOL_NEAR_METRES * VOXEL_LEVEL_HYSTERESIS, positionView.length()).toVar() };
           const s1 = textureSetAt(sets, mA, at, path.projection);
           // One material in the draw: its second is never another set (its share is 0), so it is not read again.
-            const s2 = path.materials === 1 ? s1 : textureSetAt(sets, mB, at, path.projection);
+          // In a draw of more, only a pixel within the blend of a border shows a second: elsewhere its maps are not read.
+          const s2 = path.materials === 1 ? s1 : textureSetAt(sets, mB, at, path.projection, undefined, 'full', b.share.greaterThan(0).toVar());
           const hb = heightBlend(NODE_OPS, s1.height.toVar(), dA, s2.height.toVar(), dB, share);
           const hs = hb.share.toVar();
           height = hb.height;

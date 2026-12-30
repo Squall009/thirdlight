@@ -211,6 +211,9 @@ describe('the voxel surface program', () => {
       const arms = [...byArray.values()].map((at) => new Set(at.map((i) => lines[armOf(i)]!.trim().startsWith('}') ? 'else' : 'if')));
       expect(arms.filter((s) => s.size === 1 && s.has('if')).length, JSON.stringify(path)).toBe(3);
       expect(arms.filter((s) => s.size === 1 && s.has('else')).length, JSON.stringify(path)).toBe(1);
+      // Its reads of a second material sit in one more `if`: a pixel that shows none of it reads neither class.
+      const quarterDepths = [...byArray.values()].find((at) => at.every((i) => lines[armOf(i)]!.trim().startsWith('}')))!.map((i) => /^\t*/.exec(lines[i]!)![0].length);
+      expect(new Set(quarterDepths).size, JSON.stringify(path)).toBe(path.materials);
       for (const l of lines.filter((x) => /\b(?:dpdx|dpdy|fwidth)\w*\(/.test(x))) expect(l.startsWith('\t') && !l.startsWith('\t\t'), l).toBe(true);
     }
   });

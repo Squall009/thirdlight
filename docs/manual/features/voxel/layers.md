@@ -36,6 +36,7 @@ can no longer be undone (they described the world before the stack).
 | Biome | per 1 m column a biome of the project (a [biome](biomes.md) map) | gives the top surface's ground the material of its biome's first rule that holds, blended in patches at borders | `importBiomeMap`, the biome brush (`editLayer` `biome`), the biomes' own rules |
 | City | the cells of a [city](cities.md)'s ground and buildings, made from its maps | in each column the maps cover, replaces the ground below from the city's lowest cell up, air included | `importCity` (the same folder imported again builds it anew) |
 | Splines | nothing of its own | writes the scenes' roads, paths and rivers over the layers under it | the splines themselves (their points and Inspector) |
+| Material groups | which materials are broken up with which others, in what percentages | gives the surface's cells of a grouped material one of its members, in patches, a metre deep; under the props row, over all else ([Material groups](material-groups.md)) | `setMaterialGroups` |
 | Props | the stamped objects' overlay | composed over everything, always on top | the objects; off hides them in the editor only |
 
 Height and paint layers act on a column's **top surface** only: under an
@@ -54,7 +55,7 @@ world whose biome grids hold it ([Biomes](biomes.md)).
 
 **Hand edits land only on manual layers** (sculpt, height, paint, stamp). A
 generated layer (the base, a heightmap, the splines, the props row, a
-biome layer) changes only through its own sources: a stroke naming one is
+biome layer, the material groups) changes only through its own sources: a stroke naming one is
 refused with `layer_not_manual`.
 
 **Masks.** A height, paint or heightmap layer may carry a mask: a weight per
@@ -130,6 +131,7 @@ reaches the plants and distance round the camera before the horizon.
 | [`deleteVoxelLayer`](../../reference/ops-detail-a-p.md#op-deleteVoxelLayer) `{world, layer}` | a manual layer taken out (its folder kept aside for the undo) |
 | [`editVoxels`](../../reference/ops-detail-a-p.md#op-editVoxels) with `"v": 8, "layer": id` | a voxel stroke into a sculpt layer (no `layer`: the Hand edits) |
 | [`editLayer`](../../reference/ops-detail-a-p.md#op-editLayer) `{world, command}` | a column stroke on a height or paint layer or a mask: `raise`, `lower`, `smooth`, `flatten`, `paint`, `erase`, `maskPaint`, `maskErase` |
+| [`setMaterialGroups`](../../reference/ops-detail-p-w.md#op-setMaterialGroups) `{world, groups, seed?}` | the world's [material groups](material-groups.md), set whole; the world made a stack first |
 
 A stroke's answer carries `layers`: the layer it landed on, the chunk columns
 left to compile in batches (`queued`), and `over`, the layers above it that

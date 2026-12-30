@@ -267,7 +267,7 @@ Arguments (`args`):
 { stamp: RetiredObject }
 ```
 
-Types: [`RetiredObject`](types-p-s.md#type-retired-object).
+Types: [`RetiredObject`](types-o-s.md#type-retired-object).
 
 <a id="op-setBlockType"></a>
 ## setBlockType
@@ -280,7 +280,7 @@ Arguments (`args`):
 { block: RetiredObject }
 ```
 
-Types: [`RetiredObject`](types-p-s.md#type-retired-object).
+Types: [`RetiredObject`](types-o-s.md#type-retired-object).
 
 <a id="op-setCellFields"></a>
 ## setCellFields
@@ -293,7 +293,7 @@ Arguments (`args`):
 { fields: RetiredObject[] }
 ```
 
-Types: [`RetiredObject`](types-p-s.md#type-retired-object).
+Types: [`RetiredObject`](types-o-s.md#type-retired-object).
 
 <a id="op-setCollisionLayers"></a>
 ## setCollisionLayers
@@ -347,7 +347,7 @@ Arguments (`args`):
 { dialogue: { dialogueId: string; name: string; graph?: GraphData } }
 ```
 
-Types: [`GraphData`](types-f-o.md#type-graph-data).
+Types: [`GraphData`](types-f-n.md#type-graph-data).
 
 <a id="op-setDialogueSettings"></a>
 ## setDialogueSettings
@@ -399,7 +399,7 @@ Arguments (`args`):
 { environment: EnvironmentConfig | SceneEnvironment; sceneId?: string }
 ```
 
-Types: [`EnvironmentConfig`](types-a-f.md#type-environment-config), [`SceneEnvironment`](types-p-s.md#type-scene-environment).
+Types: [`EnvironmentConfig`](types-a-f.md#type-environment-config), [`SceneEnvironment`](types-o-s.md#type-scene-environment).
 
 <a id="op-setEventCues"></a>
 ## setEventCues
@@ -425,7 +425,7 @@ Arguments (`args`):
 { graph: GraphDocument }
 ```
 
-Types: [`GraphDocument`](types-f-o.md#type-graph-document).
+Types: [`GraphDocument`](types-f-n.md#type-graph-document).
 
 <a id="op-setInput"></a>
 ## setInput
@@ -438,7 +438,7 @@ Arguments (`args`):
 { input: InputConfig | null }
 ```
 
-Types: [`InputConfig`](types-f-o.md#type-input-config).
+Types: [`InputConfig`](types-f-n.md#type-input-config).
 
 <a id="op-setKit"></a>
 ## setKit
@@ -451,7 +451,7 @@ Arguments (`args`):
 { kit: RetiredObject }
 ```
 
-Types: [`RetiredObject`](types-p-s.md#type-retired-object).
+Types: [`RetiredObject`](types-o-s.md#type-retired-object).
 
 <a id="op-setLabels"></a>
 ## setLabels
@@ -480,7 +480,7 @@ Arguments (`args`):
 { sceneId: string; lighting: LightingBake | null }
 ```
 
-Types: [`LightingBake`](types-f-o.md#type-lighting-bake).
+Types: [`LightingBake`](types-f-n.md#type-lighting-bake).
 
 <a id="op-setLightLayers"></a>
 ## setLightLayers
@@ -504,7 +504,18 @@ Arguments (`args`):
 { material: MaterialDef }
 ```
 
-Types: [`MaterialDef`](types-f-o.md#type-material-def).
+Types: [`MaterialDef`](types-f-n.md#type-material-def).
+
+<a id="op-setMaterialGroups"></a>
+## setMaterialGroups
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A world's [material groups](../features/voxel/material-groups.md) set whole: one call breaks up a painted material over the whole world, however large. A member is refused with `invalid_args` when its group names it twice or is the material it breaks up, when a group's percentages pass 100, or when a material has two groups; the same groups again are refused with `no_change`. The groups are the stack's own layer, over every layer but the props row: `setVoxelLayer` switches it off and on. The ids are not checked against the project's materials (an id no material has draws a flat stand-in colour). The answer's `layers.queued` counts the chunk columns left to compile.
+
+Arguments (`args`):
+
+```ts
+{ world: string; groups: Array<{ material: number; members: Array<{ material: number; percent: number; patchM?: number }> }>; seed?: number }
+```
 
 <a id="op-setMaterialProfile"></a>
 ## setMaterialProfile
@@ -517,7 +528,7 @@ Arguments (`args`):
 { profile: MaterialProfile }
 ```
 
-Types: [`MaterialProfile`](types-f-o.md#type-material-profile).
+Types: [`MaterialProfile`](types-f-n.md#type-material-profile).
 
 <a id="op-setModes"></a>
 ## setModes
@@ -530,7 +541,7 @@ Arguments (`args`):
 { modes: GameMode[] }
 ```
 
-Types: [`GameMode`](types-f-o.md#type-game-mode).
+Types: [`GameMode`](types-f-n.md#type-game-mode).
 
 <a id="op-setNetEndpoints"></a>
 ## setNetEndpoints
@@ -543,7 +554,7 @@ Arguments (`args`):
 { endpoints: NetEndpoint[] }
 ```
 
-Types: [`NetEndpoint`](types-f-o.md#type-net-endpoint).
+Types: [`NetEndpoint`](types-f-n.md#type-net-endpoint).
 
 <a id="op-setOnline"></a>
 ## setOnline
@@ -556,7 +567,7 @@ Arguments (`args`):
 SetOnlineArgs
 ```
 
-Types: [`SetOnlineArgs`](types-p-s.md#type-set-online-args).
+Types: [`SetOnlineArgs`](types-o-s.md#type-set-online-args).
 
 <a id="op-setPlayers"></a>
 ## setPlayers
@@ -569,7 +580,7 @@ Arguments (`args`):
 SetPlayersArgs
 ```
 
-Types: [`SetPlayersArgs`](types-p-s.md#type-set-players-args).
+Types: [`SetPlayersArgs`](types-o-s.md#type-set-players-args).
 
 <a id="op-setSaveSchema"></a>
 ## setSaveSchema
@@ -582,7 +593,7 @@ Arguments (`args`):
 { schema: SaveSchema | null }
 ```
 
-Types: [`SaveSchema`](types-p-s.md#type-save-schema).
+Types: [`SaveSchema`](types-o-s.md#type-save-schema).
 
 <a id="op-setScenePlane"></a>
 ## setScenePlane
@@ -593,7 +604,7 @@ Arguments (`args`):
 { sceneId: string; plane: PlaneLock | null }
 ```
 
-Types: [`PlaneLock`](types-p-s.md#type-plane-lock).
+Types: [`PlaneLock`](types-o-s.md#type-plane-lock).
 
 <a id="op-setScriptLibrary"></a>
 ## setScriptLibrary
@@ -606,7 +617,7 @@ Arguments (`args`):
 ScriptLibraryPatch
 ```
 
-Types: [`ScriptLibraryPatch`](types-p-s.md#type-script-library-patch).
+Types: [`ScriptLibraryPatch`](types-o-s.md#type-script-library-patch).
 
 <a id="op-setSettings"></a>
 ## setSettings
@@ -634,7 +645,7 @@ Arguments (`args`):
 { shell: GameShell | null }
 ```
 
-Types: [`GameShell`](types-f-o.md#type-game-shell).
+Types: [`GameShell`](types-f-n.md#type-game-shell).
 
 <a id="op-setSpeaker"></a>
 ## setSpeaker

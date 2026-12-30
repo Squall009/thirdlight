@@ -25,7 +25,7 @@ import { BUILDING_GENERATOR, parseStructureDefinition, StructureDefinitionError,
 import type { ModelErrorV2 } from './errors';
 
 /** The definition's parts as the voxel package types them (the descriptor's JSON fields name them). */
-export type { FootprintPolygon, StructureDefinition, StructureOpening, StructureStair } from '@thirdlight/voxel';
+export type { FootprintPolygon, MaterialGroup, MaterialGroupMember, MaterialGroups, StructureDefinition, StructureOpening, StructureStair } from '@thirdlight/voxel';
 
 /** How far a structure's rotation quaternion's x and z may stray from 0 and still turn about the vertical axis only. */
 export const STRUCTURE_YAW_TOLERANCE = 1e-6;
@@ -38,7 +38,7 @@ export interface VoxelStructureComponent extends StructureDefinition {
 }
 
 /** The component's fields in canonical order: where the voxels go, then the definition's own. */
-export const VOXEL_STRUCTURE_FIELDS: readonly string[] = Object.freeze(['world', 'grid', 'footprint', 'storeys', 'storeyHeight', 'foundationDepth', 'roof', 'materials', 'openings', 'stairs', 'generator']);
+export const VOXEL_STRUCTURE_FIELDS: readonly string[] = Object.freeze(['world', 'grid', 'footprint', 'storeys', 'storeyHeight', 'foundationDepth', 'roof', 'materials', 'openings', 'stairs', 'materialGroups', 'generator']);
 
 function err(errors: ModelErrorV2[], code: string, path: string, message: string, found?: unknown): void {
   errors.push({ code, path, message, ...(found !== undefined ? { found } : {}) } as ModelErrorV2);

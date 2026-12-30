@@ -1,4 +1,4 @@
-# Types (FloodValue to OwnedComponent)
+# Types (FloodValue to NetEndpoint)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1059,6 +1059,49 @@ Declared in `packages/project-model/src/material-profiles.ts`.
 type MaterialGameData = GameDataJson;
 ```
 
+<a id="type-material-group"></a>
+### MaterialGroup
+
+Declared in `packages/voxel/src/layers/material-groups.ts`.
+
+```ts
+/** A material broken up with others wherever it lies. */
+interface MaterialGroup {
+  /** The material it breaks up: painted, stamped or imported as always. It keeps what the members leave. */
+  readonly material: number;
+  readonly members: readonly MaterialGroupMember[];
+}
+```
+
+<a id="type-material-group-member"></a>
+### MaterialGroupMember
+
+Declared in `packages/voxel/src/layers/material-groups.ts`.
+
+```ts
+/** One material of a group: how much of the group's surface it covers, in patches of what size. */
+interface MaterialGroupMember {
+  readonly material: number;
+  /** Percent of the group's surface (above 0; a group's members add up to 100 at most). */
+  readonly percent: number;
+  /** Metres: about how wide its patches are. */
+  readonly patchM: number;
+}
+```
+
+<a id="type-material-groups"></a>
+### MaterialGroups
+
+Declared in `packages/voxel/src/layers/material-groups.ts`.
+
+```ts
+/** A list of groups and the seed their patches are drawn from. */
+interface MaterialGroups {
+  readonly seed: number;
+  readonly groups: readonly MaterialGroup[];
+}
+```
+
 <a id="type-material-parameter"></a>
 ### MaterialParameter
 
@@ -1458,64 +1501,4 @@ interface NetEndpoint {
   /** `'player'`: the game passes the address at run time (absent: the declared address is the one). */
   address?: 'player';
 }
-```
-
-<a id="type-occlusion-culling-modes"></a>
-### OCCLUSION_CULLING_MODES
-
-Declared in `packages/project-model/src/render-settings.ts`.
-
-```ts
-/**
- * Occlusion culling: what solid things in front hide is not drawn. `on`
- * culls with a depth pyramid on WebGPU (WebGL 2 has no culling path and
- * draws everything); `auto` (and a project that does not set it) culls where
- * a voxel world's far field draws: there the pyramid saves the GPU far more
- * than its two-pass frame costs the page; elsewhere it culls nothing; `off`
- * draws everything in view.
- * Culling draws the same picture as without it, so `on` changes cost, never
- * the look.
- */
-const OCCLUSION_CULLING_MODES: readonly ["off", "auto", "on"];
-```
-
-<a id="type-occlusion-culling"></a>
-### OcclusionCulling
-
-Declared in `packages/project-model/src/render-settings.ts`.
-
-```ts
-type OcclusionCulling = (typeof OCCLUSION_CULLING_MODES)[number];
-```
-
-<a id="type-online-config"></a>
-### OnlineConfig
-
-Declared in `packages/project-model/src/online.ts`.
-
-```ts
-interface OnlineConfig {
-  port?: number;
-  rate?: number;
-  menu?: boolean;
-  scene?: string;
-  mode?: string;
-  options?: GameOption[];
-}
-```
-
-<a id="type-owned-component"></a>
-### OwnedComponent
-
-Declared in `packages/commands/src/change-types.ts`.
-
-```ts
-/** Every `setComponent`-owned component (the base five plus the six v3 ones). */
-type OwnedComponent =
-  | 'box'
-  | 'camera'
-  | 'model'
-  | 'collider'
-  | 'controller'
-  | V3OwnedComponent;
 ```
