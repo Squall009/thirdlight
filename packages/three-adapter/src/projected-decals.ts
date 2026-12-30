@@ -299,6 +299,17 @@ export class ProjectedDecals {
     return last.boxes;
   }
 
+  /** The same by what became of them: `came` hears of each box a decal has now, `went` of each one no longer has. False: too many changed to tell. */
+  changesSince(revision: number, came: (b: DecalHitBox) => void, went: (b: DecalHitBox) => void): boolean {
+    if (this.boxesSince(revision) === null) return false;
+    for (let k = this.log.length - 1; k >= 0 && this.log[k]!.revision > revision; k -= 1) {
+      const { old, now } = this.log[k]!;
+      if (old !== undefined) went(old);
+      if (now !== undefined) came(now);
+    }
+    return true;
+  }
+
   private boxesAfter(revision: number): readonly DecalHitBox[] | null {
     if (revision < this.base) return null;
     let from = this.log.length;

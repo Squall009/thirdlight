@@ -52,7 +52,7 @@ import { ownBindsChanged, ownInputsChanged, ownNumbersChanged } from './node-inp
 import { collectsDraws } from './node-builds';
 import { TELLS_KEY } from './object-news';
 import { isCopiesNode } from './place-nodes';
-import { decalVariant, projectedDecalsOf, receivesDecals, type ProjectedDecals } from './projected-decals';
+import { decalVariant, projectedDecalsOf, receivesDecals, type DecalHitBox, type ProjectedDecals } from './projected-decals';
 import { pageSearch } from './renderer-factory';
 import { ARGS, ARGS_BYTES, boundOf, drawnWith, executeRecorded, groupsHold, namesOf, nothingSet, recordDraw, unname, watchEnd, type BoundGroup, type DrawnWith, type GpuBuffer, type GpuObject, type Named, type PassEncoder, type PassSets, type Recording, type RecordingBackend } from './recorded-draw';
 import { sendSharedUniforms } from './draw-uniforms';
@@ -75,7 +75,7 @@ const GATHER_DRAWS = 48;
 /** What stands no further from the eye goes before the recordings. */
 const BEFORE_THE_EYE_M = 2;
 /** So many draws of a recording, and this share of it, show nothing for so many frames before those that do are recorded by themselves. */
-const IDLE_DRAWS = 12;
+const IDLE_DRAWS = 4;
 const IDLE_SHARE = 0.25;
 const IDLE_FRAMES = 20;
 /** The frames after which a draw nobody saw gives its place up. */
@@ -132,6 +132,8 @@ interface Member {
   count: number;
   copies: number;
   shown: boolean;
+  /** Whether it is drawn with decals blended in. */
+  readonly marks: boolean;
   /** Whether it is in the short recording of its pack ({@link Pack.brief}). */
   brief: boolean;
   /** Whether it may rest (`resting-draws.ts`) once it was what it was for a while, for how many frames it was, and its place among those that do. */
@@ -279,7 +281,11 @@ function boundAgain({ sphere, local, k, matrix }: Member): void {
   sphere[3] = _sphere.radius;
 }
 
-/** What became of a scene's decals from one frame to the next: a draw no box came to or left is not asked again. */
+/**
+ * What became of a scene's decals from one frame to the next: a draw no box came to or left is not asked again. Nor is one
+ * that has marks where a box only came, or one that has none where a box only went: it is what it was. (Joined draws
+ * reach across a level, so every bullet's mark comes to hundreds of them.)
+ */
 class DecalNews {
   decals: ProjectedDecals | null = null;
   /** Counts the frames that found them changed; and as it was the frame before. */
@@ -287,7 +293,8 @@ class DecalNews {
   before = 0;
   private last = -1;
   private all = false;
-  private readonly box = new THREE.Box3();
+  private readonly came = new THREE.Box3();
+  private readonly went = new THREE.Box3();
 
   read(decals: ProjectedDecals | null): void {
     this.before = this.revision;
@@ -297,23 +304,24 @@ class DecalNews {
       this.decals = decals;
       return;
     }
-    const boxes = known && this.last >= 0 ? decals.boxesSince(this.last) : null;
+    this.came.makeEmpty();
+    this.went.makeEmpty();
+    this.all = !known || this.last < 0 || !decals.changesSince(this.last, (b) => join(this.came, b), (b) => join(this.went, b));
     this.decals = decals;
     this.last = decals.revision;
     this.revision += 1;
-    this.all = boxes === null;
-    this.box.makeEmpty();
-    for (const { min, max } of boxes ?? []) this.box.union(_box.set(_min.fromArray(min), _max.fromArray(max)));
   }
 
-  /** Whether a box came to the sphere `s` or left it, as far as is known. */
-  reach(s: Float64Array): boolean {
+  /** Whether a draw in the sphere `s` may have marks where it had none, or none where it had some (`marks`), as far as is known. */
+  reach(s: Float64Array, marks: boolean): boolean {
     if (this.all) return true;
-    const { min, max } = this.box;
+    const { min, max } = marks ? this.went : this.came;
     const r = s[3]!;
     return s[0]! + r >= min.x && s[0]! - r <= max.x && s[1]! + r >= min.y && s[1]! - r <= max.y && s[2]! + r >= min.z && s[2]! - r <= max.z;
   }
 }
+
+const join = (into: THREE.Box3, { min, max }: DecalHitBox): THREE.Box3 => into.union(_box.set(_min.fromArray(min), _max.fromArray(max)));
 
 const _box = new THREE.Box3();
 const _center = new THREE.Vector3();
@@ -337,7 +345,7 @@ class PassPacks {
     (m) => {
       boundAgain(m);
       m.decalsAt = -1;
-      return decalsHit(m, this.scene === null ? null : projectedDecalsOf(this.scene)) === (m.k.material !== m.worn);
+      return decalsHit(m, this.scene === null ? null : projectedDecalsOf(this.scene)) === m.marks;
     },
   );
   private frame = 0;
@@ -459,7 +467,7 @@ class PassPacks {
     const { decals } = news;
     if (decals === null) return m.k.material === m.worn;
     if (m.decalsAt === news.revision) return true;
-    if ((m.decalsAt !== news.before || m.sphere === null || news.reach(m.sphere)) && decalsHit(m, decals) !== (m.k.material !== m.worn)) return false;
+    if ((m.decalsAt !== news.before || m.sphere === null || news.reach(m.sphere, m.marks)) && decalsHit(m, decals) !== m.marks) return false;
     m.decalsAt = news.revision;
     return true;
   }
@@ -817,7 +825,7 @@ class PassPacks {
       of: this, sphere: sphere === null ? null : Float64Array.of(sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius), testable: vertices / 3 >= OCCLUSION_MIN_TRIANGLES,
       local: bounds === null ? new Float64Array(4) : Float64Array.of(bounds.center.x, bounds.center.y, bounds.center.z, bounds.radius),
       geometry: k.geometry, receives: k.receives, before: k.before, after: k.after, order: object.renderOrder, matrix: object.matrixWorld, world: Float64Array.from(k.world), now: object.matrixWorld.elements,
-      k, part, object, worn, pack: null, slot: -1, bound: boundOf(this.backend, part.record), groups: [], set, names, wanted: -1, decalsAt: -1, away: 0, start: drawRange.start, count: drawRange.count, copies: 1, shown: false, brief: false,
+      k, part, object, worn, pack: null, slot: -1, bound: boundOf(this.backend, part.record), groups: [], set, names, wanted: -1, decalsAt: -1, away: 0, start: drawRange.start, count: drawRange.count, copies: 1, shown: false, brief: false, marks: k.material !== worn,
       layers: object.layers.mask, mayRest: mayRest(k, part) && args === null && sphere !== null && vertices / 3 < OCCLUSION_MIN_TRIANGLES, quiet: 0, rest: -1, others: false,
     };
     this.members.set(object, m);
@@ -1037,7 +1045,7 @@ export class DrawPacks {
     if (now !== null) {
       now.begin(this.frame);
       if (now.rests.size > 0 && camera.layers.mask !== this.viewMask) now.rests.wakeAll();
-      else if (this.news.revision !== revision || this.news.decals !== this.decals) now.rests.wakeWithin((s) => this.news.decals === null || this.news.reach(s), (m) => decalsHit(m, this.news.decals) !== (m.k.material !== m.worn));
+      else if (this.news.revision !== revision || this.news.decals !== this.decals) now.rests.wakeWithin((s, marks) => this.news.decals === null || this.news.reach(s, marks), (m) => decalsHit(m, this.news.decals) !== m.marks);
     }
     this.viewMask = camera.layers.mask;
     this.decals = this.news.decals;

@@ -16,7 +16,7 @@ import { installKeptDraws, keptDrawsOf } from './kept-draws';
 import { setInputRefresh } from './node-inputs';
 import { recounted, stirred, TELLS_KEY } from './object-news';
 import { objectNumber } from './place-nodes';
-import { attachProjectedDecals, type ProjectedDecals } from './projected-decals';
+import { attachProjectedDecals, decalVariant, type DecalHitBox, type ProjectedDecals } from './projected-decals';
 import { exchangeNamed } from './recorded-draw';
 import { LOOK_FRAMES } from './resting-draws';
 import { staticDrawsFrame } from './material-looks';
@@ -46,6 +46,9 @@ describe('draw packs', () => {
   let walks = false;
   let casters: THREE.Object3D[] = [];
   let looked: THREE.Object3D[] = [];
+
+  /** What a mesh's material is drawn as. */
+  let drawnWith = (m: THREE.Mesh): THREE.Material => m.material as THREE.Material;
 
   const inner = (): { _nodes: { nodeFrame: { renderId: number; frameId: number } }; _renderContexts: { get(t: null): object }; _currentRenderContext: object | null; lighting: { getNode(s: THREE.Scene): unknown }; info: { calls: number; render: { calls: number } }; renderObject(...a: unknown[]): void } => card.r as never;
   const backend = (): { get(o: object): Record<string, unknown> } => card.r.backend as never;
@@ -81,7 +84,7 @@ describe('draw packs', () => {
     for (const m of listed) {
       packs.first(m, scene, camera, m.material as THREE.Material, lights as never, alone as never);
       packs.drawing();
-      i.renderObject(m, scene, camera, m.geometry, m.material, null, lights, null, undefined);
+      i.renderObject(m, scene, camera, m.geometry, drawnWith(m), null, lights, null, undefined);
       packs.drew(m, m.material as THREE.Material);
     }
     packs.end();
@@ -105,6 +108,7 @@ describe('draw packs', () => {
     card = await rendererWithoutCard();
     made = [];
     walks = false;
+    drawnWith = (m) => m.material as THREE.Material;
     const thing = (): { buffer: { destroy(): void } } => {
       const buffer = { destroy: () => undefined };
       made.push(buffer);
@@ -587,7 +591,7 @@ describe('draw packs', () => {
 
       it('are looked at again once it is where a decal lies', () => {
         let hit = false;
-        attachProjectedDecals(scene, { revision: 0, boxesSince: () => null, hits: () => hit } as unknown as ProjectedDecals);
+        attachProjectedDecals(scene, { revision: 0, changesSince: () => false, hits: () => hit } as unknown as ProjectedDecals);
         const { mesh, move } = batchOfThree();
         hit = true;
         move(2, 1.9);
@@ -598,6 +602,40 @@ describe('draw packs', () => {
         expect(looked).toContain(mesh);
         expect(recorded()).toEqual([]);
       });
+    });
+
+    it('are asked about a decal only where it can change them: one that comes, where there is none, one that goes, where there is one', () => {
+      const [plain, marked] = [new THREE.MeshStandardMaterial(), new THREE.MeshStandardMaterial()];
+      const [first, a, b] = [placed(plain, 2), placed(plain, 0), placed(marked, 1)];
+      const box: DecalHitBox = { min: [-3, -3, -3], max: [3, 3, 3], layerMask: 1 };
+      let news: { came?: DecalHitBox; went?: DecalHitBox } = {};
+      let asked: THREE.Object3D[] = [];
+      const decals = {
+        id: 1,
+        uses: 0,
+        revision: 1,
+        changesSince: (_: number, came: (b: DecalHitBox) => void, went: (b: DecalHitBox) => void) => {
+          if (news.came !== undefined) came(news.came);
+          if (news.went !== undefined) went(news.went);
+          return true;
+        },
+        hits: (o: THREE.Object3D) => (asked.push(o), o === b),
+      };
+      attachProjectedDecals(scene, decals as unknown as ProjectedDecals);
+      const variant = decalVariant(marked, decals as unknown as ProjectedDecals);
+      drawnWith = (m) => (m === b ? variant : (m.material as THREE.Material));
+      rest(first, a, b);
+      const after = (n: typeof news): THREE.Object3D[] => {
+        asked = [];
+        news = n;
+        decals.revision += 1;
+        expect(frame(first, a, b)).toEqual([]);
+        return asked;
+      };
+      expect(new Set(after({ came: box }))).toEqual(new Set([first, a]));
+      expect(after({ went: box })).toEqual([b]);
+      expect(after({ came: { ...box, min: [90, 0, 0], max: [91, 1, 1] } })).toEqual([]);
+      expect(recorded()).toHaveLength(3);
     });
 
     it('rest on when another draw of their recording loses what it reads: that one alone goes its own way, once', () => {

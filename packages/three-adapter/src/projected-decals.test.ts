@@ -282,6 +282,9 @@ describe('what is told of the decals that changed', () => {
     decals.setBox(0, { ...at(0), layerMask: 2 });
     decals.setBox(1, undefined);
     expect(decals.boxesSince(revision)).toEqual([at(0), { ...at(0), layerMask: 2 }, at(10)]);
+    const [came, went]: [unknown[], unknown[]] = [[], []];
+    expect(decals.changesSince(revision, (b) => came.push(b), (b) => went.push(b))).toBe(true);
+    expect([came, went]).toEqual([[{ ...at(0), layerMask: 2 }], [at(10), at(0)]]);
     expect(decals.count).toBe(1);
   });
 
@@ -297,6 +300,7 @@ describe('what is told of the decals that changed', () => {
       last = decals.revision;
     }
     expect(decals.boxesSince(first)).toBeNull();
+    expect(decals.changesSince(first, () => undefined, () => undefined)).toBe(false);
   });
 });
 
