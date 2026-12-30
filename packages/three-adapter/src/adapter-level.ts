@@ -130,6 +130,8 @@ export function createAdapterLevel(d: AdapterLevelDeps): AdapterLevel {
   const scatter = createScatterHost({
     template, dress, place,
     shapeChanged: () => staticShadows?.bump(),
+    copiesMoved: (spheres) => movers.noteMoved(spheres),
+    rebound: (meshes) => meshes.forEach((m) => movers.rebound(m)),
     ...(opts.meshWorkerUrl !== undefined ? { worker: () => createBrowserMeshWorker(opts.meshWorkerUrl!, 'thirdlight-cover'), scatterWorker: () => createBrowserMeshWorker(opts.meshWorkerUrl!, 'thirdlight-scatter') } : {}),
     tuning: graph.lodTuning, renderer: () => d.renderer(),
     ...(materialLibrary?.texturesArriving !== undefined ? {

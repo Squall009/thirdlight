@@ -145,6 +145,15 @@ export function writeCopyTexels(floats: ArrayLike<number>, o: number, rank: numb
   texels[t + 11] = paintSlot;
 }
 
+/** The mean size of block `b`'s copies. */
+export function meanScale({ blocks, texels }: Pick<PreparedCopies, 'blocks' | 'texels'>, b: number): number {
+  const first = blocks[b * BLOCK_FLOATS + 6]!;
+  const n = blocks[b * BLOCK_FLOATS + 7]!;
+  let sum = 0;
+  for (let t = first * COPY_TEXEL_FLOATS; t < (first + n) * COPY_TEXEL_FLOATS; t += COPY_TEXEL_FLOATS) sum += Math.max(Math.abs(texels[t + 8]!), Math.abs(texels[t + 9]!), Math.abs(texels[t + 10]!));
+  return n > 0 ? sum / n : 0;
+}
+
 /** Block `b`'s sphere and scales from the texels of its slots. */
 export function measureBlock(texels: Float32Array, blocks: Float32Array, b: number): void {
   const o = b * BLOCK_FLOATS;
@@ -176,10 +185,15 @@ export function measureBlock(texels: Float32Array, blocks: Float32Array, b: numb
   blocks[o + 5] = hi;
 }
 
-/** How a set's copies are cut into chunks: no chunk wider than `chunkSize` (m; absent: by count only), about `copiesPerChunk` copies each. */
+/**
+ * How a set's copies are cut into chunks: no chunk wider than `chunkSize` (m; absent: by count only), about
+ * `copiesPerChunk` copies each; `block`: copies per block (a power of two; absent: by their number). Copies that come
+ * and go take each other's places wherever they stand, so each is a block of its own.
+ */
 export interface CopyChunking {
   readonly chunkSize?: number;
   readonly copiesPerChunk?: number;
+  readonly block?: number;
 }
 
 /**
@@ -197,12 +211,12 @@ export function prepareCopies(floats: Float32Array, count: number, chunking: Cop
   const order = new Uint32Array(n);
   for (let i = 0; i < n; i++) order[i] = i;
   order.sort((a, b) => chunkOf[a]! - chunkOf[b]! || a - b);
-  const block = copyBlockSize(n);
+  const block = chunking.block ?? copyBlockSize(n);
   const runs: number[] = [];
   for (let lo = 0; lo < n; ) {
     let hi = lo + 1;
     while (hi < n && chunkOf[order[hi]!] === chunkOf[order[lo]!]) hi++;
-    splitBlocks(floats, order, lo, hi, block);
+    if (block > 1) splitBlocks(floats, order, lo, hi, block);
     for (let b = lo; b < hi; b += block) runs.push(b, Math.min(block, hi - b));
     lo = hi;
   }

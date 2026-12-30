@@ -35,7 +35,8 @@
  * Only the copies drawn are handed to the
  * path, a tile's cell at a time, so a forest of a large world holds rows only
  * round the camera, and a tile whose drawn plants did not change is not
- * touched.
+ * touched. The path writes the plants that came, went or fade into the sets it
+ * draws: walking makes no set again.
  *
  * **A tile's rows are replaced when its list changes**: the Scene view reads
  * the tiles a change's feed names again and hands them here
@@ -58,7 +59,7 @@ export const VOXEL_PLANTS_SOURCE = 'voxel-plants|';
 
 /** What the plants use of the stored copies' path (`StoredScatter`). */
 export interface PlantCellSink {
-  setCells(id: string, rules: readonly ScatterRule[], cellSize: number, cells: Iterable<readonly [string, ScatterCell | null]>, band?: ScatterBand | null): void;
+  setCells(id: string, rules: readonly ScatterRule[], cellSize: number, cells: Iterable<readonly [string, ScatterCell | null]>, band?: ScatterBand | null, comesAndGoes?: boolean): void;
   remove(id: string): void;
   /** A source's draws left out (a GPU measurement reading the plants' own time) or back. */
   setHidden(id: string, hidden: boolean): void;
@@ -353,7 +354,8 @@ export class VoxelPlants {
       if (changes.length > 0) {
         this.sent += changes.length;
         const id = `${VOXEL_PLANTS_SOURCE}${name}`;
-        this.sink.setCells(id, this.ruleList, PLANT_TILE_M, changes, bandOf(draw));
+        // (Drawn round whoever walks: they come and go in their sets.)
+        this.sink.setCells(id, this.ruleList, PLANT_TILE_M, changes, bandOf(draw), true);
         // A source made while the plants are hidden starts hidden.
         if (this.hidden) this.sink.setHidden(id, true);
       }

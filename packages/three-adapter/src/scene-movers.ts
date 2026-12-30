@@ -337,6 +337,20 @@ export class SceneMovers implements BatchMembership, StandingCasters {
     for (let i = 0; i < spheres.length; i += 4) this.changedByFrame.push(Number.POSITIVE_INFINITY);
   }
 
+  /**
+   * The mesh `o`, which draws many copies, holds them all within other bounds now. (Whoever writes the copies says which
+   * went where: {@link noteMoved}.) Its wind, and what else depends on how near an eye is to it, is asked by these.
+   */
+  rebound(o: THREE.Object3D): void {
+    const told = this.tracked.get(o)?.told ?? null;
+    if (told === null || !placeSphere(o)) return;
+    told.x = _sphere.center.x;
+    told.y = _sphere.center.y;
+    told.z = _sphere.center.z;
+    told.radius = _sphere.radius;
+    told.swaysAt = 0;
+  }
+
   /** Once a drawn frame, seen from `eyes`: what changed since the last one becomes what `movers` answers. */
   update(eyes: EyeList | null = null): void {
     this.frame += 1;

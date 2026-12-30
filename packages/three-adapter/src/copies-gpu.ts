@@ -55,7 +55,7 @@ import { type CopyCamera, type CopyRowBinding, type InstanceOcclusion } from './
 import { vertexReachOf } from './vertex-reach';
 import { CUTAWAY_LAYER } from './cutaway-layer';
 import { CopyBlocksCull } from './copies-cull';
-import { BLOCK_FLOATS, COPY_ROW, COPY_TEXEL_FLOATS, COPY_TEXELS, copyDensityAt, copyDensitySteps, copyRank, measureBlock, prepareCopies, writeCopyTexels, type PreparedCopies } from './copies-prepare';
+import { BLOCK_FLOATS, COPY_ROW, COPY_TEXEL_FLOATS, COPY_TEXELS, copyDensityAt, copyDensitySteps, copyRank, meanScale, measureBlock, prepareCopies, writeCopyTexels, type PreparedCopies } from './copies-prepare';
 import { COVER_DRAW_KEY, installCoverPlacement, type CoverPlacement } from './cover-gpu';
 import { COPY_ROW_FLOATS, modelSphereOf, type CopyDrawEnd } from './copy-rows-rule';
 import { rigidUniformScale } from './copy-rows-share';
@@ -96,6 +96,8 @@ const LIST_ROW = 1024;
  * follow, four a texel, as many as its model has levels; then the entries.
  */
 const LIST_FIXED_HEADER = 3;
+/** How much larger the bounds of copies that come and go are made than what they have to hold. */
+const BOUNDS_AHEAD = 1.25;
 /** Texels before a list's entries for a LOD group of `levels` levels. */
 const listHeaderTexels = (levels: number): number => LIST_FIXED_HEADER + Math.ceil(levels / 4);
 /**
@@ -391,12 +393,26 @@ export interface GpuCopySetOptions extends InstanceSetOptions, InstancePlanOptio
   /** Each copy's presence word (`copyPresenceWord`, by the copies' order as given; absent: every copy simply there). */
   readonly presence?: Float32Array;
   /**
+   * Its copies come and go in place (`copy-places.ts`): one shrunk to nothing is not there, so nothing is looked for or
+   * counted where only such lie, and what is told of where its copies are (its draws' bounds) grows ahead of them.
+   */
+  readonly comesAndGoes?: boolean;
+  /** Told when its draws' bounds, which hold all of its copies, are others than they were. */
+  readonly bounded?: () => void;
+  /**
    * The scene's static shadow casters' revision: the set casts into the key light's cached static map unless it moves
    * (`set-static-cast.ts`), and reports its arrivals and changes there. Absent or null: it casts as its marks say.
    */
   readonly staticShadows?: StaticShadowRevision | null;
   /** It or an entity above it moves by itself (the residency's rule): never a static caster. */
   readonly movesByItself?: boolean;
+}
+
+/** A copy written where it is: its transform (position, quaternion, scale; scale 0: nothing there), its presence word, or both. */
+export interface CopyWrite {
+  readonly index: number;
+  readonly transform?: readonly number[];
+  readonly presence?: number;
 }
 
 /** A set's end by its model's size before the model is known (`GpuCopySetOptions.end`). */
@@ -440,6 +456,8 @@ export interface GpuCopySetHandle extends BuiltInstanceSet {
   joinShare(share: ModelShare): void;
   /** The set as a share's member. */
   readonly member: ShareMember;
+  /** One that only has another presence word stays where it is. */
+  setCopies(writes: readonly CopyWrite[]): void;
   /** Its casting draws by where they cast (added to `out`). */
   casterCounts(out: SetCasterCounts): void;
 }
@@ -487,6 +505,8 @@ export class GpuCopySet {
   worldScale = 1;
   /** Bumped whenever what its draws bind changed (the eye, a copy, the world scale): their render objects refresh. */
   revision = 0;
+  /** Each copy's presence word (null: every one is simply there), and how often some were written since: only the culled table reads them. */
+  private readonly presence: { words: Float32Array | null; written: number };
   private readonly plan: InstanceSetPlan;
   private readonly prepared: PreparedCopies;
   private readonly slotOf: Int32Array;
@@ -604,6 +624,7 @@ export class GpuCopySet {
     private readonly options: GpuCopySetOptions,
   ) {
     installGpuCopies();
+    this.presence = { words: options.presence ?? null, written: 0 };
     this.cast = options.staticShadows != null ? new SetStaticCast(options.staticShadows, options.movesByItself === true, this.draws) : null;
     this.plan = instanceSetPlan(template, options);
     this.tuning = options.tuning ?? new LodTuning();
@@ -617,13 +638,7 @@ export class GpuCopySet {
     this.perCopy = options.lodPerCopy === true;
     const nb = p.blocks.length / BLOCK_FLOATS;
     this.blockMean = new Float32Array(nb);
-    for (let b = 0; b < nb; b += 1) {
-      let sum = 0;
-      const first = p.blocks[b * BLOCK_FLOATS + 6]!;
-      const n = p.blocks[b * BLOCK_FLOATS + 7]!;
-      for (let slot = first; slot < first + n; slot += 1) sum += Math.max(Math.abs(p.texels[slot * COPY_TEXEL_FLOATS + 8]!), Math.abs(p.texels[slot * COPY_TEXEL_FLOATS + 9]!), Math.abs(p.texels[slot * COPY_TEXEL_FLOATS + 10]!));
-      this.blockMean[b] = n > 0 ? sum / n : 0;
-    }
+    for (let b = 0; b < nb; b += 1) this.blockMean[b] = meanScale(p, b);
     this.blockLevels = new Int16Array(nb * Math.max(1, this.plan.groups.length)).fill(
       !this.perCopy && this.plan.groups.every((g) => g.distances.length <= 1) ? 0 : -1,
     );
@@ -779,13 +794,13 @@ export class GpuCopySet {
       groups,
       meshes,
       get copiesVersion() {
-        return set.revision;
+        return set.revision + set.presence.written;
       },
       get share() {
         return set.share?.rows ?? null;
       },
       writeCopies: (target, at) => {
-        const presence = set.options.presence;
+        const presence = set.presence.words;
         for (let slot = 0; slot < p.count; slot += 1) {
           const t = slot * COPY_TEXEL_FLOATS;
           const o = (at + slot) * COPY_ROW_FLOATS;
@@ -910,7 +925,9 @@ export class GpuCopySet {
   /**
    * Every draw's bounds are the set's (its blocks' spheres grown by the
    * model): what frames, fits and tests a draw as a whole (an editor framing
-   * the set, a box round the scene) sees all of its copies.
+   * the set, a box round the scene) sees all of its copies. Where copies come
+   * and go the draws' bounds stay while they hold them all, and grow by more
+   * than they must: who keeps something by them is not told with every copy.
    */
   private updateBounds(): void {
     const bl = this.prepared.blocks;
@@ -924,10 +941,20 @@ export class GpuCopySet {
     if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3());
     const sphere = box.getBoundingSphere(new THREE.Sphere());
     this.bounds.copy(sphere);
+    const held = this.draws[0]?.geometry.boundingSphere ?? null;
+    if (this.options.comesAndGoes === true) {
+      if (held !== null) {
+        if (sphere.radius === 0 || held.center.distanceTo(sphere.center) + sphere.radius <= held.radius) return;
+        sphere.union(held);
+      }
+      sphere.radius *= BOUNDS_AHEAD;
+      sphere.getBoundingBox(box);
+    }
     for (const d of this.draws) {
       d.geometry.boundingBox = box.clone();
       d.geometry.boundingSphere = sphere.clone();
     }
+    if (held !== null) this.options.bounded?.();
   }
 
   get count(): number {
@@ -1206,6 +1233,12 @@ export class GpuCopySet {
       // Square roots, not `Math.hypot` (several times slower, and this runs for every block of every set a moving frame).
       for (let b = 0; b < nb; b += 1) {
         const o = b * BLOCK_FLOATS;
+        // (Nothing of it is drawn: no copy of it has a size.)
+        if (bl[o + 5]! <= 0) {
+          sc.seen[b] = sc.lit[b] = 0;
+          sc.ended[b] = 1;
+          continue;
+        }
         const wx = bs[b * 4]!, wy = bs[b * 4 + 1]!, wz = bs[b * 4 + 2]!, own = bs[b * 4 + 3]!, r = own + grow;
         const seen = allSeen || view.side(wx, wy, wz, own) !== SphereSide.Outside ? 1 : 0;
         sc.seen[b] = seen;
@@ -1477,13 +1510,22 @@ export class GpuCopySet {
     return n + 1;
   }
 
-  /** Redraw copies at new transforms (a copy scaled to 0 is drawn as nothing); tells `moved` where their blocks were and are. */
-  setCopies(changes: readonly { readonly index: number; readonly transform: readonly number[] }[]): void {
+  /**
+   * Redraw copies at new transforms (a copy scaled to 0 is drawn as nothing), one that only has another presence word
+   * where it is; tells `moved` where the blocks of those that were placed were and are.
+   */
+  setCopies(writes: readonly CopyWrite[]): void {
     const p = this.prepared;
     const touched = new Set<number>();
     const spheres: number[] = [];
-    for (const { index, transform: t } of changes) {
-      if (index < 0 || index >= p.count || t.length < INSTANCE_FLOATS) continue;
+    let faded = false;
+    for (const { index, transform: t, presence } of writes) {
+      if (index < 0 || index >= p.count) continue;
+      if (presence !== undefined && presence !== (this.presence.words?.[index] ?? 0)) {
+        (this.presence.words ??= new Float32Array(p.count))[index] = presence;
+        faded = true;
+      }
+      if (t === undefined || t.length < INSTANCE_FLOATS) continue;
       const slot = this.slotOf[index]!;
       const block = this.blockOf[slot]!;
       if (!touched.has(block)) {
@@ -1493,14 +1535,18 @@ export class GpuCopySet {
       const paintSlot = p.texels[slot * COPY_TEXEL_FLOATS + 11]!;
       writeCopyTexels(t, 0, copyRank(index), p.texels, slot, paintSlot);
     }
+    if (faded) this.presence.written += 1;
     if (touched.size === 0) return;
+    const { comesAndGoes = false } = this.options;
     for (const b of touched) {
-      // A block keeps its sphere round every copy it drew (a copy shrunk to nothing leaves it as it was).
+      // A block keeps its sphere round every copy it drew (a copy shrunk to nothing leaves it as it was), but where
+      // copies come and go: nothing is there then.
       const o = b * BLOCK_FLOATS;
       const was = p.blocks.slice(o, o + 6);
       measureBlock(p.texels, p.blocks, b);
-      if (p.blocks[o + 5] === 0) p.blocks.set(was, o);
+      if (p.blocks[o + 5] === 0 && !comesAndGoes) p.blocks.set(was, o);
       this.blockSphere(b, spheres);
+      if (comesAndGoes) this.blockMean[b] = meanScale(p, b);
     }
     let largest = 0;
     for (let o = 5; o < p.blocks.length; o += BLOCK_FLOATS) largest = Math.max(largest, p.blocks[o]!);
@@ -1513,10 +1559,6 @@ export class GpuCopySet {
     this.updateBounds();
     this.share?.touched();
     if (this.options.moved !== undefined && spheres.length > 0) this.options.moved(spheres);
-  }
-
-  setCopy(index: number, transform: readonly number[]): void {
-    this.setCopies([{ index, transform }]);
   }
 
   /**
@@ -1562,6 +1604,7 @@ export class GpuCopySet {
   private blockSphere(b: number, out: number[]): void {
     const bl = this.prepared.blocks;
     const o = b * BLOCK_FLOATS;
+    if (this.options.comesAndGoes === true && bl[o + 5] === 0) return;
     this.group.updateWorldMatrix(true, false);
     const w = this.group.matrixWorld;
     scratchSphere.center.set(bl[o]!, bl[o + 1]!, bl[o + 2]!);
@@ -1661,9 +1704,14 @@ export class GpuCopySet {
     let culled = 0;
     let thinned = 0;
     let inView = 0;
+    const bl = p.blocks;
+    // Where copies come and go, those with no size are places nobody has.
+    const { comesAndGoes = false } = this.options;
+    let copies = p.count;
+    if (comesAndGoes) for (let o = 0; o < bl.length; o += BLOCK_FLOATS) if (bl[o + 5] === 0) copies -= bl[o + 7]!;
     if (this.view === null) {
-      byLevel[0] = p.count;
-      return { copies: p.count, inView: 0, byLevel, culled: 0, thinned: 0 };
+      byLevel[0] = copies;
+      return { copies, inView: 0, byLevel, culled: 0, thinned: 0 };
     }
     const w = this.world;
     const ws = this.worldScale;
@@ -1691,7 +1739,6 @@ export class GpuCopySet {
         if (list.reach !== Number.POSITIVE_INFINITY) continue;
         for (let n = 0; n < list.nView; n += 1) seen[this.blockOf[list.data[(list.header + n) * 4]!]!] = 1;
       }
-    const bl = p.blocks;
     const count = (level: number, n: number, b: number): void => {
       if (level === cullsAt) culled += n;
       else {
@@ -1701,6 +1748,7 @@ export class GpuCopySet {
     };
     for (let b = 0; b < bl.length / BLOCK_FLOATS; b += 1) {
       const o = b * BLOCK_FLOATS;
+      if (comesAndGoes && bl[o + 5] === 0) continue;
       const cx = bl[o]!, cy = bl[o + 1]!, cz = bl[o + 2]!;
       const dc = nearOf(w[0]! * cx + w[4]! * cy + w[8]! * cz + w[12]!, w[1]! * cx + w[5]! * cy + w[9]! * cz + w[13]!, w[2]! * cx + w[6]! * cy + w[10]! * cz + w[14]!);
       const r = bl[o + 3]! * ws;
@@ -1726,7 +1774,7 @@ export class GpuCopySet {
         count(own >= 0 ? own : lodLevelOf(dist, dd, s), 1, b);
       }
     }
-    const stats = { copies: p.count, inView, byLevel, culled, thinned, trianglesByLevel: byLevel.map((n, l) => n * this.levelTriangles(l)) };
+    const stats = { copies, inView, byLevel, culled, thinned, trianglesByLevel: byLevel.map((n, l) => n * this.levelTriangles(l)) };
     this.statsCache = { key, stats };
     return stats;
   }
@@ -1793,8 +1841,8 @@ export function buildGpuCopySet(template: ModelInstance, floats: Float32Array, c
     get chunks() {
       return set.chunks;
     },
-    setCopy: (i, t) => set.setCopy(i, t),
-    setCopies: (c) => set.setCopies(c),
+    setCopy: (index, transform) => set.setCopies([{ index, transform }]),
+    setCopies: (writes) => set.setCopies(writes),
     copyOf: (m, i) => set.copyOf(m, i),
     copyBox: (i) => set.copyBox(i),
     stats: () => set.stats(),

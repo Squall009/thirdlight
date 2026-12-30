@@ -389,6 +389,30 @@ describe('what moves near the lamps', () => {
     expect(seen(null, 2000)).toEqual([false, false, false]);
   });
 
+  it('a mesh that draws many tells when they reach further: the wind is asked by where they are now, and no lamp hears of it', () => {
+    const m = new SceneMovers();
+    const o = box(100);
+    Object.assign(o.material, { positionNode: {} });
+    (o.material as THREE.Material).userData[WIND_REACH_KEY] = 60;
+    m.listed(o);
+    const seen = (x: number, frames: number): boolean => {
+      for (let i = 0; i < frames; i += 1) {
+        m.update({ eyes: [x, 0, 0], count: 1 });
+        m.stands(o);
+      }
+      return m.stands(o);
+    };
+    expect(seen(0, 100)).toBe(true);
+    m.movers(LAMP);
+    // One came 50 m nearer to the eye.
+    o.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(-25, 0, 0), 26);
+    m.rebound(o);
+    expect(m.stands(o)).toBe(false);
+    expect(changes(m)).toEqual([]);
+    // What the scene does not draw is nobody's.
+    expect(() => m.rebound(box(3))).not.toThrow();
+  });
+
   it('a plant is left standing no nearer to an eye than something there may press it down', () => {
     const m = new SceneMovers();
     const o = box(100);
