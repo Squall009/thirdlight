@@ -9,6 +9,7 @@
  * slot its levels from the slot's size down (its finer parts are never
  * read), a smaller one starts at a coarser level of the slot and reads
  * finer than its own level 0 nowhere (the slot's detail limit stops there).
+ * Of what the slot takes, only the levels asked for are read ({@link SlotLevels}).
  * A file that is not square, not a power of two a side, or whose chain does
  * not reach a level a block wide, takes no slot.
  */
@@ -42,15 +43,28 @@ export function wholeFileSource(bytes: Uint8Array): StreamSource | null {
   return { parts: [part], read: () => Promise.resolve(bytes) };
 }
 
+/** The levels of a slot a load brings: from `finest` on, up to the one it holds already. */
+export interface SlotLevels {
+  readonly finest: number;
+  readonly held: number;
+}
+
+/** A slot filled with all it takes. */
+export const ALL_LEVELS: SlotLevels = Object.freeze({ finest: 0, held: Infinity });
+
 /**
- * `source` with every part a slot of `edge` texels takes being read from now on, all of them at once. Read one after
- * the other each part waits for the page to be between two of its frames, and so does its decoding: worth it only where
- * someone sees the slot sharpen. (Each is handed out once: asked for again, it is read again.)
+ * `source` with every part that holds some of the `levels` a slot of `edge` texels takes being read from now on, all of
+ * them at once. Read one after the other each part waits for the page to be between two of its frames, and so does its
+ * decoding: worth it only where someone sees the slot sharpen. (Each is handed out once: asked for again, it is read again.)
  */
-export function readAtOnce(source: StreamSource, edge: number): StreamSource {
+export function readAtOnce(source: StreamSource, edge: number, levels: SlotLevels = ALL_LEVELS): StreamSource {
   // A whole chain ends in a level of one texel: a level's number says how large it is.
   const last = Math.max(0, ...source.parts.flatMap((p) => p.levels));
-  const reads = source.parts.map((p, i) => (i === 0 || p.levels.some((l) => 2 ** (last - l) <= edge) ? source.read(i) : null));
+  const taken = (l: number): boolean => {
+    const slot = Math.log2(edge) - (last - l);
+    return slot >= levels.finest && slot < levels.held;
+  };
+  const reads = source.parts.map((p, i) => (i === 0 || p.levels.some(taken) ? source.read(i) : null));
   // One nobody waits for any more (its slot went to another texture) fails unheard.
   for (const r of reads) r?.catch(() => undefined);
   const read = (i: number): Promise<Uint8Array> => {
@@ -125,9 +139,9 @@ export const SLOT_FILE_WORDS: Readonly<Record<SlotFileRefusal, string>> = {
 export interface SlotFilePlan {
   /** The slot level of the file's level 0 (negative: the file is larger; its levels before `-offset` are never read). */
   readonly offset: number;
-  /** The file's levels read and decoded, a group after the other, smallest first (each group's levels largest first): one a part, or one of them all. */
+  /** The file's levels asked for, read and decoded a group after the other, smallest first (each group's levels largest first): one a part, or one of them all. */
   readonly groups: readonly (readonly number[])[];
-  /** The finest slot level the file fills (the slot's detail limit once every group is written). */
+  /** The finest slot level the file fills (the slot's detail limit once all it takes is written). */
   readonly finest: number;
   /** An albedo whose file holds no alpha: no height (its reads take mid height). */
   readonly noHeight: boolean;
@@ -142,8 +156,8 @@ export function slotFileEdge(layout: Ktx2Layout): number | null {
   return w === h && isPow2(w) && layout.levels.length === Math.round(Math.log2(w)) + 1 ? w : null;
 }
 
-/** A file's plan for a slot of `edge` texels (a power of two), its levels a part at a time or `atOnce`, or why it takes none. */
-export function slotFilePlan(f: OpenFile, edge: number, albedo: boolean, atOnce = false): SlotFilePlan | 'shape' {
+/** A file's plan for the `levels` of a slot of `edge` texels (a power of two), a part at a time or `atOnce`, or why it takes none. */
+export function slotFilePlan(f: OpenFile, edge: number, albedo: boolean, atOnce = false, levels: SlotLevels = ALL_LEVELS): SlotFilePlan | 'shape' {
   const w = slotFileEdge(f.layout);
   if (w === null) return 'shape';
   const offset = Math.round(Math.log2(edge / w));
@@ -151,7 +165,7 @@ export function slotFilePlan(f: OpenFile, edge: number, albedo: boolean, atOnce 
   // The parts as stored hold the levels (the head the tail together, then one a level); a whole file is one part.
   const groups: number[][] = [];
   for (const p of f.source.parts) {
-    const kept = p.levels.filter((l) => l >= first).sort((a, b) => a - b);
+    const kept = p.levels.filter((l) => l >= first && l + offset >= levels.finest && l + offset < levels.held).sort((a, b) => a - b);
     if (kept.length > 0) groups.push(kept);
   }
   groups.sort((a, b) => b[0]! - a[0]!);

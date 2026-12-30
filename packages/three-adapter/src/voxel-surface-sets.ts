@@ -11,10 +11,10 @@ import { VOXEL_MATERIAL_LIMITS, VOXEL_ORM_ABSENT, type VoxelTextureMap } from '@
 
 import type { N } from './effects-tsl';
 import { VOXEL_QUARTER_LEVELS } from './voxel-material-levels';
-import { gridFrame, gridStep, tileUv, type ProjectionOps } from './voxel-surface-projection';
+import { footprintSquare, gridFrame, gridStep, tileUv, widening, type ProjectionOps } from './voxel-surface-projection';
 
 const TSL: N = TSLTyped;
-const { If, abs, exp2, float, floor, int, log2, max, mix, mod, select, sqrt, step, texture, vec2, vec3, vec4 } = TSL;
+const { If, abs, exp2, float, floor, int, max, mix, mod, select, sqrt, step, texture, vec2, vec3, vec4 } = TSL;
 
 /** A material pool array the surface binds: a map's full slots, or `quarter`, the albedo's quarter-edge slots. */
 export type VoxelArrayId = VoxelTextureMap | 'quarter';
@@ -178,23 +178,31 @@ export const TABLE_BLOCK_ENTRIES = 4096;
 /** Anisotropic filtering of the pool arrays (floors and walls are seen at grazing angles); the slot reads bound it. */
 export const TEXTURE_ANISOTROPY = 4;
 
+/** How far a read's UV moves to the next pixel across and to the next one up, and the share of a texture's side a sampler takes a pixel to cover there: what its level goes by. */
+interface Footprint {
+  readonly across: N;
+  readonly above: N;
+  readonly covers: N;
+}
+
+function footprint(across: N, above: N): Footprint {
+  const square = footprintSquare(NODE_OPS, [across.x, across.y], [above.x, above.y], TEXTURE_ANISOTROPY);
+  return { across, above, covers: sqrt(max(square, 1e-24)).toVar() };
+}
+
 /**
  * A read by its screen derivatives, never finer than `limit`: where the sampler would pick a finer level than the slot
- * holds, both derivatives are widened alike (their ratio, so the anisotropy, kept) until it picks that level. The level
- * an anisotropic sampler picks is the footprint's minor axis's (the parallelogram's height), or its major axis's over
- * the anisotropy where it is longer: bounding the major axis alone let a grazing surface (ground seen from standing
- * height) read the slot's unwritten finer levels. A slot whose level 0 is written (limit 0) is read by its own
- * derivatives in a read of its own: no level is too fine there, and reads by derivatives that passed through the
- * widening (even times one) drew specks of other colours at face edges and seams, white and blue on the town's roofs,
- * black when the factor was picked rather than the read (D1052; why the GPU differs there is not traced).
+ * holds, both derivatives are widened alike (their ratio, so the anisotropy, kept) until it picks that level. Any other
+ * read, which is nearly every one (a slot is filled as far as its nearest surface is seen: voxel-material-sight.ts), goes
+ * by its own derivatives and is a read of its own: ones that passed through the widening (even times one) once drew
+ * specks of other colours at face edges and seams, white and blue on the town's roofs, black when the factor was picked
+ * rather than the read (D1052; the steps were taken of the UV then, which jumps there: see `stepsOf`).
  */
-function limitedGrad(t: N, gx: N, gy: N, limit: N, edge: N | undefined): N {
-  if (edge === undefined) return t.grad(gx, gy);
-  const major = max(gx.length(), gy.length()).toVar();
-  const minor = abs(gx.x.mul(gy.y).sub(gx.y.mul(gy.x))).div(max(major, 1e-12));
-  const lod = log2(max(max(minor, major.div(TEXTURE_ANISOTROPY)).mul(edge), 1e-6));
-  const widen = exp2(max(limit.sub(lod), 0)).toVar();
-  return select(limit.greaterThan(0.5), t.grad(gx.mul(widen), gy.mul(widen)), t.grad(gx, gy));
+function limitedGrad(t: N, by: Footprint, limit: N, edge: N | undefined): N {
+  const own = t.grad(by.across, by.above);
+  if (edge === undefined) return own;
+  const wider = widening(NODE_OPS, by.covers.mul(edge), exp2(limit)).toVar();
+  return select(wider.greaterThan(1), t.grad(by.across.mul(wider), by.above.mul(wider)), own);
 }
 
 function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: SetProjectionMode = 'blend', lod?: TileLevel): SetProjection {
@@ -251,15 +259,15 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
   // the UV itself they would jump where a quad's pixels draw materials of other tiles or projections (a border), by as
   // many tiles as lie between them and the phase, and the read would take the last mip: a speck.
   const frame = gridFrame(NODE_OPS, [gn.x, gn.y, gn.z]);
-  /** The steps of the UVs `pick` makes of the X, Y, Z and grid projections', across and up each: variables of the function's own flow, for the reads sit in a branch. */
-  const stepsOf = (pick: (x: N, y: N, z: N, g: N) => readonly N[]): readonly (readonly [N, N])[] | undefined => {
+  /** The steps of the UVs `pick` makes of the X, Y, Z and grid projections', across and up each: variables of the function's own flow, for the reads sit in a branch (every map's of a projection go by the same). */
+  const stepsOf = (pick: (x: N, y: N, z: N, g: N) => readonly N[]): readonly Footprint[] | undefined => {
     const [across, above] = (dp ?? []).map((d) =>
       pick(up(d.zy).div(groundTile), up(d.xz).div(groundTile), up(d.xy).div(groundTile), up(vec2(...gridStep(NODE_OPS, [d.x, d.y, d.z], frame))).div(gridTile)).map((v) => v.toVar()));
-    return across?.map((v, i) => [v, above![i]!]);
+    return across?.map((v, i) => footprint(v, above![i]!));
   };
-  const byStep = (t: N, uv: readonly [N, N] | undefined, slot: SlotRead, shift: number): N => {
-    if (uv === undefined) throw new Error('voxel surface: a read without a mip level needs how far its point moves to the next pixel');
-    return limitedGrad(t, uv[0], uv[1], slot.limit, edgeIn(shift));
+  const byStep = (t: N, by: Footprint | undefined, slot: SlotRead, shift: number): N => {
+    if (by === undefined) throw new Error('voxel surface: a read without a mip level needs how far its point moves to the next pixel');
+    return limitedGrad(t, by, slot.limit, edgeIn(shift));
   };
   const common = {
     l,

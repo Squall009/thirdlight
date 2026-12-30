@@ -51,6 +51,11 @@ export function fullClassReach(speed: number): number {
   return VOXEL_POOL_NEAR_METRES * VOXEL_LEVEL_HYSTERESIS + Math.max(FULL_AHEAD_METRES, Math.min(speed, FULL_AHEAD_SPEED) * FULL_COMES_S);
 }
 
+/** Seconds of its way ahead an eye's textures are made sharp for, going `speed` metres a second (0: it was put somewhere else, and goes nowhere). */
+export function secondsAhead(speed: number): number {
+  return speed <= FULL_AHEAD_SPEED ? FULL_COMES_S : 0;
+}
+
 /** The array layers a pool asks for at most where the device says nothing (project-model, where the memory table clamps to it). */
 export { VOXEL_POOL_MAX_LAYERS } from '@thirdlight/project-model';
 
@@ -146,7 +151,8 @@ export class MaterialClasses {
       c.key = s.key;
       c.need = s.distance / (isFull ? VOXEL_LEVEL_HYSTERESIS : 1);
       c.quarter = s.distance < DRAWN_NO_MORE_METRES ? 'asked' : prevQuarter.has(s.key) ? 'kept' : 'no';
-      c.full = near ? 'asked' : isFull && s.filled === true ? 'kept' : 'no';
+      // (Of what is drawn no more only what it holds is kept, however far the slots are handed out.)
+      c.full = near && c.quarter === 'asked' ? 'asked' : isFull && s.filled === true ? 'kept' : 'no';
       c.gets = 'mean';
       byNeed[i] = c;
     }

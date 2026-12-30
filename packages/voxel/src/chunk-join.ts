@@ -47,10 +47,11 @@
 import { NEAR_LIGHT_EDGE, nearLightGridKey } from './near-light';
 import { COLLISION_STEPS_PER_CELL, type CollisionOut, type DerivedData } from './derived-data';
 import { INSTANCE_BYTES, POSITION_STEPS_PER_CELL, SURFACE_VERTEX_BYTES, type InstanceList, type SurfaceBuffer } from './derived-mesh';
-import { shaderGridEntries, shaderGridSide, shaderMaterials, shaderSolidEntry, SHADER_BORDER_CELLS, type ShaderOut } from './derived-shader';
+import { openRows, shaderGridEntries, shaderGridSide, shaderMaterials, shaderSolidEntry, SHADER_BORDER_CELLS, type ShaderOut } from './derived-shader';
 import { sectionLocalOrigin } from './derive-assembly';
 import { MESH_CHANGED } from './derived-changes';
 import { packedWidth } from './packed-width';
+import { surfaceBoxes } from './surface-boxes';
 import { ALL_DERIVED_PARTS, DERIVED_PART } from './record';
 import { joinReliefPatches, type ReliefPart } from './relief-patches';
 import { joinGas, type GasPart } from './derived-gas';
@@ -90,6 +91,8 @@ export interface JoinedDraw {
   readonly solidKey?: number;
   /** The material ids its grid holds (ascending; `shaderMaterials`). */
   readonly materials?: Uint16Array;
+  /** Where in it the surfaces of those lie (`surfaceBoxes`; absent: the grid was not joined). */
+  readonly boxes?: Uint8Array;
   /**
    * The bodies of {@link base} as relief patches, when every section with bodies has its own: `bodyIndices` of
    * {@link base}'s indices, its last, draw the same faces.
@@ -389,7 +392,7 @@ export function joinSectionsForDraw(chunkEdge: number, sectionEdge: number, sect
     if (times !== undefined) times.shaderUs += (performance.now() - t0) * 1000;
     const liquid = d.liquid != null && d.liquid.count > 0 ? d.liquid : null;
     const gas = d.gas != null && d.gas.runCount > 0 ? d.gas : null;
-    return { edge: chunkEdge, ground: d.ground, base: d.base, instances: d.instances, collision: d.collision, solid, side, ...keyOf(chunkEdge, mixed ? cells : null, solid), liquid, gas, materials: shaderMaterials([d.shader.palette]) };
+    return { edge: chunkEdge, ground: d.ground, base: d.base, instances: d.instances, collision: d.collision, solid, side, liquid, gas, ...aboutGrid(chunkEdge, mixed ? cells : null, solid, [d.shader.palette]) };
   }
   const t0 = performance.now();
   const ground = mesh ? joinSurfaces(chunkEdge, sectionEdge, sections.map((s) => s?.ground ?? null)) : NO_SURFACE;
@@ -407,11 +410,20 @@ export function joinSectionsForDraw(chunkEdge: number, sectionEdge: number, sect
     times.surfacesUs += (t1 - t0) * 1000;
     times.shaderUs += (performance.now() - t1) * 1000;
   }
-  const materials = shaderMaterials((asked(DERIVED_PART.shader) ? sections : NO_SECTIONS).map((s) => s?.shader.palette ?? null));
-  return { edge: chunkEdge, ground, base, instances, collision, solid, side, ...(asked(DERIVED_PART.shader) ? keyOf(chunkEdge, mixed ? cells : null, solid) : {}), liquid, gas, materials, ...(!mesh ? {} : relief === undefined ? { sections: countsOf(sections) } : { relief }) };
+  const about = asked(DERIVED_PART.shader) ? aboutGrid(chunkEdge, mixed ? cells : null, solid, sections.map((s) => s?.shader.palette ?? null)) : { materials: new Uint16Array(0) };
+  return { edge: chunkEdge, ground, base, instances, collision, solid, side, liquid, gas, ...about, ...(!mesh ? {} : relief === undefined ? { sections: countsOf(sections) } : { relief }) };
 }
 
-const keyOf = (edge: number, cells: Uint16Array | null, fill: number): { solidKey?: number } => (edge === NEAR_LIGHT_EDGE ? { solidKey: nearLightGridKey(cells, fill) } : {});
+/** What a chunk's grid says of itself besides its entries (`cells`; null: each is `fill`): the materials of its `palettes` and where their surfaces lie, and what a baked near light knows it by. */
+function aboutGrid(edge: number, cells: Uint16Array | null, fill: number, palettes: readonly (ArrayLike<number> | null)[]): Pick<JoinedDraw, 'materials' | 'boxes' | 'solidKey'> {
+  const materials = shaderMaterials(palettes);
+  const open = cells === null ? null : openRows(cells, edge);
+  return {
+    materials,
+    boxes: cells === null || open === null ? new Uint8Array(0) : surfaceBoxes(cells, open, edge, materials),
+    ...(edge === NEAR_LIGHT_EDGE ? { solidKey: nearLightGridKey(open, fill) } : {}),
+  };
+}
 
 /** {@link JoinedDraw.sections} of a chunk's sections. */
 function countsOf(sections: ReadonlyArray<DerivedData | null>): Uint32Array {

@@ -128,6 +128,37 @@ export function tileUv<F, B>(o: ProjectionOps<F, B>, uv: readonly [F, F], tileMe
   return [o.div(uv[0], tileMetres), o.div(uv[1], tileMetres)];
 }
 
+/**
+ * What a read's mip level goes by, squared: of the ellipse a pixel covers in the texture, whose UV moves by `across` to
+ * the next pixel across and by `above` to the next one up, the short axis, or the long one over `anisotropy` where that
+ * is more. So an anisotropic sampler picks its level. (By the steps alone, their parallelogram's area over its longer
+ * side, a surface seen aslant comes out up to 0.4 of a level coarser than the sampler goes.)
+ */
+export function footprintSquare<F, B>(o: ProjectionOps<F, B>, across: readonly [F, F], above: readonly [F, F], anisotropy: number): F {
+  const hold = (v: F): F => (o.hold === undefined ? v : o.hold(v));
+  const dot = (a: readonly [F, F], b: readonly [F, F]): F => o.add(o.mul(a[0], b[0]), o.mul(a[1], b[1]));
+  const half = o.num(0.5);
+  const [a, c, cross] = [hold(dot(across, across)), hold(dot(above, above)), hold(dot(across, above))];
+  const mean = hold(o.mul(o.add(a, c), half));
+  const apart = hold(o.mul(o.sub(a, c), half));
+  const reach = hold(o.sqrt(o.add(o.mul(apart, apart), o.mul(cross, cross))));
+  return o.max(o.sub(mean, reach), o.mul(o.add(mean, reach), o.num(1 / anisotropy ** 2)));
+}
+
+/** How much coarser than the finest level a slot holds a read stays at least (levels): samplers work theirs out roughly, and a finer one holds nothing yet. */
+const LIMIT_MARGIN = 1 / 8;
+
+/**
+ * By how much both steps of a read have to grow for its sampler to go no finer than what its slot holds (1: they stay as
+ * they are, as wherever the slot holds its level 0). `covered`: along how many texels of level 0 a pixel lies, by what
+ * the level goes by (the root of {@link footprintSquare}); `finest`: along how many a texel of the finest level the slot
+ * holds does.
+ */
+export function widening<F, B>(o: ProjectionOps<F, B>, covered: F, finest: F): F {
+  const short = o.div(o.mul(finest, o.num(2 ** LIMIT_MARGIN)), covered);
+  return o.pick(o.less(o.num(1.5), finest), o.max(short, o.num(1)), o.num(1));
+}
+
 /** `v` modulo `m`, in [0, m). */
 function wrapTo(v: number, m: number): number {
   return v - Math.floor(v / m) * m;

@@ -1,7 +1,7 @@
 /**
- * When the material pool works out what goes into its arrays: in every frame while something is on its way into them, a
- * few times a second once nothing is, and at once for an eye that is elsewhere. Counted by how often it reads where a
- * drawn surface lies; the clock is the test's.
+ * When the material pool works out what goes into its arrays: as soon as something of it has come in, a few times a
+ * second while nothing does (what is on its way is written meanwhile), and at once for an eye that is elsewhere. Counted
+ * by how often it reads where a drawn surface lies; the clock is the test's.
  */
 import { describe, expect, it } from 'vitest';
 import type { VoxelMaterialFaces } from '@thirdlight/project-model';
@@ -58,11 +58,21 @@ function stage(drawn: number) {
 }
 
 describe('the material pool at rest', () => {
-  it('works out what goes where in every frame until all of it is in, then a few times a second', async () => {
+  it('works out what goes where whenever a load has ended, and a few times a second besides, writing what comes in every frame', async () => {
     const s = stage(9);
-    let frames = 0;
-    for (; !s.pool.ready() && frames < 100; frames += 1) expect(await s.frame(), 'while it fills').toBeGreaterThan(0);
+    let ended = 0;
+    let onlyWrote = 0;
+    for (let frames = 0; !s.pool.ready() && frames < 100; frames += 1) {
+      const { uploads, maps } = s.pool.stats;
+      // One that came in with the frame before gives its place to the next at once.
+      if ((await s.frame()) === 0) {
+        expect(ended).toBe(0);
+        if (s.pool.stats.uploads > uploads) onlyWrote += 1;
+      }
+      ended = s.pool.stats.maps.albedo.resident - maps.albedo.resident;
+    }
     expect(s.pool.ready()).toBe(true);
+    expect(onlyWrote).toBeGreaterThan(0);
     await s.planned(10);
     const second = await s.planned(1000 / FRAME_MS);
     expect(second).toBeGreaterThan(10);
@@ -71,7 +81,7 @@ describe('the material pool at rest', () => {
     expect(s.pool.stats.maps.albedo.resident).toBe(9);
   });
 
-  it('takes a surface that came within a few frames, and is awake until its textures are in', async () => {
+  it('takes a surface that came within a few frames, and is ready again once its textures are in', async () => {
     const s = stage(9);
     await s.planned(100);
     s.draws(10);
@@ -82,7 +92,8 @@ describe('the material pool at rest', () => {
     }
     expect(waited).toBeLessThan(8);
     expect(s.pool.ready()).toBe(false);
-    while (!s.pool.ready()) expect(await s.frame()).toBeGreaterThan(0);
+    for (let i = 0; !s.pool.ready() && i < 20; i += 1) await s.frame();
+    expect(s.pool.ready()).toBe(true);
     expect(s.pool.stats.maps.albedo.resident).toBe(10);
   });
 

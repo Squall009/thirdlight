@@ -89,6 +89,31 @@ describe('WorldLooks and the material pool', () => {
     expect(looks.pools).toBe(1);
   });
 
+  it('tell the pool how sharp the pictures show what is drawn, where in a chunk each material lies, and the largest tile it is laid in', () => {
+    const level = { id: 'low', lighting: 'low' } as unknown as QualityLevelConfig;
+    const sight = { first: 1000, whole: 2000 };
+    const BOX = Uint8Array.of(0, 0, 1, 2, 3, 4, 5, 6);
+    let beside: number[][] = [];
+    const looks = new WorldLooks({ ...host(() => level, true, []), uses: () => ({ eye: [0, 0, 0], beside, uses: [{ x: 9, y: 0, z: 0, radius: 8, materials: [15], boxes: BOX, from: 4 }], sight }) });
+    looks.load(RECORDS);
+    looks.frame(0);
+    const pool = looks.pool!;
+    const told: unknown[] = [];
+    pool.frame = (_r, _eye, _v, uses, _now, _bytes, s) => void told.push([uses.map((u) => [u.boxes, u.from]), s]);
+    looks.frame(16);
+    beside = [[4, 0, 0]];
+    looks.frame(33);
+    expect(told).toEqual([[[[BOX, 4]], sight], [[[BOX, 4]], sight]]);
+    const tiles: number[] = [];
+    pool.setFaces = (_faces, tile) => void tiles.push(tile!(15));
+    looks.load(RECORDS);
+    const laid = RECORDS.map((r) => ({ ...r, voxel: { ...r.voxel, tileMetres: 2 } })) as VoxelLookRecord[];
+    looks.setLooks(laid);
+    looks.load(laid);
+    // (A record that names none is laid in 4 m as built and in 2 m as ground.)
+    expect(tiles).toEqual([4, 2]);
+  });
+
   it('names a refused texture once and a full pool once, with its count, in Problems', async () => {
     const records = [1, 2, 3, 4].map((i) => ({ materialId: `m${i}`, shader: 'standard', params: {}, voxel: { id: i, use: 'construction', surfaces: { wall: { albedo: `t${i}` } } } })) as unknown as VoxelLookRecord[];
     const problems: [string, string][] = [];
@@ -131,10 +156,12 @@ describe('WorldLooks and the material pool', () => {
     root.position.set(100, 5, -20);
     root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
     const materials = new Uint16Array([7, 9]);
-    const u = placedUse({ x: 10, y: 1, z: 0, radius: 3, materials }, root);
+    const u = placedUse({ x: 10, y: 1, z: 0, radius: 3, materials, boxes: Uint8Array.of(0, 0, 1, 2, 3, 4, 5, 6), from: 8 }, root);
     // A quarter turn about up takes +x to −z.
     expect([u.x, u.y, u.z].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([100, 6, -30]);
     expect(u.radius).toBe(3);
     expect(u.materials).toBe(materials);
+    // Turned, its boxes are not upright any more.
+    expect([u.boxes, u.from]).toEqual([undefined, 8]);
   });
 });
