@@ -329,7 +329,7 @@ describe('draw packs', () => {
     const material = new THREE.MeshStandardMaterial();
     const [a, b] = [still(material), still(material)];
     // Both wait for the recording.
-    for (let i = 0; i < 24; i += 1) expect(frame(a, b)).toEqual([a, b]);
+    for (let i = 0; i < 20; i += 1) expect(frame(a, b)).toEqual([a, b]);
     expect(packs.takeCounts().recordings).toBe(0);
     // Another buffer takes the place of one that `b` read while it is out of the picture (as a texture's does that is streamed).
     const place = backend().get(b.geometry.getAttribute('position'));
@@ -908,6 +908,29 @@ describe('draw packs', () => {
       expect(frame(mesh)).toEqual([]);
       expect(from(args)).toEqual([40]);
     });
+  });
+
+  it('are drawn one by one with another value all of them are given, and recorded again once it stays', () => {
+    const shade = uniform(0.5);
+    const material = new MeshStandardNodeMaterial();
+    material.colorNode = vec3(shade, 0, 0);
+    const [a, b] = [still(material), still(material)];
+    settle(a, b);
+    for (const value of [0.25, 0.75]) {
+      shade.value = value;
+      card.sent.length = 0;
+      expect(new Set(frame(a, b))).toEqual(new Set([a, b]));
+      const given = card.sent.filter((g) => (g as { groupNode?: { shared: boolean } }).groupNode?.shared === false && (g as { buffer?: Float32Array }).buffer?.includes(value) === true);
+      expect(given).toHaveLength(2);
+    }
+    // (While it changes again and again nothing is recorded.)
+    const { recorded: before } = packs.counts;
+    for (let i = 0; i < SETTLED; i += 1) {
+      shade.value = i / 100;
+      expect(frame(a, b)).toHaveLength(2);
+    }
+    expect(packs.counts.recorded).toBe(before);
+    settle(a, b);
   });
 
   it('write what a node of its own says for it once it says something else, and work nothing out anew', () => {

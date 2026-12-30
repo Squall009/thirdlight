@@ -1464,6 +1464,11 @@ what a frame asks holds until something it reads changed:
 - *One walk for all renders* (`pass-draw-list.ts`): the two passes and the key light's moving map look through flat
   lists found in one walk, handed to three as the scene's children until the render's first draw. Three still tests and
   sorts what it is handed, so a list may hold too much, never too little.
+- *Kept draws* (`kept-draws.ts`): a draw three worked out is handed to the GPU again as it was, from the refresh on that
+  worked it out, for as long as nothing it reads is another. On a walk that matters most: what comes into view is new or
+  another once, and would otherwise go through three two or three times. A value all draws of its material are given
+  alike (one a script sets, one counted up with the frames) is written into each draw's own copy of it; only another
+  texture, buffer, light or setting has three work the draw out again.
 - *Recorded draws* (`draw-packs.ts`, WebGPU): an opaque draw of either pass that was handed on unchanged for 10 frames
   joins a pack: up to 128 draws with one material, program, set of lights and render order, recorded once in a render
   bundle. From then on it is not listed, sorted or handed to three: the walk of the scene asks its record, which holds

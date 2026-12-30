@@ -741,7 +741,8 @@ class PassPacks {
     if (kept.aroundStamp(k.around, r, k.scene, k.lightsNode, renderId) !== k.aroundStamp) return false;
     if (part.rules !== null && rulesStamp(part.rules, renderId) !== part.rulesStamp) return false;
     const { common } = part;
-    if (common !== null && common.stamp(record, common.due(renderId, mark) ? kept.aim(nodes, record, k.material) : null, renderId, mark) !== part.commonStamp) return false;
+    // (Each of them has its own copy of the values as well: one that changes is written draw by draw.)
+    if (common !== null && (common.stamp(record, common.due(renderId, mark) ? kept.aim(nodes, record, k.material) : null, renderId, mark) !== part.commonStamp || common.valueStamp !== part.commonValues)) return false;
     // What it did may have ended something the bundle names.
     if (pack.dissolved || pack.ended.size > 0) return false;
     if (first) {
@@ -883,7 +884,7 @@ class PassPacks {
     if (alike === undefined) this.byLook.set(k.look, (alike = []));
     for (const p of alike) {
       const a = p.part;
-      if (p.members.length - p.gone + p.waiting.length < PACK_DRAWS && p.worn === m.worn && p.own === (m.args !== null) && p.order === m.object.renderOrder && p.k.clippingKey === k.clippingKey && p.k.lookStamp === k.lookStamp && p.k.side === k.side && p.k.around === k.around && p.k.aroundStamp === k.aroundStamp && a.monitor === part.monitor && a.rules === part.rules && a.rulesStamp === part.rulesStamp && a.common === part.common && a.commonStamp === part.commonStamp) return p;
+      if (p.members.length - p.gone + p.waiting.length < PACK_DRAWS && p.worn === m.worn && p.own === (m.args !== null) && p.order === m.object.renderOrder && p.k.clippingKey === k.clippingKey && p.k.lookStamp === k.lookStamp && p.k.side === k.side && p.k.around === k.around && p.k.aroundStamp === k.aroundStamp && a.monitor === part.monitor && a.rules === part.rules && a.rulesStamp === part.rulesStamp && a.common === part.common && a.commonStamp === part.commonStamp && a.commonValues === part.commonValues) return p;
     }
     let page = this.pages.find((p) => p.free.length > 0);
     if (page === undefined) {

@@ -167,6 +167,8 @@ export interface Part {
   /** What its program's draws read alike, asked every time (null: three compares such draws without asking what they read). */
   readonly common: CommonInputs | null;
   readonly commonStamp: number;
+  /** Which values given alike were written for it ({@link CommonInputs.valueStamp}). */
+  commonValues: number;
   readonly values: Float64Array;
   /** The textures and buffers the object's own nodes set, and those it was given. */
   readonly binds: readonly OwnBind[];
@@ -261,10 +263,11 @@ interface Refreshed {
 
 /**
  * The full refreshes after which keeping a draw is tried, and the most it takes once that was in vain. A try costs less
- * than one draw through three, and while a level comes in nearly all draws change again and again: with a long wait they
+ * than one draw through three. A draw that is new, or changed once, as every draw does that comes into view on a walk, is
+ * kept with that very refresh. While a level comes in nearly all draws change again and again: with a long wait they
  * went through three for minutes after they had settled.
  */
-const REFRESHES_BEFORE_TRY = 2;
+const REFRESHES_BEFORE_TRY = 1;
 const REFRESHES_BEFORE_TRY_MOST = 4;
 
 const { FULL } = RenderObjectRefreshType;
@@ -586,7 +589,15 @@ export class KeptDraws {
       if (!k.skinned && ownNumbersChanged(inputs, p.values, k.object)) k.moved = true;
       const own = inputs.own.length > 0 && (!k.skinned || p.binds.length > 0);
       const frame = own || common?.due(renderId, at) === true ? this.aim(nodes, record, k.material) : null;
-      if (common !== null && common.stamp(record, frame, renderId, at) !== p.commonStamp) return false;
+      if (common !== null) {
+        if (common.stamp(record, frame, renderId, at) !== p.commonStamp) return false;
+        if (common.valueStamp !== p.commonValues) {
+          p.commonValues = common.valueStamp;
+          k.moved = true;
+          // (It is no draw that stays as it is, to be recorded with others.)
+          k.redrawn = 0;
+        }
+      }
       if (own) {
         if (ownInputsChanged(inputs, p.values, frame!) && !k.skinned) k.moved = true;
         if (ownBindsChanged(p.binds)) return false;
@@ -777,6 +788,7 @@ export class KeptDraws {
       inputs,
       common,
       commonStamp: common?.stamp(record, frame, renderId, at) ?? 0,
+      commonValues: common?.valueStamp ?? 0,
       values,
       binds,
       storage: bound.map((b) => this.storageOf(b.attribute!)),
