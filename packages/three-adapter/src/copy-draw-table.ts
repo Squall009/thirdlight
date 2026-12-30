@@ -386,6 +386,13 @@ export class CopyDrawTable {
     return (this.drawsU32.length + this.rangeU32.length + this.staticU32.length) * 4;
   }
 
+  /** Room for this many rows and places at once: a scene that goes on growing has its rows' draws bound anew one time for it. */
+  reach(rows: number, places: number): void {
+    if (rows > this.rowCap) this.growRows(rows);
+    this.rangeAlloc.reach(places);
+    if (this.rangeAlloc.size !== this.rangeU32.length) this.growRangeBuffer(this.rangeAlloc.size);
+  }
+
   /** Free storage buffers replaced during an earlier pass once that frame's GPU work has been submitted. */
   retireOldBuffers(): void {
     if (this.retired.length === 0) return;

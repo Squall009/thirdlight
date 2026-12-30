@@ -1612,6 +1612,11 @@ what a frame asks holds until something it reads changed:
 - *The copy sets' rows* (`copy-rows-held.ts` `HeldListing`): each set is asked every frame whether it is in the scene
   and wanted; its lists, places and table rows are gone through again only when an answer changed, and its selection
   data only when what it is made from did (`CopyRowsSource.changes`, its world, the tuning, the zoom, its vertices' reach).
+- *Room for a large scene* (`occlusion-instances.ts`, `largeScenePools`): the copies of all culled draws lie in a few
+  buffers they share, and a buffer that grows is another one, which each of those draws is bound to anew: 600 to 700 in a
+  city, a tenth of a second in one picture. Buffers that double as the city streams in did that twice more after its
+  loading screen had gone. A scene past 65,536 copies therefore gets its room in one step while it loads, a 48th of the
+  graphics memory a game may take (`gpuTarget`) and at most 256 MiB; so do its rows' tables.
 - *Documents* (`game-host` `ui-reads.ts`): a widget knows the view model's paths it and all below it read, so an
   output visits only the widgets it reaches. Anything else that changes a document (an asset, a glyph, `$flow`)
   visits them all.

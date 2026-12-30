@@ -12,7 +12,7 @@ import { COPY_LEVELS_LIMIT_PROBLEM, COPY_STATE_LEVELS } from './copy-rows-rule';
 import { LodTuning } from './lod-switch';
 import { COPY_ROWS_LAYOUT as LAYOUT } from './occlusion-dispatches';
 import { InstanceOcclusion } from './occlusion-instances';
-import { COPY_FLOATS, poolCopiesLimit } from './occlusion-instances-rule';
+import { COPY_BYTES, COPY_FLOATS, LARGE_SCENE_COPIES, largeScenePools, PLACE_BYTES, poolCopiesLimit } from './occlusion-instances-rule';
 import { RangeAllocator } from './range-allocator';
 import { wgslRenderer } from './test-wgsl';
 
@@ -171,6 +171,55 @@ describe('the instance pools within the device binding limit', () => {
     occ.update([], null);
     expect(inner.generation).toBe(generation + 1);
     occ.dispose();
+  });
+
+  it('a large scene gets a share of what its graphics card has, and no more than a scene can need', () => {
+    const GIB = 1024 ** 3;
+    const bytes = (gib: number): number => {
+      const { copies, places } = largeScenePools(gib * GIB);
+      expect(places).toBe(2 * copies);
+      return copies * COPY_BYTES + places * PLACE_BYTES;
+    };
+    expect(bytes(6) / (6 * GIB)).toBeCloseTo(1 / 48, 5);
+    expect(bytes(3)).toBeLessThan(bytes(6));
+    // Twice as much, or a hundred times: the most they get.
+    expect(bytes(24)).toBe(bytes(2400));
+    expect(bytes(24)).toBeLessThanOrEqual(256 * 1024 ** 2);
+  });
+
+  it('makes a large scene’s room in one step, once; a small scene, and one on a machine nothing is known of, grow as they fill', () => {
+    const filled = (copies: number, gameBytes: number | null, limit?: number) => {
+      let asks = 0;
+      const occ = new InstanceOcclusion(wgslRenderer(), { drawing: 0, firstPass: () => true }, undefined, undefined, limit, true, () => ((asks += 1), gameBytes));
+      const inner = occ as unknown as { generation: number; copyRows: CopyRowsTable };
+      const { drawTable } = inner.copyRows;
+      occ.adoptCopies(cover('meadow', copies));
+      occ.update([], null);
+      const { poolCopies: before } = occ.diagnostics();
+      const { generation } = inner;
+      occ.update([], null);
+      const { poolCopies, poolPlaces } = occ.diagnostics();
+      const grew = inner.generation - generation;
+      const buffers = (): number => inner.generation + drawTable.version + drawTable.rangeVersion + drawTable.staticVersion;
+      const made = buffers();
+      // More of it, within the room, in many sets: no buffer is made again.
+      if (grew > 0) for (let i = 0; i < 200; i += 1) occ.adoptCopies(cover(`wood ${i}`, copies / 100));
+      occ.update([], null);
+      occ.update([], null);
+      const after = { grewAgain: buffers() - made };
+      occ.dispose();
+      return { before, poolCopies, poolPlaces, grew, asks, ...after };
+    };
+    const card = 24 * 1024 ** 3;
+    const room = largeScenePools(card);
+    const large = LARGE_SCENE_COPIES / 2 + 1;
+    expect(filled(large, card)).toMatchObject({ poolCopies: room.copies, poolPlaces: room.places, grew: 2, grewAgain: 0, asks: 1 });
+    const small = filled(1000, card);
+    expect(small).toMatchObject({ poolCopies: small.before, grew: 0 });
+    const unknown = filled(large, null);
+    expect(unknown).toMatchObject({ poolCopies: unknown.before, grew: 0 });
+    // Not past what the device binds.
+    expect(filled(large, card, 200_000)).toMatchObject({ poolCopies: 200_000, poolPlaces: 200_000 });
   });
 
   it('keeps the copies a set has once however many lists it is in', () => {

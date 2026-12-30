@@ -57,7 +57,7 @@ import { readbackOwner } from './frame-parts';
 import { releaseReadback, releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
 import { drawTrianglesOf, OCCLUDEE_KIND_KEY } from './occludees';
-import { COPY_BOX_FLOAT, COPY_FLOATS, copiesInViewWorthCulling, copiesWorthCulling, LIST_WORDS, poolCopiesLimit, poolPlacesLimit, PoolRefusals, drawsFirstInstance, selectCopyMergedPath, type CopyMergedPath, type PoolDeviceLimits } from './occlusion-instances-rule';
+import { copiesInViewWorthCulling, copiesWorthCulling, COPY_BOX_FLOAT, COPY_BYTES, COPY_FLOATS, type CopyMergedPath, drawsFirstInstance, LARGE_SCENE_COPIES, LARGE_SCENE_ROWS, largeScenePools, LIST_WORDS, PLACE_BYTES, poolCopiesLimit, type PoolDeviceLimits, poolPlacesLimit, PoolRefusals, selectCopyMergedPath } from './occlusion-instances-rule';
 import { PoolPlaces } from './pool-places';
 import { grownInPlace } from './growing-array';
 import { growStorageByCopy } from './storage-growth';
@@ -244,6 +244,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
   private readonly wholeCopies = new Map<number, number>();
   private pools: CullPools;
   private generation = 0;
+  /** The pools hold what a large scene goes on to need ({@link roomForLargeScene}). */
+  private roomy = false;
   private table: StorageBufferAttribute;
   private args: IndirectStorageBufferAttribute;
   private rows = 0;
@@ -297,6 +299,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
     onProblem?: (code: string, message: string) => void,
     poolLimit?: number,
     rowMerge = true,
+    /** The graphics memory a game may take on this machine (bytes; null: not known): what a large scene's pools are sized by. */
+    private readonly gameBytes: () => number | null = () => null,
   ) {
     const device = (renderer as { backend?: { device?: { features?: { has?(name: string): boolean }; limits?: PoolDeviceLimits } | null } }).backend?.device;
     this.mergedPath = selectCopyMergedPath(drawsFirstInstance(renderer), rowMerge);
@@ -672,6 +676,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
    */
   update(meshes: Iterable<THREE.Object3D>, camera: THREE.Camera | null, wholes?: (host: InstanceOcclusion) => void, view: CullView | null = null): void {
     if (this.failed !== null) return;
+    this.roomForLargeScene();
     this.copyRows.drawTable.retireOldBuffers();
     this.otherDraws.last = this.otherDraws.now;
     this.otherDraws.now = 0;
@@ -909,7 +914,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
 
   diagnostics(): InstanceOcclusionDiagnostics {
     const p = this.pools;
-    const bytes = p.copies * (COPY_FLOATS * 4 + 16) + p.places * (4 + 4 + LIST_WORDS * 4) + this.rows * (TABLE_STRIDE + ARGS_STRIDE) * 4 + (this.readback?.maxByteLength ?? 0);
+    const bytes = p.copies * COPY_BYTES + p.places * PLACE_BYTES + this.rows * (TABLE_STRIDE + ARGS_STRIDE) * 4 + (this.readback?.maxByteLength ?? 0);
     let draws = 0;
     for (const d of this.frameRows) if (d.whole !== true && d.copy !== true) draws += 1;
     const c = this.copyRows.diagnostics();
@@ -1008,6 +1013,32 @@ export class InstanceOcclusion implements InstanceCullerHost {
   }
 
   /**
+   * A scene that has proven large gets the room it goes on to need at once ({@link largeScenePools}): before a frame's
+   * draws take theirs, so that the pools it had are on the graphics card, which then copies them by itself.
+   */
+  private roomForLargeScene(): void {
+    if (this.roomy || (this.pools.copies < LARGE_SCENE_COPIES && this.pools.places < LARGE_SCENE_COPIES * 2)) return;
+    const bytes = this.gameBytes();
+    if (bytes === null) return;
+    this.roomy = true;
+    const { copies, places } = largeScenePools(bytes);
+    this.room.reach(copies, places);
+    // (Of the places in lists, about half are copy sets'.)
+    this.copyRows.drawTable.reach(LARGE_SCENE_ROWS, copies);
+    if (this.rows < LARGE_SCENE_ROWS) this.makeRows(LARGE_SCENE_ROWS);
+  }
+
+  /** The table and the arguments of `rows` rows, which the frame that asks for them writes whole. */
+  private makeRows(rows: number): void {
+    releaseStorage(this.renderer, [this.table, this.args]);
+    this.dropReadback();
+    this.rows = rows;
+    this.table = makeTableAttr(rows);
+    this.args = makeArgsAttr(rows);
+    this.generation += 1;
+  }
+
+  /**
    * The pools at their allocators' sizes (nothing when they hold that already): what the CPU wrote is kept; when the
    * places grew and the GPU could not copy them over, what only it holds of them starts again (every draw fresh).
    */
@@ -1101,14 +1132,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
 
   private writeTable(): boolean {
     const rows = this.frameRows.length;
-    if (rows > this.rows) {
-      releaseStorage(this.renderer, [this.table, this.args]);
-      this.dropReadback();
-      this.rows = Math.max(rows, this.rows * 2);
-      this.table = makeTableAttr(this.rows);
-      this.args = makeArgsAttr(this.rows);
-      this.generation += 1;
-    }
+    if (rows > this.rows) this.makeRows(Math.max(rows, this.rows * 2));
     const t = this.table.array as Uint32Array;
     let dirtyMin = rows * TABLE_STRIDE;
     let dirtyMax = 0;

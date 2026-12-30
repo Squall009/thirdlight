@@ -66,4 +66,11 @@ export class PoolPlaces {
     this.places.reserve(places);
     this.grown();
   }
+
+  /** Both as large as this, in one growth ({@link RangeAllocator.reach}). */
+  reach(copies: number, places: number): void {
+    this.copies.reach(copies);
+    this.places.reach(places);
+    this.grown();
+  }
 }
