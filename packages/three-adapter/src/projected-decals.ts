@@ -299,12 +299,12 @@ export class ProjectedDecals {
     return last.boxes;
   }
 
-  /** The same by what became of them: `came` hears of each box a decal has now, `went` of each one no longer has. False: too many changed to tell. */
-  changesSince(revision: number, came: (b: DecalHitBox) => void, went: (b: DecalHitBox) => void): boolean {
+  /** The same by what became of them: `came` hears of each box a decal has now, `went` of each one no longer has, and of its row. False: too many changed to tell. */
+  changesSince(revision: number, came: (b: DecalHitBox) => void, went: (b: DecalHitBox, row: number) => void): boolean {
     if (this.boxesSince(revision) === null) return false;
     for (let k = this.log.length - 1; k >= 0 && this.log[k]!.revision > revision; k -= 1) {
-      const { old, now } = this.log[k]!;
-      if (old !== undefined) went(old);
+      const { old, now, row } = this.log[k]!;
+      if (old !== undefined) went(old, row);
       if (now !== undefined) came(now);
     }
     return true;
@@ -386,17 +386,17 @@ export class ProjectedDecals {
       let same = true;
       for (let k = 0; k < 16 && same; k++) same = known.matrix[k] === e[k];
       if (same) {
-        if (known.revision === this.revision) return known.hit;
+        if (known.revision === this.revision) return known.by !== HIT_NONE;
         const update = this.catchUp(known);
         if (update !== null) {
           known.revision = this.revision;
-          known.hit = update;
-          return update;
+          known.by = update;
+          return update !== HIT_NONE;
         }
       }
     }
     if (known === undefined) {
-      known = { revision: -1, layers: 0, sphere: null, bounds: new Float64Array(4), matrix: new Float64Array(16), lo: [0, 0, 0], hi: [0, 0, 0], hit: false };
+      known = { revision: -1, layers: 0, sphere: null, bounds: new Float64Array(4), matrix: new Float64Array(16), lo: [0, 0, 0], hi: [0, 0, 0], by: HIT_NONE };
       this.seen.set(object, known);
     }
     known.revision = this.revision;
@@ -404,17 +404,21 @@ export class ProjectedDecals {
     known.sphere = sphere;
     if (sphere !== null) known.bounds.set([sphere.radius, sphere.center.x, sphere.center.y, sphere.center.z]);
     known.matrix.set(e);
-    known.hit = this.test(object, known);
-    return known.hit;
+    known.by = this.test(object, known);
+    return known.by !== HIT_NONE;
+  }
+
+  /** A decal that marks `object`, by its row, as {@link hits} found it last ({@link HIT_ANY}: none in particular): until that one goes or moves, the object stays marked. */
+  hitBy(object: THREE.Object3D): number {
+    return object.userData[DECALS_REACH_KEY] === undefined ? (this.seen.get(object)?.by ?? HIT_ANY) : HIT_ANY;
   }
 
   /**
-   * `known` brought up to date through the changes since its test (null:
-   * too many, or one that may have taken its hit away and none that gives
-   * one back: test again). A decal's last box meeting the object is a hit
-   * whatever else changed; a decal that left it may have been its only one.
+   * What marks `known`, brought up to date through the changes since its test
+   * (null: too many, or the decal that did went and none came: test again).
+   * A decal's last box meeting the object is a hit whatever else changed.
    */
-  private catchUp(known: Seen): boolean | null {
+  private catchUp(known: Seen): number | null {
     if (known.revision < this.base || known.sphere === null) return null;
     let from = this.log.length;
     while (from > 0 && this.log[from - 1]!.revision > known.revision) from -= 1;
@@ -424,30 +428,31 @@ export class ProjectedDecals {
       const c = this.log[k]!;
       // Only a decal's latest box is where it is now.
       const latest = this.boxes[c.row] === c.now;
-      if (latest && c.now !== undefined && meets(c.now, known)) return true;
-      if (c.old !== undefined && meets(c.old, known)) lost = true;
+      if (latest && c.now !== undefined && meets(c.now, known)) return c.row;
+      if (c.row === known.by) lost = true;
     }
-    return known.hit && !lost ? true : known.hit ? null : false;
+    return lost ? null : known.by;
   }
 
-  private test(object: THREE.Object3D, known: Seen): boolean {
+  /** The row of a decal that marks it ({@link HIT_NONE}: none does, {@link HIT_ANY}: any may, it has no bounds). */
+  private test(object: THREE.Object3D, known: Seen): number {
     const sphere = known.sphere;
     // Its world bounds first: the changes it is brought up to date through are tested against them.
     if (sphere !== null) worldBoundsOf(object, sphere, known.lo, known.hi);
-    if ((known.layers & this.layerUnion) === 0) return false;
-    if (sphere === null) return true;
+    if ((known.layers & this.layerUnion) === 0) return HIT_NONE;
+    if (sphere === null) return HIT_ANY;
     // The decals too large for the coarse grid first, then the grid's (or every decal, for an object too large for it).
-    for (const i of this.big) if (meets(this.boxes[i]!, known)) return true;
+    for (const i of this.big) if (meets(this.boxes[i]!, known)) return i;
     const cells = coarseCells(known.lo, known.hi);
     if (cells === null) {
-      for (const b of this.boxes) if (b !== undefined && meets(b, known)) return true;
-      return false;
+      for (let i = 0; i < this.boxes.length; i += 1) if (this.boxes[i] !== undefined && meets(this.boxes[i]!, known)) return i;
+      return HIT_NONE;
     }
     for (const k of cells) {
       const l = this.coarse.get(k);
-      if (l !== undefined) for (const i of l) if (meets(this.boxes[i]!, known)) return true;
+      if (l !== undefined) for (const i of l) if (meets(this.boxes[i]!, known)) return i;
     }
-    return false;
+    return HIT_NONE;
   }
 
   /** The nodes every build reads (made once, shared). */
@@ -524,6 +529,10 @@ export function worldBoundsOf(object: THREE.Object3D, sphere: THREE.Sphere, lo: 
   hi[2] = _centre.z + r;
 }
 
+/** In place of the row of a decal that marks an object: none does; one does, and nobody says which. */
+export const HIT_NONE = -1;
+export const HIT_ANY = -2;
+
 /** What an object's last hit test saw (its matrix, bounds and layers, its world bounds) and found. */
 interface Seen {
   revision: number;
@@ -533,7 +542,8 @@ interface Seen {
   readonly matrix: Float64Array;
   lo: number[];
   hi: number[];
-  hit: boolean;
+  /** The decal it was found to be marked by ({@link HIT_NONE}, {@link HIT_ANY}). */
+  by: number;
 }
 
 /** An object's bounds in its own space: an instanced draw's over its instances, else its geometry's (null: none). */

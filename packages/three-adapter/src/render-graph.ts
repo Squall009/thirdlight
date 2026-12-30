@@ -652,7 +652,7 @@ export class RenderGraph {
       if (node === undefined) continue;
       if (node.placed) this.entityMoved.before?.(node.entityId);
       node.placed = true;
-      this.place(node);
+      this.place(node, this.world.changedRow(k));
     }
     this.writes = { entities: n, drawables: this.placedNow, posed: 0 };
     this.writesTotal += n + this.placedNow;
@@ -1154,8 +1154,7 @@ export class RenderGraph {
     else this.unlistObject(p.object);
   }
 
-  private place(node: EntityNode): void {
-    const i = this.world.indexOf(node.entityId);
+  private place(node: EntityNode, i = this.world.indexOf(node.entityId)): void {
     if (i === undefined) return;
     node.matrix.fromArray(this.world.world, i * 16);
     node.matrixWorld.copy(node.matrix);

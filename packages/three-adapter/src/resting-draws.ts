@@ -48,8 +48,8 @@ export interface Restable<P extends RestingPack = RestingPack, L extends Resting
   readonly pack: P | null;
   readonly k: { readonly buffers: L };
   readonly count: number;
-  /** Whether decals lie on it, as it is drawn. */
-  readonly marks: boolean;
+  /** A decal that marks it, as a number (which ones say none or any is the owner's). */
+  readonly by: number;
   shown: boolean;
   /** Its place among those that rest (-1: it does not). */
   rest: number;
@@ -100,7 +100,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   private readonly objects: THREE.Object3D[] = [];
   private readonly indices: number[] = [];
   private readonly casts: boolean[] = [];
-  private readonly marks: boolean[] = [];
+  private readonly by: number[] = [];
   /** What each of them wears and draws, and its other values as one number ({@link valuesOf}). */
   private readonly worn: unknown[] = [];
   private readonly geometries: unknown[] = [];
@@ -208,8 +208,12 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   shifted(o: THREE.Object3D): void {
     const m = this.byObject.get(o);
     if (m === undefined) return;
-    if (this.bounds(m)) this.spheres.set(m.sphere!, m.rest * 4);
-    else this.wake(m);
+    if (!this.bounds(m)) {
+      this.wake(m);
+      return;
+    }
+    this.spheres.set(m.sphere!, m.rest * 4);
+    this.by[m.rest] = m.by;
   }
 
   /** Whether `m`, which rests, is in view this frame. */
@@ -288,7 +292,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     this.objects.push(m.object);
     this.indices.push(m.count);
     this.casts.push(castsItself(m.object));
-    this.marks.push(m.marks);
+    this.by.push(m.by);
     this.worn.push((m.object as THREE.Mesh).material);
     this.geometries.push((m.object as THREE.Mesh).geometry);
     this.values.push(valuesOf(m.object));
@@ -342,7 +346,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
       this.objects[i] = this.objects[last]!;
       this.indices[i] = this.indices[last]!;
       this.casts[i] = this.casts[last]!;
-      this.marks[i] = this.marks[last]!;
+      this.by[i] = this.by[last]!;
       this.worn[i] = this.worn[last];
       this.geometries[i] = this.geometries[last];
       this.values[i] = this.values[last]!;
@@ -356,7 +360,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     this.objects.pop();
     this.indices.pop();
     this.casts.pop();
-    this.marks.pop();
+    this.by.pop();
     this.worn.pop();
     this.geometries.pop();
     this.values.pop();
@@ -384,9 +388,14 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     this.offered.length = this.offeredAt.length = 0;
   }
 
-  /** Those a change reaches (`reaches` says it of their spheres, and whether decals lie on them) that `changed` says are not what they were by it are woken. */
-  wakeWithin(reaches: (s: Float64Array, marks: boolean) => boolean, changed: (m: M) => boolean): void {
-    for (let i = this.draws.length - 1; i >= 0; i -= 1) if (reaches(this.spheres.subarray(i * 4, i * 4 + 4), this.marks[i]!) && changed(this.draws[i]!)) this.wake(this.draws[i]!);
+  /** Those a change of the decals reaches (`reaches` says it of the decal known to mark them and their spheres, each four numbers from a place on) that `changed` says are not what they were by it are woken. */
+  wakeWithin(reaches: (by: number, spheres: Float64Array, at: number) => boolean, changed: (m: M) => boolean): void {
+    for (let i = this.draws.length - 1; i >= 0; i -= 1) {
+      if (!reaches(this.by[i]!, this.spheres, i * 4)) continue;
+      const m = this.draws[i]!;
+      if (changed(m)) this.wake(m);
+      else this.by[i] = m.by;
+    }
   }
 
   /**

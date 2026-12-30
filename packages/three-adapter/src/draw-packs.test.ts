@@ -16,7 +16,7 @@ import { installKeptDraws, keptDrawsOf } from './kept-draws';
 import { setInputRefresh } from './node-inputs';
 import { recounted, stirred, TELLS_KEY } from './object-news';
 import { objectNumber } from './place-nodes';
-import { attachProjectedDecals, decalVariant, type DecalHitBox, type ProjectedDecals } from './projected-decals';
+import { attachProjectedDecals, decalVariant, HIT_ANY, type DecalHitBox, type ProjectedDecals } from './projected-decals';
 import { exchangeNamed } from './recorded-draw';
 import { LOOK_FRAMES } from './resting-draws';
 import { staticDrawsFrame } from './material-looks';
@@ -591,7 +591,7 @@ describe('draw packs', () => {
 
       it('are looked at again once it is where a decal lies', () => {
         let hit = false;
-        attachProjectedDecals(scene, { revision: 0, changesSince: () => false, hits: () => hit } as unknown as ProjectedDecals);
+        attachProjectedDecals(scene, { revision: 0, changesSince: () => false, hits: () => hit, hitBy: () => HIT_ANY } as unknown as ProjectedDecals);
         const { mesh, move } = batchOfThree();
         hit = true;
         move(2, 1.9);
@@ -604,22 +604,24 @@ describe('draw packs', () => {
       });
     });
 
-    it('are asked about a decal only where it can change them: one that comes, where there is none, one that goes, where there is one', () => {
+    it('are asked about a decal only where it can change them: about one that comes if they have none, about one that goes if it is the one they are known to have', () => {
       const [plain, marked] = [new THREE.MeshStandardMaterial(), new THREE.MeshStandardMaterial()];
       const [first, a, b] = [placed(plain, 2), placed(plain, 0), placed(marked, 1)];
       const box: DecalHitBox = { min: [-3, -3, -3], max: [3, 3, 3], layerMask: 1 };
-      let news: { came?: DecalHitBox; went?: DecalHitBox } = {};
+      let news: { came?: DecalHitBox; went?: number } = {};
       let asked: THREE.Object3D[] = [];
+      let by = 7;
       const decals = {
         id: 1,
         uses: 0,
         revision: 1,
-        changesSince: (_: number, came: (b: DecalHitBox) => void, went: (b: DecalHitBox) => void) => {
+        changesSince: (_: number, came: (b: DecalHitBox) => void, went: (b: DecalHitBox, row: number) => void) => {
           if (news.came !== undefined) came(news.came);
-          if (news.went !== undefined) went(news.went);
+          if (news.went !== undefined) went(box, news.went);
           return true;
         },
         hits: (o: THREE.Object3D) => (asked.push(o), o === b),
+        hitBy: () => by,
       };
       attachProjectedDecals(scene, decals as unknown as ProjectedDecals);
       const variant = decalVariant(marked, decals as unknown as ProjectedDecals);
@@ -633,7 +635,11 @@ describe('draw packs', () => {
         return asked;
       };
       expect(new Set(after({ came: box }))).toEqual(new Set([first, a]));
-      expect(after({ went: box })).toEqual([b]);
+      expect(after({ went: 3 })).toEqual([]);
+      by = 4;
+      expect(after({ went: 7 })).toEqual([b]);
+      expect(after({ went: 7 })).toEqual([]);
+      expect(after({ went: 4 })).toEqual([b]);
       expect(after({ came: { ...box, min: [90, 0, 0], max: [91, 1, 1] } })).toEqual([]);
       expect(recorded()).toHaveLength(3);
     });

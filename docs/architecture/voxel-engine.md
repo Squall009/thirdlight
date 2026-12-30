@@ -1474,7 +1474,10 @@ what a frame asks holds until something it reads changed:
   that draw it, and recorded anew when its place in the GPU's buffer is another. One that moved stays: only what its program works
   out from its place is written, and once more in the frame after where motion is drawn. A draw that changed otherwise
   leaves its pack and is worked out anew by three; a pack whose shared state changed is dissolved, and one that names a destroyed buffer or
-  texture is recorded again at once without the draws that read it. Not recorded: meshes the GPU tests whole, rows of
+  texture is recorded again at once without the draws that read it. Where many
+  of a pack's draws have been out of view for a while, those in view are recorded once more by themselves and that is
+  executed, for as long as no other is seen (the whole one stays). A decal that comes or goes asks only the draws it can
+  change: one that comes those it reaches that have no marks, one that goes those that are known to be marked by it. Not recorded: meshes the GPU tests whole, rows of
   copy sets, draws both passes make, see-through ones, skinned ones and the shadow maps. `?drawPacks=off` leaves
   them out, to compare.
 - *Recorded casters* (`caster-packs.ts`, where the card draws from a first copy on in an indirect draw): the key light's
