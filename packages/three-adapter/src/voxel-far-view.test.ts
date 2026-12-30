@@ -21,6 +21,7 @@ import { ownPassOf } from './own-target-draw';
 import { drawInPart } from './picture-part';
 import type { WarmDraw } from './program-warmer';
 import { ProjectedDecals } from './projected-decals';
+import { createSceneFog } from './height-fog';
 import { fragmentWgslOf, glslRenderer, litScene, wgslOf, wgslRenderer } from './test-wgsl';
 import { voxelStandInLook } from './voxel-chunk-view';
 import { FAR_NODE_ATTRIBUTE } from './voxel-far-bricks';
@@ -414,6 +415,23 @@ describe('the far view', () => {
     // too); its eight words are loads.
     // One more in a branch of its own: the baked light, read where a bake is drawn.
     expect(samples(shade) - samplesTop(shade), 'the fine hits\' reads and the baked light\'s').toBe(1 + 2 * 3 + 1);
+    // Under a height fog the shade is fogged to its hit. The quad's own vertices lie at the camera: a fog measured to
+    // them is none, and all that is far stands clear in it.
+    const misty = litScene();
+    const fog = createSceneFog(misty);
+    fog.apply({ heightFog: { density: 0.03, color: '#8090a0', inscatterColor: '#ffcc88' } });
+    fog.frame(0);
+    misty.add(v.root);
+    const fogged = fragmentWgslOf(wgslRenderer(), misty, inFrame[0]!);
+    expect(fogged).toMatch(/farShadeWorld - render\.cameraPosition/);
+    expect(fogged, 'no place of the quad itself').not.toContain('v_positionWorld');
+    // What has a shape of its own is fogged to its own pixels.
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial());
+    misty.add(wall);
+    expect(fragmentWgslOf(wgslRenderer(), misty, wall)).toMatch(/v_positionWorld - render\.cameraPosition/);
+    misty.remove(wall);
+    fog.dispose();
+    scene.add(v.root);
     // Under the temporal upscale's motion target the shade writes the hit's motion from its own fragment (the texel's
     // place), not the full-screen quad's vertices: no motion varying in its vertex stage.
     installMotionVectors();

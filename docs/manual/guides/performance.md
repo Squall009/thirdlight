@@ -2,7 +2,9 @@
 
 **Goal:** know what your game costs on the machines you target, find what
 is expensive, and keep it inside budget. The engine's own measuring tools
-are described in [Performance](../features/performance.md).
+are described in [Performance](../features/performance.md). What a game's own
+scripts, models and scenes have to do, with what it brought in a large game:
+[What a game has to do to run fast](fast-large-games.md).
 
 ## What to aim for
 

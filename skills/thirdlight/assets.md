@@ -64,6 +64,11 @@ work. Do not switch to another generator, or start one, without asking.
   (`features/voxel/materials`).
 - **Levels of detail, simple collision, baked normals, KTX2** on everything
   that is not UI.
+- **One mesh for what never comes apart** (a wreck, a cupboard), few
+  materials on it, and no transparent material with two sides: every part,
+  material and side is a draw.
+- **Leave the extraction of model textures on**: pictures that stay inside a
+  model never leave the graphics card (`features/assets#texture-streaming`).
 - **Characters**: one skeleton per body type, parts made on it, few slots,
   outfits sharing sheets (`features/animation#character-parts`).
 - **Art and generated world data stay out of git** unless the owner says

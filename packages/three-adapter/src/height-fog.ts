@@ -157,11 +157,13 @@ export function createSceneFog(scene: THREE.Scene, options: SceneFogOptions = {}
     let node: N = nodes.get(key);
     if (node === undefined) {
       const colour: N = tint(glow);
-      node = Fn(() => {
+      node = (Fn as N)((builder: { readonly context: { readonly positionWorld?: N } }) => {
+        // What a full-screen shade shows lies where its context says (the far bricks' hits), not on the quad at the camera.
+        const at: N = builder.context.positionWorld ?? positionWorld;
         const rgb: N = (output.rgb as N).toVar();
         // One of the two gives nothing: a look has a linear fog or an exp2 one.
         if (classic) If(u.classicShare.greaterThan(0), () => void rgb.assign(mix(rgb, u.classicColor, max(rangeFogFactor(u.classicNear, u.classicFar), densityFogFactor(u.classicDensity)).mul(u.classicShare))));
-        if (height) If(u.share.greaterThan(0), () => void rgb.assign(mix(rgb, colour(positionWorld), amount(positionWorld) as N)));
+        if (height) If(u.share.greaterThan(0), () => void rgb.assign(mix(rgb, colour(at), amount(at) as N)));
         return vec4(rgb, (output as N).a);
       })();
       nodes.set(key, node);
