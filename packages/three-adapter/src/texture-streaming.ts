@@ -44,6 +44,7 @@
  *   the levels above it at once.
  */
 import * as THREE from 'three';
+import { giveBack } from '@thirdlight/shared';
 import { buildKtx2Subset, ktx2LevelSize, planKtx2Parts, readKtx2Layout, TEXTURE_STREAM_TAIL_PX, type Ktx2Layout, type Ktx2Range } from '@thirdlight/project-model';
 
 import { decodeKtx2, type TexelSize } from './ktx2';
@@ -66,6 +67,8 @@ export interface MipPartRef {
 /** Where a streamed texture's parts come from (verified reads of the page's reader). */
 export interface StreamSource {
   readonly parts: readonly MipPartRef[];
+  /** What a read gives is made for its caller alone, who gives it back (`giveBack`) once it has what it needs of it. */
+  readonly own?: boolean;
   /** The verified bytes of part `index`. */
   read(index: number): Promise<Uint8Array>;
 }
@@ -415,12 +418,17 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
       try {
         if (index < 0) throw new Error(`${s.id}: no part holds level ${level}`);
         const bytes = await s.source.read(index);
-        if (s.closed || disposed) return;
-        const [mip] = await decodeLevels(decode, s, level, level, new Map([[index, bytes]]));
-        if (s.closed || disposed || mip === undefined) return;
+        const decoding = s.closed || disposed ? null : decodeLevels(decode, s, level, level, new Map([[index, bytes]]));
+        // (The decoder has a file of its own, made of them.)
+        if (s.source.own === true) giveBack(bytes);
+        const mip = (await decoding)?.[0];
+        if (mip === undefined) return;
         // Still wanted at this size (the plan may have moved on while it loaded).
         const t = target.get(s);
-        if (t === undefined || t > level || s.resident !== level + 1) return;
+        if (s.closed || disposed || t === undefined || t > level || s.resident !== level + 1) {
+          giveBack(mip.data);
+          return;
+        }
         if (gpu !== null && stages.takes(gpu, s, level)) {
           s.levels[level] = mip;
           staged = true;
@@ -430,6 +438,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
               drawn(s, taken);
             } else {
               s.levels[level] = null;
+              giveBack(mip.data);
               // The device has no room for this size: the plan asks for no more of it.
               if (how === 'refused') s.top = Math.max(s.top, level + 1);
             }
@@ -437,7 +446,10 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
           });
           return;
         }
-        if (!canLoad(s)) return;
+        if (!canLoad(s)) {
+          giveBack(mip.data);
+          return;
+        }
         s.levels[level] = mip;
         s.resident = level;
         upgrades += 1;
@@ -523,10 +535,13 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
       drops += 1;
       const from = s.resident;
       const taken = gpu !== null ? stages.drop(gpu, s, t) : null;
-      for (let l = from; l < t; l++) s.levels[l] = null;
+      const gone = s.levels.slice(from, t);
+      s.levels.fill(null, from, t);
       s.resident = t;
       if (taken !== null) drawn(s, taken);
       else apply(s);
+      // Its textures have the levels left, all of them: nothing sends the others any more.
+      for (const m of gone) if (m !== null) giveBack(m.data);
     }
     pump();
   };

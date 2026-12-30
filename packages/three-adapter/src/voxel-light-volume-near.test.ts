@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { VOLUME_NEAR_BRICKS, volumeNearSettled } from './voxel-light-volume-eye-round';
 import { VOLUME_BLOCK_BRICKS, VOLUME_BRICK_CELLS, volumeBrickKey, volumeCellM } from './voxel-light-volume-layout';
-import { VoxelWorldDraws } from './voxel-world-draws';
+import { drawnLevelsOf, VoxelWorldDraws } from './voxel-world-draws';
 
 /** A brick of the shape the volume keeps (the measure reads only the map's keys and the stale set). */
 interface B {
@@ -90,6 +90,8 @@ describe('the light round the camera (a scene ready waits for it)', () => {
     lit.setLightStore('volume');
     expect(lit.lightVolume()).toBeNull();
     expect(lit.nearLightSettled()).toBe(false);
+    // With no world there is no light on its way either: the frames of a scene that comes in rest for none.
+    expect(drawnLevelsOf(lit).arriving!()).toBe(false);
     // The light volume off (`?voxelLight=off`, a tier that draws none): nothing to wait for.
     lit.setLightStore('off');
     expect(lit.nearLightSettled()).toBe(true);

@@ -432,7 +432,7 @@ export function drawnLevelsOf(draws: VoxelWorldDraws | (() => VoxelWorldDraws), 
   // A world whose near cover has not been sent yet has no mask (undefined): its models and plants are cut by distance
   // until the first cover, and what that cover finds drawn takes its place at once.
   const cover = (world: string) => ((c) => (c?.sent === true ? c : undefined))(d().farOf(world)?.cover);
-  return { seen: (pictures) => d().pictures.seen(pictures), at: (world, x, y, z) => cover(world)?.levelAt(x, y, z), version: (world) => cover(world)?.version, setDrawEnds: (of, tints) => d().setDrawEnds(of, tints ?? coverTints?.()), nearReach: (x, y, z, slot) => nearReachOf(d().fars(), x, y, z, slot) };
+  return { seen: (pictures) => d().pictures.seen(pictures), at: (world, x, y, z) => cover(world)?.levelAt(x, y, z), version: (world) => cover(world)?.version, setDrawEnds: (of, tints) => d().setDrawEnds(of, tints ?? coverTints?.()), nearReach: (x, y, z, slot) => nearReachOf(d().fars(), x, y, z, slot), arriving: () => d().pictures.any && !d().nearSettled() };
 }
 
 /** Each world's near water handed over to its far water round the eyes as they are now (voxel-fluid-handover.ts). True: a picture changes with it. */

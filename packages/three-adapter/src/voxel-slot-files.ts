@@ -13,6 +13,7 @@
  * not reach a level a block wide, takes no slot.
  */
 import * as THREE from 'three';
+import { giveBack } from '@thirdlight/shared';
 import { buildKtx2Subset, ktx2HasAlpha, readKtx2Layout, type Ktx2Layout, type Ktx2Range } from '@thirdlight/project-model';
 
 import type { TexelBlock } from './region-texture';
@@ -44,7 +45,7 @@ export function wholeFileSource(bytes: Uint8Array): StreamSource | null {
 /**
  * `source` with every part a slot of `edge` texels takes being read from now on, all of them at once. Read one after
  * the other each part waits for the page to be between two of its frames, and so does its decoding: worth it only where
- * someone sees the slot sharpen.
+ * someone sees the slot sharpen. (Each is handed out once: asked for again, it is read again.)
  */
 export function readAtOnce(source: StreamSource, edge: number): StreamSource {
   // A whole chain ends in a level of one texel: a level's number says how large it is.
@@ -52,7 +53,12 @@ export function readAtOnce(source: StreamSource, edge: number): StreamSource {
   const reads = source.parts.map((p, i) => (i === 0 || p.levels.some((l) => 2 ** (last - l) <= edge) ? source.read(i) : null));
   // One nobody waits for any more (its slot went to another texture) fails unheard.
   for (const r of reads) r?.catch(() => undefined);
-  return { parts: source.parts, read: (i) => reads[i] ?? source.read(i) };
+  const read = (i: number): Promise<Uint8Array> => {
+    const r = reads[i] ?? null;
+    reads[i] = null;
+    return r ?? source.read(i);
+  };
+  return { parts: source.parts, own: source.own === true, read };
 }
 
 /** A file's head read and its layout parsed (null: no parts, or not a KTX2). */
@@ -78,7 +84,10 @@ export async function subsetOf(f: OpenFile, first: number, last: number): Promis
     }
     throw new RangeError(`bytes ${range.offset}+${range.length} are in no part read`);
   };
-  return buildKtx2Subset(f.layout, first, last, at);
+  const subset = buildKtx2Subset(f.layout, first, last, at);
+  // (The head stays: the file's other levels are found by it, and may lie in it.)
+  if (f.source.own === true) for (const [i, bytes] of read) if (i > 0) giveBack(bytes);
+  return subset;
 }
 
 /** The formats a KTX2 is transcoded to, by the bytes of a block. */

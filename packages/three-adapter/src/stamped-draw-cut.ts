@@ -72,6 +72,8 @@ export interface VoxelDrawnLevels {
   nearReach?(x: number, y: number, z: number, slot?: number): number | null;
   /** The pictures the frame draws, the first one first, their cameras as they are drawn (before {@link nearReach} is asked for them): each shows the near ground of its own view. */
   seen?(pictures: readonly WorldPicture[]): void;
+  /** Whether a world is drawn whose surroundings of the pictures' eyes are still on their way: their light, or their materials' textures. */
+  arriving?(): boolean;
 }
 
 /**

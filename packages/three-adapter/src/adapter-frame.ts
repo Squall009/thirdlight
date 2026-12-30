@@ -82,10 +82,10 @@ type FrameResult = { ok: true } | { ok: false; error: AdapterError };
 const THROWN_KEPT = 8;
 /** Of the time the start's models take to come in, how much goes to frames that prepare what nobody sees yet. */
 const UNSEEN_SHARE = 0.1;
-/** The same of the time the programs of a scene that comes in unseen take: its frames find the next ones to make. */
+/** The same of the time the programs of a scene that comes in unseen take, and the voxel worlds round it: its frames find what is next. */
 const ARRIVAL_SHARE = 0.25;
 /** The longest (ms) no frame is drawn there. */
-const ARRIVAL_REST_MS = 250;
+const ARRIVAL_REST_MS = 1000;
 /** No wind: the clouds stay where their start puts them. */
 const STILL_AIR = Object.freeze({ dirX: 1, dirZ: 0, speed: 0 });
 
@@ -304,10 +304,16 @@ export class AdapterFrame {
     return !this.drawn && !models.startIn && now - this.worked.at < this.worked.ms / UNSEEN_SHARE && precompile.startWaits(this.startHeld, now);
   }
 
-  /** Whether this frame leaves the page to the programs of a scene that comes in unseen: nobody misses it, and none of them waits for one. */
-  private leavesToPrograms(now: number): boolean {
-    const { unseen, precompile, scenes } = this.p;
-    return unseen.on && this.drawn && !scenes.underway && !precompile.idle() && now - this.worked.at < Math.min(ARRIVAL_REST_MS, this.worked.ms / ARRIVAL_SHARE);
+  /**
+   * Whether this frame leaves the page to what a scene that comes in unseen still waits for: nobody misses it. Its
+   * programs, for which none of its frames waits, and the voxel worlds round its cameras, whose chunks, light and
+   * textures come in beside the frames. Once they are there every frame is drawn: what is found by drawing it is made
+   * before the first one that is seen.
+   */
+  private leavesToArrivals(now: number): boolean {
+    const { unseen, precompile, scenes, opts } = this.p;
+    if (!unseen.on || !this.drawn || scenes.underway || now - this.worked.at >= Math.min(ARRIVAL_REST_MS, this.worked.ms / ARRIVAL_SHARE)) return false;
+    return !precompile.idle() || opts.voxelLevels?.arriving?.() === true;
   }
 
   /**
@@ -356,11 +362,11 @@ export class AdapterFrame {
     const renderer = this.liveRenderer(out);
     if (renderer === null) return out.result;
     p.afterReady.follow(renderer as unknown as object);
-    // While a precompile runs (or the start's models come in, or the programs of a scene nobody sees yet), a skipped
+    // While a precompile runs (or the start's models come in, or what a scene nobody sees yet waits for), a skipped
     // frame does none of the frame's work (the transform sync, the batches): the compile gets the main thread, and the
     // frame after it starts from now.
     const pacer = buildPacerOf(renderer as unknown as object);
-    if (!force && (p.precompile.running(performance.now()) || this.leavesToModels(frameStart) || this.leavesToPrograms(frameStart))) {
+    if (!force && (p.precompile.running(performance.now()) || this.leavesToModels(frameStart) || this.leavesToArrivals(frameStart))) {
       this.skipped = true;
       frameArbiter.held();
       pacer.quiet();
