@@ -1374,7 +1374,9 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   level 0 is drawn), so no chunk is derived twice. The ring of bodies looks through the chunks round a focus once that has
   gone 4 m (`COLLISION_RING_LOOK_CELLS`), and is told what comes and goes in between; the columns' floors are gone
   through every eighth step (`FLOOR_LOOK_STEPS`), one whose ground came in the next. A **coarse floor** from the 2 m data
-  stops anything falling through when fine collision is late. Each floor corner is the mean of the four coarse tops round it where
+  stops anything falling through when fine collision is late; a column has one once a body is within 32 m over it
+  (`FLOOR_BELOW_M`), so whoever flies over the world asks for none, and what a look puts in and takes out is one change
+  of the physics engine's world. Each floor corner is the mean of the four coarse tops round it where
   they span at most a coarse cell (2 m), else the highest (a cliff's edge). A column hands its floor over when the
   rows a body there can touch are in: from the floor's lowest corner (and each body's feet) less 4 m
   (`COLUMN_GROUND_DEPTH_CELLS`) to its top plus 4 m of reach, never the rows round a camera high over the ground; a

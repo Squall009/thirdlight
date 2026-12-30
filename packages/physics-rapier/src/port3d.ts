@@ -27,6 +27,7 @@ import type { AddedCharacter3D, BodyPlaneChange, CharacterClearanceResult3D, Cha
 
 import { finishLoose, liesStill, lockLoose, LooseBodies, looseBodyDesc, looseProblem3D, refreshWithoutTime } from './bodies3d';
 import { finite, isQuat, isVec3 } from './checks3d';
+import { ColliderInfos } from './collider-infos';
 import { ALL_BUT_STAND_INS, CAPSULE_IN_SOLVER, CollisionGroups } from './groups3d';
 import { inPlane, isPlane, lockBody, onPlane, planePose } from './plane3d';
 import { markOneWay, OneWaySweeps, type OneWayShape } from './oneway3d';
@@ -496,16 +497,6 @@ interface Collider3DInfo {
   /** A heightfield. */
   field?: true;
 }
-
-/** What is among a world's colliders: a step does not look for what its world has none of. */
-interface AmongColliders {
-  /** One with a stricter climb limit than a character's own (a block layer's maxSlope). */
-  readonly climbLimits: boolean;
-  readonly fields: boolean;
-  readonly movers: boolean;
-}
-
-const amongColliders = (infos: readonly Collider3DInfo[]): AmongColliders => ({ climbLimits: infos.some((i) => i.climbCos !== undefined), fields: infos.some((i) => i.field === true), movers: infos.some((i) => i.kinematic) });
 
 const NO_MOVERS: readonly Collider3DInfo[] = [];
 
@@ -1021,7 +1012,7 @@ interface BodyRecords {
   readonly bodies: Map<string, RAPIER.RigidBody>;
   readonly staticSpecs: Map<string, StaticColliderSpec3D>;
   readonly collidersOf: Map<string, RAPIER.Collider[]>;
-  readonly infoByHandle: Map<number, Collider3DInfo>;
+  readonly infoByHandle: ColliderInfos<Collider3DInfo>;
   readonly kinematicAt: Map<string, PhysicsVec3>;
 }
 
@@ -1094,7 +1085,7 @@ function staticBodies3D(d: { world: () => RAPIER.World; records: BodyRecords; gr
   };
 }
 
-function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, further: Map<string, CharacterBody3D>, config: PhysicsInitConfig3D, staticSpecs: Map<string, StaticColliderSpec3D>, bodies: Map<string, RAPIER.RigidBody>, infoByHandle: Map<number, Collider3DInfo>, groups: CollisionGroups, collidersOf: Map<string, RAPIER.Collider[]>): Omit<RapierPhysicsPort3D, 'staticBodyBytes'> {
+function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, further: Map<string, CharacterBody3D>, config: PhysicsInitConfig3D, staticSpecs: Map<string, StaticColliderSpec3D>, bodies: Map<string, RAPIER.RigidBody>, infoByHandle: ColliderInfos<Collider3DInfo>, groups: CollisionGroups, collidersOf: Map<string, RAPIER.Collider[]>): Omit<RapierPhysicsPort3D, 'staticBodyBytes'> {
   /** The world (`restartWorld` replaces it). */
   let world = initialWorld;
   /**
@@ -1126,12 +1117,10 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
   listCharacters();
   /** What came, went or was placed is seen by the queries after a pipeline update: with loose bodies one in which no time passes (they would move on). */
   const refresh = (): void => (loose.count === 0 ? void world.step() : loose.refresh());
-  const oneWays = new OneWaySweeps(); // listed again whenever colliders come or go
-  let among = amongColliders([]); // listed again with them
+  const oneWays = new OneWaySweeps(); // listed again whenever one of them comes or goes
   /** Colliders came or went: those of `ids` (absent: any). */
   const relistOneWay = (ids?: readonly string[]): void => {
-    oneWays.relist(infoByHandle);
-    among = amongColliders([...infoByHandle.values()]);
+    if (infoByHandle.takeLeftOutChanged()) oneWays.relist(infoByHandle);
     loose.relist(ids);
   };
   relistOneWay();
@@ -1287,7 +1276,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
     const overlap = overlapOf(world, b, at(b, before), infoByHandle, othersOut);
     if (overlap !== null) sweepStats.overlap(overlap, steps);
     // Movers within its reach that the carry moves the character with, or that rise or sink past it, are at rest for its sweep.
-    stillMovers(among.movers ? moversNear(world, infoByHandle, at(b, before), b.shape.halfHeight + b.shape.radius + Math.hypot(commanded.x, commanded.y, commanded.z) + stepLift + snapDistance + 2 * skin + 0.5) : NO_MOVERS, () => {
+    stillMovers(infoByHandle.movers ? moversNear(world, infoByHandle, at(b, before), b.shape.halfHeight + b.shape.radius + Math.hypot(commanded.x, commanded.y, commanded.z) + stepLift + snapDistance + 2 * skin + 0.5) : NO_MOVERS, () => {
       const under = supportUnder(b, before);
       return under === null ? null : (infoByHandle.get(under.handle)?.body ?? null);
     }, stilled);
@@ -1302,7 +1291,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       controller.computeColliderMovement(characterCollider, commanded, undefined, undefined, othersOut);
       // A slope the character could climb but whose collider sets a stricter limit (a block layer's maxSlope):
       // swept again with that limit, so the slope is a wall to it. Colliders without a limit never get here.
-      const stricter = among.climbLimits ? stricterClimb(b, infoByHandle) : null;
+      const stricter = infoByHandle.climbLimits ? stricterClimb(b, infoByHandle) : null;
       if (stricter !== null) {
         controller.setMaxSlopeClimbAngle(Math.acos(stricter));
         controller.computeColliderMovement(characterCollider, commanded, undefined, undefined, othersOut);
@@ -1557,7 +1546,7 @@ function createAdapter(initialWorld: RAPIER.World, primary: CharacterBody3D, fur
       own: () => primary.collider,
       others: () => (further.size > 0 || !groups.standInsApart ? othersOut : undefined),
       firm: () => oneWays.firm,
-      fields: () => among.fields,
+      fields: () => infoByHandle.fields,
     }),
 
     ...characterRoom3D(room, (op, characterId) => {
@@ -1664,7 +1653,7 @@ export async function createPhysicsPort3D(config: PhysicsInitConfig3D, signal?: 
     const bodies = new Map<string, RAPIER.RigidBody>();
     const staticSpecs = new Map<string, StaticColliderSpec3D>();
     const collidersOf = new Map<string, RAPIER.Collider[]>();
-    const infoByHandle = new Map<number, Collider3DInfo>();
+    const infoByHandle = new ColliderInfos<Collider3DInfo>();
     const groups = new CollisionGroups(config.layers);
     for (const spec of config.statics) {
       // A world made for a run builds its statics at the run's start (see `createAdapter`).
