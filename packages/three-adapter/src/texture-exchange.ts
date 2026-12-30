@@ -8,14 +8,14 @@
  *
  * But draws of one material share their bind groups (`shared-bind-groups.ts`). So those few are made again here, for
  * all who hold them, and the recordings that name the old texture are recorded again with the draws they have
- * (`draw-packs.ts`). three is told that it has sent the version the texture has now, and the draws' own watchers that
+ * (`recorded-draw.ts`). three is told that it has sent the version the texture has now, and the draws' own watchers that
  * this version is nothing to them (`texture-disposals.ts`); who copies the picture elsewhere sees another version.
  *
  * Private API of the pinned three version (`_textures`, the backend's record of a texture and of its views).
  */
 import type * as THREE from 'three';
 
-import { exchangeNamed } from './draw-packs';
+import { exchangeNamed } from './recorded-draw';
 import { isOnGpu, type TakeTextureRenderer } from './region-texture';
 import { exchanged } from './texture-disposals';
 import { groupExchangeOf } from './uniform-pages';

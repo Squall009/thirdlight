@@ -1477,6 +1477,14 @@ what a frame asks holds until something it reads changed:
   texture is recorded again at once without the draws that read it. Not recorded: meshes the GPU tests whole, rows of
   copy sets, draws both passes make, see-through ones, skinned ones and the shadow maps. `?drawPacks=off` leaves
   them out, to compare.
+- *Recorded casters* (`caster-packs.ts`, where the card draws from a first copy on in an indirect draw): the key light's
+  moving map is drawn in every frame, most of it batches of which a member or two move. A batch drawn there
+  as it was for 10 frames joins a recording of up to 64 whose program, sides and material are the same (plain casters
+  share one: `shadow-source.ts`). In each frame the copies the map takes are picked as before (`pass-casters.ts`), but
+  written one behind the other into one buffer for all, and how many each batch has and from where on into another: two
+  writes and a few recordings in the place of a draw and a buffer for each. Batches the map took nothing of for 240 frames leave,
+  and thin recordings are put together. Only those whose shadow program reads nothing but vertices, copies and the
+  map's camera: cut-outs, skinned ones and single meshes go one by one. `?casterPacks=off` leaves them out, to compare.
 - *Effects drawn together* (`effect-runs.ts`, only with `?effectRuns=on`): one program (`effect-run-nodes.ts`) draws the
   pictures of every effect system, each particle by its system's row: how it stands, its texture (up to six a program),
   lit or not, its blend written as one. Which of them are one draw, and when it is drawn, is the see-through runs'
