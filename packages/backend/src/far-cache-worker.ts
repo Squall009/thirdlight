@@ -21,8 +21,11 @@ import { parentPort } from 'node:worker_threads';
 
 import { bakeFarFineColumn, bakeFarLight, buildFarCacheInto, farBuildSummary, farColumnNodes, farGoOn, farSeaKey, FarWorldSource, plantTileJob, rebuildFarWorldCache, runFarBakeFromCache, runFarLightTask, runLayerTask, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarColumnResult, type FarColumnRunner, type FarFineResult, type FarFineTask, type FarLightTask, type FarLightTaskResult, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
 
+import { guardCompression } from './ending-threads';
 import type { FarBuildTask, FarLightAnswer, FarLightBakeTask, FarRebuildAnswer, FarRebuildTask } from './far-cache-runner';
 import { FAR_LIGHT_THREADS, threadPoolRun, type ThreadAnswer, type ThreadJob } from './far-cache-threads';
+
+guardCompression();
 
 /** A full build's bake jobs on threads of this file, answers as they land. */
 function threadedBake(): FarBakeRunner {

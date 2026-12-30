@@ -1,6 +1,7 @@
 /** The work of a backup, as one job: what a thread is given, what it answers, and which thread it is. */
-import { Worker } from 'node:worker_threads';
+import type { Worker } from 'node:worker_threads';
 
+import { endThread, startThread } from './ending-threads';
 import { autoBackup, BackupError, keepBackup, restoreBackup, type AutoBackupTask, type RestoreTask } from './project-backup.mjs';
 
 export type BackupJob = ({ readonly kind: 'auto' | 'keep' } & AutoBackupTask) | ({ readonly kind: 'restore' } & RestoreTask);
@@ -39,7 +40,7 @@ export function backupThread(url: URL | null): BackupThread {
   return {
     run: (job) =>
       new Promise((resolve) => {
-        const worker = new Worker(url, { workerData: job });
+        const worker = startThread(url, { workerData: job });
         running.add(worker);
         // A server that is stopped does not wait for a backup.
         worker.unref();
@@ -51,7 +52,7 @@ export function backupThread(url: URL | null): BackupThread {
         });
       }),
     close: () => {
-      for (const w of running) void w.terminate();
+      for (const w of running) void endThread(w);
     },
   };
 }

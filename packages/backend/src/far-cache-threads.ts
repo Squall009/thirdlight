@@ -6,7 +6,9 @@
  * own thread stays free.
  */
 import { availableParallelism } from 'node:os';
-import { Worker } from 'node:worker_threads';
+import type { Worker } from 'node:worker_threads';
+
+import { endThread, startThread } from './ending-threads';
 
 /** Threads a bake runs on: the host's cores but one (the backend's), at most four. */
 export const FAR_BAKE_THREADS = Math.max(1, Math.min(4, availableParallelism() - 1));
@@ -28,7 +30,7 @@ export type ThreadAnswer<R> = { id: number; ok: true; result: R } | { id: number
 export function threadPoolRun<T, R>(url: URL, kind: string, tasks: readonly T[], most = FAR_BAKE_THREADS): AsyncIterable<R> {
   return {
     async *[Symbol.asyncIterator]() {
-      const threads = Array.from({ length: Math.min(most, Math.max(1, tasks.length)) }, () => new Worker(url));
+      const threads = Array.from({ length: Math.min(most, Math.max(1, tasks.length)) }, () => startThread(url));
       const done: R[] = [];
       let failed: Error | null = null;
       let wake: (() => void) | null = null;
@@ -63,7 +65,7 @@ export function threadPoolRun<T, R>(url: URL, kind: string, tasks: readonly T[],
         }
         if (failed !== null) throw failed;
       } finally {
-        await Promise.all(threads.map((w) => w.terminate()));
+        await Promise.all(threads.map((w) => endThread(w)));
       }
     },
   };

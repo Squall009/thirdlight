@@ -318,7 +318,8 @@ export const NODE_SIDE_ALLOWED = {
     // host's cores and memory). stream, stream/promises and fs/promises: desktop builds write archives of
     // hundreds of megabytes through zlib streams and async file writes, never holding the event loop.
     // perf_hooks: how long the server's thread has waited, the clock a script's build is timed with (content.ts).
-    node: ['http', 'fs', 'fs/promises', 'path', 'crypto', 'child_process', 'worker_threads', 'zlib', 'os', 'perf_hooks', 'stream', 'stream/promises'],
+    // module: a thread's calls into zlib are guarded for every module that makes them (ending-threads.ts).
+    node: ['http', 'fs', 'fs/promises', 'path', 'crypto', 'child_process', 'worker_threads', 'zlib', 'module', 'os', 'perf_hooks', 'stream', 'stream/promises'],
     typesOnly: { 'project-model': true },
     // Value subpaths (pure code that cannot mutate a project): the backend runs
     // the model's own checks rather than a copy. One reason each:
