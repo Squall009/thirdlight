@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { EMPTY, lacking, merged, readList } from './shader-list.mjs';
-import { fewest, shapeOf } from './shader-list/survey.mjs';
+import { fewest, shapeOf, survey } from './shader-list/survey.mjs';
 
 const list = (...programs) => ({ v: 1, texts: Object.fromEntries(programs.map(([key]) => [`t${key}`, `wgsl ${key}`])), layouts: {}, programs: programs.map(([key, ...levels]) => ({ key, name: `name ${key}`, levels, of: { compute: { module: `t${key}` } } })) });
 
@@ -34,6 +34,13 @@ describe('the recorded list of a game\'s shaders', () => {
     writeFileSync(file, gzipSync(JSON.stringify({ engine: 'e1', ...list(['a', 'high']) })));
     expect(readList(file, 'e1')).toEqual(list(['a', 'high']));
     expect(readList(file, 'e2')).toEqual(EMPTY);
+  });
+
+  it('keeps what it says to have the shaders of, each level by itself', () => {
+    const [a, b] = [{ light: 'l', kinds: ['1'] }, { light: 'l', kinds: ['1', '2'] }];
+    expect(merged({ ...list(['a', 'high']), seen: { high: a } }, list(['b', 'high'])).seen).toEqual({ high: a });
+    expect(merged({ ...list(), seen: { high: a } }, { ...list(), seen: { low: b } }).seen).toEqual({ high: a, low: b });
+    expect(merged(list(), list())).not.toHaveProperty('seen');
   });
 
   it('stays as it was when nothing could be recorded', () => {
@@ -63,5 +70,61 @@ describe('one of each kind', () => {
 
   it('is as few as have everything', () => {
     expect(fewest(['ab', 'a', 'bcd', 'd', 'e'], (x) => [...x])).toEqual(['bcd', 'ab', 'e']);
+  });
+});
+
+describe('what is shown of an export', () => {
+  const folders = [];
+  afterEach(() => folders.splice(0).forEach((f) => rmSync(f, { recursive: true })));
+
+  /** An export of one scene with a box in each of `materials` (a colour each, and whether it is seen from both sides). */
+  function exported(materials, environment = { sky: { mode: 'color', color: '#000000' } }, lamps = []) {
+    const folder = mkdtempSync(join(tmpdir(), 'shader-survey-'));
+    folders.push(folder);
+    const put = (path, value) => (writeFileSync(join(folder, path), JSON.stringify(value)), { path });
+    const scene = { sceneId: 'main', environment, entities: materials.map((_, i) => ({ id: `box-${i}`, components: { transform: { position: [i, 0, 0] }, box: { size: [1, 1, 1] }, materials: { '*': `m${i}` } } })).concat(lamps.map((light, i) => ({ id: `lamp-${i}`, components: { transform: { position: [0, 5, 0] }, light } }))) };
+    const catalog = {
+      files: [{ key: 'materials', ...put('materials.json', materials.map(([color, doubleSided], i) => ({ materialId: `m${i}`, name: `M ${i}`, shader: 'standard', params: { color, doubleSided }, textures: {} }))) }],
+      scenes: [{ sceneId: 'main', start: true, ...put('scene.json', scene), dependencies: put('needs.json', []) }],
+      entries: [], libraries: [],
+    };
+    put('manifest.json', { sceneDigest: '', catalog: put('catalog.json', catalog) });
+    return folder;
+  }
+  const said = (s) => [s.rooms.length > 0, /(\d+) materials/.exec(s.said)[1]];
+
+  it('is all of it the first time, and nothing where the list has it', () => {
+    const folder = exported([['#ff0000', true], ['#00ff00', false], ['#0000ff', true]]);
+    const first = survey(folder);
+    expect(said(first)).toEqual([true, '2']);
+    expect(said(survey(folder, first))).toEqual([false, '0']);
+  });
+
+  it('is only what is new after that: another colour is not, another way to draw is', () => {
+    const first = survey(exported([['#ff0000', true]]));
+    expect(said(survey(exported([['#123456', true]]), first))).toEqual([false, '0']);
+    expect(said(survey(exported([['#ff0000', true], ['#ff0000', false]]), first))).toEqual([true, '1']);
+  });
+
+  it('is all of it again in another light', () => {
+    const first = survey(exported([['#ff0000', true]]));
+    expect(said(survey(exported([['#ff0000', true]], { sky: { mode: 'color', color: '#ffffff' } }), first))).toEqual([false, '0']);
+    expect(said(survey(exported([['#ff0000', true]], { sky: { mode: 'gradient', topColor: '#ffffff' } }), first))).toEqual([true, '1']);
+  });
+
+  const sun = { type: 'directional', color: '#ffffff', intensity: 2, castShadow: true };
+  const shownIn = (s) => JSON.parse(s.rooms[0].files.get('scene.json').toString()).entities.map((e) => e.components);
+
+  it('has the lamps in it when a single thing is new, and shows all again under another kind of lamp', () => {
+    const first = survey(exported([['#ff0000', true]], undefined, [sun]));
+    const more = survey(exported([['#ff0000', true], ['#ff0000', false]], undefined, [{ ...sun, intensity: 3 }]), first);
+    expect(said(more)).toEqual([true, '1']);
+    expect(shownIn(more).filter((c) => c.light !== undefined)).toHaveLength(1);
+    expect(said(survey(exported([['#ff0000', true]], undefined, [sun, { ...sun, type: 'ambient' }]), first))).toEqual([true, '1']);
+  });
+
+  it('has what is new in the middle, where shadows are drawn', () => {
+    const at = shownIn(survey(exported([['#ff0000', true]]))).filter((c) => c.materials !== undefined).map((c) => Math.abs(c.transform.position[0]));
+    expect(Math.max(...at)).toBeLessThan(5);
   });
 });

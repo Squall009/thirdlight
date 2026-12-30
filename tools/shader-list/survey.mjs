@@ -76,8 +76,23 @@ function drawsOf(bytes) {
   return { pieces: [...parts.keys()], of: (piece) => (piece === undefined ? [...parts.values()].flat() : parts.get(piece) ?? []) };
 }
 
-/** Reads the export in `folder`. Answers its rooms: each the files to serve in place of the export's own. */
-export function survey(folder) {
+/** A block world without what is built in it: which layers it has. */
+const layersOf = (value) => (value === null || typeof value !== 'object' ? value : Array.isArray(value) ? value.length > 0 : Object.fromEntries(Object.entries(value).filter(([k]) => !BUILT.has(k)).map(([k, v]) => [k, layersOf(v)])));
+const BUILT = new Set(['worldId', 'revision', 'digest', 'byteLength', 'plants', 'world']);
+
+/** What a list says it has the shaders of: one kind in few letters. */
+const short = (kind) => sha256(kind).slice(0, 16);
+/** To be raised when the rooms show something in another way: a list then has all of a game shown again. */
+const ROOMS = 1;
+
+/**
+ * Reads the export in `folder`. Answers its rooms: each the files to serve in place of the export's own.
+ *
+ * `seen`: what was shown before, as an earlier answer's `kinds` says it. Only the rest is shown then, and there are no
+ * rooms where there is no rest. All of it is shown again in another `light` (the scenes' environments and lamps, the
+ * block worlds and the water), as every shader follows from that.
+ */
+export function survey(folder, seen = null) {
   const bytes = (path) => readFileSync(join(folder, path));
   const json = (path) => JSON.parse(bytes(path).toString());
   const manifest = json('manifest.json');
@@ -97,8 +112,19 @@ export function survey(folder) {
   const look = (id) => { const { materialId: _i, name: _n, physical: _p, textures, ...m } = materials.get(id) ?? { textures: {} }; return key({ ...m, textures: Object.keys(textures).sort() }); };
   const worn = (c) => Object.fromEntries(Object.entries(c.materials ?? {}).map(([slot, id]) => [slot, look(id)]));
 
+  const base = scenes.reduce((a, b) => (b.doc.entities.length > a.doc.entities.length ? b : a));
+  const { environment } = base.doc;
+  const surroundings = base.doc.entities.map((e) => e.components).filter((c) => c.voxelWorld ?? c.waterBody).map(({ voxelWorld, waterBody }) => ({ voxelWorld, waterBody }));
+  // Each kind of lamp is in the shader of whatever it shines on.
+  const lamps = [...new Set([...scenes.flatMap((s) => s.doc.entities), ...spawned].flatMap((e) => (e.components.light === undefined ? [] : [key(e.components.light)])))].sort();
+  const light = short(key([ROOMS, scenes.map((s) => s.doc.environment), lamps, surroundings, ['environment', 'voxelKits', 'voxelMaterialMaps'].map(files), list('voxelWorlds').map(layersOf)]));
+  const known = new Set(seen?.light === light ? seen.kinds : []);
+  const kinds = new Set();
+  /** Those of `of` that were not shown before. */
+  const fresh = (of) => of.filter((kind) => { const k = short(kind); kinds.add(k); return !known.has(k); });
+
   const all = [...scenes.flatMap((s) => s.doc.entities), ...spawned].map((e) => e.components);
-  const known = (c) => c.model === undefined || needs.has(c.model.asset?.assetId);
+  const there = (c) => c.model === undefined || needs.has(c.model.asset?.assetId);
   // Models: what the scenes and prefabs have, and each piece of each model there is (block kits, plants, what a script puts there).
   const modelDraws = (c, level) => {
     const { asset, piece, ...how } = c.model;
@@ -109,29 +135,33 @@ export function survey(folder) {
   // A model that is far away is a coarser one, which can have less to it: each is shown by itself, wherever it stands.
   const levelsOf = ({ asset, piece }) => Math.max(0, ...drawn(asset.assetId).of(asset.piece ?? piece).map((d) => d.level));
   const each = (c) => { const top = levelsOf(c.model); return top === 0 ? [{ c }] : Array.from({ length: top + 1 }, (_, level) => ({ c: { ...c, model: { ...c.model, lod: { screenSizes: Array.from({ length: top }, (_, i) => (i < level ? 1 - i * 0.001 : 0.01 - i * 0.001)) } } }, level })); };
-  const shown = all.filter((c) => c.model !== undefined && known(c)).map((c) => ({ model: c.model, ...(c.viewAttach ? { viewAttach: c.viewAttach } : {}), ...(c.materials ? { materials: c.materials } : {}), ...(c.animator ? { animator: c.animator } : {}) }));
+  const shown = all.filter((c) => c.model !== undefined && there(c)).map((c) => ({ model: c.model, ...(c.viewAttach ? { viewAttach: c.viewAttach } : {}), ...(c.materials ? { materials: c.materials } : {}), ...(c.animator ? { animator: c.animator } : {}) }));
   const bare = [...needs.values()].filter((d) => d.kind === 'model').flatMap((d) => { const p = drawn(d.assetId).pieces; return p.length < 2 ? [{ model: { asset: { assetId: d.assetId } } }] : p.map((piece) => ({ model: { asset: { assetId: d.assetId }, piece } })); });
-  const things = fewest([...shown, ...bare].flatMap(each), ({ c, level }) => modelDraws(c, level)).map(({ c }) => c);
+  const things = fewest([...shown, ...bare].flatMap(each), ({ c, level }) => fresh(modelDraws(c, level))).map(({ c }) => c);
   // Every material there is, on a box: a script can put any of them on anything.
-  const boxes = [...new Map([...materials.values()].filter((m) => m.shader !== 'decal').map((m) => [look(m.materialId), m])).values()]
+  const boxes = [...new Map([...materials.values()].filter((m) => m.shader !== 'decal').map((m) => [look(m.materialId), m])).entries()].filter(([kind]) => fresh([`box ${kind}`]).length > 0).map(([, m]) => m)
     .map((m) => ({ box: { size: [0.4, 0.4, 0.4], material: { color: '#b0b0b0' } }, materials: { '*': m.materialId } }));
-  // And whatever else draws, one of each kind.
+  // And whatever else draws, one of each kind. All of them stand in every room, new or not: a lamp or a sun among them is in
+  // the shader of whatever it shines on.
   const others = [...new Map(all.filter((c) => c.model === undefined && c.box === undefined && c.effect === undefined && Object.keys(c).some((k) => !QUIET.has(k) && k !== 'materials' && k !== 'animator'))
-    .map((c) => Object.fromEntries(Object.entries(c).filter(([k]) => !QUIET.has(k)))).map((c) => [key({ ...c, worn: worn(c), ...(c.decal ? { decal: look(c.decal.material) } : {}), materials: undefined }), c])).values()];
-  const copied = all.filter((c) => c.instances !== undefined && known({ model: c.instances }));
+    .map((c) => Object.fromEntries(Object.entries(c).filter(([k]) => !QUIET.has(k)))).map((c) => [key({ ...c, worn: worn(c), ...(c.decal ? { decal: look(c.decal.material) } : {}), materials: undefined }), c])).entries()];
+  let news = others.filter(([kind]) => fresh([`other ${kind}`]).length > 0).length;
+  const copied = all.filter((c) => c.instances !== undefined && there({ model: c.instances }));
   const copies = (c) => modelDraws({ ...c, model: c.instances });
   // Two sets of each file: the engine joins the draws of different ones that wear the same.
-  const once = fewest(copied, copies);
+  const once = fewest(copied, (c) => fresh(copies(c).map((kind) => `copies ${kind}`)));
   const sets = once.flatMap((c) => [c, copied.find((o) => o.instances.asset.assetId === c.instances.asset.assetId && o.instances.asset.piece !== c.instances.asset.piece && copies(o).some((d) => copies(c).includes(d))) ?? c]);
   // An effect starts when a script says so.
-  others.push(...list('effects').map(({ effectId }) => ({ effect: { effectId } })));
+  const named = new Map([...materials, ...list('effects').map((e) => [e.effectId, e]), ...list('animators').map((a) => [a.controllerId, a])]);
+  /** What the models named in a value draw: a file that was made anew keeps its name. */
+  const draws = (value) => { const out = new Set(); JSON.stringify(value, (_k, v) => { if (needs.get(v)?.kind === 'model') drawn(v).of().forEach((d) => out.add(d.draws)); return v; }); return [...out].sort().join(); };
+  const parts = ({ effectId: _i, name: _n, ...e }) => JSON.stringify(shapeOf(e), (_k, v) => (materials.has(v) ? look(v) : v));
+  const effects = list('effects').filter((e) => fresh([`effect ${parts(e)} ${draws(e)}`]).length > 0).map(({ effectId }) => ({ effect: { effectId } }));
+  news += effects.length;
+  const grown = list('dressings').flatMap((d) => d.species.map((s, species) => ({ dressing: d.dressingId, species, kind: `plant ${key(s)} ${draws(s)}` }))).filter((p) => fresh([p.kind]).length > 0);
 
-  const base = scenes.reduce((a, b) => (b.doc.entities.length > a.doc.entities.length ? b : a));
   const start = scenes.find((s) => s.row.start) ?? scenes[0];
   const eye = base.doc.entities.map((e) => e.components.virtualCamera).filter((c) => c !== undefined);
-  const effects = list('effects');
-  const named = new Map([...materials, ...effects.map((e) => [e.effectId, e]), ...list('animators').map((a) => [a.controllerId, a])]);
-  const { environment } = base.doc;
   const head = json('scene.json');
   /** The export with `of` as all it starts with, in the light of `look`. `out`: more files; `plants`, `buffers`: what of the catalog is another. */
   const room = (of, look, { out = new Map(), plants, buffers = [] } = {}) => {
@@ -171,22 +201,23 @@ export function survey(folder) {
     const file = (b) => { const digest = sha256(b); const path = `content/sha256/${digest}`; out.set(path, b); return { path, digest, byteLength: b.length }; };
     const entities = [];
     const put = (components, position = [0, 0, 0], scale = 1) => entities.push({ id: `group-${String(entities.length + 1).padStart(6, '0')}`, name: 'Shown', components: { transform: { ...still, position, scale: [scale, scale, scale] }, ...components, ...(components.viewAttach ? { viewAttach: { ...components.viewAttach, camera: EYE } } : {}) } });
-    // From the middle on: the figures come first, as their shadows are only drawn near by.
+    // From the middle on, to both sides: shadows are only drawn near by, and a room can have a single thing. The figures come first.
+    const middle = (i) => (i % 2 === 0 ? i / 2 : -(i + 1) / 2);
     let n = 0;
-    const next = (y = UP) => { const row = Math.floor(n / ROW); const at = [X + ((n % ROW) - ROW / 2) * GAP, y, Z + (row % 2 === 0 ? row : -row - 1) * GAP / 2]; n += 1; return at; };
+    const next = (y = UP) => { const row = Math.floor(n / ROW); const at = [X + middle(n % ROW) * GAP, y, Z + middle(row) * GAP]; n += 1; return at; };
     for (const c of [...things.filter((c) => c.animator), ...things.filter((c) => !c.animator), ...boxes]) {
       const [x, y, z] = next();
       for (const [side, size] of c.animator ? PLACES.slice(0, 2) : PLACES) put(c, [x + side, y, z], size);
     }
-    for (const c of others) put(c, next());
+    for (const c of [...others.map(([, c]) => c), ...effects]) put(c, next());
     // What grows on the ground of a block world: of each kind some. They stand here instead of the world's own.
     const plants = [];
-    for (const d of list('dressings')) for (const [species] of d.species.entries()) {
+    for (const { dressing, species } of grown) {
       const [x, y, z] = next();
       // All of one size: a kind that also grows small is drawn finely, and moved by the wind, from farther away.
-      for (const [side] of PLACES) plants.push({ dressing: d.dressingId, species, at: [x + side, y, z], yaw: 0, scale: 1 });
+      for (const [side] of PLACES) plants.push({ dressing, species, at: [x + side, y, z], yaw: 0, scale: 1 });
       // Beyond where wind moves them they are drawn more simply.
-      for (const away of FAR.flatMap((d) => [-d, d])) plants.push({ dressing: d.dressingId, species, at: [x, y, z + away], yaw: 0, scale: 1 });
+      for (const away of FAR.flatMap((d) => [-d, d])) plants.push({ dressing, species, at: [x, y, z + away], yaw: 0, scale: 1 });
     }
     // Copies stand where their buffer says: ten numbers each (place, turn, size).
     const buffers = [];
@@ -222,7 +253,11 @@ export function survey(folder) {
   const overWater = whole(water, environment, (c) => c.far !== undefined, at('waterBody')?.waterBody.level);
   // A view that ends far away sorts what it sees otherwise than one that ends where views do.
   const overGround = whole(ground, dark, (c) => c.far === undefined, ground[1] - LOW);
+  const front = [...lit.values()].filter((s) => s !== null && key(s.doc.environment) !== key(environment ?? {}));
+  const menus = front.filter((s) => fresh([`scene ${key(calm(s).map(({ components: { transform: _t, ...c } }) => ({ ...c, worn: worn(c) })))}`]).length > 0);
+  const nothing = things.length + boxes.length + news + sets.length + grown.length === 0 && seen?.light === light;
   const rooms = [
+    ...(nothing ? [] : [
     { name: 'all, as it comes', files: overGround, query: many },
     { name: 'all, with marks', files: overGround, query: `${many}&decals=all` },
     { name: 'all, with marks, by the water', files: overWater, query: `${many}&decals=all&everyShader=on` },
@@ -232,11 +267,12 @@ export function survey(folder) {
     { name: 'all as copies, without marks', files: overWater, query: `${many}&merging=off&decals=off` },
     { name: 'each alone', files: overWater, query: `${alone}&decals=off` },
     { name: 'each alone, with marks', files: overGround, query: `${alone}&decals=all` },
-    ...[...lit.values()].filter((s) => s !== null && key(s.doc.environment) !== key(environment ?? {})).flatMap((s) => {
+    ]),
+    ...menus.flatMap((s) => {
       const files = room(calm(s), s.doc.environment);
       return [{ name: s.row.sceneId, files, query: many }, { name: `${s.row.sceneId}, each alone`, files, query: `${alone}&decals=all` }];
     }),
   ];
   const levels = files('environment').flatMap((e) => e.qualityLevels ?? []).map((l) => l.id);
-  return { rooms, levels: levels.length > 0 ? levels : ['low', 'medium', 'high'], said: `one of each: ${things.length} parts of models, ${boxes.length} materials, ${others.length} other things, ${sets.length} sets of copies, ${list('dressings').reduce((n, d) => n + d.species.length, 0)} plants` };
+  return { rooms, levels: levels.length > 0 ? levels : ['low', 'medium', 'high'], light, kinds: [...kinds].sort(), said: `${known.size > 0 ? 'new since the list was made' : 'one of each'}: ${things.length} parts of models, ${boxes.length} materials, ${news} other things, ${sets.length} sets of copies, ${grown.length} plants` };
 }
