@@ -7,24 +7,12 @@
  */
 import * as THREE from 'three/webgpu';
 
-import { LOD_OWNER_KEY } from './lod-switch';
 import { passCastersOf, type CastersOfPass, type CastersOver, type CastersTaken, type KnownSlots, type MemberTest } from './pass-casters';
-import { casterMeetsRegion, casterSphereOf, castsWithin, isStaticCaster, type HeldState } from './shadow-casters';
+import { casterMeetsRegion, casterSphereOf, castsWithin, isStaticCaster, type HeldState, type StandingCasters } from './shadow-casters';
 import type { ViewFootprint } from './shadow-view-footprint';
 
-/** What is drawn over what is in the static map: these casters, and of what only stands for now all meshes of a thing with levels of detail one of them is of (a map holds such a thing or it does not). */
-export interface AddedCasters {
-  readonly casters: ReadonlySet<THREE.Object3D>;
-  readonly things: ReadonlySet<unknown>;
-}
-
-export function isAdded({ casters, things }: AddedCasters, o: THREE.Object3D): boolean {
-  if (casters.has(o)) return true;
-  const thing: unknown = o.userData[LOD_OWNER_KEY];
-  return thing !== undefined && things.has(thing);
-}
-
 const anywhere = (): boolean => true;
+const NO_LEVELS: readonly THREE.Object3D[] = [];
 
 export class MapCasters implements CastersOver, CastersTaken {
   /** The casters the light's shadow caster mask lets in (null: every caster). */
@@ -58,8 +46,10 @@ export class MapCasters implements CastersOver, CastersTaken {
   readonly lacking: THREE.Object3D[] = [];
   /** What the draw at hand takes of what stands for now. */
   readonly standing: THREE.Object3D[] = [];
+  /** What of a thing with levels of detail is in the scene now ({@link StandingCasters.levelsOf}). */
+  levelsOf: StandingCasters['levelsOf'] = () => NO_LEVELS;
   /** The static map: what alone is drawn over it (null: all that stands). */
-  adding: AddedCasters | null = null;
+  adding: ReadonlySet<THREE.Object3D> | null = null;
   private moves = false;
   private readonly sphere = new THREE.Sphere();
 
@@ -182,7 +172,7 @@ export class MapCasters implements CastersOver, CastersTaken {
 
   /** The static map takes `o`, whose draw is not marked static. */
   private readonly takesStanding = (o: THREE.Object3D): boolean => {
-    if (!this.isStanding(o) || (this.adding !== null && !isAdded(this.adding, o))) return false;
+    if ((this.adding !== null && !this.adding.has(o)) || !this.isStanding(o)) return false;
     this.standing.push(o);
     return true;
   };

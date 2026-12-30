@@ -255,6 +255,17 @@ describe('auto batcher', () => {
     expect(b.diagnostics()).toMatchObject({ groups: 1, batched: 3 });
   });
 
+  it('says what draws a thing to whoever asks the scene\'s batches, until it is let go of', () => {
+    const { scene, meshes } = scene3();
+    const b = batcherOf(scene, { minGroup: 2 });
+    b.update(camera());
+    const ask = (): ((o: THREE.Object3D) => THREE.Object3D | null) | null => batchMembersOf(scene).drawOf;
+    expect(meshes.map((m) => ask()!(m))).toEqual(meshes.map(() => batchesOf(scene)[0]!.mesh));
+    expect(ask()!(new THREE.Mesh())).toBeNull();
+    b.dispose();
+    expect(ask()).toBeNull();
+  });
+
   it('a member leaving or joining regroups only its group; the last member takes its slot', () => {
     const scene = new THREE.Scene();
     const geo = new THREE.BoxGeometry();

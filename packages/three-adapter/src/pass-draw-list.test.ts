@@ -134,6 +134,68 @@ describe('the frame\'s draw list', () => {
     list.clear();
   });
 
+  it('asks what rests for a part of the kept map only where that can reach the part', () => {
+    const { scene, camera } = city();
+    const rest = ['shown', 'near', 'far', 'beside it', 'unplaced'].map((name, i) => mesh(name, i * 20, 0, { casts: true }));
+    scene.add(...rest);
+    scene.updateMatrixWorld(true);
+    const children = new RestingChildren();
+    for (const o of rest) children.add({ object: o, place: scene.children.indexOf(o), wake: () => undefined });
+    // (One whose place is not known lies nowhere, and is asked for everywhere.)
+    const places = [0, 0, 100, 2, Number.NaN];
+    children.of.add({
+      castersTo: (casters, to) => {
+        for (const [i, o] of rest.entries()) if (o.visible) {
+          casters.push(o);
+          to?.push(places[i]!, 0, 0, 1);
+        }
+      },
+    });
+    const list = new PassDrawList();
+    rest[0]!.visible = false;
+    list.collect(scene, camera, { take: () => false, passedBy: () => children });
+    const asked: string[] = [];
+    const drawn = (o: THREE.Object3D): boolean => asked.push(o.name) > 0;
+    const asks = (part: { at: number; r: number } | null, shown: THREE.Object3D[] = []): string[] => {
+      asked.length = 0;
+      list.beginCasters(drawn, shown, part === null ? null : (s) => !(Math.abs(s.center.x - part.at) > part.r + s.radius));
+      list.end();
+      return asked.filter((name) => rest.some((o) => o.name === name)).sort();
+    };
+    expect(asks({ at: 0, r: 5 })).toEqual(['beside it', 'near', 'unplaced']);
+    expect(asks({ at: 100, r: 5 })).toEqual(['far', 'unplaced']);
+    expect(asks(null)).toEqual(['beside it', 'far', 'near', 'unplaced']);
+    // What was hidden as the scene was walked and is shown for this render is asked for once, and shifts none of the others.
+    rest[0]!.visible = true;
+    expect(asks({ at: 100, r: 5 }, [rest[0]!])).toEqual(['far', 'shown', 'unplaced']);
+    list.clear();
+  });
+
+  it('hands a kept map what was added to it, and nothing else', () => {
+    const { scene, camera } = city();
+    const before = tree(scene);
+    const list = new PassDrawList();
+    list.collect(scene, camera);
+    const of = (...names: string[]): Set<THREE.Object3D> => new Set(names.map((n) => scene.getObjectByName(n)!));
+    const added = of('parent', 'beside', 'shadow only', 'hidden', 'ahead');
+    scene.getObjectByName('beside')!.visible = false;
+    list.beginAdded(added, (o) => o.name !== 'shadow only', []);
+    // (A group with an order of its own is handed whole; what casts nothing, is hidden or not taken stays out.)
+    const names = (): string[] => {
+      const out: string[] = [];
+      scene.traverse((o) => void ((o as THREE.Mesh).isMesh === true && out.push(o.name)));
+      return out.sort();
+    };
+    expect(names()).toEqual(['ordered', 'parent']);
+    list.end();
+    // One shown for this render alone is handed on whether it was added or not.
+    scene.getObjectByName('beside')!.visible = true;
+    list.beginAdded(added, () => true, [scene.getObjectByName('beside')!]);
+    expect(names()).toEqual(['beside', 'ordered', 'parent', 'shadow only']);
+    list.clear();
+    expect(tree(scene)).toEqual(before);
+  });
+
   it('hands the sun\'s map of what moves whatever the kept one has not got where it is read, and asks once what that holds', () => {
     let s = 3;
     const below = (n: number): number => Math.floor((((s = (Math.imul(s, 1664525) + 1013904223) | 0) >>> 0) / 2 ** 32) * n);
@@ -229,7 +291,7 @@ describe('the frame\'s draw list', () => {
           const cast = passCastersOf(x);
           if (cast?.eachMember === undefined || casters.known === null) return false;
           const before = asked;
-          const chosen = cast.copies!.choose(anywhere, casters.meetsView, casters.of(x, false, cast) as MemberTest, casters.known);
+          const chosen = cast.copies!.choose(new THREE.Camera(), anywhere, casters.meetsView, casters.of(x, false, cast) as MemberTest, casters.known);
           expect([chosen, asked - before], `step ${step}`).toEqual([batches.get(x)!.members.filter((m) => !held.has(m) && isRead(m)).length, 0]);
           found.chosen += chosen;
           return false;

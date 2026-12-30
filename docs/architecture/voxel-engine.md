@@ -1097,7 +1097,10 @@ page in the same commit.
   centred on the voxel ground under the camera
   (sky heights), and its maps take what stands up to 100 m from there toward the sun (`SUN_CASTER_REACH_M`: the houses
   farther up the street; `?sunReach=near`, a comparison: 20 m). What stands still for now is in the static map as well,
-  and what that map holds from before the dynamic one's near end is pressed onto that end. Past the square, and in the far field, the **sun heights** shade: the top of what is solid in each
+  and what that map holds from before the dynamic one's near end is pressed onto that end. What came to stand
+  goes over the static map by itself, found by what draws each thing (`batch-members.ts` `eachCastingOf`), not by a walk
+  over all that casts; and of a strip, a patch or an addition the draws that are as they were the last time they were
+  drawn into the map are recorded past three, a buffer of copies for all of them (`casters-at-once.ts` `forKept`). Past the square, and in the far field, the **sun heights** shade: the top of what is solid in each
   column round the camera (the sky heights, 0.5 m columns over 512 m; the far field's drawn bricks, 4 m columns over
   4 km), marched toward the sun in compute into two shade lines a column (every caster's; those past the map's reach),
   read by the key light's shadow node (near draws at their vertices, the far field's one shade at its pixels), the map

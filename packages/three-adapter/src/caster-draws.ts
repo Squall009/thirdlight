@@ -19,7 +19,7 @@
  * map of what moves), and draws made one after the other (`casters-at-once.ts`), for one that takes others each time (a
  * lamp's view after another lamp's).
  *
- * Not known are casters whose program counts its copies (they begin at another number here), those drawn through a buffer
+ * Not known are casters whose program counts its copies where those begin at another number, those drawn through a buffer
  * of the card's, skinned meshes, and what has its own code round its draw.
  */
 import * as THREE from 'three';
@@ -32,7 +32,7 @@ import { indirectOf, isElsewhere, isMirrored, rulesStamp, type Kept, type KeptDr
 import { materialStamp, pollMark } from './material-looks';
 import { collectsDraws } from './node-builds';
 import { ownBindsChanged, ownInputsChanged, ownNumbersChanged } from './node-inputs';
-import { passCastersOf, planesOf, sphereOutside, type CastersOfPass, type CastersTaken, type PickedCopies } from './pass-casters';
+import { NOT_CHOSEN, passCastersOf, planesOf, sphereOutside, type CastersOfPass, type CastersTaken, type PickedCopies } from './pass-casters';
 import type { CastOtherwise } from './pass-draw-list';
 import { boundOf, drawnWith, groupsHold, sphereOf, type BoundGroup, type DrawnWith, type GpuBuffer, type RecordingBackend } from './recorded-draw';
 import { isStaticCaster, type CasterRegionTest } from './shadow-casters';
@@ -69,6 +69,8 @@ export interface KnownCaster {
   readonly set: DrawnWith;
   /** Which of its vertex buffers holds its copies: it reads those all share in its place (-1: it has none). */
   readonly column: number;
+  /** Its program counts its copies: they are to begin at number 0. */
+  readonly counts: boolean;
   /** The range of its geometry its numbers are of; those: how many indices (or vertices) from where. */
   start: number;
   count: number;
@@ -100,6 +102,9 @@ export interface CasterCounts {
   recorded: number;
 }
 
+/** Hears that a kept map holds `o` once it is drawn: what of it stands, where it is not static as a whole. */
+export type CastHeld = (o: THREE.Object3D, isStatic: boolean) => void;
+
 const newCounts = (): CasterCounts => ({ drawn: 0, left: 0, dissolved: 0, recordings: 0, recorded: 0 });
 
 /** Whether the draw `k` shares with those of `p` all that casters drawn together do. */
@@ -113,6 +118,9 @@ export const isAsKnown = ({ k, part }: KnownCaster): boolean => !k.stale && k.pa
 
 /** Whether the one object `m` is what it was, but for where it stands and what it wears. */
 const isTheSame = ({ object, k }: KnownCaster): boolean => object.geometry === k.geometry && object.onBeforeRender === k.before && object.onAfterRender === k.after;
+
+/** Whether the program of `part` asks which of its copies it draws. */
+const countsCopies = ({ record }: Part): boolean => record.getNodeBuilderState().vertexShader?.includes('instance_index') === true;
 
 const _sphere = new THREE.Sphere();
 
@@ -135,12 +143,16 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
   private casters: CastersTaken | null = null;
   private meets: CasterRegionTest | null = null;
   private under: THREE.Object3D | null = null;
+  private holds: CastHeld | null = null;
   private readonly planes = new Float64Array(6 * 4);
   /** What they are drawn in. */
   protected context: RenderContext | null = null;
   private scene: THREE.Scene | null = null;
   private width = 0;
   private height = 0;
+
+  /** Whether the copies of a caster whose program counts them begin at number 0 in what this draws. */
+  protected readonly beginsAtNone: boolean = false;
 
   protected constructor(
     protected readonly r: RendererParts,
@@ -160,16 +172,16 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
 
   /**
    * The map is about to be drawn by `camera` (its matrices are up to date), of each caster what `casters` takes of it and
-   * `meets` accepts, over `under`. False: this drawing is three's alone.
+   * `meets` accepts, over `under`; `holds` is told what the map holds from then on. False: this drawing is three's alone.
    */
-  begin(camera: THREE.Camera, casters: CastersTaken, meets: CasterRegionTest | null, under: THREE.Object3D): boolean {
+  begin(camera: THREE.Camera, casters: CastersTaken, meets: CasterRegionTest | null, under: THREE.Object3D, holds: CastHeld | null = null): boolean {
     if (collectsDraws(this.r)) return false;
     this.outgrown?.destroy();
     this.outgrown = null;
     this.frame += 1;
     this.next = this.lacked = 0;
     this.takes = false;
-    Object.assign(this, { camera, casters, meets, under });
+    Object.assign(this, { camera, casters, meets, under, holds });
     this.planes.set(planesOf(camera));
     this.renew();
     return true;
@@ -188,15 +200,21 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
     const casters = this.casters!;
     this.takes = true;
     if (casters.allows !== null && !casters.allows(o)) return true;
-    const takes = casters.of(o, isStaticCaster(o), m.cast);
+    const isStatic = isStaticCaster(o);
+    const takes = casters.of(o, isStatic, m.cast);
     if (takes === 'nothing') return true;
     if (copies === null) {
       if (!this.sees(m.object)) return true;
       m.n = 1;
       m.from = 0;
     } else {
-      const n = copies.choose(this.planes, this.meets, takes, casters.known);
-      if (n === 0) return true;
+      const n = copies.choose(this.camera!, this.planes, this.meets, takes, casters.known);
+      if (n === NOT_CHOSEN) return false;
+      if (n === 0) {
+        // (Taken as a whole, and none of it lies here: the map is not without it.)
+        if (takes === null) this.holds?.(o, isStatic);
+        return true;
+      }
       if ((this.next + n) * INSTANCE_MATRIX_FLOATS > this.copies.length) {
         this.lacked += n;
         return false;
@@ -206,6 +224,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
       m.n = n;
       this.next += n;
     }
+    this.holds?.(o, isStatic);
     m.wanted = this.frame;
     const { among } = m;
     if (among.wanted !== this.frame) {
@@ -264,7 +283,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
     const packs: P[] = [];
     for (const pack of [...this.packs]) {
       if (pack.wanted !== frame) continue;
-      if ((context.clippingContext ?? null)?.cacheKey === pack.k.clippingKey && this.holds(pack, camera, renderId)) {
+      if ((context.clippingContext ?? null)?.cacheKey === pack.k.clippingKey && this.sharedHolds(pack, camera, renderId)) {
         for (const m of pack.want) {
           if (this.isReady(m, camera, renderId, mark)) continue;
           late.push(m);
@@ -300,7 +319,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
   }
 
   /** What the casters of `pack` share is as it was, and sent for this render. */
-  private holds(pack: P, camera: THREE.Camera, renderId: number): boolean {
+  private sharedHolds(pack: P, camera: THREE.Camera, renderId: number): boolean {
     const { r, kept } = this;
     if (pack.k.stale || pack.k.parts[0] !== pack.part || pack.part.life.gone) {
       const other = pack.want.find(isAsKnown);
@@ -357,7 +376,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
     if (k.buffers.buffers !== k.buffersStamp) return false;
     const written = k.writes !== k.buffers.writes;
     if (written) kept.send(k);
-    if (copies === null && isElsewhere(k.object, k.world)) {
+    if (isElsewhere(k.object, k.world)) {
       // (Its faces turn round: another pipeline.)
       if (isMirrored(k.world) !== isMirrored(k.object.matrixWorld.elements)) return false;
       kept.follow(k);
@@ -420,7 +439,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
     const bound = boundOf(backend, part.record);
     const m: KnownCaster = {
       object: o as THREE.Mesh, cast, copies: cast?.copies ?? null, k, part, wears, among: null, bound, groups: [], set: drawnWith(backend, part.record),
-      column: cast === null ? -1 : part.record.getVertexBuffers().indexOf(k.columns!), start: Number.NaN, count: 0, length: 0, first: 0, wanted: this.frame, n: 1, from: 0,
+      column: cast === null ? -1 : part.record.getVertexBuffers().indexOf(k.columns!), counts: cast !== null && countsCopies(part), start: Number.NaN, count: 0, length: 0, first: 0, wanted: this.frame, n: 1, from: 0,
     };
     if (this.measure(m) && this.join(m)) this.members.set(o, m);
   }
@@ -438,8 +457,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
     if (inputs === null || inputs.bones) return 'values of its own';
     const instanced = record.getVertexBuffers().filter((b) => (b as { isInstancedInterleavedBuffer?: boolean }).isInstancedInterleavedBuffer === true || (b as { isInstancedBufferAttribute?: boolean }).isInstancedBufferAttribute === true);
     if (instanced.length !== (cast === null ? 0 : 1) || (cast !== null && instanced[0] !== k.columns)) return 'columns';
-    // (Its first copy is not number 0 here.)
-    if (cast !== null && record.getNodeBuilderState().vertexShader?.includes('instance_index') === true) return 'counts its copies';
+    if (cast !== null && !this.beginsAtNone && countsCopies(part)) return 'counts its copies';
     return null;
   }
 
@@ -447,7 +465,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
   end(): void {
     // (The draw the map was drawn within is another's.)
     this.kept.last = null;
-    this.camera = this.casters = this.meets = this.under = null;
+    this.camera = this.casters = this.meets = this.under = this.holds = null;
     if (this.context === null) return;
     if (this.lacked > 0) this.grow();
     this.settle();

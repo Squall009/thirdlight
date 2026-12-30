@@ -510,10 +510,13 @@ describe('what moves near the lamps', () => {
     wait();
     const since = m.standsSince(near);
     expect(since).toBeGreaterThan(0);
+    expect([...m.levelsOf(near)]).toEqual([near, glass]);
     // Whichever comes first, the one that goes or the one that takes its place.
     for (const o of [near, glass]) m.unlisted(o);
     m.listed(far);
     expect(told()).toEqual([[], [1, 1.125, 1.25]]);
+    expect([...m.levelsOf(far)]).toEqual([far]);
+    expect([...m.levelsOf(box(3))]).toEqual([]);
     expect(m.standsSince(far)).toBe(since);
     for (const o of [near, glass]) m.listed(o);
     m.unlisted(far);

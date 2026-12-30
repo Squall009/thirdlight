@@ -431,6 +431,11 @@ export class SceneMovers implements BatchMembership, StandingCasters {
     }
   }
 
+  levelsOf(o: THREE.Object3D): Iterable<THREE.Object3D> {
+    const lod = o.userData[LOD_OWNER_KEY] as THREE.Object3D | undefined;
+    return (lod === undefined ? undefined : this.levelled.get(lod)?.meshes) ?? NO_LEVELS;
+  }
+
   /** What the mesh `o` draws or wears was changed where it stands: it casts otherwise from now on. */
   changedInPlace(o: THREE.Object3D): void {
     if (!this.tracked.has(o) || isStaticCaster(o)) return;
@@ -596,6 +601,8 @@ export class SceneMovers implements BatchMembership, StandingCasters {
     into.push(c.x, c.y, c.z, radius);
   }
 }
+
+const NO_LEVELS: readonly THREE.Object3D[] = [];
 
 /** The frames a thing that moves now, `stayed` frames after it last did, has to stay from now on to stand (it had to stay `rest`). */
 function restAfter(stayed: number, rest: number): number {

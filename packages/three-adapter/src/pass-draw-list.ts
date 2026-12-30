@@ -27,7 +27,7 @@ import { seenFrustum } from './aimed-camera';
 import { batchMembersOf, type BatchMembers } from './batch-members';
 import { lookOf, NONE_STANDS, thingLook, thingOf, type StandsSince } from './caster-looks';
 import { flatSceneOf } from './flat-scene';
-import { passCastersOf, type CastersOver } from './pass-casters';
+import { passCastersOf, sphereAt, type CastersOver } from './pass-casters';
 import type { PassedBy } from './resting-draws';
 import { casterMeetsRegion, castsWithin, isStaticCaster, type CasterRegionTest } from './shadow-casters';
 
@@ -40,6 +40,8 @@ type Drawable = THREE.Object3D & {
 };
 
 const NONE: THREE.Object3D[] = [];
+
+type CasterTest = (o: THREE.Object3D) => boolean;
 
 /** Whether three draws `material` among the transparent draws (its `RenderList.push` rule: transparent, transmission, a backdrop). */
 export function drawnAsTransparent(material: THREE.Material): boolean {
@@ -151,8 +153,10 @@ export class PassDrawList {
   readonly transparent: THREE.Object3D[] = [];
   /** What a shadow camera may draw, but the batches whose members are asked elsewhere ({@link members}). */
   readonly casters: THREE.Object3D[] = [];
-  /** From which of `casters` on those are that the walk passed by. */
+  /** From which of `casters` on those are that the walk passed by; and those as they are now, each with where it is ({@link eachResting}). */
   private restFrom = 0;
+  private readonly resting: THREE.Object3D[] = [];
+  private readonly restingPlaces: number[] = [];
   /** Which of those, and of the others, the sun's kept map holds. */
   private readonly restsHeld = new KnownHeld();
   private readonly held = new KnownHeld();
@@ -245,30 +249,72 @@ export class PassDrawList {
   }
 
   /**
-   * The next render of the scene (a shadow map's) looks through the casters `drawn` takes (null: all), until {@link end},
-   * and through `shown`: draws that were hidden as the scene was walked and are not for this render. Of the batches it
-   * looks through those with a member that `meets` accepts and `member` takes (null: any).
+   * The next render of the scene (a shadow map's) looks through the casters `drawn` takes (null: all), but those
+   * `otherwise` takes, until {@link end}, and through `shown`: draws that were hidden as the scene was walked and are not
+   * for this render. `meets`: the part of the map it is for (null: all of it): what lies beside it is not asked for, and
+   * of the batches those with a member there are looked through.
    */
-  beginCasters(drawn: ((o: THREE.Object3D) => boolean) | null = null, shown: readonly THREE.Object3D[] = NONE, meets: CasterRegionTest | null = null, member: ((o: THREE.Object3D) => boolean) | null = null): void {
+  beginCasters(drawn: CasterTest | null = null, shown: readonly THREE.Object3D[] = NONE, meets: CasterRegionTest | null = null, otherwise: CastOtherwise | null = null): void {
     if (!this.free()) return;
-    if (shown.length === 0) this.fill(this.casters, drawn);
-    else {
-      const also = new Set(shown);
-      this.fill(this.casters, (o) => !also.has(o) && (drawn === null || drawn(o)));
-      for (const o of shown) if (visibleAbove(o)) this.handed.push(o);
+    const { handed, casters, restFrom } = this;
+    this.handWholes();
+    const see = (o: THREE.Object3D): void => {
+      if (o.visible && (drawn === null || drawn(o)) && otherwise?.take(o) !== true) handed.push(o);
+    };
+    const also = new Set(shown);
+    for (let i = 0; i < restFrom; i += 1) if (!also.has(casters[i]!)) see(casters[i]!);
+    this.eachResting(meets, also, see);
+    for (const o of shown) if (visibleAbove(o)) see(o);
+    this.membersNow()?.eachCasting(meets, see);
+    const under = otherwise?.listed() ?? null;
+    if (under !== null) handed.push(under);
+    this.hand();
+  }
+
+  /** The next render of the scene (a kept shadow map's) looks through what draws those of `added` that `drawn` takes, until {@link end}; `shown`: as {@link beginCasters}. */
+  beginAdded(added: ReadonlySet<THREE.Object3D>, drawn: CasterTest, shown: readonly THREE.Object3D[]): void {
+    if (!this.free()) return;
+    const { handed, casters } = this;
+    this.handWholes();
+    // (They are a handful of thousands: what else could be asked of each is asked of those alone.)
+    for (let i = 0; i < casters.length; i += 1) {
+      const o = casters[i]!;
+      if (added.has(o) && o.visible && !shown.includes(o) && drawn(o)) handed.push(o);
     }
-    this.membersNow()?.eachCasting(meets, member, (o) => {
-      if (drawn === null || drawn(o)) this.handed.push(o);
+    for (const o of shown) if (visibleAbove(o)) handed.push(o);
+    this.membersNow()?.eachCastingOf(added, (o) => {
+      if (drawn(o)) handed.push(o);
     });
     this.hand();
+  }
+
+  /**
+   * The casters the walk passed by, but `also`, go to `see`: where `meets` is given, none of which it is known where it
+   * is and that lies beside that.
+   */
+  private eachResting(meets: CasterRegionTest | null, also: ReadonlySet<THREE.Object3D>, see: (o: THREE.Object3D) => void): void {
+    const { casters, restFrom, resting, restingPlaces: places } = this;
+    resting.length = places.length = 0;
+    if (meets !== null) this.rests?.castersTo(resting, places);
+    let at = 0;
+    for (let i = restFrom; i < casters.length; i += 1) {
+      const o = casters[i]!;
+      // (What was hidden as the scene was walked and is shown for this render is there as well.)
+      while (at < resting.length && resting[at] !== o && also.has(resting[at]!)) at += 1;
+      if (resting[at] === o) {
+        const p = at * 4;
+        at += 1;
+        if (!meets!(sphereAt(places[p]!, places[p + 1]!, places[p + 2]!, places[p + 3]!))) continue;
+      }
+      if (!also.has(o)) see(o);
+    }
   }
 
   /** The next render of the scene (a shadow map's that goes over one that is kept) looks through the casters that `over` draws, but those `otherwise` takes, until {@link end}. */
   beginCastersOver(over: CastersOver, otherwise: CastOtherwise | null = null): void {
     if (!this.free()) return;
-    const { handed, whole, casters, restFrom } = this;
-    handed.length = 0;
-    for (let i = 0; i < whole.length; i += 1) handed.push(whole[i]!);
+    const { handed, casters, restFrom } = this;
+    this.handWholes();
     const see = (o: THREE.Object3D): void => {
       if (o.visible && otherwise?.take(o) !== true) handed.push(o);
     };
@@ -295,9 +341,8 @@ export class PassDrawList {
   beginCastersNear(region: THREE.Sphere, part: CasterPart = 'all', otherwise: CastOtherwise | null = null): void {
     if (!this.free()) return;
     const near = this.nearTo(region);
-    const { handed, whole } = this;
-    handed.length = 0;
-    for (let i = 0; i < whole.length; i += 1) handed.push(whole[i]!);
+    const { handed } = this;
+    this.handWholes();
     if (part !== 'moving') this.handVisible(near.standing, otherwise);
     if (part !== 'standing') this.handVisible(near.moving, otherwise);
     this.handVisible(near.mixed, otherwise);
@@ -310,8 +355,7 @@ export class PassDrawList {
   beginThese(draws: readonly THREE.Object3D[]): void {
     if (!this.free()) return;
     const { handed, whole } = this;
-    handed.length = 0;
-    for (let i = 0; i < whole.length; i += 1) handed.push(whole[i]!);
+    this.handWholes();
     for (let i = 0; i < draws.length; i += 1) if (!whole.includes(draws[i]!)) handed.push(draws[i]!);
     this.hand();
   }
@@ -398,8 +442,8 @@ export class PassDrawList {
   }
 
   private empty(): void {
-    this.batches = this.members = null;
-    for (const list of [this.inView, this.transparent, this.casters, this.whole, this.parents, this.parentsChildren, this.handed, this.places, this.sinces, this.looks]) list.length = 0;
+    this.batches = this.members = this.rests = null;
+    for (const list of [this.inView, this.transparent, this.casters, this.whole, this.parents, this.parentsChildren, this.handed, this.places, this.sinces, this.looks, this.resting, this.restingPlaces]) list.length = 0;
     for (let i = 0; i < this.regions; i += 1) this.near[i]!.standing.length = this.near[i]!.moving.length = this.near[i]!.mixed.length = 0;
     this.regions = 0;
   }
@@ -409,13 +453,19 @@ export class PassDrawList {
     return this.scene !== null && this.children === null;
   }
 
-  private fill(from: readonly THREE.Object3D[], drawn: ((o: THREE.Object3D) => boolean) | null): void {
-    const { handed } = this;
+  /** What is handed on whole is all that a render is handed so far. */
+  private handWholes(): void {
+    const { handed, whole } = this;
     handed.length = 0;
-    for (let i = 0; i < this.whole.length; i += 1) handed.push(this.whole[i]!);
+    for (let i = 0; i < whole.length; i += 1) handed.push(whole[i]!);
+  }
+
+  private fill(from: readonly THREE.Object3D[], drawn: CasterTest): void {
+    const { handed } = this;
+    this.handWholes();
     for (let i = 0; i < from.length; i += 1) {
       const o = from[i]!;
-      if (o.visible && (drawn === null || drawn(o))) handed.push(o);
+      if (o.visible && drawn(o)) handed.push(o);
     }
   }
 
