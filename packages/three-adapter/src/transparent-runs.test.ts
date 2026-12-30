@@ -311,6 +311,60 @@ describe('see-through things drawn in runs', () => {
     expect(runs.counts().drawn).toBe(2);
   });
 
+  it('ask what marks a pane when it was copied, and again when something changed near it', () => {
+    const material = glass();
+    const things = row('AAAA', { a: () => pane([0, 1, 0], material) });
+    const camera = eye();
+    const runs = new TransparentRuns();
+    const asked: THREE.Object3D[] = [];
+    let marked: THREE.Object3D | null = null;
+    let stamp: number | null = 1;
+    let boxes: { min: number[]; max: number[] }[] | null = [];
+    runs.heed({ any: () => true, of: (o) => (asked.push(o), o === marked ? 'marks' : null), stamp: () => stamp, changedSince: () => boxes });
+    const look = (): { asked: number; marked: boolean } => {
+      asked.length = 0;
+      const [run] = arranged(runs, things, camera, [], 1);
+      return { asked: asked.length, marked: run!.userData[DECALS_REACH_KEY] === true };
+    };
+    expect(arranged(runs, things, camera).length).toBe(1);
+    expect(look()).toEqual({ asked: 0, marked: false });
+    // Something moved, nowhere near them.
+    stamp = 2;
+    boxes = [{ min: [50, 0, 0], max: [51, 1, 1] }];
+    expect(look()).toEqual({ asked: 0, marked: false });
+    // A mark comes to the second of them.
+    marked = things[1]!;
+    const { x, y, z } = marked.position;
+    stamp = 3;
+    boxes = [{ min: [x - 0.01, y - 0.01, z - 0.01], max: [x + 0.01, y + 0.01, z + 0.01] }];
+    expect(look()).toEqual({ asked: 1, marked: true });
+    expect(asked).toEqual([marked]);
+    expect(look()).toEqual({ asked: 0, marked: true });
+    // It is not known what changed, or that may be anything in every picture.
+    marked = null;
+    stamp = 4;
+    boxes = null;
+    expect(look()).toEqual({ asked: 4, marked: false });
+    stamp = null;
+    expect([look().asked, look().asked]).toEqual([4, 4]);
+    // One that moved is asked for where it is now.
+    stamp = 5;
+    look();
+    boxes = [];
+    expect(look().asked).toBe(0);
+    things[2]!.position.y += 0.5;
+    things[2]!.updateMatrixWorld();
+    asked.length = 0;
+    arranged(runs, things, camera, [], REST_PICTURES + 1);
+    expect(asked).toEqual([things[2]]);
+    // One that was out of the picture when a mark came to it is asked for once it is back.
+    marked = things[3]!;
+    stamp = 6;
+    arranged(runs, things.slice(0, 3), camera, [], 1);
+    stamp = 7;
+    expect(look()).toEqual({ asked: 1, marked: true });
+  });
+
   it('write the list of a run where it changed, and nothing while its panes and their order stay', () => {
     const material = glass();
     const things = row('AAAA', { a: () => pane([0, 1, 0], material) });

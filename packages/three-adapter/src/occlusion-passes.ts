@@ -56,6 +56,7 @@ import type { PassedBy } from './resting-draws';
 import type { N } from './effects-tsl';
 import { frameDepthCopies } from './frame-copy';
 import { frameParts } from './frame-parts';
+import { renderCallOf } from './material-variant';
 import type { Occludee, OccludeeRegistry } from './occludees';
 import { InstanceOcclusion } from './occlusion-instances';
 import { DepthPyramid, type PyramidSource } from './occlusion-pyramid';
@@ -387,7 +388,7 @@ export class TwoPassFrame implements ScenePasses {
       }
       if (listed) {
         // Those of a material drawn together, as far as each still comes after what lies behind it.
-        transparentRunsOf(scene)?.arrange(this.list.transparent, this.list.whole, camera);
+        transparentRunsOf(scene)?.arrange(this.list.transparent, this.list.whole, camera, renderCallOf(r));
         this.list.beginView(this.inSecond, true);
       }
       // (Its recordings are drawn before all else; what is drawn after them goes through `drawObject`.)

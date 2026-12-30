@@ -45,9 +45,8 @@ import type { AnyRenderer } from './renderer-factory';
 import { transparentRunsOf } from './transparent-runs';
 import { groundPoolsOf, type OwnDraws } from './voxel-ground-pool';
 import { decalBoxesSince, decalReaches, decalReachStamp, drawsDecals } from './projected-decals';
-import { staticDrawsFrame } from './static-draws';
+import { staticDrawsFrame } from './material-looks';
 import { updateSceneMatrices } from './scene-matrices';
-import { materialVariantsFrame } from './material-variant';
 import { motionFrameBegins } from './motion-vectors';
 import type { MaterialRenderChangeLike } from './runtime-materials';
 
@@ -372,7 +371,6 @@ export class AdapterFrame {
     const pending: Promise<void>[] = [];
     try {
       staticDrawsFrame(renderer);
-      materialVariantsFrame(renderer);
       p.pictures.choose(p.pictures.further.length > 0 && takesSeats(renderer));
       P.begin(FS.sync);
       const worldError = this.syncWorld();

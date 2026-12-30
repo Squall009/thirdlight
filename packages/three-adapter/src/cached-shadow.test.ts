@@ -82,6 +82,36 @@ describe('the cached static shadow map', () => {
     expect(drawn.changed()).toBe(true);
   });
 
+  it('looks at a part of its static casters a frame, and at each of them within a few', () => {
+    const drawn = new DrawnCasters();
+    let looks = 0;
+    const walls = Array.from({ length: 1000 }, () => {
+      const wall = box();
+      const { material } = wall;
+      wall.userData[STATIC_CASTER_KEY] = true;
+      Object.defineProperty(wall, 'material', { get: () => ((looks += 1), material) });
+      drawn.add(wall);
+      return wall;
+    });
+    looks = 0;
+    for (let i = 0; i < 20; i += 1) expect(drawn.changed()).toBe(false);
+    expect(looks / 20).toBeLessThan(400);
+    for (const at of [3, 500, 999]) {
+      const wall = walls[at]!;
+      wall.userData[STATIC_CASTER_KEY] = false;
+      let frames = 1;
+      while (!drawn.changed()) frames += 1;
+      expect(frames).toBeLessThan(11);
+      wall.userData[STATIC_CASTER_KEY] = true;
+    }
+    // Drawn again with fewer of them, it goes on with those.
+    drawn.clear();
+    for (const wall of walls.slice(0, 3)) drawn.add(wall);
+    expect(drawn.changed()).toBe(false);
+    walls[2]!.userData[STATIC_CASTER_KEY] = false;
+    expect([drawn.changed(), drawn.changed()]).toContain(true);
+  });
+
   it('snaps the square to whole steps of the light frame; the static map is larger by the step at the same texel size', () => {
     const dir = new THREE.Vector3(0.5, -1, 0.4).normalize();
     // three's shadow camera for that light: its axes are the grid's frame.

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { hearGeometry, hearWrites, type GeometryReader } from './geometry-news';
 
 const reader = (): { r: GeometryReader; ref: WeakRef<GeometryReader>; told: () => boolean } => {
-  const r = { told: false };
+  const r: GeometryReader = { told: false, lists: null };
   return {
     r,
     ref: new WeakRef<GeometryReader>(r),

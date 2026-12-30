@@ -19,7 +19,8 @@ import { objectNumber } from './place-nodes';
 import { withPlainShadow, withShadowSources, type ShadowRenderObjectFn } from './shadow-source';
 import { SKIN_DRAW_KEY, type SkinDraw } from './skin-draw';
 import { SkinPalettes } from './skin-palettes';
-import { FIXED_NODES_KEY, installInputRefresh, staticDrawsFrame } from './static-draws';
+import { staticDrawsFrame } from './material-looks';
+import { FIXED_NODES_KEY, installInputRefresh } from './static-draws';
 
 describe('kept draws', () => {
   let card: Awaited<ReturnType<typeof rendererWithoutCard>>;

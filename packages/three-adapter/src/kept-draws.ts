@@ -41,6 +41,7 @@ import { goneSince, goneSoFar, marksGone } from './buffers-gone';
 import { directDrawOf, drawDirect, type DirectDraw, type DirectRecord, type PassData } from './direct-draw';
 import { drawsAsChosen, NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { casterDrawn } from './graph-share';
+import { materialLookOf, materialStamp, pollMark, type MaterialLook } from './material-looks';
 import { MOTION_TARGET, motionFrame } from './motion-vectors';
 import { collectsDraws } from './node-builds';
 import { CommonInputs, inputsOfProgram, ownBindsChanged, ownBindsOf, ownInputsChanged, ownNumbersChanged, sendWritten, sentAlways, type AimedFrame, type Buffered, type HeldBuffers, type Inputs, type InputsDraw, type OwnBind } from './node-inputs';
@@ -48,7 +49,7 @@ import { buildWatchOf, hearRefreshes, type RefreshDraw, type RefreshWatch } from
 import { stirred } from './object-news';
 import { pageSearch } from './renderer-factory';
 import { runShared, sendOwnUniforms, sendSharedUniforms, uniformsOf, type DrawUniforms } from './draw-uniforms';
-import { eachWritten, environmentStamp, geometryLookOf, geometryStamp, lightsStamp, materialLookOf, materialStamp, pollMark, type GeometryLook, type MaterialLook } from './static-draws';
+import { eachWritten, environmentStamp, geometryLookOf, geometryStamp, lightsStamp, type GeometryLook } from './static-draws';
 
 /** The page flag that has three work every draw out anew (`?keptDraws=off`: a diagnostic comparison). */
 export const KEPT_DRAWS_URL_PARAM = 'keptDraws';

@@ -3,9 +3,9 @@
  * draws (a local-light mode, reading the surface cache, blending projected
  * decals) without touching `mesh.material`. A variant is a shallow copy of
  * the material's own values on the material's class, plus its own marks
- * and a program key that adds its tag; its values are copied from the
- * material again once per render call, so a colour, a texture or a version
- * bump reaches it before it draws.
+ * and a program key that adds its tag; the material is looked at once a frame
+ * (`material-looks.ts`), and its values are copied again where one is another,
+ * so a colour, a texture or a version bump reaches it before it draws.
  *
  * Why a copy and not `Object.create(material)`: three reads some forty
  * material values per draw (its pipeline and refresh checks). Objects whose
@@ -17,6 +17,8 @@
  */
 import type * as THREE from 'three/webgpu';
 
+import { COPIES_KEY, materialLookOf, materialStampAt, pollMark, type MaterialLook } from './material-looks';
+
 type Keyed = THREE.Material & { customProgramCacheKey(): string };
 
 /** A variant's bookkeeping (own, never copied: three's cache key skips `_` names). */
@@ -25,7 +27,17 @@ interface VariantState {
   _tlVariantCall: number;
   /** Its own values, put back over the material's after each copy: listeners, program key, marks. */
   _tlVariantOwn: Readonly<Record<string, unknown>>;
+  /** The look at its material, and what that was when its values were copied. */
+  _tlVariantLook: MaterialLook;
+  _tlVariantStamp: number;
+  [COPIES_KEY]: number;
 }
+
+/** A material's values are copied once in so many frames whether one is seen to be another or not: nobody looks at all of them. */
+const COPIED_ANYWAY = 32;
+
+/** Whether `a` is drawn as `b` is, by what a material changes of that without a new version. */
+const drawnAlike = (a: THREE.Material, b: THREE.Material): boolean => a.side === b.side && a.transparent === b.transparent && a.visible === b.visible && a.blending === b.blending && a.depthTest === b.depthTest && a.depthWrite === b.depthWrite && a.depthFunc === b.depthFunc && a.colorWrite === b.colorWrite && a.polygonOffset === b.polygonOffset && a.polygonOffsetFactor === b.polygonOffsetFactor && a.polygonOffsetUnits === b.polygonOffsetUnits;
 
 type Variant = Keyed & Record<string, unknown> & VariantState;
 
@@ -51,6 +63,9 @@ export function makeMaterialVariant(material: THREE.Material, marks: Readonly<Re
   v._tlVariantOf = base;
   v._tlVariantCall = -1;
   v._tlVariantOwn = own;
+  v._tlVariantLook = materialLookOf(base);
+  v._tlVariantStamp = Number.NaN;
+  v[COPIES_KEY] = 0;
   // Values three made unlisted (its id, accessors such as a physical material's reflectivity).
   for (const name of Object.getOwnPropertyNames(base)) {
     const d = Object.getOwnPropertyDescriptor(base, name)!;
@@ -61,20 +76,31 @@ export function makeMaterialVariant(material: THREE.Material, marks: Readonly<Re
 }
 
 /**
- * Copy the material's own values onto its variant, once per render call
- * `call` (-1: now). `Object.assign` copies them in the material's order on
- * V8's fast path (a loop over the keys cost ~3× as much on the village);
- * the variant's own values and bookkeeping are put back after.
+ * Copy the material's own values onto its variant where they are not what they
+ * were, looked at once per render call `call` (-1: now, whatever they are).
+ * `Object.assign` copies them in the material's order on V8's fast path (a
+ * loop over the keys cost ~3× as much on the village); the variant's own
+ * values and bookkeeping are put back after.
  */
 export function syncMaterialVariant(variant: THREE.Material, call: number): void {
   const v = variant as Variant;
   if (call !== -1 && v._tlVariantCall === call) return;
   const of = v._tlVariantOf;
   const own = v._tlVariantOwn;
+  const look = v._tlVariantLook;
+  const copies = v[COPIES_KEY];
+  const stamp = call === -1 ? Number.NaN : materialStampAt(look, call);
+  if (stamp === v._tlVariantStamp && Math.abs(call + of.id) % COPIED_ANYWAY !== 0 && drawnAlike(v, of)) {
+    v._tlVariantCall = call;
+    return;
+  }
   Object.assign(v, of, own);
   v._tlVariantOf = of;
   v._tlVariantCall = call;
   v._tlVariantOwn = own;
+  v._tlVariantLook = look;
+  v._tlVariantStamp = stamp;
+  v[COPIES_KEY] = copies + 1;
 }
 
 /** The material a variant is drawn for (null: `material` is no variant). */
@@ -82,21 +108,10 @@ export function variantSource(material: THREE.Material): THREE.Material | null {
   return (material as Partial<VariantState>)._tlVariantOf ?? null;
 }
 
-/** Per-renderer frame counter so variants sync once per frame across all passes (never colliding with -1 or info.calls). */
-const rendererFrames = new WeakMap<object, number>();
-
-/** Advance the variant sync stamp for `renderer` at the start of a rendered frame. */
-export function materialVariantsFrame(renderer: object): void {
-  rendererFrames.set(renderer, (rendererFrames.get(renderer) ?? 0) + 1);
-}
-
-/** A renderer's render stamp (frame stamp when driven by {@link materialVariantsFrame}, else three's `info.calls`, or -1). */
+/** A renderer's render stamp: the drawn frame's where a frame driver counts them (`staticDrawsFrame`), so that variants are looked at once in it whatever number of passes draws them, else three's `info.calls`, or -1. */
 export function renderCallOf(renderer: unknown): number {
-  if (typeof renderer === 'object' && renderer !== null) {
-    const frame = rendererFrames.get(renderer);
-    if (frame !== undefined) return -1 - frame;
-  }
-  return (renderer as { info?: { calls?: number } }).info?.calls ?? -1;
+  const calls = (renderer as { info?: { calls?: number } }).info?.calls ?? -1;
+  return typeof renderer === 'object' && renderer !== null ? pollMark(renderer, calls) : calls;
 }
 
 /**

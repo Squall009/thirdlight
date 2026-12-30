@@ -80,20 +80,21 @@ export interface OwnDraws {
   changedSince(stamp: number): readonly WorldBox[] | null;
 }
 
-interface WorldBox {
+export interface WorldBox {
   readonly min: readonly number[];
   readonly max: readonly number[];
 }
 
-function meetsAny(s: THREE.Sphere, boxes: readonly WorldBox[]): boolean {
-  const { x, y, z } = s.center;
-  const r = s.radius;
+/** Whether any of `boxes` meets the box round the sphere at `x`, `y`, `z` of radius `r`. */
+export function meetsAny(x: number, y: number, z: number, r: number, boxes: readonly WorldBox[]): boolean {
   for (let i = 0; i < boxes.length; i += 1) {
     const { min, max } = boxes[i]!;
     if (min[0]! <= x + r && max[0]! >= x - r && min[1]! <= y + r && max[1]! >= y - r && min[2]! <= z + r && max[2]! >= z - r) return true;
   }
   return false;
 }
+
+const changedNear = ({ center, radius }: THREE.Sphere, boxes: readonly WorldBox[]): boolean => meetsAny(center.x, center.y, center.z, radius, boxes);
 
 /** What one picture draws of a group. */
 interface Seen {
@@ -369,7 +370,7 @@ export class VoxelGroundPool implements NearSurfaces {
     this.asking = { turn: this.asking.turn + 1, own: asks ? own : null, view, again, near };
     for (const m of all || (asks && again && near!.length > 0) ? this.members.values() : came) {
       if (m.group === null) continue;
-      const ask = asks && (m.fresh || (again && (near === null || meetsAny(m.sphere, near))));
+      const ask = asks && (m.fresh || (again && (near === null || changedNear(m.sphere, near))));
       if (!all && !ask && !m.fresh) continue;
       const { mesh } = m;
       if (all || m.fresh) this.cast(m);
@@ -410,7 +411,7 @@ export class VoxelGroundPool implements NearSurfaces {
     const { turn, own, view, again, near } = this.asking;
     if (s.asked === turn) return s.why;
     // As it was answered in the frame before, unless something changed near it.
-    const stands = s.asked === turn - 1 && !(again && (near === null || meetsAny(s.sphere, near)));
+    const stands = s.asked === turn - 1 && !(again && (near === null || changedNear(s.sphere, near)));
     s.asked = turn;
     if (own === null) s.why = null;
     else if (!stands) s.why = reasonOf(own, s.mesh, view!);

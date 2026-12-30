@@ -300,6 +300,42 @@ describe('what moves near the lamps', () => {
     expect(m.standsSince(crate)).toBe(0);
   });
 
+  it('what moved just now is not looked at for more; what it became meanwhile counts once it has rested', () => {
+    const m = new SceneMovers();
+    const crate = box(1);
+    const { geometry } = crate;
+    let looks = 0;
+    Object.defineProperty(crate, 'geometry', { get: () => ((looks += 1), geometry) });
+    m.listed(crate);
+    const asked = (): [number, number] => {
+      looks = 0;
+      const since = m.standsSince(crate);
+      return [since, looks];
+    };
+    for (let i = 0; i < 10; i += 1) {
+      at(crate, i);
+      m.moved(crate);
+      expect(asked()).toEqual([0, 0]);
+      m.update();
+    }
+    for (let i = 0; i < 100 && asked()[1] === 0; i += 1) m.update();
+    const [since, seen] = asked();
+    expect([since > 0, seen]).toEqual([true, 1]);
+    // Moved, and written over while it does: it stood long enough, and has to stand as it is now for as long again.
+    m.moved(crate);
+    m.update();
+    geometry.getAttribute('position').needsUpdate = true;
+    let rested = 0;
+    let stood = 0;
+    for (let n = 1; stood === 0 && n < 1000; n += 1, m.update()) {
+      const [answer, seenNow] = asked();
+      if (seenNow > 0 && rested === 0) rested = n;
+      if (answer !== 0) stood = n;
+    }
+    expect(rested).toBeGreaterThan(5);
+    expect(stood).toBeGreaterThan(2 * rested - 2);
+  });
+
   it('a plant stands while every eye is past its wind\'s reach, and sways from when one comes within it; one the wind reaches everywhere never stands', () => {
     /** A plant's material, its wind ending `reach` metres from the eye (0: nowhere). */
     const plant = (x: number, reach: number): THREE.Mesh => {

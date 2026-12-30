@@ -14,7 +14,8 @@ import { setInputRefresh } from './node-inputs';
 import { castByPass, passCastersOf } from './pass-casters';
 import { PassDrawList } from './pass-draw-list';
 import { DrawnCasters } from './shadow-casters';
-import { installInputRefresh, staticDrawsFrame } from './static-draws';
+import { staticDrawsFrame } from './material-looks';
+import { installInputRefresh } from './static-draws';
 
 /** The drawings a caster settles and a recording waits for more. */
 const SETTLED = 60;

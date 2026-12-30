@@ -19,7 +19,8 @@ import { objectNumber } from './place-nodes';
 import { attachProjectedDecals, type ProjectedDecals } from './projected-decals';
 import { exchangeNamed } from './recorded-draw';
 import { LOOK_FRAMES } from './resting-draws';
-import { installInputRefresh, staticDrawsFrame } from './static-draws';
+import { staticDrawsFrame } from './material-looks';
+import { installInputRefresh } from './static-draws';
 import { CullView } from './view-cull';
 
 type Buffer = { data: Uint32Array; destroy(): void };

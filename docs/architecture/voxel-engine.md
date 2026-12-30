@@ -1505,7 +1505,8 @@ what a frame asks holds until something it reads changed:
   for in the scene any more, nor by the lamps' list of casters: both walks pass its place among the scene's children by.
   Its few own values (shown, material, geometry, order, shadows) are read once a frame; its sphere is tested against the
   view in one list with all others. The render graph wakes it when it places it, its geometry's buffers when they are
-  written, a decal that comes to it, and the end of its recording. Only an object with no children whose matrices its
+  written (`geometry-news.ts`; each is read once in 128 frames besides), a decal that comes to it, and the end of its
+  recording. Only an object with no children whose matrices its
   owner writes can rest, and only with a program that reads nothing else of it. The walk that brings the scene's world
   matrices up to date passes it by as well (`flat-scene.ts` `restingIn`).
   A batch rests as well: it says when the view draws others of its copies (`object-news.ts` `TELLS_KEY`, `recounted`),
@@ -1520,6 +1521,12 @@ what a frame asks holds until something it reads changed:
   `objectNumber`), or a value a node works out for it, is written as its new place is; the draw stays kept, and
   recorded, as long as its nodes bind the same textures and buffers: a batch binds the list of last places
   (`last-places.ts`) whether any of its copies moves or not.
+- *Asked where something changed*: what many draws wear is looked at once a frame, the material itself
+  (`material-looks.ts`). A variant of it (`material-variant.ts`: decals, held things, local lights) is given its values
+  again only where one is another, and once in 32 frames besides; until then the variant is not looked at. A pane in a
+  see-through run is asked for what marks it (decals) when it was written into the run and where a decal came or went
+  near it (`transparent-runs.ts` `lookAtOwn`). The sun's list looks at the casters nobody moves in rounds of 8 frames
+  (`shadow-casters.ts` `STATIC_LOOKS_ROUND`): what is another of one is reported as it is found.
 - *A copy that moves* (`batching.ts` `MovedMembers`): in a scene of many moving things most of them are one of a batch,
   and what is another of that batch is this copy's matrix and its number in the list of last places. The copy is
   written where it lies in the drawn buffer and those 64 bytes are sent by themselves (`attribute-instancing.ts` `shift`,

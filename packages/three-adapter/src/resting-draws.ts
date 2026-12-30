@@ -9,7 +9,7 @@
  * view asks of it (where it is, whether it was drawn) lies side by side in lists, and it has no other cost. It is
  * woken, and goes the way it went before, by whatever may change it. Who places it tells (`object-news.ts`). Whether it
  * is shown, what it draws and wears, its order and its shadows are its own values, read once a frame before the walk: it
- * is touched once where it was touched ten times. Its geometry's buffers are looked at once for all who share them, and
+ * is touched once where it was touched ten times. Its geometry says when something of it changes (`geometry-news.ts`), and
  * the recording it is in wakes it when that ends. What nobody changes as a rule (the layers it is in, a hook put on it)
  * is looked at in turns, all of them within {@link LOOK_FRAMES} frames.
  *
@@ -19,10 +19,13 @@
 import * as THREE from 'three';
 
 import { SIDE_BY_SIDE_KEY } from './batch-members';
+import { listNews, listNoNews, type GeometryReader } from './geometry-news';
 import { hearObject, type ObjectReader } from './object-news';
 
 /** The frames in which every resting draw is looked at once. */
 export const LOOK_FRAMES = 32;
+/** The frames in which every geometry of one is read once, whether it told anything or not. */
+export const GEOMETRY_FRAMES = 128;
 const PLANES = 6;
 /** So many places on one is looked for that is not where it was. */
 const NEAR_PLACES = 4;
@@ -35,7 +38,7 @@ export interface RestingPack {
 }
 
 /** A geometry's look (`static-draws.ts`), as far as it tells of changes. */
-export interface RestingLook {
+export interface RestingLook extends GeometryReader {
   readonly stamp: number;
 }
 
@@ -78,6 +81,8 @@ function valuesOf(o: THREE.Object3D): number {
 interface Shared<M> {
   stamp: number;
   readonly users: Set<M>;
+  /** Its place among those that are. */
+  at: number;
 }
 
 /**
@@ -104,6 +109,10 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   private drawn = new Uint8Array(256);
   private readonly byObject = new Map<THREE.Object3D, M>();
   private readonly byLook = new Map<L, Shared<M>>();
+  /** The geometries of those that rest one after another, whose turn it is to be read, and those that told of something. */
+  private readonly looks: L[] = [];
+  private geometryTurn = 0;
+  private readonly told = new Set<GeometryReader>();
   /** Those that rest from the next walk on, and their places among the scene's children. */
   private readonly offered: M[] = [];
   private readonly offeredAt: number[] = [];
@@ -286,7 +295,11 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     this.byObject.set(m.object, m);
     const look = m.k.buffers;
     let shared = this.byLook.get(look);
-    if (shared === undefined) this.byLook.set(look, (shared = { stamp: look.stamp, users: new Set() }));
+    if (shared === undefined) {
+      this.byLook.set(look, (shared = { stamp: look.stamp, users: new Set(), at: this.looks.length }));
+      this.looks.push(look);
+      listNews(look, this.told);
+    }
     shared.users.add(m);
   }
 
@@ -308,7 +321,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     this.byObject.delete(m.object);
     const shared = this.byLook.get(m.k.buffers)!;
     shared.users.delete(m);
-    if (shared.users.size === 0) this.byLook.delete(m.k.buffers);
+    if (shared.users.size === 0) this.leaveLook(m.k.buffers, shared.at);
     if (this.passed[this.places[i]!] === m.object) this.passed[this.places[i]!] = undefined;
     const seen = this.gathered && this.inView[i] === 1;
     const p = this.packs[i]!;
@@ -344,6 +357,17 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     this.woken(m, seen);
   }
 
+  /** None of those that rest has the geometry `look` is of, the one at `at`, any more. */
+  private leaveLook(look: L, at: number): void {
+    const { byLook, looks } = this;
+    byLook.delete(look);
+    listNoNews(look, this.told);
+    const last = looks.pop()!;
+    if (last === look) return;
+    looks[at] = last;
+    byLook.get(last)!.at = at;
+  }
+
   /** The draws of `pack` that rest are woken. */
   wakeOf(pack: P): void {
     for (let i = this.draws.length - 1; i >= 0; i -= 1) if (this.packs[i] === pack) this.wake(this.draws[i]!);
@@ -359,10 +383,24 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     for (let i = this.draws.length - 1; i >= 0; i -= 1) if (reaches(this.spheres.subarray(i * 4, i * 4 + 4)) && changed(this.draws[i]!)) this.wake(this.draws[i]!);
   }
 
-  /** Those whose geometry is not what it was (`stampOf` looks at it) are woken, but for those that said others of their copies are drawn: what became of it is asked with their number. */
+  /**
+   * Those whose geometry is not what it was (`stampOf` looks at it) are woken, but for those that said others of their
+   * copies are drawn: what became of it is asked with their number. Only what told of something is looked at, and a few
+   * more in turns.
+   */
   lookAtGeometries(stampOf: (look: L) => number): void {
-    for (const [look, shared] of this.byLook) {
+    const { looks, told } = this;
+    this.geometryTurn = (this.geometryTurn + 1) % GEOMETRY_FRAMES;
+    for (let i = this.geometryTurn; i < looks.length; i += GEOMETRY_FRAMES) {
+      looks[i]!.told = true;
+      told.add(looks[i]!);
+    }
+    for (const reader of told) {
+      const look = reader as L;
       const stamp = stampOf(look);
+      // (What was written since it was looked at in this frame is seen in the next one.)
+      if (!look.told) told.delete(look);
+      const shared = this.byLook.get(look)!;
       if (stamp === shared.stamp) continue;
       shared.stamp = stamp;
       for (const m of [...shared.users]) if (!m.others) this.wake(m);

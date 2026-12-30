@@ -28,6 +28,7 @@ import type { MapCasters } from './cached-shadow-casters';
 import { NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { sendSharedUniforms } from './draw-uniforms';
 import { indirectOf, keptDrawsOf, rulesStamp, type Kept, type KeptDraws, type Part, type RenderContext, type RendererParts } from './kept-draws';
+import { materialStamp } from './material-looks';
 import { collectsDraws } from './node-builds';
 import { drawsFirstInstance } from './occlusion-instances-rule';
 import { passCastersOf, planesOf, type CastersOfPass, type PickedCopies } from './pass-casters';
@@ -36,7 +37,7 @@ import { ARGS, ARGS_BYTES, boundOf, drawnWith, executeRecorded, groupsHold, name
 import { pageSearch } from './renderer-factory';
 import { isStaticCaster, type CasterRegionTest } from './shadow-casters';
 import { shadowSourceOf } from './shadow-source';
-import { geometryStamp, materialStamp } from './static-draws';
+import { geometryStamp } from './static-draws';
 
 /** The page flag that has every caster handed to the card on its own (`?casterPacks=off`: a diagnostic comparison). */
 export const CASTER_PACKS_URL_PARAM = 'casterPacks';

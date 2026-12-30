@@ -318,7 +318,9 @@ export class SceneMovers implements BatchMembership, StandingCasters {
    */
   standsSince(o: THREE.Object3D): number {
     const t = this.told.get(o);
-    if (t === undefined || this.sways(o, t) || o.userData[SPRITE_ROW_KEY] !== undefined || (o as THREE.Mesh).morphTargetInfluences !== undefined) return 0;
+    // (What moved just now is asked for by every map that draws it: whatever else became of it is looked at once it rests.)
+    if (t === undefined || this.frame - t.frame < t.rest) return 0;
+    if (this.sways(o, t) || o.userData[SPRITE_ROW_KEY] !== undefined || (o as THREE.Mesh).morphTargetInfluences !== undefined) return 0;
     const shape = shapeOf(o);
     if (shape !== t.shape) {
       t.shape = shape;

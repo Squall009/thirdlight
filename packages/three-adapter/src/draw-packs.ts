@@ -42,6 +42,7 @@ import { NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { heldSightOf } from './held-sight';
 import { comesLate, distanceTo, nearFirst, REORDER_FRAMES, REORDER_MOVED_M } from './late-near';
 import { indirectOf, keptDrawsOf, isMirrored, rulesStamp, type DrawRecord, type Kept, type KeptDraws, type LightsNode, type Part, type RenderContext, type RendererParts, type Storage } from './kept-draws';
+import { materialStamp, pollMark } from './material-looks';
 import { renderCallOf } from './material-variant';
 import { ownBindsChanged, ownInputsChanged, ownNumbersChanged } from './node-inputs';
 import { collectsDraws } from './node-builds';
@@ -53,7 +54,7 @@ import { ARGS, ARGS_BYTES, boundOf, drawnWith, executeRecorded, groupsHold, name
 import { sendSharedUniforms } from './draw-uniforms';
 import { RestingDraws, type PassedBy } from './resting-draws';
 import { castsForMany } from './shadow-casters';
-import { geometryStamp, materialStamp, pollMark } from './static-draws';
+import { geometryStamp } from './static-draws';
 
 /** The page flag that has every draw handed to the card on its own (`?drawPacks=off`: a diagnostic comparison). */
 export const DRAW_PACKS_URL_PARAM = 'drawPacks';
