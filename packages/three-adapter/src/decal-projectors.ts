@@ -36,7 +36,7 @@ import { DECAL_CELL_BUDGET, DECAL_DEFAULTS, DECAL_FADE, DECAL_LAYERS_ALL, DECAL_
 import { emptied } from '@thirdlight/shared';
 
 import { decalReach, type DecalReach, type DecalReachSummary } from './decal-reach';
-import { DecalGrid, DECAL_ROW_TEXELS, DECAL_TEXTURE_WIDTH, packDecalRow, type DecalRow } from './decal-index';
+import { DecalGrid, DECAL_ROW_TEXELS, DECAL_TEXTURE_WIDTH, decalIndexTexelsMost, packDecalRow, type DecalRow } from './decal-index';
 import { createDecalViewPages, DECAL_VIEW_PAGE_SIZE, type DecalViewPages } from './decal-view-pages';
 import { decalSourceOf, type DecalSource } from './material-library';
 import { attachProjectedDecals, DECAL_LAYER_TEST_BIT, DECAL_PAGE_BITS, decalDataBuffer, ProjectedDecals } from './projected-decals';
@@ -161,12 +161,14 @@ const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.
 const pow2 = (n: number): number => 2 ** Math.ceil(Math.log2(Math.max(1, n)));
 
 /**
- * A buffer for `lines`, empty: `data` where they fit. Made again only when it must grow (three sizes a buffer once),
- * with room to spare: every draw that reads the decals is bound to it, and binding them all anew is a slow frame.
+ * A buffer for `lines`, empty: `data` where they fit. Made again only when it must grow (three sizes a buffer once): every
+ * draw that reads the decals is bound to it, and binding them all anew is a slow frame. So a new one has room for twice
+ * `most`, the lines as many decals may come to take: the same ones take several times as many once they are laid out in
+ * finer cells.
  */
-function roomFor(data: THREE.StorageBufferAttribute, lines: number): THREE.StorageBufferAttribute {
+function roomFor(data: THREE.StorageBufferAttribute, lines: number, most: number): THREE.StorageBufferAttribute {
   const used = lines * DECAL_TEXTURE_WIDTH * 4;
-  if (data.array.length < used) return decalDataBuffer(new Float32Array(Math.max(LINES_MIN, 2 * pow2(lines)) * DECAL_TEXTURE_WIDTH * 4));
+  if (data.array.length < used) return decalDataBuffer(new Float32Array(Math.max(LINES_MIN, 2 * pow2(most)) * DECAL_TEXTURE_WIDTH * 4));
   data.array.fill(0, 0, used);
   return data;
 }
@@ -433,7 +435,7 @@ export function createDecalProjectors(o: {
       grid.takeDirty();
       tableLines = Math.ceil((rowCap * DECAL_ROW_TEXELS) / DECAL_TEXTURE_WIDTH);
       const lines = tableLines + grid.height;
-      const tex = roomFor(decals.data, lines);
+      const tex = roomFor(decals.data, lines, tableLines + Math.ceil(decalIndexTexelsMost(placed.length) / DECAL_TEXTURE_WIDTH));
       const data = tex.array as Float32Array;
       rows.forEach((r, i) => packDecalRow(data, i, r));
       data.set(grid.data, tableLines * DECAL_TEXTURE_WIDTH * 4);

@@ -236,7 +236,7 @@ export class SurfaceCacheTextures {
     this.atlasNode = texture(this.atlas);
     this.albedoRingsAt = pages * ALBEDO_CELLS;
     // A stand-in until the first packing (a binding is never empty).
-    this.table = new THREE.StorageBufferAttribute(new Uint32Array(4), 4);
+    this.table = tableOf(new Uint32Array(4));
     this.tableNode = TSL.storage(this.table, 'uvec4', this.table.count).toReadOnly();
   }
 
@@ -276,7 +276,7 @@ export class SurfaceCacheTextures {
   setTable({ words, changed, grownFrom }: PackedTable, renderer: unknown = null): void {
     const was = this.table;
     if (words !== was.array) {
-      this.table = new THREE.StorageBufferAttribute(words, 4);
+      this.table = tableOf(words);
       this.retired.push(was);
       (this.tableNode as unknown as { value: THREE.StorageBufferAttribute }).value = this.table;
       this.revision += 1;
@@ -335,6 +335,13 @@ export class SurfaceCacheTextures {
     this.rings.dispose();
     for (const b of [this.table, ...this.retired]) b.dispose();
   }
+}
+
+/** The lookup's words as the shaders read them. */
+function tableOf(words: Uint32Array): THREE.StorageBufferAttribute {
+  const table = new THREE.StorageBufferAttribute(words, 4);
+  table.name = 'tl-surface-table';
+  return table;
 }
 
 /** A cache texture: a storage array texture the passes write, or (`data`) an array texture of one layer nothing writes. */
