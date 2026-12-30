@@ -171,6 +171,11 @@ const offsetsOf = (g: THREE.BufferGeometry): readonly number[] => {
 /** A recorded object carries its record: it is asked for at every walk of the scene. */
 type Recorded = THREE.Object3D & { tlRecorded?: Member | null };
 
+/** Whether a pass of some view has a recording of `o`. */
+export function isRecorded(o: THREE.Object3D): boolean {
+  return ((o as Recorded).tlRecorded ?? null) !== null;
+}
+
 /** Draws that share all but what is their own. */
 interface Pack extends Recording {
   /** Of one of its draws: what they share is asked through it. */

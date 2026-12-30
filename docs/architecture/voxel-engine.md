@@ -1538,6 +1538,14 @@ what a frame asks holds until something it reads changed:
   `objectNumber`), or a value a node works out for it, is written as its new place is; the draw stays kept, and
   recorded, as long as its nodes bind the same textures and buffers: a batch binds the list of last places
   (`last-places.ts`) whether any of its copies moves or not.
+- *Children no walk need come to* (`quiet-children.ts`): of what is in no recording most stands where it is and shows
+  nothing in most pictures: panes behind the viewer, hidden levels of detail, plants of the ground that cull themselves,
+  things no view has come to yet. One that kept its place among the scene's children for 32 walks (moving or not) is
+  passed by like one that rests (`resting-draws.ts` `RestingChildren`). Where it is, is kept beside the others and
+  worked out anew when the render graph says it placed it (`object-news.ts` `tellsMoves`); one of whose moves nobody
+  tells is kept as long as no view culls it. Its own values (shown, casts, culled, geometry) are read once a look, and
+  what is in view goes on as from the walk. What comes below one, or other bounds of its geometry, is noticed within 16
+  frames. One a pass records is given to the walk again, where it may come to rest.
 - *Asked where something changed*: what many draws wear is looked at once a frame, the material itself
   (`material-looks.ts`). A variant of it (`material-variant.ts`: decals, held things, local lights) is given its values
   again only where one is another, and once in 32 frames besides; until then the variant is not looked at. A pane in a

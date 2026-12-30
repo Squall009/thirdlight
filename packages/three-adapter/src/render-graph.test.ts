@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { BATCH_KEY, createAutoBatcher, type BatchMembership } from './batching';
 import { LOD_CULL_LEVEL_KEY } from './lod-switch';
-import { hearObject } from './object-news';
+import { hearObject, movesAreTold } from './object-news';
 import { applyLodGroups } from './pieces';
 import { movedAnything, RenderGraph } from './render-graph';
 import { STATIC_KEY } from './static-merge';
@@ -180,6 +180,17 @@ describe('RenderGraph: who keeps something of what it places', () => {
     graph.poseAnimated();
     graph.poseAnimated();
     expect(heard).toEqual(['a: head 1', 'a: hat 2', 'a: head 1', 'a: hat 2']);
+  });
+
+  it('says of what it places that its moves are told, for as long as it does, and of what places itself that they are not', () => {
+    const graph = new RenderGraph(new THREE.Scene(), () => false);
+    graph.addEntity('crate', null);
+    const [placed, loose] = [crate('placed'), crate('loose')];
+    graph.nodeFor('crate')!.add(placed);
+    graph.listStatic(loose);
+    expect([placed, loose].map(movesAreTold)).toEqual([true, false]);
+    placed.removeFromParent();
+    expect(movesAreTold(placed)).toBe(false);
   });
 
   it('hears that an object comes back into the scene, which may have moved while it was out of it', () => {

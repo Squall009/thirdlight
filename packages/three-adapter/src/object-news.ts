@@ -57,6 +57,18 @@ export function hearObject(o: THREE.Object3D, reader: ObjectReader | null): bool
   return true;
 }
 
+const told = new WeakSet<THREE.Object3D>();
+
+/** Whoever places `o` says so each time ({@link stirred}) from now on, or does not any more. */
+export function tellsMoves(o: THREE.Object3D, on: boolean): void {
+  if (on) told.add(o);
+  else told.delete(o);
+}
+
+export function movesAreTold(o: THREE.Object3D): boolean {
+  return told.has(o);
+}
+
 /** `o` was placed elsewhere, or something it is drawn with has ended. */
 export function stirred(o: THREE.Object3D): void {
   readers.get(o)?.stirred(o);

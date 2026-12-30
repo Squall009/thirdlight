@@ -173,6 +173,7 @@ export class PassDrawList {
   private culls = true;
   private viewMask = 0;
   private otherwise: DrawnOtherwise | null = null;
+  private rests: PassedBy | null = null;
 
   /** Walk `scene` for a frame seen by `camera` (its world matrices are up to date); `drawn`: the draws in view it takes are drawn otherwise, and not listed. */
   collect(scene: THREE.Object3D, camera: THREE.Camera, drawn: DrawnOtherwise | null = null): void {
@@ -197,6 +198,10 @@ export class PassDrawList {
     const rests = drawn?.passedBy?.() ?? null;
     if (rests !== null) flat.rests = rests;
     flat.look(scene, this.visit, this.handWhole, rests);
+    if (rests !== null) {
+      this.rests = rests;
+      rests.quiet.look(this.planes, this.see, this.visitAgain);
+    }
     this.restFrom = this.casters.length;
     rests?.castersTo(this.casters);
     drawn?.walked?.(this.inView);
@@ -484,6 +489,18 @@ export class PassDrawList {
     }
     if (seen) (onlyTransparent(o) ? this.transparent : this.inView).push(o);
     if ((casts || seen) && o.children.length > 0) this.parents.push(o);
+  };
+
+  /** `o`, no batch, is in view, and what of it casts is listed elsewhere. */
+  private readonly see = (o: THREE.Object3D): void => {
+    if ((o.layers.mask & this.viewMask) !== 0 && this.otherwise?.take(o) !== true) (onlyTransparent(o) ? this.transparent : this.inView).push(o);
+  };
+
+  /** The child `o` of the scene, at `place`, was passed by and is not any more. */
+  private readonly visitAgain = (o: THREE.Object3D, place: number): void => {
+    this.rests!.at = place;
+    this.visit(o, false);
+    this.rests!.at = -1;
   };
 
   private place(o: THREE.Object3D): void {

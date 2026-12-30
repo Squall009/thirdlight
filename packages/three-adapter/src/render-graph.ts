@@ -68,7 +68,7 @@ import { maxScaleOf, MOST_VIEWS } from './view-cull';
 import { castsAnyShadow, isStaticCaster, MOVING_CASTER_KEY } from './shadow-casters';
 import { ParkedDraws } from './parked-draws';
 import { DRAWN_ELSEWHERE_KEY } from './program-warmer';
-import { hearersOf, stirred, type MoveHearer } from './object-news';
+import { hearersOf, stirred, tellsMoves, type MoveHearer } from './object-news';
 
 /** Whether three draws an object itself (a mesh, line, points, sprite or a light). */
 export function isDrawable(o: THREE.Object3D): boolean {
@@ -1032,6 +1032,7 @@ export class RenderGraph {
       // left to them was composed again on every walk (a village-sized level with ~170 character parts: 1–2 walks a frame).
       o.matrixAutoUpdate = false;
       o.matrixWorldAutoUpdate = false;
+      if (node !== null) tellsMoves(o, true);
       // Posed by its hierarchy every frame: its shadow is drawn every frame, never cached.
       if (node !== null && animated) o.userData[MOVING_CASTER_KEY] = true;
       h.parts.push(part);
@@ -1112,6 +1113,7 @@ export class RenderGraph {
       this.membership?.dropped(p.object);
       if (p.gates.length > 0) p.object.traverse((x) => void delete x.userData[LOD_OWNER_KEY]);
       delete p.object.userData[MOVING_CASTER_KEY];
+      tellsMoves(p.object, false);
       p.object.matrixAutoUpdate = p.matrixAutoUpdate;
       p.object.matrixWorldAutoUpdate = p.matrixWorldAutoUpdate;
     }

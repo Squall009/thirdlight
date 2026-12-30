@@ -443,7 +443,7 @@ describe('draw packs', () => {
       expect(recorded()).toEqual([]);
       // (A pass whose recordings are gone has none among them.)
       packs.dispose();
-      expect(children.of.size).toBe(1);
+      expect([...children.of]).toEqual([children.quiet, expect.anything()]);
       expect(children.passed.filter((o) => o !== undefined && !inLate.includes(o))).toEqual([]);
     });
 
