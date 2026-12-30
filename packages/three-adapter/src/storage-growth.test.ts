@@ -2,12 +2,15 @@
  * A storage buffer grown by a copy on the GPU: three's own attribute component and WebGPU attribute utils, over a
  * device that keeps the bytes.
  */
+import * as THREE from 'three';
 import { StorageBufferAttribute, WebGPURenderer } from 'three/webgpu';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { installAttributeRelease, releaseStorage } from './dispose';
-import { growStorageByCopy, sendStorage } from './storage-growth';
+import { growStorageByCopy, makeRoomEmpty, sendStorage } from './storage-growth';
 
+const VERTEX = 1;
+const INDEX = 2;
 const STORAGE = 3;
 
 class FakeBuffer {
@@ -43,7 +46,7 @@ describe('a storage buffer that grows by a copy on the GPU', () => {
   beforeEach(async () => {
     sent = 0;
     lost = false;
-    (globalThis as { GPUBufferUsage?: unknown }).GPUBufferUsage ??= { STORAGE: 128, VERTEX: 32, COPY_SRC: 4, COPY_DST: 8 };
+    (globalThis as { GPUBufferUsage?: unknown }).GPUBufferUsage ??= { STORAGE: 128, VERTEX: 32, INDEX: 16, COPY_SRC: 4, COPY_DST: 8 };
     const canvas = { width: 1, height: 1, style: {}, getContext: () => null, addEventListener() {}, removeEventListener() {} };
     renderer = new WebGPURenderer({ canvas: canvas as unknown as HTMLCanvasElement });
     const device = {
@@ -58,9 +61,10 @@ describe('a storage buffer that grows by a copy on the GPU', () => {
       },
       queue: {
         submit: (lists: (() => void)[][]) => lists.forEach((l) => l.forEach((w) => w())),
-        writeBuffer: (b: FakeBuffer, at: number, data: Uint32Array, from: number, n = data.length - from) => {
-          sent += n * 4;
-          b.bytes.set(new Uint8Array(data.buffer, data.byteOffset + from * 4, n * 4), at);
+        writeBuffer: (b: FakeBuffer, at: number, data: Uint32Array | Uint16Array, from: number, n = data.length - from) => {
+          const unit = data.BYTES_PER_ELEMENT;
+          sent += n * unit;
+          b.bytes.set(new Uint8Array(data.buffer, data.byteOffset + from * unit, n * unit), at);
         },
       },
     };
@@ -146,5 +150,74 @@ describe('a storage buffer that grows by a copy on the GPU', () => {
     expect(growStorageByCopy(renderer, [[never, next]])).toBe(false);
     attributes.update(next, STORAGE);
     expect(words(next)).toEqual([5, 2, 0, 0]);
+  });
+
+  describe('and a shared vertex or index buffer that begins nearly empty', () => {
+    /** Room for `count` vertices and indices, with what `at` on holds written into it. */
+    const room = (count: number, at: number, colours: THREE.BufferAttribute = new THREE.BufferAttribute(new Uint8Array(count * 4), 4, true)): THREE.BufferGeometry => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+      g.setAttribute('color', colours);
+      g.setIndex(new THREE.BufferAttribute(new Uint16Array(count), 1));
+      for (const a of [g.attributes.position as THREE.BufferAttribute, colours, g.index!]) {
+        for (let i = at * a.itemSize; i < (at + 4) * a.itemSize; i += 1) a.array[i] = i + 1;
+        a.addUpdateRange(at * a.itemSize, 4 * a.itemSize);
+        a.needsUpdate = true;
+      }
+      return g;
+    };
+    const draw = (g: THREE.BufferGeometry): void => {
+      for (const a of Object.values(g.attributes)) attributes.update(a, VERTEX);
+      attributes.update(g.index!, INDEX);
+    };
+    const held = (a: THREE.BufferAttribute): number[] => {
+      const { bytes } = bufferOf(a as StorageBufferAttribute);
+      const Kind = a.array.constructor as new (b: ArrayBuffer, at: number, n: number) => ArrayLike<number>;
+      return Array.from(new Kind(bytes.buffer, 0, a.array.length));
+    };
+    const all = (g: THREE.BufferGeometry): THREE.BufferAttribute[] => [...(Object.values(g.attributes) as THREE.BufferAttribute[]), g.index!];
+
+    it('sends what was written into it and not its room', () => {
+      const g = room(4000, 100);
+      makeRoomEmpty(renderer, g);
+      expect(sent).toBe(0);
+      draw(g);
+      // Four vertices of three numbers and four bytes, and four small indices.
+      expect(sent).toBe(4 * (12 + 4 + 2));
+      for (const a of all(g)) expect(held(a)).toEqual(Array.from(a.array));
+      // As three makes them: what binds one binds the other.
+      const other = room(8, 0);
+      draw(other);
+      expect(all(g).map((a) => bufferOf(a as StorageBufferAttribute).usage)).toEqual(all(other).map((a) => bufferOf(a as StorageBufferAttribute).usage));
+      // Once: the next draw finds nothing to send.
+      sent = 0;
+      draw(g);
+      expect(sent).toBe(0);
+    });
+
+    it('leaves to three what it has made, what it sends otherwise and what no part of is named', () => {
+      const drawn = room(8, 2);
+      draw(drawn);
+      const before = all(drawn).map((a) => bufferOf(a as StorageBufferAttribute));
+      sent = 0;
+      makeRoomEmpty(renderer, drawn);
+      draw(drawn);
+      expect([sent, all(drawn).map((a) => bufferOf(a as StorageBufferAttribute))]).toEqual([0, before]);
+      // Whole numbers of a byte are widened, three bytes are padded: their buffers are no copies of the arrays.
+      for (const odd of [new THREE.BufferAttribute(new Uint8Array(64), 4, false), new THREE.BufferAttribute(new Uint8Array(48), 3, true)]) {
+        const g = room(16, 4, odd);
+        makeRoomEmpty(renderer, g);
+        expect((renderer as unknown as { backend: { get(a: object): { buffer?: unknown } } }).backend.get(odd).buffer).toBeUndefined();
+        draw(g);
+        expect(bufferOf(odd as StorageBufferAttribute).size).toBe(odd.array.length === 64 ? 256 : 64);
+      }
+      const whole = room(16, 0);
+      const { position } = whole.attributes;
+      (position as THREE.BufferAttribute).clearUpdateRanges();
+      (position as THREE.BufferAttribute).array.fill(3);
+      makeRoomEmpty(renderer, whole);
+      draw(whole);
+      expect(held(position as THREE.BufferAttribute)).toEqual(Array.from({ length: 48 }, () => 3));
+    });
   });
 });

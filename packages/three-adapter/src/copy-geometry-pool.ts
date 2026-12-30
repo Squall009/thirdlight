@@ -21,6 +21,7 @@ import * as THREE from 'three';
 
 import { liveRenderers, releaseStorage } from './dispose';
 import { RangeAllocator } from './range-allocator';
+import { makeRoomEmpty } from './storage-growth';
 
 /** Default vertex capacity of a standard geometry pool chunk. */
 export const COPY_POOL_CHUNK_VERTICES = 65536;
@@ -289,6 +290,7 @@ export class CopyGeometryChunk {
   private readonly pendingUploads: CopyGeometryUploadRange[] = [];
   private liveCount = 0;
   private disposedState = false;
+  private sending = false;
   uploadCount = 0;
   uploadedBytes = 0;
 
@@ -450,6 +452,13 @@ export class CopyGeometryChunk {
       this.indexAlloc.release(indexOffset, indexCount);
     }
     this.liveCount = Math.max(0, this.liveCount - 1);
+  }
+
+  /** Before the first draw of it: `renderer`'s GPU makes its room empty, and what lies in it is sent alone (of a dedicated chunk that is all of it). */
+  sendBy(renderer: unknown): void {
+    if (this.sending) return;
+    this.sending = true;
+    if (!this.dedicated) makeRoomEmpty(renderer, this.geometry);
   }
 
   /** Drain and clear pending upload ranges recorded since the last flush. */
@@ -752,6 +761,14 @@ export class CopyGeometryPools {
       }
     }
     return flushed;
+  }
+
+  /**
+   * After what was written, before the draws: `renderer` sends the parts alone, those of a chunk made since too. (They
+   * stay in the attributes' update ranges, which three sends with the draws.)
+   */
+  sendBy(renderer: unknown): void {
+    this.flushUploads((chunk) => chunk.sendBy(renderer));
   }
 
   /** Aggregate pool statistics across all live pools and chunks. */

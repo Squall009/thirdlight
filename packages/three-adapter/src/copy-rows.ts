@@ -634,9 +634,7 @@ export class CopyRowsTable {
     this.held.drop();
     syncDrawRow(this.drawTable, row);
     this.drawTable.flush();
-    // Drain pending pool upload records while preserving each attribute's updateRanges/needsUpdate
-    // so three uploads only dirty sub-ranges via device.queue.writeBuffer (never re-uploading earlier chunks).
-    this.geometryPools.flushUploads(() => undefined);
+    this.geometryPools.sendBy(this.renderer);
   }
 
   /**
@@ -650,7 +648,7 @@ export class CopyRowsTable {
     if (!moved) return false;
     this.held.drop();
     this.drawTable.flush();
-    this.geometryPools.flushUploads(() => undefined);
+    this.geometryPools.sendBy(this.renderer);
     return true;
   }
 
@@ -809,9 +807,7 @@ export class CopyRowsTable {
     if (held.look(this.sets.values(), firstPass, this.mergedPath === 'first-instance' ? windLayoutChanged : NEVER, passes)) held.repeat(rows, extraStaticRows);
     else this.listAnew(rows, firstPass, extraStaticRows);
     this.drawTable.flush();
-    // Drain pending pool upload records while preserving each attribute's updateRanges/needsUpdate
-    // so three uploads only dirty sub-ranges via device.queue.writeBuffer (never re-uploading earlier chunks).
-    this.geometryPools.flushUploads(() => undefined);
+    this.geometryPools.sendBy(this.renderer);
   }
 
   private listAnew(rows: unknown[], firstPass: (o: THREE.Object3D) => boolean, extraStaticRows?: CopyRow[]): void {

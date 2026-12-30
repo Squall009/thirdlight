@@ -324,7 +324,6 @@ export class VoxelGroundPool implements NearSurfaces {
     const lease = this.members.get(mesh)?.lease;
     if (lease == null || lease.placement.geometry !== mesh.geometry) return;
     this.pools.rewrite(lease, parts);
-    this.pools.flushUploads(() => undefined);
   }
 
   /** Surfaces were shown or hidden, or left out of a picture: they are looked at and listed again. */
@@ -339,8 +338,8 @@ export class VoxelGroundPool implements NearSurfaces {
     this.relook = this.relist = true;
   }
 
-  /** Before a frame's draw, after what hides draws from the view was decided. */
-  update(view: CullView, own: OwnDraws | null): void {
+  /** Before a frame's draw by `renderer`, after what hides draws from the view was decided. */
+  update(view: CullView, own: OwnDraws | null, renderer: unknown): void {
     if (!this.ready || view.camera === null) return;
     for (const g of this.groups.values()) {
       if (programRefused(g.plain.mesh.material as THREE.Material)) {
@@ -356,6 +355,7 @@ export class VoxelGroundPool implements NearSurfaces {
     }
     // One that comes while a player walks is one among thousands: the others stay as they are.
     const came = this.changed ? this.followChanged() : NOTHING;
+    this.pools.sendBy(renderer);
     const asks = own !== null && own.any();
     const stamp = asks ? own.stamp() : null;
     const again = stamp === null || stamp !== this.asked;
@@ -454,7 +454,6 @@ export class VoxelGroundPool implements NearSurfaces {
     const came = [...this.came];
     this.came.clear();
     for (const m of came) this.follow(m);
-    this.pools.flushUploads(() => undefined);
     return came;
   }
 

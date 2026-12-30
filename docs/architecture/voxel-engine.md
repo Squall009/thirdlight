@@ -1055,7 +1055,8 @@ page in the same commit.
   program does for all, since a shadow asks of a surface only where it stands. A frame follows the surfaces that came or
   changed, not the others: a player who walks toward a city gets a few of them in every other frame. What changed of a
   chunk's surface alone (a section's ground after an edit: `voxel-surface-geometry.ts`) is written into its place in the
-  shared buffers and sent as those bytes (`CopyGeometryPools.rewrite`). And no pass walks
+  shared buffers and sent as those bytes (`CopyGeometryPools.rewrite`); a new buffer's room, tens of megabytes, is made by the
+  graphics card and not sent at all (`storage-growth.ts` `makeRoomEmpty`). And no pass walks
   them: a surface the shared draws draw and cast stands aside (`standAside`, `flat-scene.ts`: in no render's list)
   until it draws alone again.
 - **Near walls, floors and ceilings carved** to their materials' heights (on trial since 2026-12-27, WebGPU, off on every
