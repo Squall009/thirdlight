@@ -604,8 +604,8 @@ export interface SceneAdapter {
   qualityLevelSettled?(): boolean;
   /** The page's machine figure the cache-like GPU budgets scale by, and its stop (page-memory-machine.ts). */
   pageMemory?(): import('./page-memory-machine').PageMemory;
-  /** The far field's GPU bytes at the level drawn on the page's machine (its `farGpu` memory row): what the simulation's far field is told. */
-  farGpuBudgetBytes?(): number;
+  /** What the voxel worlds are held to at the level drawn on the page's machine: what the simulation is told. */
+  worldBudgets?(): import('@thirdlight/project-model').VoxelWorldBudgets;
   /** The project materials' library the scene draws with (null: none), and its fluid side (the voxel liquid draws with it). */
   materialLibrary?(): import('./material-library').MaterialLibrary | null;
   /** The eye as the last frame drew it: in a fluid or just over one, and the fluid's muffle (null: none; what the listener's filter reads). */

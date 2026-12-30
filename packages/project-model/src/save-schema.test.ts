@@ -58,7 +58,7 @@ describe('the project save schema', () => {
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'scale', type: 'number', default: 1, engine: 'renderScale' }] })).toEqual(['/saveSchema/settings/0/engine']);
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'drs', type: 'number', default: 1, engine: 'dynamicResolution' }] })).toEqual(['/saveSchema/settings/0/engine']);
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'sharp', type: 'number', default: 1, engine: 'sharpPixels' }] })).toEqual(['/saveSchema/settings/0/engine']);
-    // The texture memory: a number field inside 1–MEMORY_SCALE_MAX (a scale of the texture budgets).
+    // The texture memory: a number field inside 1–PLAYER_MEMORY_SCALE_MAX (a scale of the texture budgets).
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'texmem', type: 'number', min: 1, max: 4, default: 1, engine: 'textureMemory' }] })).toEqual([]);
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'texmem', type: 'number', min: 0.5, max: 4, default: 1, engine: 'textureMemory' }] })).toEqual(['/saveSchema/settings/0/engine']);
     expect(problems({ version: 1, slots: 1, settings: [{ key: 'texmem', type: 'number', min: 1, max: 8, default: 1, engine: 'textureMemory' }] })).toEqual(['/saveSchema/settings/0/engine']);

@@ -86,18 +86,26 @@ describe('policy: what the desktop window lets through', () => {
 
 describe("the game's URL and the machine's memory", () => {
   const GIB = 2 ** 30;
-  it('carries only the system memory, bucketed with the margin to a power-of-two GiB; nothing when unknown; never a GPU field', () => {
+  it('carries the system memory, bucketed with the margin to a power-of-two GiB, and that of the graphics card as the size it is sold with; nothing when unknown', () => {
     // What an operating system reports of installed sizes (firmware and graphics keep some) lifts to the size; odd sizes go below.
     const table: ReadonlyArray<readonly [number, number]> = [[7.6, 8], [7.7, 8], [7.8, 8], [8, 8], [12, 8], [13.9, 16], [15.8, 16], [16, 16], [24, 16], [31.3, 32], [32, 32], [63.7, 64], [64, 64], [125.7, 128], [1, 1]];
     for (const [gib, sysmem] of table) expect(gameUrlFor(gib * GIB), `${gib} GiB`).toBe(`${GAME_URL}?sysmem=${sysmem}`);
     expect(gameUrlFor(64 * GIB + 12345)).toBe(`${GAME_URL}?sysmem=64`);
     // The page's own reading rounds down strictly (a hand-written field gets no margin).
-    expect(machineMemoryFromQuery('?sysmem=15&gpumem=11')).toEqual({ systemGiB: 8, gpuGiB: 8 });
+    expect(machineMemoryFromQuery('?sysmem=15&gpumem=11')).toEqual({ systemGiB: 8, gpuGiB: 11 });
     expect(machineMemoryFromQuery(new URL(gameUrlFor(15.8 * GIB)).search)).toEqual({ systemGiB: 16 });
     for (const unknown of [null, Number.NaN, 0, 0.5 * GIB]) expect(gameUrlFor(unknown)).toBe(GAME_URL);
     const u = new URL(gameUrlFor(32 * GIB));
     expect([...u.searchParams.keys()]).toEqual(['sysmem']);
     expect(u.searchParams.get('sysmem')).toBe('32');
     expect(allowNavigation(gameUrlFor(32 * GIB))).toBe(true);
+    // A driver keeps some of a card's memory back: 32 GB read as 31.43 GiB, 24 as 23.7, 8 as 7.99.
+    for (const [gib, gpumem] of [[31.43, 32], [31.84, 32], [23.7, 24], [15.92, 16], [11.99, 12], [10.75, 11], [7.99, 8], [7, 6], [2, 2]] as const) {
+      const url = gameUrlFor(64 * GIB, null, [], gib * GIB);
+      expect(url, `${gib} GiB`).toBe(`${GAME_URL}?sysmem=64&gpumem=${gpumem}`);
+      expect(machineMemoryFromQuery(new URL(url).search)).toEqual({ systemGiB: 64, gpuGiB: gpumem });
+    }
+    // An integrated GPU's few reserved megabytes are no card.
+    expect(gameUrlFor(null, null, [], 0.125 * GIB)).toBe(GAME_URL);
   });
 });

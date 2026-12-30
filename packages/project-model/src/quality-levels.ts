@@ -72,7 +72,7 @@ import { FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, type FrameSlice, type FrameSli
 import { FAR_BUDGET_BYTES, FAR_ERROR_PIXELS_BY_TIER, FAR_FIELD_BY_TIER, FAR_FINE_HOLD_M_BY_TIER, FAR_GPU_BUDGET_BYTES_BY_TIER, PROP_CELLS_LEVEL_BY_TIER, RELIEF_RING_SCALES, RELIEF_STEPS_BY_TIER, SETTLE_SPANS_PER_TICK, UNDO_MEMORY_BUDGET_BYTES, VOXEL_REACH_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type FarFieldMode } from '@thirdlight/voxel';
 import { TEXTURE_BUDGET_DEFAULT_MB, TEXTURE_BUDGET_MAX_MB } from './texture-streaming';
 import type { DeviceGpuClass } from './quality-device';
-import { VOXEL_POOL_MAX_LAYERS, voxelPoolSetBytes, voxelPoolSlotEdge } from './voxel-pool-size';
+import { voxelPoolSlotEdge, voxelPoolUsableBytes } from './voxel-pool-size';
 import type { FrameRateCap } from './frame-rate-cap';
 import type { PostConfig } from './materials';
 import type { AmbientOcclusionKind, OcclusionCulling } from './render-settings';
@@ -568,8 +568,8 @@ export function levelVoxels(level: Pick<DrawnQualityLevel, 'lighting' | 'voxelRi
     relief: level.voxelRelief ?? RELIEF_STEPS_BY_TIER[tier],
     farField: level.voxelFarField ?? FAR_FIELD_BY_TIER[tier],
     farError: level.voxelFarError ?? FAR_ERROR_PIXELS_BY_TIER[tier],
-    // The floor: the far field selects where the world runs, which holds no machine figure; the page's scaled bytes
-    // reach it beside the quality id (`resolveVoxelWorld`'s `farGpuBytes`).
+    // The floor, as `budgetBytes`: a world runs where no machine figure is; the page's scaled bytes reach it beside the
+    // quality id (`resolveVoxelWorld`'s `budgets`).
     farGpuBudget: memoryBudgetBytes(level, 'farGpu'),
     farFineHoldM: FAR_FINE_HOLD_M_BY_TIER[tier],
     propCellsLevel: PROP_CELLS_LEVEL_BY_TIER[tier],
@@ -1091,20 +1091,36 @@ export const MEMORY_BUDGET_BY_TIER: Readonly<Record<LightingTier, MemoryBudget>>
 
 /**
  * The budgets that follow the machine's memory above the floor: caches of GPU data that hold more of the same with
- * more room (streamed textures, voxel material slots, far nodes drawn, impostor atlases). Every page budget, every
+ * more room (streamed textures, voxel material slots, far nodes drawn, impostor atlases). Every
  * fixed window round the camera and the backend's undo keep the floor whatever the machine.
  */
 export const MEMORY_SCALED_IDS = ['textures', 'voxelMaterials', 'farGpu', 'impostors'] as const satisfies readonly MemoryBudgetId[];
 export type MemoryScaledId = (typeof MEMORY_SCALED_IDS)[number];
+/**
+ * The page budgets that follow the system's memory above the floor: the voxel chunks round the player, whose loading
+ * stops short of the ring where they do not fit (a dense town, or a player's further detail distance: twice as far is
+ * four times the ground). Nothing is held for being allowed: a ring that fits the floor takes what it took. The other
+ * page budgets are windows of a fixed size, readings or guards against a leak, and gain nothing from room.
+ */
+export const MEMORY_SYSTEM_SCALED_IDS = ['voxelStream'] as const satisfies readonly MemoryBudgetId[];
+/** The most a page budget grows past its floor with the system's memory. */
+export const SYSTEM_MEMORY_SCALE_MAX = 4;
+const isSystemScaled = (id: MemoryBudgetId): boolean => (MEMORY_SYSTEM_SCALED_IDS as readonly MemoryBudgetId[]).includes(id);
 const isScaled = (id: MemoryBudgetId): id is MemoryScaledId => (MEMORY_SCALED_IDS as readonly MemoryBudgetId[]).includes(id);
 
 /**
- * The most a scaled budget grows past its floor, and what a player's "texture memory" may ask where the figure the GPU
- * is judged by was not reported. At high a machine reaches it only with about 16.4 GiB of GPU target (a card reporting
- * 22 GiB or more); the desktop shell reports no GPU memory, so a discrete card there needs 256 GB of system memory
- * (an eighth of it assumed) or the player's setting. Nothing is grown by probing.
+ * The most a scaled budget grows past its floor on a graphics card with memory of its own. At high a 32 GB card gets
+ * about 5.9, a 24 GB one 4.3 and a 48 GB one this; the material pool's arrays end at their layers and bytes
+ * before that (`VOXEL_POOL_MAX_LAYERS`, `VOXEL_ARRAY_MAX_BYTES`). Nothing is grown by probing.
  */
-export const MEMORY_SCALE_MAX = 4;
+export const MEMORY_SCALE_MAX = 8;
+/** The most on a GPU that shares the system's memory (every other program needs it too), and on a card nothing is known of. */
+export const SHARED_MEMORY_SCALE_MAX = 4;
+/**
+ * The most a player's "texture memory" asks for, where the figure the GPU is judged by was not reported. It also means
+ * "as much as there is": a machine that is given more by itself keeps that.
+ */
+export const PLAYER_MEMORY_SCALE_MAX = 4;
 /** The least dedicated memory a discrete GPU is taken to have when its platform says nothing of it (GiB). */
 export const DISCRETE_ASSUMED_GIB = 4;
 /**
@@ -1122,15 +1138,17 @@ const GIB = 1024 * MIB;
 /**
  * What a page knows of its machine's memory, fixed before its first GPU pool is made. `systemGiB`: the system's memory
  * (the desktop shell's figure, a web page's `navigator.deviceMemory`, absent: the floor machine's 8); `gpuGiB`: a
- * discrete GPU's dedicated memory, only ever from the platform's report; `gpuClass`: the adapter's class
+ * discrete GPU's dedicated memory, from the platform's report, else by the card's name (`graphicsCardMemory`; then
+ * `gpuByName`: the name may be a card sold with more, so a player may raise it); `gpuClass`: the adapter's class
  * (`deviceGpuClassOf`). `systemReported`: `systemGiB` came from the platform's own report (the desktop shell's query
  * field), not the browser's coarse hint. `player`: a player's "texture memory" setting (a scale 1 to
- * {@link MEMORY_SCALE_MAX}): it may always lower the scale, and raise it only where the figure the GPU's class is
+ * {@link PLAYER_MEMORY_SCALE_MAX}): it may always lower the scale, and raise it only where the figure the GPU's class is
  * judged by was not reported (a discrete GPU's `gpuGiB`, any other class's `systemGiB`): see {@link playerMayRaise}.
  */
 export interface MachineMemory {
   readonly systemGiB?: number;
   readonly gpuGiB?: number;
+  readonly gpuByName?: boolean;
   readonly gpuClass: DeviceGpuClass;
   readonly systemReported?: boolean;
   readonly player?: number;
@@ -1138,11 +1156,11 @@ export interface MachineMemory {
 
 /**
  * Whether a player's "texture memory" may raise the scale past the machine's own: reported is per figure, so a
- * discrete GPU with no dedicated memory reported may (only a card with the memory should), as may a shared one whose
+ * discrete GPU with no dedicated memory reported, or only its card's name, may (only a card with the memory should), as may a shared one whose
  * system memory is the browser's hint.
  */
 export function playerMayRaise(machine: MachineMemory): boolean {
-  return machine.gpuClass === 'discrete' ? machine.gpuGiB === undefined : machine.systemReported !== true;
+  return machine.gpuClass === 'discrete' ? machine.gpuGiB === undefined || machine.gpuByName === true : machine.systemReported !== true;
 }
 
 /** Classes whose GPU memory is the system's (an unknown adapter is taken as one: the safer guess). */
@@ -1178,7 +1196,7 @@ export function largestTransientBytes(level: Pick<QualityLevelConfig, 'lighting'
 
 /**
  * The scale of a tier's cache-like GPU budgets on a machine: the room its target leaves past the tier's fixed GPU
- * budgets over the scaled budgets' floor and their largest transient ({@link largestTransientBytes}), between 1 and {@link MEMORY_SCALE_MAX}; then a player's setting (see
+ * budgets over the scaled budgets' floor and their largest transient ({@link largestTransientBytes}), between 1 and {@link MEMORY_SCALE_MAX} ({@link SHARED_MEMORY_SCALE_MAX}); then a player's setting (see
  * {@link MachineMemory}). No machine: 1 (the floor table).
  */
 export function memoryScale(tier: LightingTier, machine?: MachineMemory | null): number {
@@ -1186,17 +1204,38 @@ export function memoryScale(tier: LightingTier, machine?: MachineMemory | null):
   const entries = MEMORY_BUDGET_BY_TIER[tier].entries;
   const fixed = gpuSum(entries, (e) => !isScaled(e.id));
   const scaled = gpuSum(entries, (e) => isScaled(e.id));
-  const clamp = (v: number): number => Math.min(MEMORY_SCALE_MAX, Math.max(1, v));
+  const most = machine.gpuClass === 'discrete' && machine.gpuGiB !== undefined ? MEMORY_SCALE_MAX : SHARED_MEMORY_SCALE_MAX;
   // The room past the fixed budgets holds the scaled ones and their largest transient (a share of voxelMaterials).
-  const own = machine.gpuClass === 'software' ? 1 : clamp((gpuTarget(machine) - fixed) / (scaled + TRANSIENT_SHARE * floorOf(tier, 'voxelMaterials')));
+  const own = machine.gpuClass === 'software' ? 1 : Math.min(most, Math.max(1, (gpuTarget(machine) - fixed) / (scaled + TRANSIENT_SHARE * floorOf(tier, 'voxelMaterials'))));
   const player = machine.player;
   if (player === undefined || !Number.isFinite(player)) return own;
-  return playerMayRaise(machine) ? clamp(player) : Math.min(own, clamp(player));
+  const asked = Math.max(1, player);
+  if (asked >= PLAYER_MEMORY_SCALE_MAX) return playerMayRaise(machine) ? Math.max(own, PLAYER_MEMORY_SCALE_MAX) : own;
+  return playerMayRaise(machine) ? asked : Math.min(own, asked);
+}
+
+/** The scale of the page budgets that follow the system's memory: its share of the 8 GB machine's, 1 to {@link SYSTEM_MEMORY_SCALE_MAX} (no machine: 1). */
+export function systemMemoryScale(machine?: MachineMemory | null): number {
+  return Math.min(SYSTEM_MEMORY_SCALE_MAX, Math.max(1, (machine?.systemGiB ?? FLOOR_SYSTEM_GIB) / FLOOR_SYSTEM_GIB));
+}
+
+/**
+ * What a page holds a voxel world to on its machine (bytes), told to the simulation, which streams the world but is
+ * told nothing of the machine: the `farGpu` and `voxelStream` rows.
+ */
+export interface VoxelWorldBudgets {
+  readonly farGpu: number;
+  readonly stream: number;
+}
+
+/** A level's {@link VoxelWorldBudgets} on a machine. */
+export function voxelWorldBudgets(level: Pick<QualityLevelConfig, 'lighting' | 'voxelTexelDensity'>, machine?: MachineMemory | null): VoxelWorldBudgets {
+  return { farGpu: memoryBudgetBytes(level, 'farGpu', machine), stream: memoryBudgetBytes(level, 'voxelStream', machine) };
 }
 
 /** The most a scaled budget can use at a level, whatever the machine (null: no bound of its own). */
 function usableBytes(level: Pick<QualityLevelConfig, 'lighting' | 'voxelTexelDensity'>, id: MemoryScaledId): number | null {
-  if (id === 'voxelMaterials') return VOXEL_POOL_MAX_LAYERS * voxelPoolSetBytes(voxelPoolSlotEdge(level.voxelTexelDensity ?? VOXEL_TEXEL_DENSITY_BY_TIER[level.lighting ?? DEFAULT_LIGHTING_TIER]));
+  if (id === 'voxelMaterials') return voxelPoolUsableBytes(voxelPoolSlotEdge(level.voxelTexelDensity ?? VOXEL_TEXEL_DENSITY_BY_TIER[level.lighting ?? DEFAULT_LIGHTING_TIER]));
   if (id === 'textures') return TEXTURE_BUDGET_MAX_MB * MIB;
   return null;
 }
@@ -1204,11 +1243,12 @@ function usableBytes(level: Pick<QualityLevelConfig, 'lighting' | 'voxelTexelDen
 /**
  * A level's bytes for one entry of the memory budget table on a machine: the tier's floor; a scaled entry
  * ({@link MEMORY_SCALED_IDS}) times {@link memoryScale}, at most what it can use and never below its floor. No machine:
- * exactly the floor table.
+ * exactly the floor table. A page's entry ({@link MEMORY_SYSTEM_SCALED_IDS}): times {@link systemMemoryScale}.
  */
 export function memoryBudgetBytes(level: Pick<QualityLevelConfig, 'lighting' | 'voxelTexelDensity'>, id: MemoryBudgetId, machine?: MachineMemory | null): number {
   const tier = level.lighting ?? DEFAULT_LIGHTING_TIER;
   const floor = floorOf(tier, id);
+  if (isSystemScaled(id)) return Math.floor(floor * systemMemoryScale(machine));
   if (!isScaled(id)) return floor;
   const scale = memoryScale(tier, machine);
   if (scale === 1) return floor;
@@ -1220,8 +1260,8 @@ export function memoryBudgetBytes(level: Pick<QualityLevelConfig, 'lighting' | '
 export function memoryBudgetOn(tier: LightingTier, machine?: MachineMemory | null): MemoryBudget {
   const floor = MEMORY_BUDGET_BY_TIER[tier];
   if (machine === undefined || machine === null) return floor;
-  const entries = Object.freeze(floor.entries.map((e) => (isScaled(e.id) ? Object.freeze({ ...e, bytes: memoryBudgetBytes({ lighting: tier }, e.id, machine) }) : e)));
+  const entries = Object.freeze(floor.entries.map((e) => (isScaled(e.id) || isSystemScaled(e.id) ? Object.freeze({ ...e, bytes: memoryBudgetBytes({ lighting: tier }, e.id, machine) }) : e)));
   const sum = (side: MemoryBudgetEntry['side']): number => entries.filter((x) => x.side === side).reduce((n, x) => n + x.bytes, 0);
-  const target = Object.freeze({ page: floor.target?.page ?? null, gpu: Math.max(gpuTarget(machine), floor.target?.gpu ?? 0) });
+  const target = Object.freeze({ page: floor.target?.page == null ? null : floor.target.page * systemMemoryScale(machine), gpu: Math.max(gpuTarget(machine), floor.target?.gpu ?? 0) });
   return Object.freeze({ tier, entries, target, sums: Object.freeze({ page: sum('page'), gpu: sum('gpu') }) });
 }

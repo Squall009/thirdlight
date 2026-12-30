@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { app, BrowserWindow, contentTracing, dialog, Menu, protocol, session, utilityProcess } from 'electron';
 import { allowDevice, allowNavigation, allowPermission, deniedUrlPatterns, GAME_HOST, GAME_SCHEME, GAME_SCHEME_PRIVILEGES, gameUrlFor, graphicsGoneAction, PAGE_GONE_MESSAGE, pageGoneAction, shellKeyAction, STEAM_PADS_VARIABLE, WINDOW_OPEN_ANSWER } from './policy';
 import { installCaptureSaves } from './captures';
+import { cardMemoryBytes } from './card-memory';
 import { startCpuProfiles, type CpuProfiles } from './cpu-profile';
 import { GameWindow, WINDOW_SIZE } from './game-window';
 import { Hosting, type HostProcess } from './hosting';
@@ -58,6 +59,8 @@ function serverProcess(): HostProcess {
 }
 
 function start(cfg: ShellConfig): void {
+  // Asked first: the operating system answers while Electron starts.
+  const card = cardMemoryBytes();
   // Only a debug build says anything, and only to stdout: no log file.
   const log = cfg.debug ? (line: string): void => void process.stdout.write(`[shell] ${line}\n`) : (): void => undefined;
   app.setName(cfg.name);
@@ -181,9 +184,12 @@ function start(cfg: ShellConfig): void {
         void traceOnce(contentTracing, seconds, app.getPath('userData'), log);
       });
     }
-    const url = plan.gpuInfo ? 'chrome://gpu' : gameUrlFor(systemMemory(), plan.capture, plan.page);
-    log(`loading ${url} (${cfg.projectId} r${cfg.revision}, build ${cfg.buildId})`);
-    void w.loadURL(url);
+    void card.then((cardBytes) => {
+      if (w.isDestroyed()) return;
+      const url = plan.gpuInfo ? 'chrome://gpu' : gameUrlFor(systemMemory(), plan.capture, plan.page, cardBytes);
+      log(`loading ${url} (${cfg.projectId} r${cfg.revision}, build ${cfg.buildId})`);
+      void w.loadURL(url);
+    });
   });
 }
 

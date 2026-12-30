@@ -1,7 +1,7 @@
 /**
  * The machine's memory as a page may be told it: two whole numbers of GiB, the system's and a discrete GPU's
- * dedicated memory, each rounded down to a power of two so that no finer figure (a fingerprint) crosses. The desktop
- * shell's main process puts them on the game's URL as query fields; a web page honours the same fields; the page
+ * dedicated memory, each rounded down (the system's to a power of two, a GPU's to a size cards are sold with) so that no
+ * finer figure (a fingerprint) crosses. The desktop shell's main process puts them on the game's URL as query fields; a web page honours the same fields; the page
  * clamps and buckets them again before the memory table reads them (project-model quality-levels.ts `memoryScale`).
  * Shared here because the shell (which imports nothing else of the engine) and the page both read the same names
  * and buckets.
@@ -17,6 +17,17 @@ export const MACHINE_MEMORY_MAX_GIB = 1024;
 export function bucketMemoryGiB(gib: number): number | null {
   if (!Number.isFinite(gib) || gib < 1) return null;
   return Math.min(MACHINE_MEMORY_MAX_GIB, 2 ** Math.floor(Math.log2(gib)));
+}
+
+/** The sizes graphics cards are sold with (GiB). */
+const GPU_MEMORY_SIZES_GIB = [1, 2, 3, 4, 5, 6, 8, 10, 11, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 192, 256] as const;
+/** The margin on a card's memory: a driver keeps some of it back, so a 32 GB card reads 31.4 to 31.8 GiB, a 24 GB one 23.7. Smaller than the step between any two sizes. */
+const GPU_MEMORY_MARGIN = 1.06;
+
+/** A GPU's dedicated memory as the size its card is sold with (GiB), an odd one the size below (null: not a number, or under 1 GiB). */
+export function gpuMemorySizeGiB(gib: number): number | null {
+  if (!Number.isFinite(gib)) return null;
+  return GPU_MEMORY_SIZES_GIB.filter((size) => size <= gib * GPU_MEMORY_MARGIN).at(-1) ?? null;
 }
 
 /** What a page was told of its machine's memory (each absent: not told). */
@@ -40,13 +51,13 @@ export function bucketSystemMemoryGiB(gib: number): number | null {
 
 /**
  * The query string a reporter puts on the game's URL (`sysmem=16&gpumem=8`; '' when there is none): the system's
- * memory with its margin ({@link bucketSystemMemoryGiB}), a GPU's strictly rounded down. The page's own reading
- * ({@link machineMemoryFromQuery}) rounds down strictly.
+ * memory with its margin ({@link bucketSystemMemoryGiB}), a GPU's as its card's size ({@link gpuMemorySizeGiB}). The
+ * page's own reading ({@link machineMemoryFromQuery}) rounds the system's down strictly.
  */
 export function machineMemoryQuery(f: MachineMemoryFigures): string {
   const parts: string[] = [];
   const sys = f.systemGiB === undefined ? null : bucketSystemMemoryGiB(f.systemGiB);
-  const gpu = f.gpuGiB === undefined ? null : bucketMemoryGiB(f.gpuGiB);
+  const gpu = f.gpuGiB === undefined ? null : gpuMemorySizeGiB(f.gpuGiB);
   if (sys !== null) parts.push(`${MACHINE_MEMORY_URL_PARAMS.system}=${sys}`);
   if (gpu !== null) parts.push(`${MACHINE_MEMORY_URL_PARAMS.gpu}=${gpu}`);
   return parts.join('&');
@@ -55,11 +66,11 @@ export function machineMemoryQuery(f: MachineMemoryFigures): string {
 /** The figures a page's query string carries, clamped and bucketed again (a field that is not a plain whole number is left out). */
 export function machineMemoryFromQuery(search: string): MachineMemoryFigures {
   const q = new URLSearchParams(search);
-  const read = (name: string): number | null => {
+  const read = (name: string, round: (gib: number) => number | null): number | null => {
     const v = q.get(name);
-    return v !== null && /^\d{1,6}$/.test(v) ? bucketMemoryGiB(Number(v)) : null;
+    return v !== null && /^\d{1,6}$/.test(v) ? round(Number(v)) : null;
   };
-  const sys = read(MACHINE_MEMORY_URL_PARAMS.system);
-  const gpu = read(MACHINE_MEMORY_URL_PARAMS.gpu);
+  const sys = read(MACHINE_MEMORY_URL_PARAMS.system, bucketMemoryGiB);
+  const gpu = read(MACHINE_MEMORY_URL_PARAMS.gpu, gpuMemorySizeGiB);
   return { ...(sys !== null ? { systemGiB: sys } : {}), ...(gpu !== null ? { gpuGiB: gpu } : {}) };
 }

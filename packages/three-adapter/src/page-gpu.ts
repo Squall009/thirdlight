@@ -76,3 +76,26 @@ export async function takesPartBlocks(): Promise<boolean> {
   unaligned ??= adapterTakesPartBlocks();
   return (await unaligned) && !webgl2;
 }
+
+interface NamingContext {
+  getExtension(name: string): { UNMASKED_RENDERER_WEBGL?: number; loseContext?(): void } | null;
+  getParameter(name: number): unknown;
+}
+
+/**
+ * The graphics card as the browser names it (null: it does not). WebGPU keeps the name to itself, WebGL gives it to
+ * every page: a context of one pixel is made for the question and given back. The name is for the page's own use: it
+ * goes into no save, message, report or script.
+ */
+export function pageCardName(): string | null {
+  try {
+    const canvas = typeof OffscreenCanvas === 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(1, 1);
+    const gl = canvas.getContext('webgl', { powerPreference: 'high-performance', antialias: false, depth: false }) as unknown as NamingContext | null;
+    const naming = gl?.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL;
+    const name = naming === undefined ? null : gl!.getParameter(naming);
+    gl?.getExtension('WEBGL_lose_context')?.loseContext?.();
+    return typeof name === 'string' && name !== '' ? name : null;
+  } catch {
+    return null;
+  }
+}

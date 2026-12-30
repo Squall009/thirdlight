@@ -62,7 +62,7 @@
  * VoxelMaterialPool.takeDirty} lists them.
  */
 import type { VoxelMaterialFaces, VoxelTextureMap } from '@thirdlight/project-model';
-import { VOXEL_TEXTURE_MAPS } from '@thirdlight/project-model';
+import { VOXEL_TEXTURE_MAPS, voxelArrayLayers } from '@thirdlight/project-model';
 import { frameArbiter } from '@thirdlight/shared';
 
 import { decodeKtx2, decodeKtx2Rgba } from './ktx2';
@@ -411,7 +411,7 @@ export class VoxelMaterialPool {
     classSets: [] as { key: number; distance: number }[],
     meanRank: [] as string[],
     planned: [] as number[],
-    room: { budgetBytes: 0, quarterBytes: 0, fullBytes: 0, maxLayers: 0, quarterLayers: 0, fullLayers: 0 },
+    room: { budgetBytes: 0, quarterBytes: 0, fullBytes: 0, maxLayers: 0, fullMaxLayers: 0, quarterLayers: 0, fullLayers: 0 },
   };
   private overflow = 0;
   /** The decoded levels waiting to be written, every map. */
@@ -885,15 +885,17 @@ export class VoxelMaterialPool {
 
   /**
    * What the class plan is given: the memory, a slot of each class, the device's layers (no more than an array the
-   * device refused to grow holds), the arrays' layers held.
+   * device refused to grow holds, nor than one array's bytes allow), the arrays' layers held.
    */
   private room(): ClassRoom {
     let fullBytes = 0;
-    let maxLayers = this.maxLayers;
+    let maxLayers = Math.min(this.maxLayers, voxelArrayLayers(this.quarter.slotBytes));
+    let fullMaxLayers = maxLayers;
     let fullLayers = 0;
     for (let i = 0; i < VOXEL_TEXTURE_MAPS.length; i++) {
       const s = this.maps[VOXEL_TEXTURE_MAPS[i]!];
       fullBytes += s.slotBytes;
+      fullMaxLayers = Math.min(fullMaxLayers, voxelArrayLayers(s.slotBytes));
       const lim = s.pool.layerLimit;
       if (lim !== null && lim < maxLayers) maxLayers = lim;
       if (s.pool.reserved > fullLayers) fullLayers = s.pool.reserved;
@@ -905,6 +907,7 @@ export class VoxelMaterialPool {
     r.quarterBytes = this.quarter.slotBytes;
     r.fullBytes = fullBytes;
     r.maxLayers = maxLayers;
+    r.fullMaxLayers = fullMaxLayers;
     r.quarterLayers = this.quarter.pool.reserved;
     r.fullLayers = fullLayers;
     return r;

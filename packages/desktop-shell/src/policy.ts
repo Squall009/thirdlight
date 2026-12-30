@@ -14,14 +14,13 @@ export { GAME_HOST, GAME_SCHEME, GAME_URL };
 /**
  * The game's URL with what the shell reports of the machine's memory: the system's (`os.totalmem()`, bytes) bucketed to
  * a power-of-two GiB with the reporter's margin (shared `bucketSystemMemoryGiB`: 15.8 GiB reads as 16, 12 as 8), as the
- * one query field `sysmem` (null or unreadable: none). Nothing else of the machine crosses:
- * Electron's GPU report (`app.getGPUInfo`, Chromium's GPUInfo on the pinned release) carries no dedicated GPU memory
- * figure, so the shell sends no `gpumem`, and the load never waits on it. No GPU name, vendor or driver.
+ * query field `sysmem`, and the graphics card's (`gpuBytes`, card-memory.ts) as the size it is sold with, `gpumem`
+ * (null or unreadable: no field). Nothing else of the machine crosses: no GPU name, vendor or driver.
  * With `--tl-capture=<seconds>` the shell adds `capture=<seconds>`: the page writes a profile capture every window.
  * With `--tl-page` it adds the page flags the shared list allows (`SHELL_PAGE_FLAGS`), nothing else.
  */
-export function gameUrlFor(systemBytes: number | null, captureSeconds: number | null = null, page: readonly { readonly name: string; readonly value: string }[] = []): string {
-  const memory = systemBytes === null || !Number.isFinite(systemBytes) ? '' : machineMemoryQuery({ systemGiB: systemBytes / 2 ** 30 });
+export function gameUrlFor(systemBytes: number | null, captureSeconds: number | null = null, page: readonly { readonly name: string; readonly value: string }[] = [], gpuBytes: number | null = null): string {
+  const memory = machineMemoryQuery({ ...(systemBytes !== null ? { systemGiB: systemBytes / 2 ** 30 } : {}), ...(gpuBytes !== null ? { gpuGiB: gpuBytes / 2 ** 30 } : {}) });
   // Page flags only as the shared list has them (names and values checked again here: the URL takes nothing else).
   const flags = page.filter((f) => shellPageFlag(`${f.name}=${f.value}`).ok).map((f) => `${f.name}=${f.value}`);
   const query = [memory, captureSeconds !== null ? `${PROFILE_CAPTURE_QUERY}=${captureSeconds}` : '', ...flags].filter((q) => q !== '').join('&');
