@@ -175,6 +175,33 @@ describe('draw packs', () => {
     expect(packs.takeCounts().recordings).toBe(0);
   });
 
+  it('execute a recording of those in view once many show nothing, and the whole one in the frame another is seen', () => {
+    const material = new THREE.MeshStandardMaterial();
+    const all = Array.from({ length: 40 }, () => still(material));
+    settle(...all);
+    const played = (): number => executed.reduce((n, b) => n + b.calls.length, 0);
+    expect(played()).toBe(40);
+    const some = all.slice(0, 10);
+    for (let i = 0; i < 30; i += 1) {
+      expect(frame(...some)).toEqual([]);
+      expect(recorded()).toHaveLength(10);
+    }
+    expect(played()).toBe(10);
+    // Fewer of them: as before. Another: all are there, with nothing recorded for it.
+    packs.takeCounts();
+    expect(frame(...some.slice(3))).toEqual([]);
+    expect([played(), recorded().length]).toEqual([10, 7]);
+    expect(frame(...some, all[20]!)).toEqual([]);
+    expect([played(), recorded().length]).toEqual([40, 11]);
+    expect(frame(...some)).toEqual([]);
+    expect([played(), recorded().length]).toEqual([10, 10]);
+    expect(packs.takeCounts().recordings).toBe(0);
+    // One that is another by now is drawn by three, and no recording has it.
+    some[0]!.material = new THREE.MeshBasicMaterial();
+    expect(frame(...some)).toEqual([some[0]]);
+    expect(recorded()).toHaveLength(9);
+  });
+
   it('keep what moves, with where it is now', () => {
     const material = new THREE.MeshStandardMaterial();
     const [a, b] = [still(material), still(material)];

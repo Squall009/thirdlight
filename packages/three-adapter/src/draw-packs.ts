@@ -28,6 +28,10 @@
  * pack, it is recorded again (`late-near.ts`), one pack every few frames. For the same reason what is drawn on its own
  * and is nearest, as a player's hands, goes before the recordings.
  *
+ * A draw given no copies still costs whoever plays the recording back. Where many of a pack's have been out of view for a
+ * while, those in view are recorded once more by themselves, and that is executed until another of the pack is seen: the
+ * whole recording is still there then, so nothing has to be made in the frame that turns to it.
+ *
  * Few draws are recorded a frame ({@link RECORDED_A_FRAME}); those that wait are drawn as before.
  *
  * Not packed: see-through draws (their order changes with the eye), those both passes draw or the card tests whole
@@ -70,6 +74,10 @@ const GATHER_FRAMES = 12;
 const GATHER_DRAWS = 48;
 /** What stands no further from the eye goes before the recordings. */
 const BEFORE_THE_EYE_M = 2;
+/** So many draws of a recording, and this share of it, show nothing for so many frames before those that do are recorded by themselves. */
+const IDLE_DRAWS = 12;
+const IDLE_SHARE = 0.25;
+const IDLE_FRAMES = 20;
 /** The frames after which a draw nobody saw gives its place up. */
 const FORGET_FRAMES = 1800;
 
@@ -124,6 +132,8 @@ interface Member {
   count: number;
   copies: number;
   shown: boolean;
+  /** Whether it is in the short recording of its pack ({@link Pack.brief}). */
+  brief: boolean;
   /** Whether it may rest (`resting-draws.ts`) once it was what it was for a while, for how many frames it was, and its place among those that do. */
   readonly mayRest: boolean;
   quiet: number;
@@ -176,6 +186,12 @@ interface Pack extends Recording {
   bundle: GpuObject | null;
   /** The places the bundle draws. */
   recorded: number;
+  /** A bundle of only those that were in view when it was made (null: none), how many those are, and whether it draws all that is in view now. */
+  brief: GpuObject | null;
+  briefly: number;
+  enough: boolean;
+  /** For how many frames many of the draws it executes showed nothing. */
+  idle: number;
   gone: number;
   page: Page;
   /** Its first place in the page. */
@@ -472,7 +488,7 @@ class PassPacks {
   private dissolve(pack: Pack): void {
     this.counts.dissolved += 1;
     pack.dissolved = true;
-    pack.bundle = null;
+    pack.bundle = pack.brief = null;
     for (const m of [...pack.members, ...pack.waiting]) {
       if (m === null) continue;
       this.rests.wake(m);
@@ -589,10 +605,7 @@ class PassPacks {
         continue;
       }
       if (!any) continue;
-      for (let i = 0; i < pack.recorded; i += 1) {
-        const m = pack.members[i];
-        if (m !== null && m !== undefined && m.shown && m.wanted !== frame && m.rest < 0) this.write(pack, m, false);
-      }
+      this.settleShown(pack, frame);
       for (let i = 0; i < pack.storage.length; i += 1) this.kept.sendStored(pack.storage[i]!, pack.part.record._geometries.attributes, renderId);
       drawnPacks.push(pack);
     }
@@ -609,7 +622,7 @@ class PassPacks {
         this.drawnIn = frame;
         late.push(...p.want.filter((m) => m.pack === p));
         this.dissolve(p);
-      } else if (!p.own) bundles.push(p.bundle!);
+      } else if (!p.own) bundles.push(p.enough ? p.brief! : p.bundle!);
       else for (const m of p.want) if (m.pack === p && m.shown && m.bundle !== null) this.apart.push(m);
       // Those with a bundle each go near first, whichever pack they are of, after the others of their order.
       if (this.apart.length > 0 && drawnPacks[i + 1]?.order !== p.order) this.nearApart(bundles);
@@ -623,6 +636,26 @@ class PassPacks {
       this.counts.packs += bundles.length;
     }
     for (const m of late) one(m.object, scene, camera, m.object.geometry, m.object.material as THREE.Material, null, lightsNode, clipping, m.k.passId ?? undefined);
+  }
+
+  /** Those of `pack` nobody asked for in this frame are given no copies; then it is known which of its recordings does. */
+  private settleShown(pack: Pack, frame: number): void {
+    const { members, brief } = pack;
+    let shown = 0;
+    let missed = 0;
+    for (let i = 0; i < pack.recorded; i += 1) {
+      const m = members[i];
+      if (m === null || m === undefined || !m.shown) continue;
+      if (m.wanted !== frame && m.rest < 0) this.write(pack, m, false);
+      else {
+        shown += 1;
+        if (!m.brief) missed += 1;
+      }
+    }
+    pack.enough = brief !== null && missed === 0;
+    const played = pack.enough ? pack.briefly : pack.recorded;
+    const idle = played - shown;
+    pack.idle = !pack.own && idle >= IDLE_DRAWS && idle >= IDLE_SHARE * played ? pack.idle + 1 : 0;
   }
 
   /** How many copies the view draws of those of `pack` that rest and said so is asked and written, of each once it is in view. (One that is not as it was besides is woken, and looked at with those that do not rest.) */
@@ -784,7 +817,7 @@ class PassPacks {
       of: this, sphere: sphere === null ? null : Float64Array.of(sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius), testable: vertices / 3 >= OCCLUSION_MIN_TRIANGLES,
       local: bounds === null ? new Float64Array(4) : Float64Array.of(bounds.center.x, bounds.center.y, bounds.center.z, bounds.radius),
       geometry: k.geometry, receives: k.receives, before: k.before, after: k.after, order: object.renderOrder, matrix: object.matrixWorld, world: Float64Array.from(k.world), now: object.matrixWorld.elements,
-      k, part, object, worn, pack: null, slot: -1, bound: boundOf(this.backend, part.record), groups: [], set, names, wanted: -1, decalsAt: -1, away: 0, start: drawRange.start, count: drawRange.count, copies: 1, shown: false,
+      k, part, object, worn, pack: null, slot: -1, bound: boundOf(this.backend, part.record), groups: [], set, names, wanted: -1, decalsAt: -1, away: 0, start: drawRange.start, count: drawRange.count, copies: 1, shown: false, brief: false,
       layers: object.layers.mask, mayRest: mayRest(k, part) && args === null && sphere !== null && vertices / 3 < OCCLUSION_MIN_TRIANGLES, quiet: 0, rest: -1, others: false,
     };
     this.members.set(object, m);
@@ -827,7 +860,7 @@ class PassPacks {
       page = { buffer: this.backend.device.createBuffer({ label: 'draw packs', size: bytes, usage: 0x8 | 0x100 }), numbers: new Uint32Array(bytes / 4), free: Array.from({ length: PACKS_A_PAGE }, (_, i) => i * PACK_DRAWS), from: Number.POSITIVE_INFINITY, to: 0 };
       this.pages.push(page);
     }
-    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, own: m.args !== null, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], resting: 0, restingIndices: 0, others: [], dissolved: false, orderedFrom: new THREE.Vector3(), names: new Set(), ended: new Set(), renewed: false };
+    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, own: m.args !== null, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, brief: null, briefly: 0, enough: false, idle: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], resting: 0, restingIndices: 0, others: [], dissolved: false, orderedFrom: new THREE.Vector3(), names: new Set(), ended: new Set(), renewed: false };
     alike.push(pack);
     this.packs.add(pack);
     return pack;
@@ -849,7 +882,31 @@ class PassPacks {
       this.encode(pack);
       if (left <= 0) return;
     }
-    if (left === RECORDED_A_FRAME && frame - this.reordered >= REORDER_FRAMES) this.reorder(frame);
+    if (left < RECORDED_A_FRAME) return;
+    if (frame - this.reordered >= REORDER_FRAMES) this.reorder(frame);
+    if (this.reordered !== frame) this.shorten(frame);
+  }
+
+  /** One pack many of whose draws have shown nothing for a while has those that do recorded by themselves. */
+  private shorten(frame: number): void {
+    for (const pack of this.packs) {
+      if (pack.idle < IDLE_FRAMES || pack.wanted !== frame || pack.bundle === null || pack.renewed || pack.ended.size > 0) continue;
+      const e = this.backend.pipelineUtils.createBundleEncoder(this.context, 'draw pack, those in view');
+      const sets = nothingSet();
+      pack.briefly = 0;
+      for (const m of pack.members) {
+        if (m === null) continue;
+        m.brief = m.shown;
+        if (!m.brief) continue;
+        this.encodeDraw(e, sets, m, pack);
+        pack.briefly += 1;
+      }
+      pack.brief = e.finish();
+      pack.idle = 0;
+      this.counts.recordings += 1;
+      this.counts.recorded += pack.briefly;
+      return;
+    }
   }
 
   /** One pack in which near things come after far ones by now is recorded in the order they are in. */
@@ -883,7 +940,9 @@ class PassPacks {
     for (const m of pack.members) if (m !== null && m.rest >= 0 && !now.includes(m)) this.rests.wake(m);
     pack.members.length = pack.waiting.length = 0;
     unname(pack);
-    pack.gone = pack.recorded = 0;
+    pack.gone = pack.recorded = pack.idle = 0;
+    pack.brief = null;
+    pack.enough = false;
     if (now.length === 0) {
       this.dissolve(pack);
       return;
@@ -899,7 +958,7 @@ class PassPacks {
       for (const n of m.names) watchEnd(n, pack);
       if (e === null) m.bundle = (renewed ? null : m.bundle) ?? this.alone(m, pack);
       else this.encodeDraw(e, sets, m, pack);
-      m.shown = false;
+      m.shown = m.brief = false;
       pack.members.push(m);
       this.members.set(m.object, m);
       (m.object as Recorded).tlRecorded = m;
