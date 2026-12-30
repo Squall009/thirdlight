@@ -189,9 +189,9 @@ export class PictureLine {
     this.go();
   }
 
-  /** An animation frame runs at `nowMs`, on a display of `displayMs` (0: not known): true when a picture asked for or drawn before takes its place. */
-  taken(nowMs: number, displayMs: number): boolean {
-    this.fast = displayMs > 0 && displayMs <= (this.fast ? FAST_DISPLAY_LEFT_MS : FAST_DISPLAY_MS);
+  /** An animation frame runs at `nowMs`, on a display of `displayMs` (0: not known; `variable`: it shows a picture when it is ready, as good as a fast one at any rate): true when a picture asked for or drawn before takes its place. */
+  taken(nowMs: number, displayMs: number, variable = false): boolean {
+    this.fast = variable || (displayMs > 0 && displayMs <= (this.fast ? FAST_DISPLAY_LEFT_MS : FAST_DISPLAY_MS));
     this.goesOut = this.toGoOut;
     this.toGoOut = false;
     if (this.wanted === null) return this.goesOut && !this.fast;

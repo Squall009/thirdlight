@@ -16,6 +16,10 @@
  * frames are drawn as they come there ({@link SteadyRate.free}), and wait for a refresh only where that evens out
  * nearly all of them at 60 a second or more for next to nothing ({@link EVEN_COST}).
  *
+ * **A variable display** ({@link SteadyRate.variable}) shows a frame when it is ready, so one that takes longer is
+ * shown for so much longer and no refresh is missed: what evens frames out is the display. They are drawn as they come
+ * at any rate, and none ever waits.
+ *
  * A few late frames in every window, window after window, are a judder too: a GPU that needs 17.2 ms of a 16.7 ms
  * refresh misses one in thirty for as long as it runs. That rate is given up as well where the GPU is known to need
  * longer than the refresh. Late frames of the page's own are not worth half of 60: they come and go.
@@ -83,6 +87,8 @@ export interface GpuNeeds {
   readonly done?: PromiseLike<unknown> | null;
   /** A page flag's say in how many frames the GPU may still have before it when the next is begun (null: any number; absent: the display decides). */
   readonly ahead?: number | null;
+  /** A page flag's say in whether the display's refresh rate is variable (absent: the animation frames tell). */
+  readonly variableRefresh?: boolean;
 }
 
 /** Frames drawn as they come on a fast display: the usual time between two, and what the page's own work takes of it (ms). */
@@ -100,6 +106,8 @@ export class SteadyRate {
   missed = false;
   /** The last window's frames on a fast display that were drawn as they came (null: they wait, all make the display's rate, or none are known yet). */
   free: FreeFrames | null = null;
+  /** The display refreshes when a frame is ready. */
+  variable = false;
   private fast = false;
   /** When they began to be, for how long at least, and when they last waited again. */
   private missedAt = 0;
@@ -151,7 +159,9 @@ export class SteadyRate {
     this.last = t;
     this.ranAt = nowMs;
     if (!(displayMs > 0) || !(t > from)) return false;
-    if (this.fast ? displayMs > FAST_DISPLAY_LEFT_MS : displayMs <= FAST_DISPLAY_MS) this.otherDisplay();
+    // (One found to be variable shows its frames as they come at once: what was held before was held for its uneven refreshes.)
+    if (this.variable && this.every > 1) this.otherDisplay(true);
+    else if (this.fast !== (this.variable || displayMs <= (this.fast ? FAST_DISPLAY_LEFT_MS : FAST_DISPLAY_MS))) this.otherDisplay(!this.fast);
     if (t - from > STALL_MS) {
       this.judgeAnew();
       return false;
@@ -162,7 +172,7 @@ export class SteadyRate {
     // Frames that come as they do on a fast display are in time for 60 a second: a GPU that takes that long is given it.
     const asked = this.fast && this.every === 1 ? Math.max(intervalMs, 1000 / FAST_RATE) : intervalMs;
     // A cap between two divisions of the display alternates them: the longer of the two is on time.
-    const due = from + Math.max(this.heldMs(displayMs), Math.ceil(asked / displayMs - 0.1) * displayMs);
+    const due = from + Math.max(this.heldMs(displayMs), this.variable ? asked : Math.ceil(asked / displayMs - 0.1) * displayMs);
     const late = t > due + Math.max(LATE_BY * displayMs, LATE_BY_INTERVAL * intervalMs);
     if (late) this.late += 1;
     if (this.frames >= (this.trial ? TRIAL_WINDOW : WINDOW)) {
@@ -172,9 +182,9 @@ export class SteadyRate {
     return late && nowMs - t <= LATE_CALLBACK_MS && freeAt <= due + LATE_CALLBACK_MS;
   }
 
-  /** The display is found to be a fast one, or no longer: nothing judged on the other kind holds. */
-  private otherDisplay(): void {
-    this.fast = !this.fast;
+  /** The display is found to be one that shows frames as they come (a fast or a variable one), or no longer: nothing judged on the other kind holds. */
+  private otherDisplay(fast: boolean): void {
+    this.fast = fast;
     this.every = 1;
     this.missed = false;
     this.free = null;
@@ -226,7 +236,7 @@ export class SteadyRate {
     }
     const every = this.inTimeFor();
     const evenMs = every * displayMs;
-    if (every > 1 && evenMs <= EVEN_MOST_MS && evenMs > intervalMs * (1 + EVEN_COST) && everyMs >= evenMs * (1 - EVEN_COST) && t - this.since >= this.hold) {
+    if (!this.variable && every > 1 && evenMs <= EVEN_MOST_MS && evenMs > intervalMs * (1 + EVEN_COST) && everyMs >= evenMs * (1 - EVEN_COST) && t - this.since >= this.hold) {
       this.turn(every, t);
       this.free = null;
     } else this.free = everyMs > displayMs * (1 + EVEN_COST) ? { everyMs, pageMs } : null;

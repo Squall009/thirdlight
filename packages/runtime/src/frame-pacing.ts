@@ -32,6 +32,11 @@
  * the next one is a whole interval later, not a quick one to rejoin the old
  * grid (a frame that ran late would run late again in the shorter time).
  *
+ * A display with a variable refresh rate has no refreshes to count ({@link VariableRefresh}): it shows a picture when it
+ * is ready. Frames are drawn there as they come whatever its rate, none waits for a second refresh, and a cap is kept
+ * by the clock alone: callbacks come at uneven times, and a frame that had to be late for that is followed by a
+ * sooner one, or the cap would never be reached.
+ *
  * Game time is not paced: the simulation steps by the clock whenever a frame
  * runs, and a skipped frame's steps run in the next drawn one.
  *
@@ -50,9 +55,10 @@
  */
 import { frameRateCapOf, HELD_FRAME_RATE, type FrameRateCap } from '@thirdlight/project-model';
 
-import { PictureLine, type PictureLineStats } from './picture-line';
+import { PictureLine, picturesAheadFromUrl, type PictureLineStats } from './picture-line';
 import { FAST_DISPLAY_MS, LATE_CALLBACK_MS, SteadyRate, type FreeFrames, type GpuNeeds } from './steady-rate';
 import type { BehaviorDisplay } from './types-behavior-world';
+import { VariableRefresh, variableRefreshFromUrl } from './variable-refresh';
 
 /** A callback at most this share of the cap's interval early draws (and at most half a refresh early). */
 const EARLY_SHARE = 0.25;
@@ -80,6 +86,8 @@ const REFRESH_BAND = 0.35;
 const SLOWER_CALLBACKS = 60;
 /** A drawn frame this share of a refresh past the grid missed its refresh (on time is within half a refresh). */
 const LATE_SHARE = 0.75;
+/** On a variable display, one this share of the cap's interval past it. */
+const LATE_SHARE_VARIABLE = 0.75;
 /** Callbacks the display's rate needs before pacing starts (every frame draws until then: a few at the start). */
 const DISPLAY_MIN_SAMPLES = 5;
 
@@ -98,6 +106,8 @@ export interface FramePacingStats {
   readonly waitedFrames: number;
   /** The display's refresh interval (ms; the estimate pacing uses; 0: not known yet). */
   readonly displayMs: number;
+  /** The display refreshes when a picture is ready, and `displayMs` is the shortest it was seen to take (absent: at a rate of its own, or not told apart yet). */
+  readonly variableRefresh?: true;
   /** Refreshes a drawn frame is shown for because the page cannot hold more (absent: 1). */
   readonly steadyEvery?: number;
   /** So many frames take longer than that, the most it is held at, that each is drawn as soon as it can be (absent: they wait for it). */
@@ -144,6 +154,7 @@ export class FramePacer {
   /** How long a draw and the page's jobs behind it hold up the next callback (ms): the longest of late, forgotten over a few seconds. */
   private heldMs = 0;
   private drawnAt = Number.NEGATIVE_INFINITY;
+  private readonly variable = new VariableRefresh();
   /** Which of the frames drawn the GPU still has before it. */
   readonly line = new PictureLine();
   private followsGpu = false;
@@ -204,6 +215,7 @@ export class FramePacer {
 
   /** What the GPU needs for a frame: whether a rate fits it, and whether a lower resolution would do; and when it is done with the last one. */
   gpuNeeds(gpu: GpuNeeds): void {
+    this.variable.pinned = gpu.variableRefresh;
     this.steady.gpuNeeds(gpu);
     if (gpu.done === undefined || gpu.done === null) return;
     this.followsGpu = true;
@@ -241,6 +253,8 @@ export class FramePacer {
     this.last = t;
     const idle = this.lastSkipped;
     if (!(dt > 0)) return;
+    const varied = this.variable.on;
+    this.variable.sample(dt);
     this.deltas[this.deltaAt] = dt;
     this.deltaAt = (this.deltaAt + 1) % DISPLAY_SAMPLES;
     if (this.deltaCount < DISPLAY_SAMPLES) this.deltaCount += 1;
@@ -249,6 +263,15 @@ export class FramePacer {
       this.idleAt = (this.idleAt + 1) % DISPLAY_SAMPLES;
       if (this.idleCount < DISPLAY_SAMPLES) this.idleCount += 1;
     }
+    this.steady.variable = this.variable.on;
+    if (this.variable.on && this.variable.leastMs > 0) {
+      // Its intervals are the pictures', not refreshes to count: what it can do at best is all there is to know.
+      this.displayMs = this.variable.leastMs;
+      this.slowerFor = 0;
+      return;
+    }
+    // No longer: it is a display of the even rate that told so.
+    if (varied && this.variable.leastMs > 0) this.displayMs = this.variable.leastMs;
     const idleMs = shortestCluster(this.sortedOf(this.idle, this.idleCount)) ?? Number.POSITIVE_INFINITY;
     const s = this.sortedOf(this.deltas, this.deltaCount);
     const cluster = Math.min(shortestCluster(s) ?? Number.POSITIVE_INFINITY, idleMs);
@@ -299,7 +322,7 @@ export class FramePacer {
    */
   runs(t: number, nowMs: number, run: (t: number, nowMs: number, draws: boolean) => void): void {
     this.sampleDisplay(t);
-    if (this.line.taken(nowMs, this.displayMs)) this.lastSkipped = false;
+    if (this.line.taken(nowMs, this.displayMs, this.variable.on)) this.lastSkipped = false;
     else if (this.frame(t, nowMs)) this.line.begin(nowMs, (late) => run(late ?? t, late ?? nowMs, true));
     else run(t, nowMs, false);
   }
@@ -315,7 +338,7 @@ export class FramePacer {
       this.next = Number.NaN;
       return this.draws(t, nowMs);
     }
-    const late = this.displayMs * LATE_SHARE;
+    const late = this.variable.on ? interval * LATE_SHARE_VARIABLE : this.displayMs * LATE_SHARE;
     if (!Number.isFinite(this.next) || t >= this.next + late) {
       // The first capped frame, or a refresh late (a slow frame or a hitch): the grid starts here.
       this.next = t + interval;
@@ -334,12 +357,13 @@ export class FramePacer {
    * Whether the animation frame after the one at `t` (ms) is expected to
    * draw: a worker's tick sent then is answered in time for that draw, so
    * the input it samples reaches the screen a refresh later, not a cap's
-   * interval later.
+   * interval later. On a variable display the next one may come as late as
+   * most do: a tick a frame early is better than none in time.
    */
   drawsNext(t: number): boolean {
     const interval = this.interval();
     if (interval === 0 || !Number.isFinite(this.next)) return true;
-    return t + this.displayMs >= this.next - this.earlyMs(interval);
+    return t + (this.variable.on ? Math.max(this.displayMs, this.variable.mostMs) : this.displayMs) >= this.next - this.earlyMs(interval);
   }
 
   /**
@@ -376,6 +400,7 @@ export class FramePacer {
       skippedFrames: this.skipped,
       waitedFrames: this.waited,
       displayMs: round3(this.displayMs),
+      ...(this.variable.on ? { variableRefresh: true as const } : {}),
       ...(this.pin === undefined && this.steady.every > 1 ? { steadyEvery: this.steady.every, ...(this.steady.missed ? { steadyMissed: true } : {}) } : {}),
       ...(this.pin === undefined && this.steady.free !== null ? { free: this.steady.free } : {}),
       ...(this.followsGpu ? { ahead: this.line.stats() } : {}),
@@ -417,7 +442,7 @@ export function pacedFrameRateCap(stats: Pick<FramePacingStats, 'frameRateCap' |
 }
 
 /** What the time a drawn frame has is worked out from. */
-type PacedStats = Pick<FramePacingStats, 'frameRateCap' | 'pinned' | 'levelCap' | 'displayMs' | 'steadyEvery' | 'free'>;
+type PacedStats = Pick<FramePacingStats, 'frameRateCap' | 'pinned' | 'levelCap' | 'displayMs' | 'variableRefresh' | 'steadyEvery' | 'free'>;
 /** The longest a frame's time is taken to be (ms), however long the page takes: a slower one is late. */
 const LONGEST_PACED_MS = 1000 / HELD_FRAME_RATE;
 
@@ -446,7 +471,8 @@ const REFRESH_SLACK = 1.02;
  * that takes 16.7 is shown there for one and two by turns. On a fast display,
  * where frames are drawn as they come, it is a sixtieth of a second, or what the
  * page's own work takes where that is more: more frames are not worth fewer
- * pixels there, nor would these help a page that is late by itself. Dynamic
+ * pixels there, nor would these help a page that is late by itself. A variable
+ * display is the same at any rate, and has no whole refreshes to fit. Dynamic
  * resolution budgets from it: measured against a shorter one, every frame of a
  * capped or slower display would look slow.
  */
@@ -455,7 +481,7 @@ export function frameTargetMs(stats: PacedStats | null | undefined): number {
   const refresh = stats?.displayMs ?? 0;
   const shown = Math.max(refresh * (stats?.steadyEvery ?? 1), Math.min(stats?.free?.pageMs ?? 0, LONGEST_PACED_MS));
   const longest = 1000 / (cap ?? UNCAPPED_TARGET_FPS);
-  if (cap !== null || refresh <= FAST_DISPLAY_MS) return Math.max(longest, shown);
+  if (cap !== null || stats?.variableRefresh === true || refresh <= FAST_DISPLAY_MS) return Math.max(longest, shown);
   return Math.max(refresh * Math.max(1, Math.floor((longest * REFRESH_SLACK) / refresh)), shown);
 }
 
@@ -471,6 +497,14 @@ export const FRAME_RATE_CAP_URL_PARAM = 'frameRateCap';
 export function frameRateCapFromUrl(search: string): FrameRateCap | null | undefined {
   const m = new RegExp(`[?&]${FRAME_RATE_CAP_URL_PARAM}=([a-z0-9]{1,8})(?:[&#]|$)`).exec(search);
   return m === null ? undefined : frameRateCapOf(m[1]);
+}
+
+/** What a page URL's search pins of the pacing for a comparison (null: nothing), told with what the GPU needs. */
+export function pacingPinsFromUrl(search: string): Pick<GpuNeeds, 'ahead' | 'variableRefresh'> | null {
+  const ahead = picturesAheadFromUrl(search);
+  const variableRefresh = variableRefreshFromUrl(search);
+  if (ahead === undefined && variableRefresh === undefined) return null;
+  return { ...(ahead !== undefined ? { ahead } : {}), ...(variableRefresh !== undefined ? { variableRefresh } : {}) };
 }
 
 /** `ctx.display` over a pacer: scripts read and set the game's cap (presentation; never in the digest). */
