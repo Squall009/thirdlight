@@ -18,7 +18,7 @@ import { recounted, stirred, TELLS_KEY } from './object-news';
 import { objectNumber } from './place-nodes';
 import { attachProjectedDecals, decalVariant, HIT_ANY, type DecalHitBox, type ProjectedDecals } from './projected-decals';
 import { exchangeNamed } from './recorded-draw';
-import { LOOK_FRAMES } from './resting-draws';
+import { LOOK_FRAMES, RestingChildren } from './resting-draws';
 import { staticDrawsFrame } from './material-looks';
 import { installInputRefresh } from './static-draws';
 import { CullView } from './view-cull';
@@ -47,6 +47,11 @@ describe('draw packs', () => {
   let casters: THREE.Object3D[] = [];
   let looked: THREE.Object3D[] = [];
 
+  /** The frame's second pass, which draws `inLate` (null: it has none). */
+  let late: DrawPacks | null = null;
+  let inLate: readonly THREE.Object3D[] = [];
+  const taken = (o: THREE.Object3D): boolean => packs.take(o) || late?.take(o) === true;
+
   /** What a mesh's material is drawn as. */
   let drawnWith = (m: THREE.Mesh): THREE.Material => m.material as THREE.Material;
 
@@ -58,9 +63,11 @@ describe('draw packs', () => {
     const listed: THREE.Object3D[] = [];
     casters = [];
     looked = [];
-    flatSceneOf(scene).look(scene, (o) => void (looked.push(o), packs.take(o) || listed.push(o)), () => undefined, packs.passedBy());
-    const also = packs.walked(casters);
-    if (also !== null) listed.push(also);
+    const passed = packs.passedBy() ?? late?.passedBy() ?? null;
+    flatSceneOf(scene).look(scene, (o) => void (looked.push(o), taken(o) || listed.push(o)), () => undefined, passed);
+    passed?.castersTo(casters);
+    packs.walked(listed);
+    late?.walked(listed);
     return listed as THREE.Mesh[];
   };
 
@@ -79,15 +86,23 @@ describe('draw packs', () => {
     card.drawn.length = 0;
     const lights = i.lighting.getNode(scene);
     packs.begin(scene, camera);
-    const listed = walks ? walk([sky, near, ...meshes]) : [sky, near, ...meshes].filter((m) => m.visible && !packs.take(m));
+    late?.begin(scene, camera);
+    const listed = walks ? walk([sky, near, ...meshes]) : [sky, near, ...meshes].filter((m) => m.visible && !taken(m));
     const alone = (...a: unknown[]): void => i.renderObject(...a);
-    for (const m of listed) {
-      packs.first(m, scene, camera, m.material as THREE.Material, lights as never, alone as never);
-      packs.drawing();
-      i.renderObject(m, scene, camera, m.geometry, drawnWith(m), null, lights, null, undefined);
-      packs.drew(m, m.material as THREE.Material);
+    const render = (by: DrawPacks, draws: readonly THREE.Mesh[]): void => {
+      for (const m of draws) {
+        by.first(m, scene, camera, m.material as THREE.Material, lights as never, alone as never);
+        by.drawing();
+        i.renderObject(m, scene, camera, m.geometry, drawnWith(m), null, lights, null, undefined);
+        by.drew(m, m.material as THREE.Material);
+      }
+      by.end();
+    };
+    render(packs, listed.filter((m) => !inLate.includes(m)));
+    if (late !== null) {
+      i._nodes.nodeFrame.renderId += 1;
+      render(late, listed.filter((m) => inLate.includes(m)));
     }
-    packs.end();
     return card.drawn.map((d) => d.object).filter((o) => o !== sky && o !== near);
   };
   /** The numbers of what the last frame's recordings drew: indices (or vertices), copies, first. */
@@ -144,6 +159,8 @@ describe('draw packs', () => {
     // (The draws that go one by one are counted where three makes them.)
     keptDrawsOf(card.r)!.direct = false;
     packs = DrawPacks.for(card.r)!;
+    late = null;
+    inLate = [];
     scene = new THREE.Scene();
     camera = new THREE.PerspectiveCamera();
     sky = still(new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false }));
@@ -392,6 +409,39 @@ describe('draw packs', () => {
       expect(recorded().sort((x, y) => x[0]! - y[0]!)).toEqual([[6, 1, 0], [36, 1, 0]]);
       expect(casters).toEqual(all);
       expect(packs.takeCounts()).toMatchObject({ drawn: 2, recordings: 0, left: 0 });
+    });
+
+    it('are passed by in one walk for both of a frame\'s passes, and each pass draws its own', () => {
+      const children = new RestingChildren();
+      packs = DrawPacks.for(card.r, children)!;
+      late = DrawPacks.for(card.r, children)!;
+      const [solid, holed] = [new THREE.MeshStandardMaterial(), new THREE.MeshStandardMaterial({ alphaTest: 0.5 })];
+      const all = Array.from({ length: 8 }, (_, i) => placed(i % 2 === 0 ? solid : holed, i, i % 2 === 0 ? undefined : new THREE.PlaneGeometry()));
+      inLate = all.filter((_, i) => i % 2 === 1);
+      for (let i = 0; i < SETTLED; i += 1) frame(...all);
+      // (Nothing else is drawn in the second pass: one of its own is listed, for the recordings to be drawn at it.)
+      const alone = frame(...all);
+      expect(alone).toHaveLength(1);
+      expect(inLate).toContain(alone[0]);
+      expect(looked.filter((o) => all.includes(o as THREE.Mesh))).toEqual(alone);
+      expect(recorded().sort((x, y) => x[0]! - y[0]!)).toEqual([[6, 1, 0], [6, 1, 0], [6, 1, 0], [36, 1, 0], [36, 1, 0], [36, 1, 0], [36, 1, 0]]);
+      const resting = all.filter((m) => m !== alone[0]);
+      expect(new Set(casters)).toEqual(new Set(resting));
+      expect(casters).toHaveLength(resting.length);
+      // What moves is awake in its own pass, and the others rest on.
+      const moved = [resting.find((m) => !inLate.includes(m))!, resting.find((m) => inLate.includes(m))!];
+      for (const m of moved) put(m, 0.5);
+      frame(...all);
+      expect(new Set(looked.filter((o) => all.includes(o as THREE.Mesh)))).toEqual(new Set([...moved, ...alone]));
+      expect(recorded()).toHaveLength(7);
+      camera.position.x = 1000;
+      camera.updateMatrixWorld(true);
+      expect(frame(...all)).toEqual([]);
+      expect(recorded()).toEqual([]);
+      // (A pass whose recordings are gone has none among them.)
+      packs.dispose();
+      expect(children.of.size).toBe(1);
+      expect(children.passed.filter((o) => o !== undefined && !inLate.includes(o))).toEqual([]);
     });
 
     it('come and go with the view', () => {

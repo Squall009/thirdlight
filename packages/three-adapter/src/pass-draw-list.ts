@@ -122,8 +122,8 @@ export interface DrawnOtherwise {
   take(o: THREE.Object3D): boolean;
   /** The children of the scene that need not be looked at (null: all are). */
   passedBy?(): PassedBy | null;
-  /** The walk is done: those passed by that cast go to `casters` ({@link PassedBy.castersTo}). Returns one to be listed after all (null: none is). */
-  walked?(casters: THREE.Object3D[]): THREE.Object3D | null;
+  /** The walk is done: those of the children passed by that are to be listed after all are put into `listed`. */
+  walked?(listed: THREE.Object3D[]): void;
 }
 
 /** Who draws some of a shadow map's casters otherwise. */
@@ -198,8 +198,8 @@ export class PassDrawList {
     if (rests !== null) flat.rests = rests;
     flat.look(scene, this.visit, this.handWhole, rests);
     this.restFrom = this.casters.length;
-    const also = drawn?.walked?.(this.casters) ?? null;
-    if (also !== null) this.inView.push(also);
+    rests?.castersTo(this.casters);
+    drawn?.walked?.(this.inView);
     this.members = batchMembersOf(scene);
     this.casting = false;
     drawing.set(scene, this);

@@ -56,7 +56,7 @@ import { decalVariant, HIT_ANY, HIT_NONE, projectedDecalsOf, receivesDecals, typ
 import { pageSearch } from './renderer-factory';
 import { ARGS, ARGS_BYTES, boundOf, drawnWith, executeRecorded, groupsHold, namesOf, nothingSet, recordDraw, unname, watchEnd, type BoundGroup, type DrawnWith, type GpuBuffer, type GpuObject, type Named, type PassEncoder, type PassSets, type Recording, type RecordingBackend } from './recorded-draw';
 import { sendSharedUniforms } from './draw-uniforms';
-import { RestingDraws, type PassedBy } from './resting-draws';
+import { RestingChildren, RestingDraws, type PassedBy } from './resting-draws';
 import { castsForMany } from './shadow-casters';
 import { geometryStamp } from './static-draws';
 
@@ -349,18 +349,7 @@ const RESTS_AFTER = 16;
 /** The packs of one pass of one render target. */
 class PassPacks {
   /** Those nothing happens to. */
-  readonly rests = new RestingDraws<Pack, Kept['buffers'], Member>(
-    (m, seen) => this.woken(m, seen),
-    (m) => {
-      boundAgain(m);
-      if (!m.others) m.pack!.others.push(m);
-    },
-    (m) => {
-      boundAgain(m);
-      m.decalsAt = -1;
-      return marksHold(m, this.scene === null ? null : projectedDecalsOf(this.scene));
-    },
-  );
+  readonly rests: RestingDraws<Pack, Kept['buffers'], Member>;
   private frame = 0;
   private drawnIn = -1;
   readonly members = new Map<THREE.Object3D, Member>();
@@ -385,7 +374,22 @@ class PassPacks {
     private readonly r: RendererParts,
     private readonly kept: KeptDraws,
     private readonly counts: PackCounts,
-  ) {}
+    children: RestingChildren,
+  ) {
+    this.rests = new RestingDraws<Pack, Kept['buffers'], Member>(
+      children,
+      (m, seen) => this.woken(m, seen),
+      (m) => {
+        boundAgain(m);
+        if (!m.others) m.pack!.others.push(m);
+      },
+      (m) => {
+        boundAgain(m);
+        m.decalsAt = -1;
+        return marksHold(m, this.scene === null ? null : projectedDecalsOf(this.scene));
+      },
+    );
+  }
 
   private get backend(): RecordingBackend {
     return this.r.backend as unknown as RecordingBackend;
@@ -538,6 +542,7 @@ class PassPacks {
 
   dispose(): void {
     for (const p of [...this.packs]) this.dissolve(p);
+    this.rests.dispose();
     for (const p of this.pages) p.buffer.destroy();
     this.pages.length = 0;
   }
@@ -1014,7 +1019,7 @@ class PassPacks {
   }
 }
 
-/** A renderer's packs of the view's first pass. */
+/** A renderer's packs of one of the view's passes. */
 export class DrawPacks {
   readonly counts = newCounts();
   private readonly of = new Map<RenderContext, PassPacks>();
@@ -1033,15 +1038,18 @@ export class DrawPacks {
   private viewMask = 0;
   private readonly kept: KeptDraws | null;
 
-  private constructor(private readonly r: RendererParts) {
+  private constructor(
+    private readonly r: RendererParts,
+    private readonly children: RestingChildren,
+  ) {
     this.kept = keptDrawsOf(r);
   }
 
-  /** The packs for `renderer` (null: it keeps no draws, or none are wanted). */
-  static for(renderer: object): DrawPacks | null {
+  /** The packs for `renderer` (null: it keeps no draws, or none are wanted), those that rest among the `children` that do for any of its passes. */
+  static for(renderer: object, children = new RestingChildren()): DrawPacks | null {
     const r = renderer as RendererParts;
     if (r.backend?.isWebGPUBackend !== true || keptDrawsOf(r) === null || new URLSearchParams(pageSearch()).get(DRAW_PACKS_URL_PARAM) === 'off') return null;
-    return new DrawPacks(r);
+    return new DrawPacks(r, children);
   }
 
   /** A pass of `scene` is about to be listed; `elsewhere`: whether a draw the card may count, or of enough triangles to be tested whole, is not this pass's alone this once. */
@@ -1086,20 +1094,18 @@ export class DrawPacks {
 
   /** What the walk need not look at (null: it looks at everything). */
   passedBy(): PassedBy | null {
-    return this.due && this.now !== null ? this.now.rests : null;
+    return this.due && this.now !== null ? this.children : null;
   }
 
-  /** The walk is done: what rests and casts goes to `casters`, and what of it is in view is drawn. Returns one of those to be listed, if no other was (the recordings are drawn at a draw of the pass). */
-  walked(casters: THREE.Object3D[]): THREE.Object3D | null {
-    if (!this.due || this.now === null) return null;
-    const { rests } = this.now;
-    rests.castersTo(casters);
+  /** The walk is done: what rests is drawn as far as it is in view. One of those is `listed`, if no other of the pass's draws was (the recordings are drawn at one of them). */
+  walked(listed: THREE.Object3D[]): void {
+    if (!this.due || this.now === null) return;
     this.taken += this.now.gather(this.planes);
-    if (this.listed !== null) return null;
-    const one = rests.wakeOne();
-    if (one === null) return null;
+    if (this.listed !== null) return;
+    const one = this.now.rests.wakeOne();
+    if (one === null) return;
     this.taken -= 1;
-    return (this.listed = one.object);
+    listed.push((this.listed = one.object));
   }
 
   /** Whether `m`, if it is where it was recorded, is in view, as three tests it. */
@@ -1141,7 +1147,7 @@ export class DrawPacks {
         // (A target of another size is another context: the one before is not drawn again.)
         for (const p of this.of.values()) p.dispose();
         this.of.clear();
-        this.of.set(context, (now = new PassPacks(context, this.r, this.kept!, this.counts)));
+        this.of.set(context, (now = new PassPacks(context, this.r, this.kept!, this.counts, this.children)));
       }
       this.now = now;
     }

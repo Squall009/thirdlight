@@ -1504,7 +1504,7 @@ what a frame asks holds until something it reads changed:
   in one buffer, so a draw names one in place of up to seven. The page's attributes stay as they are; what is written
   into them is sent for the vertices written, whichever of its buffers three sent an attribute to before. Copies' columns, storage and dynamic
   attributes stay apart. The vertex layout is part of a pipeline, so a program can need one more of them for each layout.
-- *Resting draws* (`resting-draws.ts`): a recorded draw of the first pass that was what it was for 16 frames is not looked
+- *Resting draws* (`resting-draws.ts`): a recorded draw, of either pass, that was what it was for 16 frames is not looked
   for in the scene any more, nor by the lamps' list of casters: both walks pass its place among the scene's children by.
   Its few own values (shown, material, geometry, order, shadows) are read once a frame; its sphere is tested against the
   view in one list with all others. The render graph wakes it when it places it, its geometry's buffers when they are

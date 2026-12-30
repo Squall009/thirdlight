@@ -52,7 +52,7 @@ import { threadProfiler as P } from '@thirdlight/shared';
 
 import { DrawPacks } from './draw-packs';
 import { drawnAsTransparent, PassDrawList } from './pass-draw-list';
-import type { PassedBy } from './resting-draws';
+import { RestingChildren, type PassedBy } from './resting-draws';
 import type { N } from './effects-tsl';
 import { frameDepthCopies } from './frame-copy';
 import { frameParts } from './frame-parts';
@@ -323,8 +323,9 @@ export class TwoPassFrame implements ScenePasses {
     try {
       P.begin(FIRST_RENDER_SPAN);
       if (this.recorded === undefined) {
-        this.recorded = DrawPacks.for(this.r);
-        this.recordedSecond = DrawPacks.for(this.r);
+        const children = new RestingChildren();
+        this.recorded = DrawPacks.for(this.r, children);
+        this.recordedSecond = DrawPacks.for(this.r, children);
       }
       const depth: PyramidSource | null = target.depthTexture === null ? null : { depth: target.depthTexture, width: target.width, height: target.height, samples: target.samples };
       const pyramid = depth !== null && this.pyramid.ready(depth);
@@ -416,11 +417,12 @@ export class TwoPassFrame implements ScenePasses {
   }
 
   passedBy(): PassedBy | null {
-    return this.recorded?.passedBy() ?? null;
+    return this.recorded?.passedBy() ?? this.recordedSecond?.passedBy() ?? null;
   }
 
-  walked(casters: THREE.Object3D[]): THREE.Object3D | null {
-    return this.recorded?.walked(casters) ?? null;
+  walked(listed: THREE.Object3D[]): void {
+    this.recorded?.walked(listed);
+    this.recordedSecond?.walked(listed);
   }
 
   private readonly inFirst = (o: THREE.Object3D): boolean => !this.secondPass(o);

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { FlatScene } from './flat-scene';
-import { GEOMETRY_FRAMES, RestingDraws, type Restable, type RestingPack } from './resting-draws';
+import { GEOMETRY_FRAMES, RestingChildren, RestingDraws, type Restable, type RestingPack } from './resting-draws';
 import { staticDrawsFrame } from './material-looks';
 import { geometryLookOf, geometryStamp, type GeometryLook } from './static-draws';
 import { takeOut } from './take-out';
@@ -22,28 +22,33 @@ function triangle(): THREE.BufferGeometry {
   return g;
 }
 
-/** Meshes in a scene, those of which `restIn` was told rest there; `frame` is what a picture does with them. */
-function town(meshes: readonly THREE.Mesh[]): { scene: THREE.Scene; rests: RestingDraws<RestingPack, GeometryLook, Draw>; woken: string[]; rest(m: THREE.Mesh): void; frame(drawn?: () => void): { looked: string[]; asked: number } } {
+/** Meshes in a scene, those of which `rest` was told rest there (`late`: in the recordings of another pass); `frame` is what a picture does with them. */
+function town(meshes: readonly THREE.Mesh[]): { scene: THREE.Scene; children: RestingChildren; rests: RestingDraws<RestingPack, GeometryLook, Draw>; late: RestingDraws<RestingPack, GeometryLook, Draw>; woken: string[]; rest(m: THREE.Mesh, late?: boolean): void; frame(drawn?: () => void): { looked: string[]; asked: number } } {
   const scene = new THREE.Scene();
   scene.add(...meshes);
   const flat = new FlatScene();
   const woken: string[] = [];
   const pack: RestingPack = { resting: 0, restingIndices: 0 };
-  const rests = new RestingDraws<RestingPack, GeometryLook, Draw>((m) => void woken.push(m.object.name), () => undefined, () => true);
-  const due = new Set<THREE.Object3D>();
+  const children = new RestingChildren();
+  const pass = (): RestingDraws<RestingPack, GeometryLook, Draw> => new RestingDraws<RestingPack, GeometryLook, Draw>(children, (m) => void woken.push(m.object.name), () => undefined, () => true);
+  const rests = pass();
+  const late = pass();
+  const due = new Map<THREE.Object3D, typeof rests>();
   return {
-    scene, rests, woken,
-    rest: (m) => void due.add(m),
+    scene, children, rests, late, woken,
+    rest: (m, later = false) => void due.set(m, later ? late : rests),
     frame(drawn = () => undefined) {
       staticDrawsFrame(RENDERER);
-      rests.begin(() => true);
+      for (const r of [rests, late]) r.begin(() => true);
       const looked: string[] = [];
       flat.look(scene, (o) => {
         looked.push(o.name);
-        rests.stirred(o);
-        if (due.delete(o)) rests.offer({ object: o, sphere: new Float64Array(4), pack, k: { buffers: geometryLookOf((o as THREE.Mesh).geometry) }, count: 3, by: 0, shown: true, rest: -1, others: false });
-      }, () => undefined, rests);
-      rests.settle();
+        for (const r of [rests, late]) r.stirred(o);
+        const to = due.get(o);
+        due.delete(o);
+        to?.offer({ object: o, sphere: new Float64Array(4), pack, k: { buffers: geometryLookOf((o as THREE.Mesh).geometry) }, count: 3, by: 0, shown: true, rest: -1, others: false });
+      }, () => undefined, children);
+      for (const r of [rests, late]) r.settle();
       drawn();
       let asked = 0;
       rests.lookAtGeometries((look) => {
@@ -162,8 +167,8 @@ describe('the children of a scene of which some rest', () => {
       seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
       return (seed >> 8) % n;
     };
-    const walls = Array.from({ length: 60 }, (_, i) => wall(`${i}`));
-    const { scene, rests, rest, frame } = town(walls);
+    const walls = Array.from({ length: 60 }, (_, i) => Object.assign(wall(`${i}`), { castShadow: i % 2 === 0 }));
+    const { scene, children, rests, late, rest, frame } = town(walls);
     for (let step = 0; step < 400; step += 1) {
       const some = walls[random(walls.length)]!;
       const what = random(5);
@@ -172,14 +177,19 @@ describe('the children of a scene of which some rest', () => {
       else if (what === 2) {
         const [a, b] = [random(scene.children.length), random(scene.children.length)];
         [scene.children[a], scene.children[b]] = [scene.children[b]!, scene.children[a]!];
-      } else if (some.parent === scene) rest(some);
+      } else if (some.parent === scene) rest(some, random(2) === 0);
       const { looked } = frame();
-      const passed = scene.children.filter((o, i) => rests.passed[i] === o).map((o) => o.name);
+      const passed = scene.children.filter((o, i) => children.passed[i] === o).map((o) => o.name);
       // (One looked at in this frame may rest from now on.)
       expect(new Set([...looked, ...passed]), `step ${step}`).toEqual(new Set(scene.children.map((o) => o.name)));
       expect(looked.length).toBe(new Set(looked).size);
-      expect(rests.size).toBe(passed.length);
+      expect(rests.size + late.size).toBe(passed.length);
+      const casters: THREE.Object3D[] = [];
+      children.castersTo(casters);
+      expect(new Set(casters.map((o) => o.name))).toEqual(new Set(passed.filter((name) => Number(name) % 2 === 0)));
+      expect(casters).toHaveLength(new Set(casters).size);
     }
-    expect(rests.size).toBeGreaterThan(10);
+    expect(rests.size).toBeGreaterThan(5);
+    expect(late.size).toBeGreaterThan(5);
   });
 });

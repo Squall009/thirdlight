@@ -11,6 +11,7 @@ import { MapCasters } from './cached-shadow-casters';
 import { LOD_OWNER_KEY } from './lod-switch';
 import { castByPass } from './pass-casters';
 import { PassDrawList, passDrawListOf } from './pass-draw-list';
+import { RestingChildren } from './resting-draws';
 import { reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
 import type { ViewFootprint } from './shadow-view-footprint';
 
@@ -114,6 +115,23 @@ describe('the frame\'s draw list', () => {
     expect(found(scene, camera)).toEqual(['always@0', 'back in view@0', 'child@0', 'lamp', 'ordered@3', 'parent@0']);
     list.clear();
     expect(tree(scene)).toEqual(before);
+  });
+
+  it('does not look at what rests in a pass\'s recordings, but hands on what of it casts, and lists what the recordings are to be drawn at', () => {
+    const { scene, camera } = city();
+    const [scaled, always] = [scene.getObjectByName('scaled')!, scene.getObjectByName('always')!];
+    const children = new RestingChildren();
+    for (const o of [scaled, always]) children.add({ object: o, place: scene.children.indexOf(o), wake: () => undefined });
+    children.of.add({ castersTo: (casters) => void casters.push(scaled) });
+    const asked: THREE.Object3D[] = [];
+    const list = new PassDrawList();
+    list.collect(scene, camera, { take: (o) => void asked.push(o) !== undefined, passedBy: () => children, walked: (listed) => void listed.push(always) });
+    expect(asked.filter((o) => o === scaled || o === always)).toEqual([]);
+    expect(asked.length).toBeGreaterThan(4);
+    expect(list.casters.filter((o) => o === scaled)).toHaveLength(1);
+    list.beginView(() => true, false);
+    expect(found(scene, camera)).toEqual(['ahead@0', 'always@0', 'back in view@0', 'child@0', 'lamp', 'ordered@3', 'parent@0']);
+    list.clear();
   });
 
   it('hands the sun\'s map of what moves whatever the kept one has not got where it is read, and asks once what that holds', () => {
