@@ -483,6 +483,7 @@ export { MATERIAL_WRITES_PER_STEP, RuntimeMaterials, materialCatalogOf, material
 // The project UI — ctx.ui, the UI events of an input frame, the view-model diff the host draws from.
 export type { BehaviorUi, BehaviorUiEvent, BehaviorUiView, BehaviorStats, BehaviorStatsAudio, BehaviorStatsOcclusion, BehaviorStatsPrepared, BehaviorStatsTime, BehaviorStatsLighting, BehaviorLighting, BehaviorDisplay, AppQuitResult, BehaviorApp } from './types';
 export { FRAME_RATE_CAP_URL_PARAM, FramePacer, frameRateCapFromUrl, frameTargetMs, pacedFrameRateCap, pacedIntervalMs, UNCAPPED_TARGET_FPS, SIM_DELAY_URL_PARAM, simDelayFromUrl, type FramePacingStats } from './frame-pacing';
+export { PICTURES_AHEAD_URL_PARAM, PictureLine, picturesAheadFromUrl, type PictureLineStats } from './picture-line';
 export type { GpuNeeds } from './steady-rate';
 // The frame-rate cap's values (project-model owns them), for the page's pacing and the shell.
 export { FRAME_RATE_CAPS, frameRateCapOf, projectFrameRateCap } from '@thirdlight/project-model';
@@ -494,7 +495,7 @@ export { LIGHTING_TIER_SETTINGS, levelLighting } from '@thirdlight/project-model
 export { DEFAULT_QUALITY_LEVELS, qualityLevelOf, qualityLevelsOf, type QualityLevelConfig } from '@thirdlight/project-model';
 // The simulation's step rate when a project sets none (project-model's).
 export { DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, hiddenStepHzOf, NET_LINK_DEFAULT_SEED, netLinkConditionsOf, type NetLinkConditions } from '@thirdlight/project-model';
-export { clampAlpha, drawnSecondsAt, previewFrameSeconds } from './frame-clock';
+export { clampAlpha, drawnSecondsAt, movedAlpha, previewFrameSeconds } from './frame-clock';
 export { BEHAVIOR_STATS_AUDIO, ENGINE_STATS_NONE, PROGRAMS_STATES, STATS_WINDOW_MS, engineStatsOf, engineStatsReportOf, worldBudgetsOfReport, graphicsOfReport, programsStateOfReport, type EngineStatsReport, type ProgramsState } from './engine-stats';
 export {
   MAX_FRAME_UI_EVENTS,

@@ -25,7 +25,7 @@ import { LodTuning } from './lod-switch';
 import { ROOT_COLOUR_KEY } from './node-materials';
 import { OccludeeRegistry } from './occludees';
 import { NOT_OCCLUDER_KEY } from './occluders';
-import { ARGS_OTHER, ARGS_PASS, ARGS_POOLED, ARGS_STRIDE, COPY_ROWS_LAYOUT as LAYOUT } from './occlusion-dispatches';
+import { ARGS_OTHER, ARGS_PASS, ARGS_POOLED, ARGS_STRIDE, COPY_ROWS_LAYOUT as LAYOUT, FLAG_SELECTED, TABLE_STRIDE } from './occlusion-dispatches';
 import { InstanceOcclusion } from './occlusion-instances';
 import { type LateCopies } from './occlusion-instances-rule';
 import { RangeAllocator } from './range-allocator';
@@ -47,12 +47,15 @@ function rendererWithFeature(hasFirstInstance: boolean) {
 function makeHost(initial = 8192): CopyRowsHost {
   const alloc = new RangeAllocator(initial);
   const copies = new RangeAllocator(initial);
+  const rows = new RangeAllocator(64);
   const u32 = (n: number): StorageBufferAttribute => new StorageBufferAttribute(new Uint32Array(n), 1);
   return {
     alloc: (n) => alloc.alloc(n),
     release: (b, n) => alloc.release(b, n),
     allocCopies: (n) => copies.alloc(n),
     releaseCopies: (b, n) => copies.release(b, n),
+    takeRows: (n) => rows.alloc(n),
+    giveRows: (at, n) => rows.release(at, n),
     matrices: new StorageBufferAttribute(new Float32Array(initial * 16), 4),
     spheres: new StorageBufferAttribute(new Float32Array(initial * 4), 4),
     visible: u32(initial),
@@ -455,13 +458,14 @@ describe('merged render objects', () => {
     expect(occ.mergedDraws.takeForPass(mA, 'first')).toBe(group);
     expect(firstOffsetsRef).toHaveLength(2);
 
-    // Emptying mB leaves only mA in the group's offsets (same array identity).
+    // mB unwanted: it stays named at the place it has, which draws nothing now; mA alone is in view.
+    const both = [...firstOffsetsRef];
     bDrawn = false;
     occ.update([], camera, undefined, view);
     occ.mergedDraws.beginPass('first');
     expect(occ.mergedDraws.takeForPass(mA, 'first')).toBe(group);
     expect(group.offsets.first).toBe(firstOffsetsRef);
-    expect(group.offsets.first).toHaveLength(1);
+    expect([group.offsets.first, group.inView]).toEqual([both, 1]);
 
     // Explicitly emptying every row in the group suppresses handing the group at all.
     const rowA = occ.copySets.sharedRowOf(shareA, mA)!;
@@ -696,6 +700,50 @@ describe('merged render objects', () => {
     occ.dispose();
   });
 
+  it('leaves its rows where they are while some leave the view and come back, and lets go of those that rest once they are most of its list', () => {
+    const occ = new InstanceOcclusion(rendererWithFeature(true), { drawing: 1, firstPass: () => true }, undefined, undefined, undefined, true);
+    const mat = new THREE.MeshStandardMaterial();
+    const world = new THREE.Matrix4();
+    const drawn = Array.from({ length: 20 }, (_, i) => i !== 7);
+    const meshes = drawn.map((_, i) => new THREE.Mesh(makeBoxGeo(i + 1), mat));
+    meshes.forEach((mesh, i) => {
+      const share: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes: [{ mesh, group: 0, level: 0, near: false, staticAll: true }], world };
+      occ.adoptCopies(makeSource({ count: 4, meshes: share.meshes, share, world, drawn: () => drawn[i]! }));
+    });
+    const view = makeCullView(new THREE.PerspectiveCamera());
+    const table = (): Uint32Array => (occ as unknown as { table: StorageBufferAttribute }).table.array as Uint32Array;
+    const rowAt = (offset: number): number[] => [...table().subarray((offset / 4 - ARGS_POOLED) / ARGS_STRIDE * TABLE_STRIDE, ((offset / 4 - ARGS_POOLED) / ARGS_STRIDE + 1) * TABLE_STRIDE)];
+    /** A frame of those in `now`: the first pass's list, how many of it are in view, and whether the static map's draw has them all. */
+    const frame = (now: (i: number) => boolean): { list: number[]; inView: number; statics: number } => {
+      drawn.forEach((_, i) => (drawn[i] = now(i)));
+      occ.update([], view.camera, undefined, view);
+      occ.mergedDraws.beginPass('first');
+      occ.mergedDraws.beginPass('static');
+      const seen = meshes[drawn.indexOf(true)]!;
+      const group = occ.mergedDraws.takeForPass(seen, 'first') as unknown as { offsets: Record<string, number[]>; inView: number };
+      occ.mergedDraws.takeForPass(seen, 'static');
+      return { list: [...group.offsets['first']!], inView: group.inView, statics: group.offsets['static']!.length };
+    };
+    const all = frame((i) => i !== 7);
+    expect([all.list.length, all.inView, all.statics]).toEqual([19, 19, 19]);
+    const [first] = all.list;
+    const was = rowAt(first!);
+    // The first is out of view, and three more: named as before, each at a place that says it draws none.
+    const few = frame((i) => i > 3 && i !== 7);
+    expect([few.list, few.inView, few.statics]).toEqual([all.list, 15, 15]);
+    expect(all.list.slice(0, 4).map(rowAt)).toEqual(Array.from({ length: 4 }, () => [0, 0, 0, FLAG_SELECTED, ...new Array<number>(TABLE_STRIDE - 4).fill(0)]));
+    expect(frame((i) => i !== 7).list).toEqual(all.list);
+    expect(rowAt(first!)).toEqual(was);
+    // One it never named: the others stay with it, in view or not.
+    const more = frame((i) => i > 3);
+    expect([more.list.length, more.inView, all.list.every((o) => more.list.includes(o))]).toEqual([20, 16, true]);
+    // Sixteen may rest beside a few in view. One more, and only those in view are named.
+    expect(frame((i) => i > 15)).toMatchObject({ list: more.list, inView: 4 });
+    const last = frame((i) => i > 16);
+    expect([last.list.length, last.inView, last.list.every((o) => more.list.includes(o))]).toEqual([3, 3, true]);
+    occ.dispose();
+  });
+
   it('skips removal sweep on steady frames and detaches removed rows cleanly', () => {
     const renderer = rendererWithFeature(true);
     const occ = new InstanceOcclusion(renderer, { drawing: 1, firstPass: () => true }, undefined, undefined, undefined, true);
@@ -707,7 +755,8 @@ describe('merged render objects', () => {
     const shareB: CopyRowsShare = { groups: [{ distances: [0], culls: false }], meshes: [{ mesh: mB, group: 0, level: 0, near: false, staticAll: true }], world };
     let bShown = true;
     occ.adoptCopies(makeSource({ count: 4, meshes: shareA.meshes, share: shareA, world }));
-    occ.adoptCopies(makeSource({ count: 4, meshes: shareB.meshes, share: shareB, world, shown: () => bShown }));
+    const b = makeSource({ count: 4, meshes: shareB.meshes, share: shareB, world, shown: () => bShown });
+    occ.adoptCopies(b);
     const camera = new THREE.PerspectiveCamera();
     const view = makeCullView(camera);
     occ.update([], camera, undefined, view);
@@ -715,14 +764,25 @@ describe('merged render objects', () => {
     const group = [...occ.mergedDraws.groups()][0]!;
     expect(group.members.size).toBe(2);
 
+    /** The group's rows as the first pass draws them: its members, those in view, and those its list names. */
+    const firstPass = (): number[] => {
+      occ.mergedDraws.beginPass('first');
+      occ.mergedDraws.takeForPass(mA, 'first');
+      return [group.members.size, group.inView, group.offsets.first.length];
+    };
+
     // Steady frame keeps both members in the group.
     occ.update([], camera, undefined, view);
-    expect(group.members.size).toBe(2);
+    expect(firstPass()).toEqual([2, 2, 2]);
 
-    // Hiding B detaches it from the group cleanly.
+    // Hidden, B stays in the group, not drawn; let go of, it leaves it.
     bShown = false;
     occ.update([], camera, undefined, view);
-    expect(group.members.size).toBe(1);
+    expect(firstPass()).toEqual([2, 1, 2]);
+    occ.forgetCopies(b);
+    expect([group.members.size, group.offsets.first.length]).toEqual([1, 1]);
+    occ.update([], camera, undefined, view);
+    expect(firstPass()).toEqual([1, 1, 1]);
 
     occ.dispose();
   });
@@ -1025,6 +1085,8 @@ describe('merged render objects', () => {
         cap: 1,
         copies: 0,
         row: rowIndex,
+        place: rowIndex,
+        namedAt: -1,
         firstPass: true,
       } as unknown as CopyRow;
     };
@@ -1094,12 +1156,12 @@ describe('merged render objects', () => {
     expect(merged.takeForPass(rowMultiA.mesh, 'first')).toBe(mg);
     for (const row of [rowSingle, rowMultiB]) row.mesh.visible = true;
 
-    // Invalid visible single-member row clears offset and hides mesh.
+    // A row no frame lists: its group draws nothing (its list stays for when it is back), and its mesh is hidden.
     rowSingle.row = -1;
     merged.beginPass('first');
     const hiddenBad: THREE.Object3D[] = [];
     merged.hideSuppressedForPass('first', hiddenBad);
-    expect(sg.offsets.first).toEqual([]);
+    expect([sg.offsets.first, sg.inView, merged.takeForPass(rowSingle.mesh, 'first')]).toEqual([[pooledAt(0)], 0, 'suppress']);
     expect(rowSingle.mesh.visible).toBe(false);
     expect(hiddenBad).toContain(rowSingle.mesh);
 

@@ -42,7 +42,7 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
-import { readbackOwner } from './frame-parts';
+import { readbackOwner, type ReadbackOwner } from './frame-parts';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { gpuPassHides, type GpuPassHide } from './gpu-pass-hides';
 
@@ -83,11 +83,11 @@ interface QueueRenderer {
   backend?: { isWebGPUBackend?: boolean; device?: { queue?: { onSubmittedWorkDone?(): Promise<unknown> } } | null } | null;
 }
 
-/** The renderer's queue's completion promise (null: not WebGPU). */
-export function gpuDone(renderer: unknown): (() => Promise<unknown>) | null {
+/** The renderer's queue's completion promise (null: not WebGPU), asked for by `owner`. */
+export function gpuDone(renderer: unknown, owner: ReadbackOwner = 'headroom'): (() => Promise<unknown>) | null {
   const b = (renderer as QueueRenderer | null)?.backend;
   const q = b?.isWebGPUBackend === true ? b.device?.queue : undefined;
-  return typeof q?.onSubmittedWorkDone === 'function' ? () => readbackOwner('headroom', () => q.onSubmittedWorkDone!()) : null;
+  return typeof q?.onSubmittedWorkDone === 'function' ? () => readbackOwner(owner, () => q.onSubmittedWorkDone!()) : null;
 }
 
 export interface GpuLoadState {

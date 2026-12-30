@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DECAL_CELL_BUDGET } from '@thirdlight/project-model';
 
-import { DecalGrid, decalRowsAt, type DecalBox } from './decal-index';
+import { DecalGrid, decalIndexTexelsMost, decalRowsAt, DECAL_TEXTURE_WIDTH, type DecalBox } from './decal-index';
 
 const box = (x: number, y: number, z: number, side = 1, sortOrder = 0): DecalBox => ({ min: [x - side / 2, y - side / 2, z - side / 2], max: [x + side / 2, y + side / 2, z + side / 2], sortOrder });
 
@@ -67,6 +67,22 @@ describe('the decal index changing in place', () => {
     expect(grid.entries).toBeGreaterThan(0);
     expect(grid.dropped).toBe(whole.dropped);
     expect(rebuilds).toBeLessThan(5);
+  });
+
+  it('takes no more room than it says as many decals may need, however large they are and wherever they lie', () => {
+    const r = mulberry32(11);
+    const lines = (texels: number): number => Math.ceil(texels / DECAL_TEXTURE_WIDTH);
+    let nearest = 0;
+    for (const n of [1, 40, 340, 900]) {
+      for (const [spread, largest] of [[2, 1], [40, 1], [400, 1], [400, 3], [400, 8]] as const) {
+        const grid = new DecalGrid(DECAL_CELL_BUDGET);
+        grid.build(Array.from({ length: n }, () => box(r() * spread, r() * spread, r() * spread, 0.5 + r() * largest)));
+        const most = lines(decalIndexTexelsMost(n));
+        expect(grid.view().height, `${n} within ${spread} m`).toBeLessThanOrEqual(most);
+        nearest = Math.max(nearest, grid.view().height / most);
+      }
+    }
+    expect(nearest, 'nor does it say far too much').toBeGreaterThan(0.5);
   });
 
   it('large authored decals, then many small spawns: the cells follow the sizes as a whole build sizes them', () => {

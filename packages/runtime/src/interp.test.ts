@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { createSimulationRegistry, instantiateRuntime, registerSimulationModule } from './index';
 import { interpolateTransformInto, lerpVec3, quatEqual, slerpQuat, vec3Equal } from './interp';
 import { cameraBlendOf, interpolateCameraPose } from './camera-brain';
-import { clampAlpha } from './frame-clock';
+import { clampAlpha, movedAlpha } from './frame-clock';
 import type { Quat } from '@thirdlight/project-model';
 import { baseScene, BOX_ID, BOX_X0, cloneJson, snapshotOf, boxMotionSpec, BOX_MOTION_ID } from './test-helpers';
 
@@ -198,6 +198,18 @@ describe('the camera and the objects read the same step at the same alpha', () =
     expect(clampAlpha(-1)).toBe(0);
     expect(clampAlpha(Number.NaN)).toBe(0);
     expect(clampAlpha(0.5)).toBe(0.5);
+  });
+
+  it('a presenter that draws before its frame shows the first of the two steps, never the last one whole', () => {
+    const at = objectAt(movedAlpha(0.1, -0.3));
+    expect(at.p[0]).toBeCloseTo(objectAt(1e-12).p[0]!, 6);
+    expect(at.p[0]).not.toBeCloseTo(objectAt(0).p[0]!, 3);
+    expect(camAt(movedAlpha(0.1, -0.3)).p[0]).toBeCloseTo(at.p[0]!, 6);
+    // At the frame's own time (within the clock's rounding) its alpha stays what it is: 0 shows the step itself.
+    expect(movedAlpha(0, 0)).toBe(0);
+    expect(movedAlpha(0, -1e-13)).toBe(0);
+    expect(movedAlpha(0.25, 0.5)).toBe(0.75);
+    expect(movedAlpha(0.5, 3)).toBeLessThan(1);
   });
 });
 

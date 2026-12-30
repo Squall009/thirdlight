@@ -89,9 +89,16 @@ interface MutableMipCandidate {
   key: number;
 }
 
+/** Whether `held` holds the keys of `list` (none of them twice) and no other. */
+function holdsOnly(held: ReadonlySet<number>, list: readonly number[]): boolean {
+  if (held.size !== list.length) return false;
+  for (let i = 0; i < list.length; i++) if (!held.has(list[i]!)) return false;
+  return true;
+}
+
 export class MaterialClasses {
-  private readonly full = new Set<number>();
-  private readonly quarter = new Set<number>();
+  private full: ReadonlySet<number> = new Set();
+  private quarter: ReadonlySet<number> = new Set();
   private readonly idCache = new Map<number, string>();
   private readonly sharedLevelBytes: [number, number, number] = [0, 0, 0];
   private readonly candidatePool: MutableMipCandidate[] = [];
@@ -159,10 +166,8 @@ export class MaterialClasses {
         if (idx >= 0) full.splice(idx, 1);
       }
     }
-    held.clear();
-    for (let i = 0; i < full.length; i++) held.add(full[i]!);
-    prevQuarter.clear();
-    for (let i = 0; i < quarter.length; i++) prevQuarter.add(quarter[i]!);
+    if (!holdsOnly(held, full)) this.full = new Set(full);
+    if (!holdsOnly(prevQuarter, quarter)) this.quarter = new Set(quarter);
   }
 
   /** A texture's class as of the last plan. */

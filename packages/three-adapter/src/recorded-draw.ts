@@ -2,6 +2,7 @@
  * A draw as it is recorded into a render bundle, and what its recording names of the graphics card's: for those who keep
  * recordings (`draw-packs.ts`, the view's draws; `caster-packs.ts`, a shadow map's).
  */
+import { emptied } from '@thirdlight/shared';
 import type * as THREE from 'three';
 
 import type { DrawRecord } from './kept-draws';
@@ -151,8 +152,8 @@ export function namesOf(backend: RecordingBackend, record: DrawRecord, set: Draw
 /** Draws recorded together. */
 export interface Recording {
   /** The buffers and textures the bundle names, and those of them that were destroyed. */
-  readonly names: Set<Named>;
-  readonly ended: Set<Named>;
+  names: Set<Named>;
+  ended: Set<Named>;
   /** What the bundle names was exchanged for something else. */
   renewed: boolean;
   /** Its draws, and those that come with the next recording. */
@@ -178,11 +179,23 @@ export function watchEnd(thing: Named, of: Recording): void {
   all.add(of);
 }
 
+/** `of` names what `draws` read from here on, and nothing else. (Recorded anew it names most of what it did: that goes on being watched.) */
+export function nameOnly(of: Recording, draws: readonly { readonly names: readonly Named[] }[]): void {
+  const before = of.names;
+  of.names = new Set();
+  of.ended = emptied(of.ended);
+  for (const { names } of draws) {
+    for (const n of names) {
+      if (before.has(n)) of.names.add(n);
+      else watchEnd(n, of);
+    }
+  }
+  for (const n of before) if (!of.names.has(n)) users.get(n)?.delete(of);
+}
+
 /** `of` names nothing any more. */
 export function unname(of: Recording): void {
-  for (const n of of.names) users.get(n)?.delete(of);
-  of.names.clear();
-  of.ended.clear();
+  nameOnly(of, []);
 }
 
 /** `now` takes the place of `was` in all that names it, its bind groups among them: those recordings are made again with the draws they have. */

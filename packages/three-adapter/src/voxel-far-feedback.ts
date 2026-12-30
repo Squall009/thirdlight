@@ -18,7 +18,10 @@
  *   of all of them, its depth the nearest player's.
  * - **The readback.** The buffer is copied for reading in the same turn
  *   (three's `getArrayBufferAsync`: the copy is submitted when it is asked
- *   for, after the dispatches), and mapped whenever the GPU gets there; a
+ *   for, after the dispatches), and mapped whenever the GPU gets there. It is
+ *   read where it is mapped, in one buffer kept for every round: a wide atlas
+ *   has hundreds of kilobytes, and a new block of them for each round was the
+ *   largest part of what a page had its browser clean up behind it. A
  *   round is made only while none is out, at most every
  *   {@link FAR_FEEDBACK_EVERY_FRAMES} frames. Nothing in the frame waits
  *   for it, nor for the passes' programs: no round is made before they are
@@ -32,11 +35,11 @@
  */
 import type * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
-import { StorageBufferAttribute } from 'three/webgpu';
+import { ReadbackBuffer, StorageBufferAttribute } from 'three/webgpu';
 import { DISTANCE_BRICK_SIDE, FAR_SEEN_STRIDE, mipNodeKey, VOXEL_SIZE_M, type FarSeenWire, type MipNode } from '@thirdlight/voxel';
 
 import { dropPass, passesReady } from './compute-passes';
-import { releaseStorage } from './dispose';
+import { releaseReadback, releaseStorage } from './dispose';
 import { readbackOwner } from './frame-parts';
 import type { N } from './effects-tsl';
 import { texelTexture } from './texel-texture-node';
@@ -172,7 +175,7 @@ function packRegion(r: THREE.Vector3): number {
 /** What the feedback dispatches and reads back with (three's WebGPU renderer). */
 export interface FarFeedbackRenderer {
   compute(nodes: unknown): unknown;
-  getArrayBufferAsync(attribute: unknown, target?: null, offset?: number, count?: number): Promise<ArrayBuffer>;
+  getArrayBufferAsync(attribute: unknown, target: unknown, offset?: number, count?: number): Promise<unknown>;
   readRenderTargetPixelsAsync?(target: THREE.RenderTarget, x: number, y: number, width: number, height: number): Promise<ArrayBufferView>;
 }
 
@@ -189,6 +192,7 @@ export interface FarFeedbackAtlas {
 /** A round read back: the buffer as reduced and what it was reduced at (the in-page check adds the CPU's reduction). */
 export interface FarFeedbackResult {
   readonly round: number;
+  /** Where it is mapped: gone once the round was taken. */
   readonly data: Uint32Array;
   readonly atlas: FarFeedbackAtlas;
   /** Frames drawn between the dispatch and the readback. */
@@ -213,6 +217,8 @@ const WHOLE_FRAME: FramePass = { first: true, last: true };
 export class FarFeedback {
   private buffer: StorageBufferAttribute | null = null;
   private words = 0;
+  /** What every round is read back in (null: none since the buffer has its size). */
+  private answer: ReadbackBuffer | null = null;
   /** What the passes write and read, as they bind it. */
   private counts: N = null;
   private seen: N = null;
@@ -297,26 +303,39 @@ export class FarFeedback {
     const f0 = this.frames;
     this.out = true;
     this.stats.rounds++;
+    const answer = (this.answer ??= new ReadbackBuffer(this.words * 4));
     // The copy is submitted now, in the queue after the dispatches and before the next frame.
-    const data = readbackOwner('farFeedback', () => renderer.getArrayBufferAsync(buffer, null, 0, regions * 2 * 4));
-    Promise.all([data, targets === null ? null : Promise.all(targets)]).then(
-      ([bytes, seen]) => {
+    const read = readbackOwner('farFeedback', () => renderer.getArrayBufferAsync(buffer, answer, 0, regions * 2 * 4));
+    Promise.all([read, targets === null ? null : Promise.all(targets)]).then(
+      ([, seen]) => {
         this.out = false;
+        // (Let go of meanwhile.)
+        if (answer.buffer === null) return;
         this.stats.readBack++;
         this.stats.lastFrames = this.frames - f0;
         this.stats.lastMs = performance.now() - t0;
         const cpu = seen?.reduce<Uint32Array | null>((into, { texels, width, height }) => reduceFarVisibility(texels, width, height, at.dims, at.regionOf, this.step, into), null) ?? undefined;
-        this.onResult({ round, data: new Uint32Array(bytes), atlas: at, frames: this.stats.lastFrames, ms: this.stats.lastMs, ...(cpu !== undefined ? { cpu } : {}) });
+        this.onResult({ round, data: new Uint32Array(answer.buffer, 0, regions * 2), atlas: at, frames: this.stats.lastFrames, ms: this.stats.lastMs, ...(cpu !== undefined ? { cpu } : {}) });
+        answer.release();
       },
       () => {
         this.out = false;
         this.stats.failed++;
+        // It may still wait for what will not come: the next round takes another.
+        this.letGo(answer);
       },
     );
   }
 
+  /** `answer` is read back into no more. */
+  private letGo(answer: ReadbackBuffer | null): void {
+    if (this.answer === answer) this.answer = null;
+    if (answer !== null) releaseReadback(answer);
+  }
+
   private allocate(renderer: FarFeedbackRenderer, words: number): void {
     if (this.buffer !== null) releaseStorage(renderer, [this.buffer]);
+    this.letGo(this.answer);
     // Room for the atlas to grow a while.
     this.words = Math.max(1024, 2 ** Math.ceil(Math.log2(words)));
     this.buffer = new StorageBufferAttribute(new Uint32Array(this.words), 1);
@@ -360,6 +379,7 @@ export class FarFeedback {
     dropPass(this.reducePass);
     this.clearPass = this.reducePass = this.counts = this.seen = null;
     if (this.buffer !== null) releaseStorage(renderer, [this.buffer]);
+    this.letGo(this.answer);
     this.buffer = null;
     this.words = 0;
     this.open = null;

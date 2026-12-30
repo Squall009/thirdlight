@@ -137,7 +137,9 @@ export function decalLayersOfComponents(components: unknown): number | undefined
  * model reading the surface cache and reached by decals binds sixteen with the voxel world's lights).
  */
 export function decalDataBuffer(data: Float32Array): THREE.StorageBufferAttribute {
-  return new THREE.StorageBufferAttribute(data, 4);
+  const buffer = new THREE.StorageBufferAttribute(data, 4);
+  buffer.name = 'tl-decals';
+  return buffer;
 }
 
 /** A one-texel page array standing in while no decal has an image (never read: its decals' layers are −1). */
@@ -225,10 +227,8 @@ export class ProjectedDecals {
     this.sceneDraws = 0;
     const n = this.draws;
     this.lastDraws = n;
-    const last = this.lastDrawnObjects;
     this.lastDrawnObjects = this.drawnObjects;
-    last.clear();
-    this.drawnObjects = last;
+    this.drawnObjects = new Map();
     this.draws = 0;
     return n;
   }

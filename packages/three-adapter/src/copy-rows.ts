@@ -166,6 +166,8 @@ interface Output {
   /** This frame's index (its counts' place), -1 when not listed: its slot, kept while it has places. */
   index: number;
   slot: number;
+  /** The first of its rows' places in the culler's table (side by side), kept as the slot is (-1: none). */
+  at: number;
   readonly rows: CopyRow[];
   /** Copies in view and copies listed, from the last read-back. */
   front: number;
@@ -252,6 +254,12 @@ export interface CopyRow extends CulledCopies {
   /** The level it draws (-1: no fade: ungrouped or near). */
   readonly level: number;
   row: number;
+  /** The place it keeps in the culler's table (-1: none); its `row` while a frame lists it. */
+  place: number;
+  /** Its set is in the scene and no pass wants it now: a frame's lists may name it, and it draws nothing. */
+  rests: boolean;
+  /** Where its merged group's list for the first pass has it (the offset; -1: it does not). */
+  namedAt: number;
   firstPass: boolean;
   fresh: boolean;
   list: number;
@@ -354,6 +362,9 @@ export interface CopyRowsHost {
   /** A set's level group has more levels (`levels`) than a copy's state holds: only its first ones are drawn. */
   tooManyLevels?(src: CopyRowsSource, levels: number): void;
   release(base: number, n: number): void;
+  /** `n` rows of the culler's table side by side, a list's own until given back. */
+  takeRows(n: number): number;
+  giveRows(at: number, n: number): void;
   readonly matrices: StorageBufferAttribute;
   readonly spheres: StorageBufferAttribute;
   readonly visible: StorageBufferAttribute;
@@ -524,7 +535,7 @@ export class CopyRowsTable {
     const groups = Math.max(1, srcGroups.length);
     const outputOf = (key: string): Output => {
       let o = outputs.find((x) => x.key === key);
-      if (o === undefined) outputs.push((o = { key, cover, cap, base: -1, index: -1, slot: -1, rows: [], front: 0, back: 0 }));
+      if (o === undefined) outputs.push((o = { key, cover, cap, base: -1, index: -1, slot: -1, at: -1, rows: [], front: 0, back: 0 }));
       return o;
     };
     for (let g = 0; g < groups; g += 1) selections.push({ group: g, levels: Array.from({ length: Math.min(COPY_STATE_LEVELS, srcGroups[g]?.distances.length ?? 1) }, () => null), ungrouped: null, near: null });
@@ -554,6 +565,9 @@ export class CopyRowsTable {
         stateAt: -1,
         level: m.near || group < 0 ? -1 : m.level,
         row: -1,
+        place: -1,
+        rests: false,
+        namedAt: -1,
         firstPass: false,
         fresh: true,
         list: 0,
@@ -785,15 +799,14 @@ export class CopyRowsTable {
   }
 
   /**
-   * The frame's rows (appended to `rows`, list by list, the list's first row first): every set shown in the
-   * scene is placed (its copies written when they changed) and its lists listed. Returns whether a set's places
-   * moved the pools (the table then copies them again). `passes`: moves whenever `firstPass` may answer otherwise.
+   * The frame's rows (appended to `rows`, list by list, the list's first row first, each at the place in the table that
+   * it keeps): every set shown in the scene is placed (its copies written when they changed) and its lists listed. `passes`: moves whenever `firstPass` may answer otherwise.
    */
   list(rows: unknown[], firstPass: (o: THREE.Object3D) => boolean, extraStaticRows?: CopyRow[], passes?: number): void {
     if (extraStaticRows !== undefined) extraStaticRows.length = 0;
     this.growShares();
     const { held } = this;
-    if (held.look(this.sets.values(), rows.length, firstPass, this.mergedPath === 'first-instance' ? windLayoutChanged : NEVER, passes)) held.repeat(rows, extraStaticRows);
+    if (held.look(this.sets.values(), firstPass, this.mergedPath === 'first-instance' ? windLayoutChanged : NEVER, passes)) held.repeat(rows, extraStaticRows);
     else this.listAnew(rows, firstPass, extraStaticRows);
     this.drawTable.flush();
     // Drain pending pool upload records while preserving each attribute's updateRanges/needsUpdate
@@ -803,7 +816,7 @@ export class CopyRowsTable {
 
   private listAnew(rows: unknown[], firstPass: (o: THREE.Object3D) => boolean, extraStaticRows?: CopyRow[]): void {
     const { held } = this;
-    held.begin(rows.length);
+    held.begin();
     this.reservePlaces();
     this.rowsSig = 0;
     this.frameSets.length = 0;
@@ -811,7 +824,7 @@ export class CopyRowsTable {
     for (const e of this.shares.values()) {
       for (const o of e.outputs) {
         o.index = -1;
-        for (const r of o.rows) r.row = -1;
+        unlist(o.rows);
       }
     }
     for (const set of this.sets.values()) {
@@ -820,8 +833,7 @@ export class CopyRowsTable {
       for (let i = 0; i < outputs.length; i += 1) {
         const o = outputs[i]!;
         o.index = -1;
-        const oRows = o.rows;
-        for (let j = 0; j < oRows.length; j += 1) oRows[j]!.row = -1;
+        unlist(o.rows);
       }
       if (!set.listed) {
         this.unplace(set);
@@ -837,6 +849,7 @@ export class CopyRowsTable {
               if (this.mergedPath === 'first-instance' && windLayoutChanged(r)) relocateCopyRowLease(this.geometryPools, this.drawTable, r);
               r.copies = copies;
               r.firstPass = firstPass(r.mesh);
+              r.rests = !r.staticAll;
               syncDrawRow(this.drawTable, r);
               held.statics.push(r);
               if (extraStaticRows !== undefined && r.staticAll) extraStaticRows.push(r);
@@ -861,6 +874,10 @@ export class CopyRowsTable {
         o.index = o.slot;
         this.frameOutputs.push(o);
         const oRows = o.rows;
+        if (o.at < 0) {
+          o.at = this.host.takeRows(oRows.length);
+          for (let i = 0; i < oRows.length; i += 1) oRows[i]!.place = o.at + i;
+        }
         const sharers = oRows.length - 1;
         for (let i = 0; i < oRows.length; i += 1) {
           const r = oRows[i]!;
@@ -869,7 +886,8 @@ export class CopyRowsTable {
           r.owner = i === 0;
           r.sharers = i === 0 && !r.otherOnly ? sharers : 0;
           r.firstPass = firstPass(r.mesh);
-          r.row = rows.length;
+          r.row = r.place;
+          r.rests = false;
           this.rowsSig = (Math.imul(this.rowsSig, 33) + r.row + 1) >>> 0;
           syncDrawRow(this.drawTable, r);
           rows.push(r);
@@ -877,9 +895,18 @@ export class CopyRowsTable {
         }
       }
     }
+    for (const set of this.sets.values()) if (!set.listed) this.rest(set.outputs);
     for (const e of this.shares.values()) {
-      if (e.listedIn !== held.listings) syncOutputDrawRows(this.drawTable, e.outputs);
+      if (e.listedIn === held.listings) continue;
+      syncOutputDrawRows(this.drawTable, e.outputs);
+      this.rest(e.outputs);
     }
+  }
+
+  /** Lists no pass of the view wants in this frame: those of their rows that rest, where they have a place. */
+  private rest(outputs: readonly Output[]): void {
+    const { resting } = this.held;
+    for (const o of outputs) if (o.at >= 0) for (const r of o.rows) if (r.rests) resting.push(r);
   }
 
   /**
@@ -1034,11 +1061,14 @@ export class CopyRowsTable {
     if (o.base >= 0 || o.slot >= 0) this.held.drop();
     if (o.base >= 0) this.host.release(o.base, o.cap);
     if (o.slot >= 0) this.outPlaces.release(o.slot, 1);
+    if (o.at >= 0) this.host.giveRows(o.at, o.rows.length);
     o.base = -1;
     o.slot = -1;
     o.index = -1;
+    o.at = -1;
     for (const r of o.rows) {
       r.row = -1;
+      r.place = -1;
       r.tableDirty = true;
       syncDrawRow(this.drawTable, r);
     }
@@ -1583,6 +1613,14 @@ function writeSetCopies(host: CopyRowsHost, set: CopySet, m: Float32Array): bool
   else for (let i = 0; i + 1 < ranges.length; i += 2) host.dirtyMatrices((set.copies + ranges[i]!) * COPY_ROW_FLOATS, (set.copies + ranges[i + 1]!) * COPY_ROW_FLOATS);
   set.copied = set.src.copiesVersion;
   return ranges === null || ranges.length > 0;
+}
+
+/** Rows no frame lists yet. */
+function unlist(rows: readonly CopyRow[]): void {
+  for (let i = 0; i < rows.length; i += 1) {
+    rows[i]!.row = -1;
+    rows[i]!.rests = true;
+  }
 }
 
 /** Update a row's linear RGB tint in the per-draw table (skipped when freed or unchanged). */

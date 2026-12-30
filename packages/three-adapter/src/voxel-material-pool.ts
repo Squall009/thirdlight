@@ -72,7 +72,7 @@ import type { LevelCopyRenderer } from './region-texture';
 import { VoxelMapPool } from './voxel-map-pool';
 import { MaterialWrites, VOXEL_TAIL_EDGE, type BandResult, type MaterialWrite } from './voxel-material-writes';
 import { MaterialClasses, slotBytesAt, VOXEL_POOL_MAX_LAYERS, VOXEL_QUARTER_LEVELS, type ClassRoom } from './voxel-material-levels';
-import { materialDistances, MaterialResidency, RESIDENCY_DEFAULTS, type MaterialDistances, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
+import { materialDistances, MaterialResidency, RESIDENCY_DEFAULTS, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
 import { MAP_FILE_UNLISTED, openFile, readAtOnce, slotFileEdge, slotFilePlan, subsetOf, type DecodedLevels, type OpenFile, type SlotFilePlan, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
 import { VOXEL_LAYER_NO_HEIGHT, VOXEL_SLOT_STRIDE, type VoxelArrayId } from './voxel-surface-sets';
 
@@ -405,7 +405,6 @@ export class VoxelMaterialPool {
   private readonly classes = new MaterialClasses();
   /** Reused scratch containers for per-frame ranking, class planning, and residency updates. */
   private readonly frameScratch = {
-    matDist: { distances: new Map(), uses: new Map() } as MaterialDistances,
     orderKeys: [] as number[],
     classSetPool: [] as { key: number; distance: number }[],
     classSets: [] as { key: number; distance: number }[],
@@ -767,8 +766,8 @@ export class VoxelMaterialPool {
     const q = this.quarter;
     const near = this.opts.nearMetres;
     // Each unique material's distance to the eye's path, computed once and shared across all four map residencies.
-    const mats = materialDistances(eye, velocity, q.residency.opts.lookAheadSeconds, uses, this.frameScratch.matDist);
-    const rank = q.residency.rankFromMaterialsInto(mats, (m) => q.keysFor(m));
+    const mats = materialDistances(eye, velocity, q.residency.opts.lookAheadSeconds, uses);
+    const rank = q.residency.rankFromMaterials(mats, (m) => q.keysFor(m));
     const orderKeys = this.frameScratch.orderKeys;
     orderKeys.length = 0;
     for (const k of rank.keys()) orderKeys.push(k);

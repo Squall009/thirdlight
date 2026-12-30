@@ -66,6 +66,12 @@ function placeholderAtlas(): THREE.RenderTarget {
   return new THREE.RenderTarget(1, 1, { depthTexture: t, format: THREE.RedFormat });
 }
 
+function listsOf(data: Uint32Array): THREE.StorageBufferAttribute {
+  const lists = new THREE.StorageBufferAttribute(data, CLUSTER_TEXEL_WORDS);
+  lists.name = 'tl-lamp-lists';
+  return lists;
+}
+
 /** The packed lists as a storage buffer: made again when the data array changes, else the texels written sent. */
 class ClusterBuffer {
   attribute: THREE.StorageBufferAttribute;
@@ -76,7 +82,7 @@ class ClusterBuffer {
 
   constructor(data: Uint32Array) {
     this.data = data;
-    this.attribute = new THREE.StorageBufferAttribute(data, CLUSTER_TEXEL_WORDS);
+    this.attribute = listsOf(data);
   }
 
   /** `data` up to `texels` on the GPU at the next draw: whether the buffer was made again (its readers bind the new one), and the bytes sent. */
@@ -84,7 +90,7 @@ class ClusterBuffer {
     if (data !== this.data) {
       this.attribute.dispose();
       this.data = data;
-      this.attribute = new THREE.StorageBufferAttribute(data, CLUSTER_TEXEL_WORDS);
+      this.attribute = listsOf(data);
       this.sent = true;
       return { remade: true, bytes: data.byteLength };
     }

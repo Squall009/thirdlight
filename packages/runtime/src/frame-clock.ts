@@ -32,6 +32,8 @@ export const MAX_CATCHUP_SECONDS = 0.1;
  *  — the guard is a fixed part of the computation.
  */
 const STEP_COUNT_EPS = 1e-9;
+/** How near to one of the two steps a drawn alpha comes that must not be on it. */
+const ALPHA_EDGE = 1e-9;
 
 /**
  * The wall time a free-running preview (an animation, a particle or timeline
@@ -78,8 +80,20 @@ export interface DueSteps {
 export function clampAlpha(v: number): number {
   if (Number.isNaN(v)) return 0;
   if (v < 0) return 0;
-  if (v >= 1) return 1 - 1e-9;
+  if (v >= 1) return 1 - ALPHA_EDGE;
   return v;
+}
+
+/**
+ * The alpha of a frame drawn `moved` steps from the moment its own `alpha`
+ * stands for (before it: below 0), held between the frame's last two steps.
+ * Moved back past the first of them it stops just behind that one and never on
+ * 0: exactly there the last step is shown whole (a paused, held or re-anchored
+ * frame), a whole step further on than what is due.
+ */
+export function movedAlpha(alpha: number, moved: number): number {
+  const v = alpha + moved;
+  return v < -STEP_COUNT_EPS ? ALPHA_EDGE : clampAlpha(v);
 }
 
 /**

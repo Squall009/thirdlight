@@ -81,15 +81,15 @@ interface SlotState {
 
 /** Each unique material's shortest distance to the eye's look-ahead path, and the use that gave it. */
 export interface MaterialDistances {
-  readonly distances: Map<number, number>;
-  readonly uses: Map<number, ResidencyUse>;
+  readonly distances: ReadonlyMap<number, number>;
+  readonly uses: ReadonlyMap<number, ResidencyUse>;
 }
 
 /**
  * Computes each unique material's shortest distance (metres) from the eye's path along `velocity` over
  * `lookAheadSeconds` in one pass, so multiple map residencies over the same uses do not re-walk every chunk.
  */
-export function materialDistances(eye: readonly number[], velocity: readonly number[], lookAheadSeconds: number, uses: Iterable<ResidencyUse>, out?: MaterialDistances): MaterialDistances {
+export function materialDistances(eye: readonly number[], velocity: readonly number[], lookAheadSeconds: number, uses: Iterable<ResidencyUse>): MaterialDistances {
   const ex = eye[0]!;
   const ey = eye[1]!;
   const ez = eye[2]!;
@@ -97,17 +97,8 @@ export function materialDistances(eye: readonly number[], velocity: readonly num
   const sy = (velocity[1] ?? 0) * lookAheadSeconds;
   const sz = (velocity[2] ?? 0) * lookAheadSeconds;
   const len2 = sx * sx + sy * sy + sz * sz;
-  let distances: Map<number, number>;
-  let nearest: Map<number, ResidencyUse>;
-  if (out !== undefined) {
-    distances = out.distances;
-    nearest = out.uses;
-    distances.clear();
-    nearest.clear();
-  } else {
-    distances = new Map<number, number>();
-    nearest = new Map<number, ResidencyUse>();
-  }
+  const distances = new Map<number, number>();
+  const nearest = new Map<number, ResidencyUse>();
   if (Array.isArray(uses)) {
     for (let j = 0; j < uses.length; j++) {
       const u = uses[j]!;
@@ -160,7 +151,7 @@ export function materialDistances(eye: readonly number[], velocity: readonly num
       }
     }
   }
-  return out ?? { distances, uses: nearest };
+  return { distances, uses: nearest };
 }
 
 const EMPTY_PLAN: ResidencyPlan = Object.freeze({ load: Object.freeze([]), evicted: Object.freeze([]) });
@@ -186,11 +177,8 @@ export class MaterialResidency {
   /** Each set's nearest use at the last update (where its writes rank by need), and its rank (metres). */
   private placesNow = new Map<number, ResidencyUse>();
   private distancesNow: ReadonlyMap<number, number> = new Map();
-  private readonly rankScratch = new Map<number, number>();
-  private readonly placesScratch = new Map<number, ResidencyUse>();
   private readonly orderScratch: number[] = [];
   private readonly nearScratch: number[] = [];
-  private readonly wantedScratch = new Set<number>();
   private loads = 0;
   private loadedCount = 0;
   private failures = 0;
@@ -272,7 +260,7 @@ export class MaterialResidency {
 
   /** One update from precomputed per-material distances (see {@link materialDistances}). */
   updateFromMaterials(mats: MaterialDistances, setsOf: (material: number) => readonly number[], now: number, limit = Infinity, release = false, inFlight = this.opts.inFlight): ResidencyPlan {
-    return this.updateRanked(this.rankFromMaterialsInto(mats, setsOf), now, limit, release, inFlight);
+    return this.updateRanked(this.rankFromMaterials(mats, setsOf), now, limit, release, inFlight);
   }
 
   /** One update applying a rank map produced by {@link ranking} or {@link rankFromMaterials} on this residency. */
@@ -288,8 +276,7 @@ export class MaterialResidency {
     const nearDist = o.nearMetres;
     const near = this.nearScratch;
     near.length = 0;
-    const wantedNow = this.wantedScratch;
-    wantedNow.clear();
+    const wantedNow = new Set<number>();
     for (let i = 0; i < order.length; i++) {
       const set = order[i]!;
       if (i < maxWanted) {
@@ -414,30 +401,6 @@ export class MaterialResidency {
    */
   ranking(eye: readonly number[], velocity: readonly number[], uses: Iterable<ResidencyUse>, setsOf: (material: number) => readonly number[]): Map<number, number> {
     return this.rankFromMaterials(materialDistances(eye, velocity, this.opts.lookAheadSeconds, uses), setsOf);
-  }
-
-  /** Each set's rank from precomputed per-material distances into reusable scratch maps. */
-  rankFromMaterialsInto(mats: MaterialDistances, setsOf: (material: number) => readonly number[]): Map<number, number> {
-    const rank = this.rankScratch;
-    const places = this.placesScratch;
-    rank.clear();
-    places.clear();
-    for (const [m, d] of mats.distances) {
-      const sets = setsOf(m);
-      if (sets.length === 0) continue;
-      const u = mats.uses.get(m)!;
-      for (let i = 0; i < sets.length; i++) {
-        const set = sets[i]!;
-        if (set < 0) continue;
-        const was = rank.get(set);
-        if (was === undefined || d < was) {
-          rank.set(set, d);
-          places.set(set, u);
-        }
-      }
-    }
-    this.placesNow = places;
-    return rank;
   }
 
   /** Each set's rank from precomputed per-material distances (see {@link materialDistances}). */

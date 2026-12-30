@@ -679,13 +679,18 @@ export class CopyMergedGroup {
   readonly members = new Set<CopyRow>();
   /** Flat mirror of {@link members} for tight indexed pass-offset loops. */
   readonly memberList: CopyRow[] = [];
-  /** Reused per-pass indirect byte offset arrays (refilled in place, never reallocated). */
+  /**
+   * Reused per-pass indirect byte offset arrays (refilled in place, never reallocated). The first pass's may name rows
+   * that rest beside those in view ({@link CopyMergedGroup.listFirst}).
+   */
   readonly offsets: Record<CopyMergedPass, number[]> = {
     first: [],
     second: [],
     other: [],
     static: [],
   };
+  /** Rows of the first pass's list that are in view (0: it draws nothing, whatever its list names). */
+  inView = 0;
   /** Generation stamps for lazy per-pass offset collection and emit deduplication. */
   readonly collectedGen: Record<CopyMergedPass, number> = { first: 0, second: 0, other: 0, static: 0 };
   readonly emittedGen: Record<CopyMergedPass, number> = { first: 0, second: 0, other: 0, static: 0 };
@@ -749,7 +754,7 @@ export class CopyMergedGroup {
     this.mesh.userData[COPY_MERGED_GROUP_KEY] = this;
     this.mesh.userData[SET_UP_AGAIN_KEY] = () => void (this.viewed !== null && this.preparePass('first', this.viewed));
     // Its rows draw themselves until its program is there.
-    this.mesh.userData[STAND_INS_KEY] = () => this.memberList.map((r) => r.mesh);
+    this.mesh.userData[STAND_INS_KEY] = () => this.memberList.filter((r) => r.row >= 0).map((r) => r.mesh);
     // Picking always runs against the owning copy sets or shares, never the pool buffer.
     this.mesh.raycast = () => undefined;
   }
@@ -786,6 +791,10 @@ export class CopyMergedGroup {
 
   removeMember(row: CopyRow): void {
     if (!this.members.delete(row)) return;
+    if (row.namedAt >= 0) {
+      this.offsets.first.splice(this.offsets.first.indexOf(row.namedAt), 1);
+      row.namedAt = -1;
+    }
     const idx = this.memberList.indexOf(row);
     if (idx >= 0) {
       const last = this.memberList.length - 1;
@@ -798,8 +807,43 @@ export class CopyMergedGroup {
     }
   }
 
+  /**
+   * The first pass's list, once a pass (`filter`: which rows it takes besides). A recording of the group names its
+   * rows' places, and holds while the list does: so one that has left the view stays in the list, where its place draws
+   * nothing, and one that comes back finds itself there. The list is made anew for a row in view that it lacks, and
+   * when most of what it names rests.
+   */
+  listFirst(opts: CopyMergedCollectOptions, filter: ((row: CopyRow, pass: CopyMergedPass) => boolean) | undefined): void {
+    const { memberList: members } = this;
+    const list = this.offsets.first;
+    const stride = opts.argsStride * 4;
+    const pooled = opts.argsPooled * 4;
+    let inView = 0;
+    let holds = true;
+    for (let m = 0; m < members.length; m += 1) {
+      const row = members[m]!;
+      // (One this frame lists for other passes alone would be drawn from its place.)
+      if (row.row < 0) continue;
+      const wanted = drawnFirst(row, opts, filter);
+      if (wanted) inView += 1;
+      holds &&= row.namedAt === (wanted ? row.row * stride + pooled : -1);
+    }
+    this.inView = inView;
+    const keeps = list.length - inView <= Math.max(RESTING_LEAST, inView);
+    if (inView === 0 || (holds && keeps)) return;
+    list.length = 0;
+    for (let m = 0; m < members.length; m += 1) {
+      const row = members[m]!;
+      const named = row.row >= 0 ? drawnFirst(row, opts, filter) : keeps && row.place >= 0 && row.namedAt >= 0;
+      row.namedAt = named ? row.place * stride + pooled : -1;
+      if (named) list.push(row.namedAt);
+    }
+  }
+
   /** Clear every pass offset array in place (retaining allocated capacity). */
   resetOffsets(): void {
+    for (let m = 0; m < this.memberList.length; m += 1) this.memberList[m]!.namedAt = -1;
+    this.inView = 0;
     this.offsets.first.length = 0;
     this.offsets.second.length = 0;
     this.offsets.other.length = 0;
@@ -812,7 +856,7 @@ export class CopyMergedGroup {
    */
   preparePass(pass: CopyMergedPass, { indirect, mode, useList }: PassSetUp): boolean {
     const list = this.offsets[pass];
-    if (list.length === 0) return false;
+    if (list.length === 0 || (pass === 'first' && this.inView === 0)) return false;
     this.binding.mode = mode;
     this.binding.list = useList ? 1 : 0;
     const g = this.geometry as THREE.BufferGeometry & {
@@ -830,9 +874,9 @@ export class CopyMergedGroup {
   }
 
   dispose(): void {
+    this.resetOffsets();
     this.members.clear();
     this.memberList.length = 0;
-    this.resetOffsets();
     this.binding.row = null;
     delete this.mesh.userData[COPY_MERGED_GROUP_KEY];
     delete this.mesh.userData[STAND_INS_KEY];
@@ -870,6 +914,13 @@ interface RowState {
 }
 
 const NO_ROWS: readonly CopyRow[] = [];
+
+/** Rows at rest that a first pass's list may name whatever it has in view (beyond them: as many as it has). */
+const RESTING_LEAST = 16;
+
+/** Whether the first pass draws `row`, listed in this frame, in its group's draw. */
+const drawnFirst = (row: CopyRow, opts: CopyMergedCollectOptions, filter: ((row: CopyRow, pass: CopyMergedPass) => boolean) | undefined): boolean =>
+  opts.ran && row.cap > 0 && row.copies >= 0 && !row.otherOnly && row.firstPass && (filter === undefined || filter(row, 'first'));
 
 /** Which sides a material draws, and whether it blends (what a row is drawn together by besides {@link pollMergeMaterial}'s values). */
 const drawnSides = (m: THREE.Material): number => m.side * 2 + (m.transparent ? 1 : 0);
@@ -1005,47 +1056,11 @@ export class CopyMergedDraws {
     }
 
     const gen = this.passGen.first;
-    const filter = this.passFilter.first;
-    const inlineFirst = filter === undefined && opts.isRowListed === undefined;
-    const ran = opts.ran;
-    const argsStrideBytes = opts.argsStride * 4;
-    const pooledBytes = opts.argsPooled * 4;
+    const filter = this.passFilter.first ?? opts.isRowListed;
     const active = this.firstActiveGroups;
     for (let g = 0; g < active.length; g += 1) {
       const group = active[g]!;
       const members = group.memberList;
-      const list = group.offsets.first;
-      if (members.length === 1) {
-        const row = members[0]!;
-        const mesh = row.mesh;
-        if (!mesh.visible) continue;
-        if (inlineFirst) {
-          const ok = ran && row.cap > 0 && row.copies >= 0 && row.row >= 0 && !row.otherOnly && row.firstPass;
-          group.collectedGen.first = gen;
-          if (!ok) {
-            list.length = 0;
-            if (mesh.children.length === 0) {
-              mesh.visible = false;
-              hiddenOut.push(mesh);
-            }
-          } else {
-            list.length = 1;
-            list[0] = row.row * argsStrideBytes + pooledBytes;
-            if (this.takenInFirst(group, recorded) && mesh.children.length === 0) {
-              mesh.visible = false;
-              hiddenOut.push(mesh);
-            }
-          }
-          continue;
-        }
-        this.fillGroupPass(group, 'first', opts, filter);
-        group.collectedGen.first = gen;
-        if (list.length === 0 && mesh.children.length === 0) {
-          mesh.visible = false;
-          hiddenOut.push(mesh);
-        }
-        continue;
-      }
       let anyVisible = false;
       for (let m = 0; m < members.length; m += 1) {
         if (members[m]!.mesh.visible) {
@@ -1054,21 +1069,9 @@ export class CopyMergedDraws {
         }
       }
       if (!anyVisible) continue;
-      if (inlineFirst) {
-        list.length = 0;
-        if (ran) {
-          for (let m = 0; m < members.length; m += 1) {
-            const row = members[m]!;
-            if (row.cap > 0 && row.copies >= 0 && row.row >= 0 && !row.otherOnly && row.firstPass) {
-              list.push(row.row * argsStrideBytes + pooledBytes);
-            }
-          }
-        }
-      } else {
-        this.fillGroupPass(group, 'first', opts, filter);
-      }
+      group.listFirst(opts, filter);
       group.collectedGen.first = gen;
-      if (list.length === 0) {
+      if (group.inView === 0) {
         for (let m = 0; m < members.length; m += 1) {
           const mesh = members[m]!.mesh;
           if (mesh.visible && mesh.children.length === 0) {
@@ -1137,6 +1140,8 @@ export class CopyMergedDraws {
       bothPasses(row: CopyRow): boolean;
       bothLateSame?: boolean;
       extraStaticRows?: readonly CopyRow[];
+      /** Rows that rest: one drawn together with others stays with them (what it wears is asked when it is drawn again). */
+      restingRows?: readonly CopyRow[];
     },
   ): void {
     if (this.mergedPath !== 'first-instance') {
@@ -1155,6 +1160,12 @@ export class CopyMergedDraws {
       for (let i = 0; i < extra.length; i += 1) {
         if (this.syncOneRow(extra[i]!, stamp, opts)) seenExisting += 1;
       }
+    }
+    for (const row of opts.restingRows ?? NO_ROWS) {
+      const state = this.rowState.get(row);
+      if (state === undefined || state.stamp === stamp) continue;
+      state.stamp = stamp;
+      seenExisting += 1;
     }
 
     if (seenExisting !== existing) {
@@ -1432,6 +1443,10 @@ export class CopyMergedDraws {
     filterOverride?: (row: CopyRow, pass: CopyMergedPass) => boolean,
   ): void {
     const isRowListed = filterOverride ?? opts.isRowListed;
+    if (pass === 'first') {
+      group.listFirst(opts, isRowListed);
+      return;
+    }
     const list = group.offsets[pass];
     list.length = 0;
     const members = group.memberList;
@@ -1439,7 +1454,7 @@ export class CopyMergedDraws {
     if (pass === 'static') {
       for (let m = 0; m < members.length; m += 1) {
         const row = members[m]!;
-        if (row.cap <= 0 || row.copies < 0 || !row.staticAll) continue;
+        if (row.cap <= 0 || row.copies < 0 || !row.staticAll || row.rests) continue;
         if (isRowListed !== undefined && !isRowListed(row, 'static')) continue;
         list.push(row.tableIndex * STATIC_ARGS_STRIDE_BYTES + STATIC_ARGS_POOLED_BYTES);
       }
@@ -1457,16 +1472,6 @@ export class CopyMergedDraws {
         if (row.cap <= 0 || row.copies < 0 || row.row < 0) continue;
         if (isRowListed !== undefined && !isRowListed(row, 'other')) continue;
         list.push(row.row * argsStrideBytes + argsOtherBytes);
-      }
-      return;
-    }
-
-    if (pass === 'first') {
-      for (let m = 0; m < members.length; m += 1) {
-        const row = members[m]!;
-        if (row.cap <= 0 || row.copies < 0 || row.row < 0 || row.otherOnly || !row.firstPass) continue;
-        if (isRowListed !== undefined && !isRowListed(row, 'first')) continue;
-        list.push(row.row * argsStrideBytes + pooledBytes);
       }
       return;
     }

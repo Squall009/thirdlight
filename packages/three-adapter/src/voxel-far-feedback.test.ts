@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
+import { ReadbackBuffer } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { chunkGrid, createWorldStore, DISTANCE_BRICK_SIDE, farBricksFromFaces, FAR_SEEN_STRIDE, FloatingOrigin, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WETNESS_MAX, type FarNodeDraw, type FarSeenWire } from '@thirdlight/voxel';
 
@@ -116,8 +117,8 @@ describe('the far field\'s visibility feedback', () => {
   });
 
   it('makes its first round once its programs are built, and needs no others for another target or a larger atlas', async () => {
-    const reads: ((b: ArrayBuffer) => void)[] = [];
-    const r = Object.assign(computeTestRenderer(), { getArrayBufferAsync: () => new Promise<ArrayBuffer>((ok) => reads.push(ok)) });
+    const { reads, getArrayBufferAsync } = readBacks();
+    const r = Object.assign(computeTestRenderer(), { getArrayBufferAsync });
     const feedback = new FarFeedback(() => undefined, () => ({ region: TSL.uvec3(0, 0, 0), held: TSL.bool(true) }));
     const rounds = (t: THREE.RenderTarget, dims: readonly [number, number, number]): number => {
       for (let i = 0; i < FAR_FEEDBACK_EVERY_FRAMES; i++) feedback.frame(r, t, { dims, version: 1, farSeq: 1, regionOf: () => null });
@@ -134,13 +135,75 @@ describe('the far field\'s visibility feedback', () => {
     await r.built();
     expect(rounds(first, [4, 2, 1])).toBe(1);
     expect(reduce.dispatchSize).toEqual([4, 2, 1]);
-    reads.shift()!(new ArrayBuffer(64));
+    reads.shift()!.ok(new ArrayBuffer(64));
     await settled();
     expect(rounds(new THREE.RenderTarget(128, 96), [32, 32, 4])).toBe(2);
     expect(reduce.dispatchSize).toEqual([8, 6, 1]);
     await settled();
     expect(r.building).toEqual([]);
     feedback.dispose(r);
+  });
+
+  it('reads every round back in one buffer, taken anew once the atlas outgrew it or a read failed', async () => {
+    const { reads, getArrayBufferAsync } = readBacks();
+    const r = Object.assign(computeTestRenderer(), { getArrayBufferAsync });
+    const taken: number[][] = [];
+    const feedback = new FarFeedback(({ data }) => taken.push([...data]), () => ({ region: TSL.uvec3(0, 0, 0), held: TSL.bool(true) }));
+    const target = new THREE.RenderTarget(64, 32);
+    const log: string[] = [];
+    /** Frames until the next round is out: what it is read back in. */
+    const round = async (dims: readonly [number, number, number]): Promise<(typeof reads)[number]> => {
+      for (let i = 0; i < FAR_FEEDBACK_EVERY_FRAMES; i++) feedback.frame(r, target, { dims, version: 1, farSeq: 1, regionOf: () => null });
+      await settled();
+      if (r.building.length > 0) {
+        await r.built();
+        return round(dims);
+      }
+      return reads.pop()!;
+    };
+    const watched = (into: ReadbackBuffer, name: string): void => {
+      const ends = (how: string) => (): void => {
+        into.buffer = null;
+        log.push(`${name} ${how}`);
+      };
+      into.addEventListener('release', ends('released'));
+      into.addEventListener('dispose', ends('gone'));
+    };
+    const a = await round([2, 1, 1]);
+    watched(a.into, 'a');
+    a.ok(Uint32Array.of(1, 2, 3, 4, 5, 6).buffer);
+    await settled();
+    // Of its room the round's regions, in place.
+    expect(taken).toEqual([[1, 2, 3, 4]]);
+    expect(log).toEqual(['a released']);
+    const again = await round([2, 1, 1]);
+    expect(again.into).toBe(a.into);
+    again.ok(Uint32Array.of(7, 8, 9, 10).buffer);
+    await settled();
+    expect(taken[1]).toEqual([7, 8, 9, 10]);
+    // Another size of the atlas, within the room it has: the same one.
+    const wide = await round([8, 8, 8]);
+    expect(wide.into).toBe(a.into);
+    wide.ok(new ArrayBuffer(8 * 8 * 8 * 8));
+    await settled();
+    const b = await round([16, 16, 8]);
+    expect(b.into).not.toBe(a.into);
+    expect(b.into.maxByteLength).toBeGreaterThanOrEqual(b.count);
+    expect(log.slice(-1)).toEqual(['a gone']);
+    watched(b.into, 'b');
+    b.fail();
+    await settled();
+    expect(feedback.stats).toMatchObject({ readBack: 3, failed: 1 });
+    expect(log.slice(-1)).toEqual(['b gone']);
+    const c = await round([16, 16, 8]);
+    expect(c.into).not.toBe(b.into);
+    watched(c.into, 'c');
+    // Gone while a round is out, which lands all the same: nobody takes it.
+    c.ok(new ArrayBuffer(c.count));
+    feedback.dispose(r);
+    await settled();
+    expect(log.slice(-1)).toEqual(['c gone']);
+    expect(taken).toHaveLength(3);
   });
 
   it('makes a round after every few frames, never a second while one is out, and hands its nodes on with the far event its frame drew', async () => {
@@ -151,7 +214,7 @@ describe('the far field\'s visibility feedback', () => {
     const scene = new THREE.Scene();
     scene.add(v.root);
     const computes: unknown[][] = [];
-    const reads: Array<{ ok: (b: ArrayBuffer) => void; count: number }> = [];
+    const { reads, getArrayBufferAsync } = readBacks();
     let target: THREE.RenderTarget | null = null;
     const fake = {
       autoClear: true, autoClearColor: true, autoClearDepth: true, autoClearStencil: true,
@@ -161,7 +224,7 @@ describe('the far field\'s visibility feedback', () => {
       getClearColor: (c: THREE.Color) => c, getClearAlpha: () => 1, setClearColor: () => undefined,
       render: () => undefined,
       compute: (nodes: unknown[]) => void computes.push(nodes),
-      getArrayBufferAsync: (_a: unknown, _t: unknown, _o: number, count: number) => new Promise<ArrayBuffer>((ok) => reads.push({ ok, count })),
+      getArrayBufferAsync,
     };
     const cam = new THREE.PerspectiveCamera(60, 2, 0.5, 400);
     const frame = (): void => {
@@ -215,7 +278,7 @@ describe('the far field\'s visibility feedback', () => {
     const texels = target(16, 8);
     const renderer = {
       compute: (nodes: unknown[]) => void calls.push(nodes),
-      getArrayBufferAsync: () => Promise.resolve(new ArrayBuffer(32)),
+      getArrayBufferAsync: (_: unknown, into: ReadbackBuffer) => Promise.resolve(Object.assign(into, { buffer: new ArrayBuffer(32) })),
       readRenderTargetPixelsAsync: (_t: unknown, _x: number, _y: number, w: number, h: number) => Promise.resolve(texels.texels.slice(0, w * h * 4)),
     };
     const feedback = new FarFeedback((of) => sent.push({ gpu: of.data, cpu: of.cpu, frames: of.frames }), () => ({ region: TSL.uvec3(0, 0, 0), held: TSL.bool(true) }), 1);
@@ -252,6 +315,14 @@ describe('the far field\'s visibility feedback', () => {
     feedback.dispose(Object.assign(computeTestRenderer(), { getArrayBufferAsync: renderer.getArrayBufferAsync }));
   });
 });
+
+/** A renderer's reads: each lands in the buffer it was given once told to (`ok`), or never does (`fail`). */
+function readBacks() {
+  const reads: { readonly into: ReadbackBuffer; readonly count: number; ok(bytes: ArrayBuffer): void; fail(): void }[] = [];
+  const getArrayBufferAsync = (_: unknown, into: ReadbackBuffer, _from: number, count: number): Promise<unknown> =>
+    new Promise((done, failed) => reads.push({ into, count, ok: (bytes) => done(Object.assign(into, { buffer: bytes })), fail: () => failed(new Error('lost')) }));
+  return { reads, getArrayBufferAsync };
+}
 
 /** A WebGPU-like uploader (the far view takes the visibility pass there). */
 function gpuRecorder(): VoxelGridRenderer {

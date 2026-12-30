@@ -51,6 +51,7 @@ interface GpuDevice {
 interface UniformBinding {
   readonly byteLength: number;
   readonly buffer: ArrayBufferView;
+  addUniformUpdateRange?: (uniform: never) => void;
 }
 
 /** What is used of three's WebGPU backend: it has no public way in. */
@@ -241,6 +242,9 @@ class UniformPages {
   }
 }
 
+/** Which of a block's numbers changed: three notes them in a Set it fills and clears for every draw, and a block in a page is written whole. */
+const noRange = (): void => undefined;
+
 const pagesOf = new WeakMap<object, UniformPages>();
 
 function pagesFor(device: GpuDevice): UniformPages {
@@ -280,6 +284,7 @@ export function installUniformPages(renderer: { readonly backend?: unknown }): v
       return;
     }
     data.buffer = pagesFor(device).take(size);
+    if (binding.addUniformUpdateRange !== undefined) binding.addUniformUpdateRange = noRange;
   };
   backend.updateBinding = function updatePlace(this: BackendParts, binding): void {
     const { buffer } = this.get(binding);

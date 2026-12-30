@@ -1509,6 +1509,27 @@ what a frame asks holds until something it reads changed:
   both sides, first the triangles turned away and then the others. Here each pane's triangles are sorted that way as seen
   from the eye, on the page and only when one turned, so a run, and a pane by itself, is one draw. Materials that move
   their vertices on the card, and copy sets, are still drawn twice.
+- *One encoder for many passes* (`shared-encoder.ts`; `?sharedEncoder=off`: a comparison): three gives every pass, group
+  of compute steps and copy an encoder and a submit of its own, some forty a picture. What is asked of them is written
+  down, a few words a call, and played into one real encoder when it is submitted, which takes on what is submitted after
+  it: about five a picture. It goes to the card when the picture is done, once it waited 2 ms, or before what must not
+  pass it (a texture written, a buffer read). A buffer written meanwhile is a copy at its place between the passes. The
+  order is the queue's, so the picture is the same. (Forty submits had one use: the browser's graphics process lets
+  thirty-two wait for the card and then stops, so a page that is quicker than the card did not get far ahead of it. With
+  five a picture nothing stops it any more, so the pacing does: `picture-line.ts`, `@thirdlight/runtime`.)
+- *Rows that keep their places* (`table-rows.ts`, `occlusion-instances.ts`, `copy-merged-draws.ts`): the GPU writes the
+  arguments of each draw it culls into a row of a table, and a recording names the row. A row has its place from the first
+  frame that lists it until its draw is gone, so a draw that comes into view or leaves it moves none of the others: with
+  rows numbered frame by frame, every recording that named one behind it had to be made again. A place this frame does not
+  list is emptied and draws nothing, so the one draw made for many rows may go on naming those that left the view. Its list
+  is made anew for a row in view that it lacks, and when most of what it names is out of view.
+- *What a picture leaves behind* is cleared by the browser in one go: about once a minute it stops the page for some
+  15 ms, and for the second after it lets go of every encoder, pass, recording and binding made since, on the page and in
+  its graphics process, both of which then fall behind. So a picture makes as few of those as it can, and its lists leave
+  nothing: a `Map` or `Set` that lives long and is cleared and filled again leaves a table behind each time which only
+  such a clean-up takes, so it is replaced by a new one instead (`emptied`, `@thirdlight/shared`). What is read back from
+  the card every few frames is read where it is mapped, in one kept buffer (`voxel-far-feedback.ts`,
+  `occlusion-instances.ts`).
 - *Effects drawn together* (`effect-runs.ts`; `?effectRuns=off`: a comparison): one program (`effect-run-nodes.ts`) draws the
   pictures of every effect system, each particle by its system's row: how it stands, its texture (up to six a program),
   lit or not, its blend written as one. Which of them are one draw, and when it is drawn, is the see-through runs'
@@ -1794,7 +1815,10 @@ its arithmetic in `dof-gather.ts`) takes no such pixel into its blur. A draw tha
 (`addLight`). A stack that goes is freed once the one in its place has drawn, so
 passes of the same code share their programs. A program's text hangs on what it draws alone, not on what a start made
 first (`program-text.ts`): browsers keep what a text was compiled to for the next start, and find it by the text; an
-exported desktop game keeps enough of them for a large town (`desktop-shell`'s `SHADER_STORE_KIB`). A precompile draws no shadow pass, so held draws' shadow programs (a
+exported desktop game keeps enough of them for a large town (`desktop-shell`'s `SHADER_STORE_KIB`). Nor does a program
+hand more values from its vertices to its pixels than the card takes, or it would be refused and what wears it not drawn:
+the device is asked for all its card has (`page-gpu.ts` `requestPageDevice`: 28 on a desktop, 16 at least), and one that
+still hands on more has its small values travel together, four numbers in one (`program-varyings.ts`). A precompile draws no shadow pass, so held draws' shadow programs (a
 world's shadow stand-ins; an arriving instance set's casting draws, one a shadow key: `shadowKeyOf`) are built by a real
 pass of the key light's two shadow maps, and of the lamps' atlas where a light has tiles in it, over them alone into a
 one-texel stand-in of each target (`CachedShadowNode.warmCasters`, `AdapterShadowAtlas.warmCasters`; a pipeline is made

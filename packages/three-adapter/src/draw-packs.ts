@@ -38,6 +38,7 @@
  * (`occlusion-passes.ts` offers none), those whose order counts (they ask or write no depth), those of two parts,
  * with a stencil reference or a blend colour (a bundle cannot set them), and those clipped otherwise than the pass.
  */
+import { emptied } from '@thirdlight/shared';
 import * as THREE from 'three';
 import { OCCLUSION_MIN_TRIANGLES } from '@thirdlight/runtime';
 
@@ -54,7 +55,7 @@ import { TELLS_KEY } from './object-news';
 import { isCopiesNode } from './place-nodes';
 import { decalVariant, HIT_ANY, HIT_NONE, projectedDecalsOf, receivesDecals, type DecalHitBox, type ProjectedDecals } from './projected-decals';
 import { pageSearch } from './renderer-factory';
-import { ARGS, ARGS_BYTES, boundOf, drawnWith, executeRecorded, groupsHold, namesOf, nothingSet, recordDraw, sphereOf, unname, watchEnd, type BoundGroup, type DrawnWith, type GpuBuffer, type GpuObject, type Named, type PassEncoder, type PassSets, type Recording, type RecordingBackend } from './recorded-draw';
+import { ARGS, ARGS_BYTES, type BoundGroup, boundOf, drawnWith, type DrawnWith, executeRecorded, type GpuBuffer, type GpuObject, groupsHold, type Named, nameOnly, namesOf, nothingSet, type PassEncoder, type PassSets, recordDraw, type Recording, type RecordingBackend, sphereOf, unname, watchEnd } from './recorded-draw';
 import { sendSharedUniforms } from './draw-uniforms';
 import { RestingChildren, RestingDraws, type PassedBy } from './resting-draws';
 import { castsForMany } from './shadow-casters';
@@ -304,7 +305,7 @@ class DecalNews {
   private readonly came = new THREE.Box3();
   private readonly went = new THREE.Box3();
   /** The decals (their rows) that went or moved. */
-  private readonly gone = new Set<number>();
+  private gone = new Set<number>();
 
   read(decals: ProjectedDecals | null): void {
     this.before = this.revision;
@@ -316,7 +317,7 @@ class DecalNews {
     }
     this.came.makeEmpty();
     this.went.makeEmpty();
-    this.gone.clear();
+    this.gone = emptied(this.gone);
     this.all = !known || this.last < 0 || !decals.changesSince(this.last, (b) => join(this.came, b), (b, row) => (this.gone.add(row), join(this.went, b)));
     this.decals = decals;
     this.last = decals.revision;
@@ -969,7 +970,7 @@ class PassPacks {
     }
     for (const m of pack.members) if (m !== null && m.rest >= 0 && !now.includes(m)) this.rests.wake(m);
     pack.members.length = pack.waiting.length = 0;
-    unname(pack);
+    nameOnly(pack, now);
     pack.gone = pack.recorded = pack.idle = 0;
     pack.brief = null;
     pack.enough = false;
@@ -985,7 +986,6 @@ class PassPacks {
     for (const m of now) {
       m.slot = pack.members.length;
       m.pack = pack;
-      for (const n of m.names) watchEnd(n, pack);
       if (e === null) m.bundle = (renewed ? null : m.bundle) ?? this.alone(m, pack);
       else this.encodeDraw(e, sets, m, pack);
       m.shown = m.brief = false;

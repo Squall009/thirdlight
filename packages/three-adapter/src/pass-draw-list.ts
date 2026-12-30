@@ -65,7 +65,6 @@ function visibleAbove(o: THREE.Object3D): boolean {
 const PLANES = 6;
 const _frustum = new THREE.Frustum();
 const _sphere = new THREE.Sphere();
-const _lods = new Set<THREE.Object3D>();
 
 /** Which of a region's casters a render is handed: those that stand ({@link isStaticCaster}, {@link StandsSince}), those that move, or all. */
 export type CasterPart = 'standing' | 'moving' | 'all';
@@ -344,14 +343,14 @@ export class PassDrawList {
     const near = this.nearTo(region);
     if (near.unmarked !== null) return near.unmarked;
     let sum = 0;
+    const lods = new Set<THREE.Object3D>();
     this.eachUnmarked(region, (thing, as, o) => {
       if (thing !== o) {
-        if (_lods.has(thing)) return;
-        _lods.add(thing);
+        if (lods.has(thing)) return;
+        lods.add(thing);
       }
       sum = (sum + as) | 0;
     });
-    _lods.clear();
     near.unmarked = sum;
     return sum;
   }

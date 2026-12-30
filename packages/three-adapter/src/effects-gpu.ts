@@ -43,6 +43,7 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import { MIN_PARTICLE_LIFETIME, POST_INTEGRATION_BLOCKS, type EffectProgram, type SystemProgram } from '@thirdlight/effects';
+import { emptied } from '@thirdlight/shared';
 
 import { releaseStorage } from './dispose';
 import { applyInit, applyPost, applyUpdate, worldPointOf, type SharedUniforms, type Space, type ValueCtx } from './effects-gpu-blocks';
@@ -201,7 +202,7 @@ export class GpuSystem {
   private readonly longest: Float64Array;
   private readonly left: Float64Array;
   /** The slots whose particles the next step moves on or clears. */
-  private readonly moving = new Set<number>();
+  private moving = new Set<number>();
   /** What puts each slot's particles into the order they are drawn in (null: they have none). */
   private readonly sort: ListSort | null;
   readonly sortSize: number;
@@ -375,7 +376,7 @@ export class GpuSystem {
 
   /** The planned step is done. */
   stepDone(): void {
-    this.moving.clear();
+    this.moving = emptied(this.moving);
   }
 
   /** The planned step's own passes over the first `slots` slots: the flock's neighbours added up, update (and clears), then the births (none are planned: `births` false). */

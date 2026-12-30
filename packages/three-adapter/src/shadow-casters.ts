@@ -45,6 +45,7 @@
  *   drawing, or once arrivals within its reach have been quiet a while: a town
  *   of sets streaming in draws the map once, not once a set.
  */
+import { emptied } from '@thirdlight/shared';
 import * as THREE from 'three';
 
 import { LOD_OWNER_KEY } from './lod-switch';
@@ -276,28 +277,28 @@ const STATIC_LOOKS_ROUND = 8;
 export class DrawnCasters implements HeldState {
   losses = (changes += 1);
   gains = (changes += 1);
-  private readonly drawn = new Map<THREE.Object3D, { material: unknown; look: number }>();
-  private readonly reporting = new Set<THREE.Object3D>();
-  private readonly looks = new Map<THREE.Material | THREE.Material[], number>();
+  private drawn = new Map<THREE.Object3D, { material: unknown; look: number }>();
+  private reporting = new Set<THREE.Object3D>();
+  private looks = new Map<THREE.Material | THREE.Material[], number>();
   /** Those that only stand for now, where they stood when they were drawn. */
   private readonly standing = new StandingList();
   /** The meshes among those of each LOD that has any. */
-  private readonly standingOf = new Map<unknown, THREE.Object3D[]>();
+  private standingOf = new Map<unknown, THREE.Object3D[]>();
   /** How far the looks at the static ones have come. */
   private staticLook: Iterator<[THREE.Object3D, { material: unknown; look: number }], unknown> | null = null;
   /** The LODs a level of which is among the casters. */
-  private readonly things = new Set<unknown>();
+  private things = new Set<unknown>();
 
   /** The map is being drawn again: forget the last drawing. */
   clear(): void {
     this.lost();
-    this.drawn.clear();
-    this.reporting.clear();
-    this.looks.clear();
+    this.drawn = emptied(this.drawn);
+    this.reporting = emptied(this.reporting);
+    this.looks = emptied(this.looks);
     this.standing.clear();
-    this.standingOf.clear();
+    this.standingOf = emptied(this.standingOf);
     this.staticLook = null;
-    this.things.clear();
+    this.things = emptied(this.things);
   }
 
   private lost(): void {
