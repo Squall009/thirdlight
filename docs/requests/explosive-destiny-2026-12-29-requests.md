@@ -6,6 +6,9 @@ the work can start. The order is the game's proposal, not a decision of his.
 **Checked against:** `main` at `95d1227f1`, by reading code and manual; nothing was run for this list. The game itself runs on `862aa5c5e`.
 "Seen" means it happened in the game. No speed below was measured on a graphics card unless it says so.
 
+**Brought up to date on 2026-12-30** against `c1b1ba477`: what came since is marked *done*. The numbers of the sections are kept. What stops the
+game most is new and has its own file: [plants that break](explosive-destiny-2026-12-30.md).
+
 ## Already delivered, thank you
 
 Our first list was written this morning, and most of its top is on `main` already: sound in buildings (160), the loudest sounds play (159),
@@ -18,8 +21,8 @@ screens of our own, full screen, brightness, the stick's curve and the run toggl
 | # | Request | Why now |
 |---|---|---|
 | 1 | Speed of a fight, and of the large map | Decides whether the demo is playable |
-| 2 | Hand over finished blocks in one command | A quarter of an hour for each build of the map |
-| 3 | Bodies on instance sets, and land past the world | The large map works round both |
+| 2 | Hand over finished blocks in one command | *Done:* `importVoxels` |
+| 3 | Land past the world | The large map works round it |
 | 4 | Sound: small things after the first use | Close to done |
 | 5 | A field that keeps what is pressed in, and cover on blocks | Snow, mud, ash |
 | 6 | Wall pieces that fall | The destruction is the point of the game |
@@ -31,18 +34,18 @@ screens of our own, full screen, brightness, the stick's curve and the run toggl
 
 **Measured on Dan's PC (RTX 5090) on engine builds before today's:** 71 to 72 frames a second at the start of the city without opponents, 43 to 44
 in a fight ([game pull request 45](https://github.com/Squall009/explosive-destiny/pull/45)). **Please judge by the fight, not the quiet start.**
-Pull requests 147, 154, 155 and 156 still wait for a measurement on that PC.
+The savings that came since still wait for a measurement on that PC, as far as we know.
 
 **The large map is new, and nobody knows its frame rate.** It is one map of 2 × 2 km for every mode, on the game's `main`.
 
 - **Open it:** start a solo match, open the pause menu, choose a place; *Walk it all* opens the whole map without soldiers. In the editor: scene
   `scene-main`, world `city`; a play-test takes the variable `place` (`whole`, `block`, `works`, `ruins`, `decks`, `square`, `mall`,
   `yard`, `park`, `rails`, `dam`, `lodge`). Take a `main` with the game's pull request 52; before it the places did not open.
-- **What is in it:** 2304 × 2304 m of blocks, 826 more houses with rooms, 61 instance sets with 22,534 copies (20,145 of them trees), 5338 objects, a far
-  plane of 9 km. The places are still being filled, so it will get heavier.
+- **What is in it:** 2304 × 2304 m of blocks, 826 more houses with rooms, some 27,000 trees and
+  large things as plants, thousands of objects, a far plane of 9 km. The places have been filled since the first list.
 - **What we expect to be heavy:**
   - The whole city in one view from a roof, the crane or the lodge. It is baked at 0.5 m (`bakeLevel`), with 198 MB of far field on the card.
-  - 20,145 trees at once. A set takes 256 chunks at most, so a chunk is some 150 m wide here.
+  - Some 27,000 plants of about 157 kinds.
   - Impostors: at low quality four tree models found no room in the atlases.
 - **Good places to measure** (`node tools/photos.mjs EXPORTED_GAME PICTURES name@x/y/z/yaw/pitch`): over the city `60/60/250/15/-10`, below the lodge
   `-158/52.3/-755/180/-8`, a street of the block `-26/1.7/3.4/-84/3`.
@@ -53,16 +56,12 @@ Pull requests 147, 154, 155 and 156 still wait for a measurement on that PC.
 
 ## 2. Finished blocks in one command
 
-The city is 685,000 boxes in some 40 materials, and 370,000 of its cells are no whole block. It goes in as 8300 masked fills and then `set` with
-1000 cells each, which takes about a quarter of an hour.
+*Done:* `importVoxels` ([your answer](explosive-destiny-2026-12-29-blocks.md)). Thank you.
 
-**Wish:** an edit that takes a box of raw cells (material, role, shape), for example 64 × 64 × 64 packed. Every game whose levels are made elsewhere
-needs it. **Done when** a map of this size goes in within a minute or two and one undo takes it out.
+## 3. The edge of the world
 
-## 3. Instance sets and the edge of the world
-
-- **Bodies.** Copies have no colliders, so 20,000 trees need trunks of their own; we make one compound body for each square of 88 m.
-  **Wish:** one simple shape on the set, the same for every copy.
+- **Bodies on instance sets.** *Done for the trees:* they are large plants now, and those collide. For what stands indoors a simple
+  shape on the set would still save us bodies of our own.
 - **Land past the world.** Behind the last block one looks into nothing. We use a model of our own with hills out to 5.8 km. **Wish:** a coarse
   height picture round a voxel world, drawn by the far field, never built or walked on.
 
@@ -103,10 +102,8 @@ The walls that break in layers are very good, and the whole city uses them.
 
 ## 7. See-through things and effects
 
-- **Both sides in one draw, as a switch on a material.** three.js has `forceSinglePass`; a project's material does not offer it. We store each face
-  twice instead, about 14 MB more to download.
-- **The same part of all effects of a kind in one draw.** Pull request 147 has this behind `?effectRuns=on`; we would like it measured.
-- **Particles that are not square.** A flame fills a third of its square. **Wish:** a width beside the size, or a shape cut from the picture.
+- **Both sides in one draw** and **effects drawn together**: *done*.
+- **Particles that are not square.** A flame fills a third of its square. **Wish:** a width beside the size, or a shape cut from the picture. Empty pixels end early since, so this may be worth little now.
 
 ## 8. Loading
 
@@ -114,7 +111,7 @@ The walls that break in layers are very good, and the whole city uses them.
 
 - **One progress value for a scene:** files, shaders and light, each as done and total.
 - **A recorded shader list.** Our scene of samples reaches about three quarters of what the city needs. **Wish:** the export records the shaders
-  a play-through used, and the game builds them on its first start.
+  a play-through used, and the game builds them on its first start. Your open pull request 180 does this.
 
 ## 9. When there is room
 
@@ -132,4 +129,4 @@ The walls that break in layers are very good, and the whole city uses them.
 ## Please tell us when something is done
 
 We move the game to the new `main` and report what we see. The full notes, with how to see each thing again, are in the game's repository:
-`docs/feedback/thirdlight.md`, sections 1 to 27. Its older sections also hold things that are solved by now.
+`docs/feedback/thirdlight.md`, sections 1 to 32. Its older sections also hold things that are solved by now.
