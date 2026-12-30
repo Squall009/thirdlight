@@ -1512,9 +1512,11 @@ what a frame asks holds until something it reads changed:
 - *One encoder for many passes* (`shared-encoder.ts`; `?sharedEncoder=off`: a comparison): three gives every pass, group
   of compute steps and copy an encoder and a submit of its own, some forty a picture. What is asked of them is written
   down, a few words a call, and played into one real encoder when it is submitted, which takes on what is submitted after
-  it: about seven a picture. It goes to the card when the picture is done, once it waited 2 ms, or before what must not
+  it: about five a picture. It goes to the card when the picture is done, once it waited 2 ms, or before what must not
   pass it (a texture written, a buffer read). A buffer written meanwhile is a copy at its place between the passes. The
-  order is the queue's, so the picture is the same.
+  order is the queue's, so the picture is the same. (Forty submits had one use: the browser's graphics process lets
+  thirty-two wait for the card and then stops, so a page that is quicker than the card did not get far ahead of it. With
+  five a picture nothing stops it any more, so the pacing does: `picture-line.ts`, `@thirdlight/runtime`.)
 - *Rows that keep their places* (`table-rows.ts`, `occlusion-instances.ts`, `copy-merged-draws.ts`): the GPU writes the
   arguments of each draw it culls into a row of a table, and a recording names the row. A row has its place from the first
   frame that lists it until its draw is gone, so a draw that comes into view or leaves it moves none of the others: with

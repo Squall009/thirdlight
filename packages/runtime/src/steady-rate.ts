@@ -63,7 +63,7 @@ const GPU_TRY_SHARE = 0.8;
  * read from the page's own callbacks, a few percent off.
  */
 export const FAST_DISPLAY_MS = 10.5;
-const FAST_DISPLAY_LEFT_MS = 11;
+export const FAST_DISPLAY_LEFT_MS = 11;
 /** The longest a frame waits for on one (ms): 60 a second, on a display read a little too slow. */
 const EVEN_MOST_MS = (1.05 * 1000) / FAST_RATE;
 /** The share of its frames a page on one may lose by waiting, and the share past which it no longer waits. */
@@ -79,6 +79,10 @@ const HOLD_MAX_MS = 320_000;
 export interface GpuNeeds {
   readonly nowMs: number | null;
   readonly leastMs: number | null;
+  /** Settles when the GPU is done with the frame just drawn (null or absent: nothing tells). */
+  readonly done?: PromiseLike<unknown> | null;
+  /** A page flag's say in how many frames the GPU may still have before it when the next is begun (null: any number; absent: the display decides). */
+  readonly ahead?: number | null;
 }
 
 /** Frames drawn as they come on a fast display: the usual time between two, and what the page's own work takes of it (ms). */

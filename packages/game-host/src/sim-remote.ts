@@ -213,6 +213,28 @@ function drawnRows(mirror: FrameMirror, gone: () => boolean): Pick<Runtime, 'get
   };
 }
 
+/** The page's animation frames for as long as `runs` says, each run by `frame` as `pacer` has it. */
+function animationFrames(pacer: FramePacer, runs: () => boolean, frame: (t: number, nowMs: number, draws: boolean) => void): { start(): void; cancel(): void } {
+  let id: number | null = null;
+  const next = (frameTime?: number): void => {
+    if (!runs()) return;
+    id = requestAnimationFrame(next);
+    const nowMs = performance.now();
+    pacer.runs(typeof frameTime === 'number' ? frameTime : nowMs, nowMs, (t, at, draws) => {
+      if (runs()) frame(t, at, draws);
+    });
+  };
+  return {
+    start: () => {
+      if (typeof requestAnimationFrame === 'function') id = requestAnimationFrame(next);
+    },
+    cancel: () => {
+      if (id !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id);
+      id = null;
+    },
+  };
+}
+
 /** A drawn answer: how long after its tick it reached the screen. */
 function countDraw(stats: { draws: number; drawSum: number; drawMax: number }, ms: number): void {
   stats.draws += 1;
@@ -266,7 +288,6 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
   /** A tick went out after the last draw's frame was applied (the next draw has an answer coming). */
   let tickedSinceDraw = false;
   let manualChain: Promise<unknown> = Promise.resolve();
-  let rafId: number | null = null;
   let unwatchPage: (() => void) | null = null;
   let running = false;
   /** Stopped (or disposed): a frame that lands now is applied at once, there is no next animation frame. */
@@ -340,13 +361,8 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     return s;
   };
 
-  const rafLoop = (frameTime?: number): void => {
-    if (!running || disposed) return;
-    rafId = requestAnimationFrame(rafLoop);
-    const startMs = performance.now();
-    // Whether this animation frame draws (not early for the frame-rate cap), and whether the next one will.
-    const t = typeof frameTime === 'number' ? frameTime : startMs;
-    const draws = pacer.frame(t, startMs);
+  /** The page's frame for the time `t` (ms), run at `startMs`; `draws`: not early for the frame-rate cap. */
+  const pageFrame = (t: number, startMs: number, draws: boolean): void => {
     const now = clock.at(t / 1000);
     // (1) The newest finished frame of the worker, if one arrived.
     if (arrived.length > 0) freshSinceDraw = true;
@@ -386,6 +402,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     pacer.worked(performance.now() - startMs);
     answerRelayWhenDrawn();
   };
+  const frames = animationFrames(pacer, () => running && !disposed, pageFrame);
 
   const applyFrame = (state: FrameState, now: number): void => {
     mirror.apply(state, now);
@@ -497,8 +514,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
   const halt = (): void => {
     running = false;
     stopped = true;
-    if (rafId !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
-    rafId = null;
+    frames.cancel();
     unwatchPage?.();
     const now = performance.now() / 1000;
     for (const a of arrived.splice(0)) applyFrame(a.state, now);
@@ -751,7 +767,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
   const startDriver = (): void => {
     if (running || disposed) return;
     running = true;
-    if (opts.driver === 'raf' && typeof requestAnimationFrame === 'function') rafId = requestAnimationFrame(rafLoop);
+    if (opts.driver === 'raf') frames.start();
     // A hidden page runs no animation frame: the worker then drives itself at the hidden rate.
     if (opts.driver === 'raf') unwatchPage = watchPageVisibility((hidden) => post({ t: 'visibility', hidden, now: clock.at(performance.now() / 1000) }));
   };

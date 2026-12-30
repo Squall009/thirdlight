@@ -900,7 +900,7 @@ export class AdapterFrame {
     p.gpuTiming.afterFrame(renderer);
     const drawnAt = performance.now();
     p.gpuLoad.presented(drawnAt, renderer);
-    p.renderControl.frameDrawn(env(), drawnAt, drawnAt - frameStart, p.gpuTiming);
+    p.renderControl.frameDrawn(env(), drawnAt, drawnAt - frameStart, p.gpuTiming, renderer);
     const scenes = p.scenes;
     scenes.presented();
     // The rest of a scene on its way comes with the frames after this one.

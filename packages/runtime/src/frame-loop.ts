@@ -106,16 +106,20 @@ export class FrameLoop {
     else this.rafId = globalThis.requestAnimationFrame(this.onFrame);
   };
 
+  /** A frame early for the frame-rate cap runs nothing: its steps run in the next drawn frame (game time is the clock's). */
+  private readonly runs = (_t: number, _now: number, draws: boolean): void => {
+    if (!draws || !this.host.running() || this.floor.hidden) return;
+    const t = this.host.clock();
+    this.host.runFrame(t);
+    this.pacer.worked((this.host.clock() - t) * 1000);
+  };
+
   private readonly onFrame = (ts?: number): void => {
     if (!this.host.running()) return; // cancelled
     if (this.floor.hidden) return; // the hidden rate's timer drives
-    // A frame early for the frame-rate cap runs nothing: its steps run in the next drawn frame (game time is the clock's).
-    const t = this.host.clock();
+    const now = this.host.clock() * 1000;
     try {
-      if (this.pacer.frame(typeof ts === 'number' ? ts : t * 1000, t * 1000)) {
-        this.host.runFrame(t);
-        this.pacer.worked((this.host.clock() - t) * 1000);
-      }
+      this.pacer.runs(typeof ts === 'number' ? ts : now, now, this.runs);
     } finally {
       // The loop reschedules itself, so stop/dispose cancelling it leaves no duplicate loop. A frame whose presentation
       // throws ends itself alone (the browser logs it): with no frame after it the game would stand still, unsaid.

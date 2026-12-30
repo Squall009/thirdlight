@@ -8,7 +8,7 @@
     {"file":"packages/exporter/src/content-closure.ts","kind":"function","unit":"buildContentClosureM3","size":538},
     {"file":"packages/game-host/src/audio.ts","kind":"function","unit":"createGameAudioOwner","size":936},
     {"file":"packages/game-host/src/host.ts","kind":"function","unit":"createGameHost","size":691},
-    {"file":"packages/game-host/src/sim-remote.ts","kind":"function","unit":"startRemoteSimulation","size":633},
+    {"file":"packages/game-host/src/sim-remote.ts","kind":"function","unit":"startRemoteSimulation","size":627},
     {"file":"packages/physics-rapier/src/port3d.ts","kind":"function","unit":"createAdapter","size":531},
     {"file":"packages/runtime/src/behavior.ts","kind":"function","unit":"createBehaviorModuleSpec","size":601},
     {"file":"packages/runtime/src/behavior.ts","kind":"function","unit":"createBehaviorModuleSpec > create","size":567},

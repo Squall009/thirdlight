@@ -17,6 +17,7 @@ import { AMBIENT_OCCLUSION_DEFAULT, OCCLUSION_CULLING_DEFAULT, type OcclusionCul
 
 import { DynamicResolution, type DynamicResolutionState } from './dynamic-resolution';
 import type { EnvironmentRenderer } from './environment';
+import { gpuDone } from './gpu-headroom';
 import { gpuPassTimes } from './gpu-pass-times';
 import type { GpuTiming } from './gpu-timing';
 import type { UpscaleFilter } from './post-upscale';
@@ -96,8 +97,8 @@ export interface RenderControl {
   needsEnvironment(): boolean;
   /** Apply the settings to an environment renderer (a new one, or after a change). */
   apply(env: EnvironmentRenderer): void;
-  /** A frame was drawn (`cpuMs`: the adapter's own work for it): dynamic resolution picks the next frame's scale. */
-  frameDrawn(env: EnvironmentRenderer | null, now: number, cpuMs: number, gpu: GpuTiming): void;
+  /** A frame was drawn with `renderer` (`cpuMs`: the adapter's own work for it): dynamic resolution picks the next frame's scale, and the pacing is told what the GPU needs for one and when it is done with this one. */
+  frameDrawn(env: EnvironmentRenderer | null, now: number, cpuMs: number, gpu: GpuTiming, renderer?: unknown): void;
   /** Occlusion culling as the layers set it now. */
   occlusionCulling(): OcclusionCulling;
   /** Whether frames are drawn with sharp pixels: they are set, and no page flag draws at a scale of its own. */
@@ -175,7 +176,7 @@ export function createRenderControl(opts: RenderControlOptions = {}): RenderCont
   let dirty = true;
   let lastFrameAt: number | null = null;
   let waitsSeen = 0;
-  const needs: { -readonly [K in keyof GpuNeeds]: GpuNeeds[K] } = { nowMs: null, leastMs: null };
+  const needs: { -readonly [K in keyof GpuNeeds]: GpuNeeds[K] } = { nowMs: null, leastMs: null, done: null };
   const scaleNow = (): number => (dynamic ? drs.current() : renderScale);
   /** Take the layers' settings now (a change of scale or of dynamic resolution starts dynamic resolution over). */
   const update = (): void => {
@@ -227,13 +228,14 @@ export function createRenderControl(opts: RenderControlOptions = {}): RenderCont
     },
     occlusionCulling: () => resolved().occlusionCulling ?? OCCLUSION_CULLING_DEFAULT,
     sharpPixels: () => sharp,
-    frameDrawn(env, now, cpuMs, gpu) {
+    frameDrawn(env, now, cpuMs, gpu, renderer) {
       const interval = lastFrameAt === null ? null : now - lastFrameAt;
       lastFrameAt = now;
       // Taken with dynamic resolution off too: turned on later it starts from its own frame, not from all that was sent since the start.
       const besideMs = gpuPassTimes.take();
       needs.nowMs = drs.gpuMs();
       needs.leastMs = drs.leastGpuMs();
+      needs.done = opts.pacing === undefined ? null : (gpuDone(renderer, 'pacing')?.() ?? null);
       const pacing = opts.pacing?.(needs) ?? null;
       const waited = (pacing?.waitedFrames ?? 0) - waitsSeen;
       waitsSeen += waited;
