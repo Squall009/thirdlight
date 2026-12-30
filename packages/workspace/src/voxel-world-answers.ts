@@ -123,6 +123,19 @@ export type VoxelWorldOpArgs =
       args: { world: string; folder: string; layer?: number; origin?: [number, number]; materials?: Record<string, number>; under?: number | null };
     }
   | {
+      op: 'importVoxels';
+      /**
+       * Finished blocks written over the world from one file of the game folder: a list of boxes of one voxel each
+       * (a single cell is a box of one), later ones over earlier ones, cells no box holds left as they are. The file is
+       * rows of ten little-endian 16-bit integers: a header (the twelve letters `TLVOXELBOXES`, the version 1 and the
+       * number of boxes, each a 32-bit integer), then a row a box: its lowest cell x, y, z, its highest x, y, z (both
+       * inclusive, cells of 0.5 m), material, role, shape, wetness (all four 0: air). For a level made elsewhere, in
+       * place of thousands of `editVoxels`; no stroke's bound on the chunks it touches applies. A layered world takes
+       * them into the sculpt layer `layer`, else its Hand edits layer. One undo step on the project's line.
+       */
+      args: { world: string; file: string; layer?: number };
+    }
+  | {
       op: 'importHeightmap';
       /**
        * A heightmap written into the world `voxels/<world>/` over the image's extent (the fields as a heightmap start's:
@@ -210,9 +223,11 @@ export type VoxelWorldOpArgs =
        * A plant of species `species` of dressing `dressing` added where the rules put none (named `+<n>` after). As a
        * brush (`radius` in place of `yaw` and `scale`): the species' candidates within `radius` m of `at` on ground
        * naming the dressing, its conditions not asked, none within its spacing (or another species' clearOthers) of
-       * a plant standing, each added with its rules' size and turn.
+       * a plant standing, each added with its rules' size and turn. As a list (`plants`, each a plant of its own, as many
+       * as one request holds; or `file`, that list as a JSON file of the game folder): plants whose places another tool
+       * worked out, one step.
        */
-      args: { world: string; dressing: string; species: number; at: [number, number, number]; yaw: number; scale: number } | { world: string; dressing: string; species: number; at: [number, number, number]; radius: number };
+      args: { world: string; dressing: string; species: number; at: [number, number, number]; yaw: number; scale: number } | { world: string; dressing: string; species: number; at: [number, number, number]; radius: number } | { world: string; plants: Array<{ dressing: string; species: number; at: [number, number, number]; yaw: number; scale: number }> } | { world: string; file: string };
     }
   | {
       op: 'plantsRestore';
@@ -553,6 +568,8 @@ export interface VoxelCommandApplied {
   readonly biomeMap?: BiomeMapReport;
   /** `importCity`: what the maps held and what was built (city-write.ts). */
   readonly city?: CityReport;
+  /** `importVoxels`: the boxes the file held. */
+  readonly imported?: { readonly boxes: number };
   /** `writeKitTestScene` only: the scene's box (inclusive) and its labels. */
   readonly scene?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number]; readonly labels: readonly KitTestLabel[] };
   /** The prop overlays' writes that followed the step (each its own answer, on the editor's feed too). */
@@ -711,6 +728,8 @@ export interface VoxelWorldsOptions {
   onFilesRead?(projectId: string, world: string, unreadable: readonly UnreadableVoxelFile[]): void;
   /** The project's content as stored: the materials and dressings a large-plant brush add grows from (absent: none, so it is refused). */
   content?(projectId: string): unknown;
+  /** The game folder, where a list of plants to add is read from (absent: none is). */
+  gameDir?(projectId: string): string | null;
   /** A layered world's compile wrote a batch after its command answered: the change the editor's feed names (the chunks to read again). */
   onLayersCompiled?(projectId: string, change: VoxelCommandApplied): void;
   /** A world made a stack kept cells changed by hand over its splines in its base as they were (world cells). */

@@ -59,7 +59,7 @@ import { ANSWERS_KEPT } from './voxel-world-answers';
 import type { VoxelCommandApplied, VoxelCommandResult, VoxelStepDirection, VoxelWorlds } from './voxel-worlds';
 import { CREATE_WORLD_OP, WorldCreations, type CreatedWorld } from './voxel-world-create';
 import { DELETE_WORLD_OP, RENAME_WORLD_OP, WorldNames, type DeletedWorld, type RenamedWorld } from './voxel-world-names';
-import { HeightmapImports, IMPORT_BIOME_MAP_OP, IMPORT_CITY_OP, IMPORT_HEIGHTMAP_OP, type ImportedHeightmap } from './heightmap-import';
+import { HeightmapImports, IMPORT_BIOME_MAP_OP, IMPORT_CITY_OP, IMPORT_HEIGHTMAP_OP, IMPORT_VOXELS_OP, type ImportedHeightmap } from './heightmap-import';
 import type { HeightmapOpen } from './heightmap-source';
 import { landscapeJobsHere, type LandscapeJobs } from './landscape-jobs';
 import { withMaskImage } from './voxel-mask-image';
@@ -216,8 +216,8 @@ export class UndoTimeline {
         if (result.ok && !result.duplicated && made !== undefined) this.recordEntry(projectId, l, { kind: 'world', world: made.world, made });
         return result;
       }
-      if (envelope.op === IMPORT_HEIGHTMAP_OP || envelope.op === IMPORT_BIOME_MAP_OP || envelope.op === IMPORT_CITY_OP) {
-        const run = envelope.op === IMPORT_HEIGHTMAP_OP ? this.imports.import(projectId, envelope) : envelope.op === IMPORT_BIOME_MAP_OP ? this.imports.importBiomes(projectId, envelope) : this.imports.importCity(projectId, envelope);
+      if (envelope.op === IMPORT_HEIGHTMAP_OP || envelope.op === IMPORT_BIOME_MAP_OP || envelope.op === IMPORT_CITY_OP || envelope.op === IMPORT_VOXELS_OP) {
+        const run = envelope.op === IMPORT_HEIGHTMAP_OP ? this.imports.import(projectId, envelope) : envelope.op === IMPORT_BIOME_MAP_OP ? this.imports.importBiomes(projectId, envelope) : envelope.op === IMPORT_CITY_OP ? this.imports.importCity(projectId, envelope) : this.imports.importVoxels(projectId, envelope);
         const { result, made } = await this.landscape(projectId, run);
         if (result.ok && !result.duplicated && made !== undefined) this.recordEntry(projectId, l, { kind: 'import', world: made.world, made });
         return result;

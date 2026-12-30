@@ -34,7 +34,7 @@ city.
 `{"op": "importCity", "args": {"world": "town", "folder":
 "maps/town"}}`, with `materials {name: voxel id}`, `under`, `origin [x, z]`
 and `layer` where needed
-([`importCity`](../../reference/ops-detail-a-r.md#op-importCity)).
+([`importCity`](../../reference/ops-detail-a-p.md#op-importCity)).
 `queryVoxels {city: {folder}}` reads the table first and names the material
 each name would take. Set the `voxelWorld`'s `bakeLevel` to `0.5` for distant
 windows.

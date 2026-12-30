@@ -325,7 +325,7 @@ export function propChunkRebuild(grid: ChunkGrid, held: Iterable<{ readonly grid
 
 type DirtyChunks = Map<string, { lattice: number; cx: number; cy: number; cz: number }>;
 
-/** Each dirty chunk made again from all of `after`'s placements there. */
+/** Each dirty chunk to make again from all of `after`'s placements there. */
 function planChunks(grid: ChunkGrid, dirty: DirtyChunks, after: ReadonlyMap<string, PropPlacement>, changed: number, t0: number): PropWritePlan {
   // The box index: each dirty chunk's placements.
   const at = new Map<string, PropPlacement[]>();
@@ -335,15 +335,17 @@ function planChunks(grid: ChunkGrid, dirty: DirtyChunks, after: ReadonlyMap<stri
   for (const key of [...dirty.keys()].sort()) {
     const d = dirty.get(key)!;
     const list = at.get(key) ?? [];
-    let cells = null;
-    if (list.length > 0) {
-      cells = createDenseChunk(grid);
-      let n = 0;
-      for (const p of list) n += resamplePropStampInto(cells, grid, d.cx, d.cy, d.cz, p.stamp, p.place, p.materials);
-      resampled += list.length;
-      if (n === 0) cells = null;
-    }
-    writes.push({ grid: d.lattice, cx: d.cx, cy: d.cy, cz: d.cz, cells });
+    resampled += list.length;
+    writes.push({
+      grid: d.lattice, cx: d.cx, cy: d.cy, cz: d.cz,
+      get cells() {
+        if (list.length === 0) return null;
+        const cells = createDenseChunk(grid);
+        let n = 0;
+        for (const p of list) n += resamplePropStampInto(cells, grid, d.cx, d.cy, d.cz, p.stamp, p.place, p.materials);
+        return n === 0 ? null : cells;
+      },
+    });
   }
   return { writes, changed, resampled, ms: performance.now() - t0 };
 }

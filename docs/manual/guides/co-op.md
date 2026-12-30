@@ -73,7 +73,7 @@ alone: the starter's plates stay down for them (`ctx.players.count === 1`).
 ## Through the API
 
 1. The settings
-   ([`setPlayers`](../reference/ops-detail-r-w.md#op-setPlayers)):
+   ([`setPlayers`](../reference/ops-detail-p-w.md#op-setPlayers)):
    `{"players": {"max": 2, "character": "pre-hero", "screen": {"mode": "split"}}}`
    (`"dynamic"`: one picture while they are together).
 2. A character placed for the second player instead: `setComponent`
