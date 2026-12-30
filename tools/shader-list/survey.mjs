@@ -85,6 +85,13 @@ const short = (kind) => sha256(kind).slice(0, 16);
 /** To be raised when the rooms show something in another way: a list then has all of a game shown again. */
 const ROOMS = 1;
 
+/** The components of `entities` (a scene's, a prefab's). What hangs on something in the player's hands is drawn with it: it has its `viewAttach`. */
+export function handed(entities) {
+  const byId = new Map(entities.map((e) => [e.id, e]));
+  const holder = (e, steps = 0) => (e === undefined || steps > 64 ? undefined : e.components.viewAttach ?? holder(byId.get(e.components.socketAttach?.target ?? e.parentId), steps + 1));
+  return entities.map((e) => { const viewAttach = holder(e); return viewAttach === undefined || e.components.model === undefined ? e.components : { ...e.components, viewAttach }; });
+}
+
 /**
  * Reads the export in `folder`. Answers its rooms: each the files to serve in place of the export's own.
  *
@@ -123,7 +130,7 @@ export function survey(folder, seen = null) {
   /** Those of `of` that were not shown before. */
   const fresh = (of) => of.filter((kind) => { const k = short(kind); kinds.add(k); return !known.has(k); });
 
-  const all = [...scenes.flatMap((s) => s.doc.entities), ...spawned].map((e) => e.components);
+  const all = [...scenes.map((s) => s.doc.entities), ...list('prefabs').map((p) => p.entities)].flatMap(handed);
   const there = (c) => c.model === undefined || needs.has(c.model.asset?.assetId);
   // Models: what the scenes and prefabs have, and each piece of each model there is (block kits, plants, what a script puts there).
   const modelDraws = (c, level) => {
@@ -262,9 +269,12 @@ export function survey(folder, seen = null) {
     { name: 'all, with marks', files: overGround, query: `${many}&decals=all` },
     { name: 'all, with marks, by the water', files: overWater, query: `${many}&decals=all&everyShader=on` },
     { name: 'all, without marks', files: overGround, query: `${many}&decals=off` },
-    // What the engine joins into one mesh here is moved in a game, or has more to it: drawn as copies.
-    { name: 'all as copies, with marks', files: overGround, query: `${many}&merging=off&decals=all` },
-    { name: 'all as copies, without marks', files: overWater, query: `${many}&merging=off&decals=off` },
+    // What the engine joins into one mesh here is moved in a game, or has more to it: drawn as copies. Where they are many
+    // the graphics card picks those in view, by another shader than a few have, and a game can have many or few of anything.
+    ...[['many', 'everyShader=on'], ['few', 'occlusion=off']].flatMap(([copies, way]) => [
+      { name: `${copies} copies, with marks`, files: overGround, query: `${many}&merging=off&decals=all&${way}` },
+      { name: `${copies} copies, without marks`, files: overWater, query: `${many}&merging=off&decals=off&${way}` },
+    ]),
     { name: 'each alone', files: overWater, query: `${alone}&decals=off` },
     { name: 'each alone, with marks', files: overGround, query: `${alone}&decals=all` },
     ]),
