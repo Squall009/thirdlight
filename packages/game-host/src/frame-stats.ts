@@ -45,6 +45,8 @@ export interface FrameStatsSources {
   readonly lighting?: () => BehaviorStatsLighting | undefined;
   /** The programs built ahead, of those asked for (absent: none are). */
   readonly prepared?: () => BehaviorStats['prepared'] | undefined;
+  /** How far the compile of the game's shaders is (absent: none is asked for). */
+  readonly shaders?: () => BehaviorStats['shaders'] | undefined;
   /** Whether the page's sound is on (absent: nothing said, locked). */
   readonly audio?: () => BehaviorStatsAudio;
 }
@@ -116,6 +118,7 @@ export function createFrameStats(sources: FrameStatsSources, windowMs: number = 
         occlusion: sources.occlusion?.() ?? ENGINE_STATS_NONE.occlusion,
         lighting: sources.lighting?.() ?? ENGINE_STATS_NONE.lighting,
         prepared: sources.prepared?.() ?? ENGINE_STATS_NONE.prepared,
+        shaders: sources.shaders?.() ?? ENGINE_STATS_NONE.shaders,
         windowMs: round(elapsed),
         audio: sources.audio?.() ?? ENGINE_STATS_NONE.audio,
         // The connections' counters are the simulation's (joined where scripts read ctx.stats).
@@ -150,6 +153,7 @@ export interface HostStatsDeps {
     worldBudgets?(): VoxelWorldBudgets;
     graphicsChoices?(): GraphicsChoices;
     prepared?(): { readonly done: number; readonly total: number };
+    shadersCompiled?(): BehaviorStats['shaders'];
     lightingState?(): Omit<BehaviorStatsLighting, 'nearSettled'> & { readonly nearSettled?: boolean; readonly programs?: ProgramsState };
   } | null;
   readonly entities: () => number;
@@ -225,6 +229,7 @@ export function createHostStats(deps: HostStatsDeps): HostStats {
     frameRateCap: deps.frameRateCap,
     lighting: () => lit,
     prepared: () => deps.adapter()?.prepared?.(),
+    shaders: () => deps.adapter()?.shadersCompiled?.(),
     audio: () => heard ?? ENGINE_STATS_NONE.audio,
   });
   let start = 0;

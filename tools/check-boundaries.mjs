@@ -578,6 +578,12 @@ const BUNDLE_ENTRY_EDGES = {
     external: [],
     node: [],
   },
+  // Where an exported page's lists of GPU programs come from (linked by game-page.ts alone).
+  'packages/game-host/src/shader-lists.ts': {
+    packages: ['three-adapter'],
+    external: [],
+    node: [],
+  },
   'packages/game-host/src/picture-views.ts': {
     packages: ['runtime', 'three-adapter', 'project-model'],
     external: [],

@@ -207,6 +207,13 @@ function pacingSources(pacing: () => FramePacingStats | null): { frameRateCap: (
   return { frameRateCap: of(pacedFrameRateCap), pacedMs: of(pacedIntervalMs) };
 }
 
+/** Carries out what scripts asked of the page's adapter; true when one asked to quit. */
+function asksToQuit(runtime: Runtime, adapter: HostRenderAdapter | null): boolean {
+  const asked = runtime.takeAppRequest?.() ?? null;
+  if (asked?.shaders === true) adapter?.compileShaders?.();
+  return asked?.quit === true;
+}
+
 /**
  * The frame's picture (a hidden page's frames draw nothing); one that could not be drawn is told to the page. That
  * there is no renderer to draw it with is not: the renderer's own state says so.
@@ -732,7 +739,7 @@ export function createGameHost(config: GameHostConfig): GameHost {
     // The simulation's problems for the author (Play's Problems; an export has none to show).
     for (const p of runtime.takeProblems?.() ?? []) config.onProblem?.(p.code, p.message);
     // A script quit runs after this step's saves are handed to the save service.
-    if (runtime.takeQuitRequest?.() === true) { void quitCtl.request(); return; }
+    if (asksToQuit(runtime, adapter)) { void quitCtl.request(); return; }
     // Scripts' asset loads and releases; each answer is the next step's input.
     assets.serviceHandles(runtime.takeAssetRequests?.() ?? [], (answer) => {
       const r = disposed || runtime === null ? undefined : runtime.queueAssetAnswer?.(answer);

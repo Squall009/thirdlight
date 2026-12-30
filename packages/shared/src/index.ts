@@ -65,3 +65,4 @@ export { DIRECT_GAMEPADS, DUALSENSE_EDGE, isDirectGamepad, sameGamepadModel, typ
 export { canQuitFromOrigin, GAME_HOST, GAME_ORIGIN, GAME_SCHEME, GAME_URL } from './game-origin';
 export { DESKTOP_WINDOW_PATH, desktopWindowQuery, readDesktopWindowQuery, type DesktopWindowState } from './desktop-window';
 export { DESKTOP_ONLINE_PATH, desktopOnlineQuery, readDesktopOnlineQuery, type DesktopOnlineAsk, type DesktopOnlineGame, type DesktopOnlineState } from './desktop-online';
+export { SHADER_LIST_FILE } from './shader-list-file';

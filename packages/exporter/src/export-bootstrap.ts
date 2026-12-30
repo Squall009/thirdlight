@@ -17,6 +17,8 @@
  *      list): the servers' addresses and the endpoints whose address the player
  *      chooses, a deploy file the server's copy of may be edited (only `wss://`
  *      addresses are taken, typed ones included);
+ *      `./shaders.bin` is another file beside the manifest: the GPU programs to
+ *      compile ahead, read when a script asks for them;
  *   4. the game page: the start scenes' assets (each read once and re-hashed
  *      to its catalog row), the simulation, the renderer and the overlays; the
  *      rest of the catalog and the assets as the game asks for them.
@@ -29,7 +31,7 @@
  *
  * Browser-only: DOM + WebGPU (without it the page says so and starts nothing).
  */
-import { canQuitFromOrigin, classifySystem, JOIN_QUERY, sha256HexAsync } from '@thirdlight/shared';
+import { canQuitFromOrigin, classifySystem, JOIN_QUERY, SHADER_LIST_FILE, sha256HexAsync } from '@thirdlight/shared';
 import { NET_DEPLOY_FILE, parseNetDeployFile } from '@thirdlight/project-model';
 import { createStartTimings, openRuntimeContent, shippedVoxelLight, shippedVoxelPorts, type HostDom, type HostDomNode } from '@thirdlight/game-host';
 import { exportWebGpuCheck, showStartFailed, startGamePage, type GamePageManifest } from '@thirdlight/game-host/game-page';
@@ -128,6 +130,7 @@ async function main(): Promise<void> {
       content,
       snapshot,
       timings,
+      shaderList: () => readArtifact(SHADER_LIST_FILE),
       read: readArtifact,
       scriptUrl: (path) => new URL(path, document.baseURI).href,
       // A streamed audio file plays from its path next to index.html.
@@ -165,6 +168,8 @@ async function main(): Promise<void> {
     const host = game.host;
     // Where the simulation runs (worker or this thread, and how transforms come back), for tooling and tests.
     (window as unknown as { __thirdlightThreading?: unknown }).__thirdlightThreading = game.threading;
+    // What the page had the GPU compile, for the tool that records a game's list of it (tools/shader-list.mjs).
+    (window as unknown as { __thirdlightShaders?: () => unknown }).__thirdlightShaders = () => (game.adapter?.shaderList === undefined ? null : { ...game.adapter.shaderList(), compiled: game.adapter.shadersCompiled?.() });
     // The static export's own observation (there is no relay): its step, play state and the character's position; read by tooling and tests.
     (window as unknown as { __thirdlightObserve?: () => unknown }).__thirdlightObserve = () => {
       const res = host.observe();

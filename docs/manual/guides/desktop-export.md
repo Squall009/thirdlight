@@ -228,6 +228,51 @@ process, which takes no name with a space in it. Renamed to one (or on a system
 where that command starts nothing), the game runs as before and compiles most
 of its shaders at every start.
 
+## All shaders in the start menu
+
+A game can have every shader it has compiled before its first menu, so that
+a match meets none it has to wait for. Three things make that up:
+
+1. **The game asks for it**, in a script of its start scene:
+
+   ```ts
+   if (first) ctx.app.compileShaders();
+   const { done, total, ready } = ctx.stats!.shaders;
+   if (!ready) return; // a screen that says `${done} of ${total}`
+   ```
+
+   It compiles what the quality level drawn needs, on the browser's own
+   threads, and again by itself when the player chooses another level. `total`
+   is known as soon as the list is read and does not grow. In the editor's Play
+   there is no list, and it is ready at once.
+2. **The export has the list of them**, `shaders.bin` beside `index.html`. It
+   is recorded by playing the finished export, in a browser whose graphics
+   card draws nothing, so any machine can do it:
+
+   ```sh
+   node tools/shader-list.mjs EXPORT --play PLAY.mjs --keep PROJECT
+   ```
+
+   `EXPORT` is the exported folder, or `resources/app/game` of an unpacked
+   desktop build. `PLAY.mjs` is the game's own file and says how to see
+   everything there is: its quality levels, and what to press in each kind of
+   match (the head of `tools/shader-list.mjs` has the form). `--keep` puts the
+   list into the project's folder too, from where the next exports take it.
+   `--check` plays, writes nothing and names every shader the list lacks.
+3. **The player's machine remembers the rest.** A shader that comes up in play
+   and is not on the list is kept in the browser's storage and compiled in the
+   start menu from the next start on.
+
+The list belongs to one build of the engine, as another writes some shaders
+differently. An export still ships an older list, which has most of them, and
+says so (`export_shader_list_stale`): record it again to have all. After a change to the game
+alone the list still holds, but for what is new in it.
+
+A list only holds what was seen while it was recorded. A small scene with
+one of everything (every model, material, effect and weapon), loaded behind the
+same first screen, makes sure of what a match shows only by chance; it also does the
+page's own work for each material, which no list can.
+
 ## Taking a capture
 
 A capture is the [frame profiler](../features/profiler.md)'s file: what

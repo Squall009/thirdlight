@@ -1,0 +1,175 @@
+#!/usr/bin/env node
+/**
+ * Records the list of an exported game's shaders (its GPU programs), so that the game can compile every one of them in
+ * its start menu (`ctx.app.compileShaders()`): plays the export in a browser whose graphics card draws nothing, writes
+ * down all it asks the card to compile, and puts the list into the export (`shaders.bin`, docs/manual/guides/desktop-export.md).
+ *
+ *   node tools/shader-list.mjs EXPORT --play PLAY.mjs [--keep FOLDER]... [--check] [--at-once N] [--browser FILE]
+ *
+ * EXPORT: a folder an export made, or the `resources/app/game` of an unpacked desktop build. A list that is there from
+ * the same engine is added to. `--keep`: also into this folder (the project's own: its next exports ship the list;
+ * another export of the same build). `--check`: writes nothing, and fails when anything is
+ * met that the list lacks. `--browser`: this Chromium instead of Playwright's own.
+ *
+ * PLAY.mjs says how to see everything there is:
+ *   export const levels = ['low', 'medium', 'high'];          the quality levels to record
+ *   export const runs = { solo: async (game) => { ... } };    each played once at each level, in a page of its own
+ *   export const query = 'renderer=webgpu';                   more of the page's address (optional)
+ * `game`: `page` (Playwright's), `press(text)` waits for a button of that text (or that a RegExp
+ * fits) and clicks it, `says(pattern, seconds)`
+ * waits until the page shows it, `wait(seconds)`, `note(text)` says how far it is and how many shaders
+ * were met, `level`.
+ */
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { availableParallelism } from 'node:os';
+import { dirname, extname, join, normalize, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gunzipSync, gzipSync } from 'node:zlib';
+
+import { chromium } from 'playwright';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+/** The list's file (packages/shared/src/shader-list-file.ts) and the page script whose build it belongs to. */
+const [FILE, SCRIPT] = ['shaders.bin', 'js/main.js'];
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm' };
+const USAGE = 'usage: shader-list.mjs EXPORT --play PLAY.mjs [--keep FOLDER]... [--check] [--at-once N] [--browser FILE]';
+
+export const EMPTY = Object.freeze({ v: 1, texts: {}, layouts: {}, programs: [] });
+
+/** Two lists as one: each program once, at the levels of both. */
+export function merged(a, b) {
+  const programs = new Map(a.programs.map((p) => [p.key, p]));
+  for (const p of b.programs) programs.set(p.key, { ...p, levels: [...new Set([...(programs.get(p.key)?.levels ?? []), ...p.levels])].sort() });
+  return { v: 1, texts: { ...a.texts, ...b.texts }, layouts: { ...a.layouts, ...b.layouts }, programs: [...programs.values()].sort((x, y) => (x.key < y.key ? -1 : 1)) };
+}
+
+/** What `made` has that `list` lacks, as `level: name`. */
+export function lacking(list, made) {
+  const has = new Map(list.programs.map((p) => [p.key, p.levels]));
+  return made.programs.flatMap((p) => p.levels.filter((l) => !has.get(p.key)?.includes(l)).map((l) => `${l}: ${p.name}`)).sort();
+}
+
+/** The list in a folder, when it is of this engine. */
+export function readList(file, engine) {
+  if (!existsSync(file)) return EMPTY;
+  const { engine: of, ...list } = JSON.parse(gunzipSync(readFileSync(file)).toString());
+  return of === engine ? list : EMPTY;
+}
+
+export const engineOf = (folder) => createHash('sha256').update(readFileSync(join(folder, SCRIPT))).digest('hex');
+
+/** The export at an address of its own, with what a page needs for shared memory. */
+function serve(root) {
+  const server = createServer((req, res) => {
+    const file = join(root, normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^\/+/, '') || 'index.html');
+    if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end();
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' });
+    createReadStream(file).pipe(res);
+  });
+  return new Promise((done) => server.listen(0, '127.0.0.1', () => done({ url: `http://127.0.0.1:${server.address().port}/`, close: () => server.close() })));
+}
+
+const wait = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000));
+
+/** Plays one run at one level; answers what the page had the card compile. */
+async function record(browser, url, query, level, name, play) {
+  const began = Date.now();
+  const context = await browser.newContext({ viewport: { width: 640, height: 360 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  try {
+    await page.addInitScript({ path: join(HERE, 'shader-list', 'no-gpu.js') });
+    await page.goto(`${url}?${query}&quality=${level}`);
+    await play({
+      page, level, wait,
+      note: async (what) => console.log(`  ${level}, ${name}, ${Math.round((Date.now() - began) / 1000)} s: ${what}, ${await page.evaluate(() => window.__thirdlightShaders?.().made.programs.length ?? 0)} shaders`),
+      // The page is busy for seconds at a time while it loads: Playwright's own click waits for quiet frames there.
+      press: async (text, seconds = 300) => {
+        const press = ([t, source]) => { const b = [...document.querySelectorAll('button')].find((e) => (source === null ? e.innerText.trim() === t : new RegExp(source).test(e.innerText))); b?.click(); return b !== undefined; };
+        for (const end = Date.now() + seconds * 1000; ; await wait(0.3)) {
+          if (await page.evaluate(press, [String(text), text instanceof RegExp ? text.source : null])) return;
+          if (Date.now() > end) throw new Error(`no button "${text}" in ${seconds} s`);
+        }
+      },
+      says: async (pattern, seconds = 300) => {
+        for (const end = Date.now() + seconds * 1000; ; await wait(0.3)) {
+          if (pattern.test(await page.evaluate(() => document.body.innerText))) return;
+          if (Date.now() > end) throw new Error(`the page did not say ${pattern} in ${seconds} s`);
+        }
+      },
+    });
+    const list = await page.evaluate(() => window.__thirdlightShaders?.() ?? null);
+    if (list === null) throw new Error('the page has no list of its shaders: it did not start, or its engine is older than this tool');
+    return list.made;
+  } catch (e) {
+    throw new Error(`${name} at ${level}: ${e instanceof Error ? e.message : String(e)}${errors.length > 0 ? `\n  the page: ${errors.slice(-3).join('\n  ')}` : ''}`);
+  } finally {
+    await context.close();
+  }
+}
+
+async function main(args) {
+  const [plays, keeps, check, atOnce, browsers, folders] = [[], [], args.includes('--check'), [], [], []];
+  const into = { '--play': plays, '--keep': keeps, '--at-once': atOnce, '--browser': browsers };
+  for (let i = 0; i < args.length; i += 1) if (into[args[i]] !== undefined) into[args[i]].push(args[(i += 1)]);
+    else if (args[i] !== '--check') folders.push(args[i]);
+  if (folders.length !== 1 || plays.length !== 1 || [...plays, ...keeps].includes(undefined)) throw new Error(USAGE);
+  const folder = resolve(folders[0]);
+  if (!existsSync(join(folder, SCRIPT))) throw new Error(`${folder} is no exported game: it has no ${SCRIPT}`);
+  const { levels, runs, query = 'renderer=webgpu' } = await import(pathToFileURL(resolve(plays[0])).href);
+  const engine = engineOf(folder);
+  const had = readList(join(folder, FILE), engine);
+  let list = had;
+  const missed = new Set();
+  const failed = [];
+  // After each run, so that what one saw is kept when a later one is stopped.
+  const write = () => {
+    const bytes = gzipSync(JSON.stringify({ engine, ...list }), { level: 9 });
+    for (const to of [folder, ...keeps.map((k) => resolve(k))]) writeFileSync(join(to, FILE), bytes);
+    return bytes.length;
+  };
+  const waiting = levels.flatMap((level) => Object.entries(runs).map(([name, play]) => ({ level, name, play })));
+  const site = await serve(folder);
+  // A page a few cores: the game's simulation, its workers and its own thread.
+  const lanes = Number(atOnce[0]) || Math.max(1, Math.floor(availableParallelism() / 4));
+  const lane = async () => {
+    for (let run = waiting.shift(); run !== undefined; run = waiting.shift()) {
+      // Each its own browser: pages of one share the thread its timers and pictures run on.
+      let browser;
+      try {
+        browser = await chromium.launch({ ...(browsers[0] !== undefined ? { executablePath: browsers[0] } : {}), args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
+        const made = await record(browser, site.url, query, run.level, run.name, run.play);
+        for (const m of lacking(had, made)) missed.add(m);
+        const more = lacking(list, made);
+        list = merged(list, made);
+        if (!check) write();
+        console.log(`${run.level}, ${run.name}: ${made.programs.length} shaders, ${more.length} of them new here${more.length > 0 && more.length <= 30 ? `\n  ${more.join('\n  ')}` : ''}`);
+      } catch (e) {
+        failed.push(e.message);
+        console.error(e.message);
+      } finally {
+        await browser?.close();
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: lanes }, lane)).finally(() => site.close());
+  if (check) {
+    console.log(missed.size === 0 ? `the list has all of them (${had.programs.length})` : `the list lacks ${missed.size}:\n  ${[...missed].join('\n  ')}`);
+    if (missed.size > 0) process.exitCode = 1;
+  } else {
+    console.log(`${list.programs.length} shaders written (${(write() / 1e6).toFixed(1)} MB): ${levels.map((l) => `${l} ${list.programs.filter((p) => p.levels.includes(l)).length}`).join(', ')}`);
+  }
+  // What was recorded is kept, but a run that did not get to its end saw less than there is.
+  if (failed.length > 0) process.exitCode = 1;
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main(process.argv.slice(2)).catch((e) => {
+    console.error(e.message);
+    process.exitCode = 1;
+  });
+}

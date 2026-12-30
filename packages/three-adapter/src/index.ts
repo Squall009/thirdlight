@@ -530,3 +530,4 @@ export {
   type CopyShadowClass,
 } from './copy-merged-draws';
 export type { LevelCopyRenderer } from './region-texture';
+export { mergeProgramLists, programListOf, type ListedProgram, type ProgramListDoc, type ProgramListPort, type ProgramListProgress } from './program-list';

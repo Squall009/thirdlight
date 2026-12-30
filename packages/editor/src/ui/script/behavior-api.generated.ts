@@ -267,6 +267,12 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "method",
       "detail": "(): AppQuitResult",
       "doc": "Request that the application quit after this step finishes and pending saves settle. Calling it again in the same run returns `{ ok: true }` and adds no second request. Outside a desktop build it records nothing and returns `{ ok: false, co"
+    },
+    {
+      "name": "compileShaders",
+      "kind": "method",
+      "detail": "(): void",
+      "doc": "Compile every shader of the game now, for the quality level drawn, instead of each when it is first seen: for a title or loading screen. The page works through the list its export ships (and what this machine met beyond it in earlier runs),"
     }
   ],
   "BehaviorAssets": [
@@ -3445,6 +3451,13 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "doc": "How far the shaders the page builds ahead have come: a loading or title screen can show a bar of `done` over `total` and let the player go on before it is full; the rest are then built while the game runs, one now and then, each perhaps a l"
     },
     {
+      "name": "shaders",
+      "kind": "property",
+      "detail": "BehaviorStatsShaders",
+      "type": "BehaviorStatsShaders",
+      "doc": "How far the compile a script asked for is (`ctx.app.compileShaders()`): a start menu waits for `ready`."
+    },
+    {
       "name": "windowMs",
       "kind": "property",
       "detail": "number",
@@ -3521,6 +3534,26 @@ export const BEHAVIOR_API_TYPES: Readonly<Record<string, readonly BehaviorApiMem
       "kind": "property",
       "detail": "number",
       "doc": "Asked for so far; grows as scenes load."
+    }
+  ],
+  "BehaviorStatsShaders": [
+    {
+      "name": "done",
+      "kind": "property",
+      "detail": "number",
+      "doc": "Compiled so far."
+    },
+    {
+      "name": "total",
+      "kind": "property",
+      "detail": "number",
+      "doc": "All there are to compile for the quality level drawn (known as soon as the list is read; it does not grow)."
+    },
+    {
+      "name": "ready",
+      "kind": "property",
+      "detail": "boolean",
+      "doc": "All of them are compiled (false until a script asked)."
     }
   ],
   "BehaviorStatsTime": [

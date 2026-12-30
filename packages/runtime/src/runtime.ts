@@ -30,7 +30,7 @@ import { RuntimeAssetHandles, type AssetHandleAnswer, type AssetHandleRequest } 
 import { PresentationRequests } from './presentation-requests';
 import { saveSectionsPort } from './save-sections';
 import { RuntimeSaves, type SaveEvent, type SaveRequest, type SaveSectionsPort } from './project-saves';
-import { AppControl } from './app-control';
+import { AppControl, type AppRequest } from './app-control';
 import { animationRangeOf, HIDDEN_STEP_HZ_MIN, hiddenStepHzOf, projectFrameRateCap, seeThroughSettingsOfProject } from '@thirdlight/project-model';
 
 import { type InputBindingRequest } from './input-status';
@@ -724,9 +724,9 @@ export class RuntimeInstance implements Runtime {
     return this.saves.takeRequests();
   }
 
-  /** True once when a script requested quit since the last call (no later step runs). */
-  takeQuitRequest(): boolean {
-    return this.run.app.takeQuitRequest();
+  /** What scripts asked of the page since the last call: to quit (no later step runs), to compile the game's shaders. */
+  takeAppRequest(): AppRequest | null {
+    return this.run.app.takeRequest();
   }
 
   /** The project saves state as digest text (null without a save schema or before any save activity). */

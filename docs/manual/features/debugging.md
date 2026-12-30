@@ -98,6 +98,9 @@ effect in the project, one now and then. A title or loading screen can bind a
 bar to it (`$flow.stats.prepared.done` over `.total`), warn that going on
 early may cost a few late frames, and let the player go on all the same: the
 rest are built while the game runs. The engine draws no bar of its own.
+`shaders` `{done, total, ready}` is how far `ctx.app.compileShaders()` is, which
+compiles every shader of an exported game at once and counts them exactly
+([All shaders in the start menu](../guides/desktop-export.md#all-shaders-in-the-start-menu)).
 It is presentation like `ctx.ui.view()`: not in the digest or a save. The
 project setting **Engine → Stats overlay** (`stats_overlay`: 0 off and no
 key, 1 shown with **F3** hiding it, 2 hidden until F3) draws them top right in Play
