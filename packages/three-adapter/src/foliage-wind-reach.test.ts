@@ -13,6 +13,7 @@ import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 
 import { buildGpuCopySet, type GpuCopySetHandle } from './copies-gpu';
 import { COPY_LEVEL_FADE_S, packCopyState, selectCopy, unpackCopyState, type CopySelection } from './copy-rows-rule';
+import { beforeProgram } from './draw-hooks';
 import { impostorMesh, type ImpostorAtlas } from './impostor';
 import { LodTuning } from './lod-switch';
 import { createMaterialLibrary, type MaterialDefLike } from './material-library';
@@ -57,7 +58,7 @@ function impostor(): THREE.Mesh {
 }
 
 /** A set of the tree dressed with the leaves (reach `windDistance`), marked as the program warmer marks it; each draw's level and program. */
-function built(windDistance: number, opts: { tuning?: LodTuning; scale?: (i: number) => number; impostor?: boolean } = {}): { set: GpuCopySetHandle; programs: () => string[]; still: () => boolean[]; dispose: () => void } {
+function built(windDistance: number, opts: { tuning?: LodTuning; scale?: (i: number) => number; impostor?: boolean; warmed?: boolean } = {}): { set: GpuCopySetHandle; programs: () => string[]; still: () => boolean[]; dispose: () => void } {
   const lib = createMaterialLibrary({ loadTexture: async () => null });
   lib.setMaterials([leaves(windDistance)]);
   const tuning = opts.tuning ?? new LodTuning();
@@ -66,7 +67,7 @@ function built(windDistance: number, opts: { tuning?: LodTuning; scale?: (i: num
   const set = buildGpuCopySet(tree(), copies(4, opts.scale), 4, 'woods', { tuning, lodPerCopy: true, ...imp });
   // Dressed as a stored set is (an impostor's quad keeps its own material).
   for (const m of set.meshes) if (!(m.material as THREE.Material).name.startsWith('impostor:')) lib.apply(m, { '*': 'leaves' });
-  set.warmDraw(new Set()).wanted();
+  if (opts.warmed !== false) set.warmDraw(new Set()).wanted();
   const scene = litScene();
   scene.add(set.group);
   const renderer = wgslRenderer();
@@ -170,6 +171,14 @@ describe('a plant\'s levels past the wind\'s reach build no wind term', () => {
     const b = built(0);
     expect(b.still()).toEqual([false, false, false]);
     for (const p of b.programs()) expect(windWork(p)).toMatchObject({ sines: 2, fades: 1 });
+    b.dispose();
+  });
+
+  it('a level is marked before a program is looked for ahead of its first draw (the mark keys it)', () => {
+    const b = built(40, { warmed: false });
+    expect(b.still()).toEqual([false, false, false]);
+    for (const m of b.set.meshes) beforeProgram(m, b.set.group.parent!);
+    expect(b.still()).toEqual([false, false, true]);
     b.dispose();
   });
 

@@ -1759,8 +1759,11 @@ leave (`build-pacer.ts`). What the picture lacks is built before what the warmer
 before what may be drawn later (`BackgroundNeed`), a few draws a run, first come first; a draw shows as soon as its own
 program is there, whatever is built with it, and a batch of characters is left to the frames as well as soon as any is
 seen (`WarmDraw.leftOut`: its program is mostly there already). A draw whose copies the culler on the GPU takes is
-taken before its program is first asked for (`BeforeProgram`, `draw-hooks.ts`), not only at its first draw: three keeps
-the program a draw was asked for with, and only one made after that reads the copies the culler lists. What has been missing for a quarter of a second
+taken before its program is first asked for (`BeforeProgram`, `draw-hooks.ts`), a set of stored copies as well, not only
+at its first draw: three keeps the program a draw was asked for with, and only one made after that reads the copies the
+culler lists. The marks this puts on a geometry key the program, and three does not see a column that came since it keyed
+the draw: a draw still without a program is keyed again when its columns are others (`drawProgram`), or what is built for
+it would be given up, and shared with no other draw. What has been missing for a quarter of a second
 (`MISSED_MS`) has builds given time after every frame, whether it left any or not: a few milliseconds, or a quarter of a
 frame where the frames are long. Past `FIRST_DRAW_WAIT_MS` the draw builds its program itself, one at a time. It waits for its textures the
 same way (`first-textures.ts`): three sends all a draw wears in the frame that first draws it, so while a game's frames

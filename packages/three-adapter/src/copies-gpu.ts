@@ -62,7 +62,7 @@ import { rigidUniformScale } from './copy-rows-share';
 import { ownDrawKeys, SHARED_ROWS_KEY, type ModelShare, type ShareMember } from './copy-share';
 import { OVERRIDES_KEY, RUNTIME_VALUES_KEY } from './material-graph';
 import { disposeSharingGeometry } from './dispose';
-import { choosesWhatIsDrawn } from './draw-hooks';
+import { BEFORE_PROGRAM_KEY, choosesWhatIsDrawn, type BeforeProgram } from './draw-hooks';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { INSTANCE_SET_KEY, instanceSetPlan, type BuiltInstanceSet, type InstancePlanOptions, type InstanceSetOptions, type InstanceSetPlan, type InstanceSetStats } from './instancing';
@@ -749,6 +749,14 @@ export class GpuCopySet {
           return pools;
         },
       };
+      // The marks on its geometry key its program (past the wind's reach; read from the table's pools), and three takes
+      // the key when the program is first looked for: marked after that, no program built ahead would be its own.
+      const beforeItsProgram: BeforeProgram = (scene) => {
+        if (this.share !== null) return;
+        this.syncWind(entry);
+        if (this.table === null && !this.adoptTried && scene.userData[INSTANCE_CULLER_KEY] !== undefined) this.adopt(scene as THREE.Scene);
+      };
+      mesh.userData[BEFORE_PROGRAM_KEY] = beforeItsProgram;
       mesh.onBeforeRender = choosesWhatIsDrawn((_r, scene, camera) => {
         // Drawn through its model's shared draws: its own meshes draw nothing (a precompile's draw of them included).
         if (this.share !== null) {
@@ -859,7 +867,7 @@ export class GpuCopySet {
     };
   }
 
-  /** The scene's culled-instance table takes the set's draws as its rows, if there is one that can (asked at the first draw). */
+  /** The scene's culled-instance table takes the set's draws as its rows, if there is one that can (asked before their first program and their first draw). */
   private adopt(scene: THREE.Scene | null): void {
     this.adoptTried = true;
     const host = scene?.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
@@ -868,7 +876,7 @@ export class GpuCopySet {
     this.table = table;
     for (const d of this.draws) {
       d.binding.row = table.copySets.rowOf(this.rowsSource, d.mesh);
-      // Its own program (the marker keys it) reads the table's pools; built at this, the draw's first, draw.
+      // Its own program (the marker keys it) reads the table's pools.
       d.geometry.setAttribute(COPY_ROWS_ATTRIBUTE, d.geometry.getAttribute('position'));
       d.mesh.userData[COVER_DRAW_KEY] = rowsPlacement;
       d.mesh.userData[COPY_ROW_KEY] = d.row;

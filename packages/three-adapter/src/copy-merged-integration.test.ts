@@ -679,7 +679,7 @@ describe('copy merged draws integration', () => {
 
   it('merges distinct models wearing the same shared graph material across ModelShares into one CopyMergedGroup', () => {
     const keys = ownDrawKeys();
-    expect(keys.size).toBe(9);
+    expect(keys.size).toBe(10);
     for (const k of keys) {
       expect(typeof k).toBe('string');
       expect(k.length).toBeGreaterThan(0);
