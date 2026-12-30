@@ -1541,7 +1541,10 @@ what a frame asks holds until something it reads changed:
   nothing: a `Map` or `Set` that lives long and is cleared and filled again leaves a table behind each time which only
   such a clean-up takes, so it is replaced by a new one instead (`emptied`, `@thirdlight/shared`). What is read back from
   the card every few frames is read where it is mapped, in one kept buffer (`voxel-far-feedback.ts`,
-  `occlusion-instances.ts`).
+  `occlusion-instances.ts`). And what goes to the card once, a texture's levels and the part of its file they were
+  decoded from, lies outside the script's heap, where the browser counts it all the same until it looks who still holds
+  it: it is given back as soon as it was sent (`giveBack`, `@thirdlight/shared`; whose reads are for one caller alone,
+  `StreamSource.own`).
 - *Effects drawn together* (`effect-runs.ts`; `?effectRuns=off`: a comparison): one program (`effect-run-nodes.ts`) draws the
   pictures of every effect system, each particle by its system's row: how it stands, its texture (up to six a program),
   lit or not, its blend written as one. Which of them are one draw, and when it is drawn, is the see-through runs'

@@ -14,7 +14,7 @@
  * Every user that samples a texture its own way has a GPU texture of its own (three's copies share only the image), so
  * a change fills one for each that is on the GPU; an array's that joins later is filled from another on the GPU.
  */
-import { frameArbiter } from '@thirdlight/shared';
+import { frameArbiter, giveBack } from '@thirdlight/shared';
 import * as THREE from 'three';
 
 import { initTextureGuarded, isOnGpu, takeGpuTexture, uploadTextureRegion, type TakeTextureRenderer, type TexelBlock } from './region-texture';
@@ -307,7 +307,11 @@ export class TextureStages {
       t.dispatchEvent({ type: 'dispose' });
       t.needsUpdate = true;
     }
-    for (let l = 0; l < s.tail; l++) s.levels[l] = null;
+    for (let l = 0; l < s.tail; l++) {
+      const data = s.levels[l]?.data;
+      if (data !== null && data !== undefined) giveBack(data);
+      s.levels[l] = null;
+    }
     this.released.set(s, filled);
   }
 
