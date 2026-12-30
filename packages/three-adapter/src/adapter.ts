@@ -267,6 +267,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     // The lamps hear of what never moves with the sun's kept map, and of the rest with what moves.
     shadowChanged: (mesh, { center: c, radius }) => (staticChanged !== null && isStaticCaster(mesh) ? staticChanged(mesh) : level.movers.noteMoved([c.x, c.y, c.z, radius])),
   });
+  graph.onEntityMoved('after', (id) => materials.projectors?.moved(id));
   const atRest = createAtRest(batcher !== null && (opts.merging ?? 'load') === 'load', graph, {
     docOf: (id) => entityDocs.get(id), leaves: (mesh) => staticChanged?.(mesh), stirred: (id, root) => (regroupEntity(id), level.movers.castsNow(root)),
   });

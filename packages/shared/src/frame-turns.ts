@@ -1,0 +1,94 @@
+/**
+ * Turns: work of the page's frames that nobody sees done a frame later.
+ *
+ * Much of a frame goes into asking whether something is as it was: a material's values, who stands by a curtain, how
+ * sharp a texture has to be. The answer is yes nearly every time. At 60 frames a second it is at most 17 ms old; at 120
+ * the same questions are asked twice as often, in half the time a frame has. So what is asked like that has its turn in
+ * one of a few frames ({@link FrameTurns.of}), as many as go into {@link TURN_LATE_MS}: every frame up to 74 a second,
+ * every second one from there, every third from 111.
+ *
+ * Several things asked the same have their turns one after the other ({@link FrameTurns.has}): a third of them in this
+ * frame, a third in the next, so that no frame is longer than the one before it.
+ *
+ * What changes in the picture has none: where something is, how it is posed and what plays on it is taken in every
+ * frame, or from the turn that saw it begin.
+ *
+ * Two on one page (a game beside the view it is made in) each draw frames of their own: each goes by its own count and
+ * its own rate ({@link FrameTurns.begin}).
+ */
+import { frameArbiter, type FrameArbiter } from './frame-arbiter';
+
+/** How long (ms) what has turns may go unasked: under two frames of a 60 Hz display. */
+export const TURN_LATE_MS = 27;
+
+/**
+ * For so many frames more what was seen to change in its turn is asked in every one: what plays (a colour, a place)
+ * is not taken every third time.
+ */
+export const RESTLESS_FRAMES = 60;
+
+/** The page flag that asks everything in every frame (`?turns=off`), or gives everything a turn in so many frames whatever their rate (`?turns=3`): a diagnostic comparison. */
+export const TURNS_URL_PARAM = 'turns';
+
+/** The most frames a turn is given in. */
+const MOST_FRAMES = 9;
+/** A turn keeps its number of frames until so many of them take this much longer than {@link TURN_LATE_MS} (a rate that sways round a step does not change it every frame). */
+const HELD_OVER = 1.09;
+/** How much of the frames' measured interval one frame says, and how much longer than it a frame counts at most (one long frame says little of the rate). */
+const RATE_SHARE = 1 / 16;
+const RATE_MOST = 2;
+
+/** The frames the page's address gives everything a turn in (null: as the frame rate has it). */
+export function turnsFromUrl(search: string): number | null {
+  const v = new URLSearchParams(search).get(TURNS_URL_PARAM);
+  if (v === 'off') return 1;
+  return v !== null && /^\d$/.test(v) ? Math.min(MOST_FRAMES, Math.max(1, Number(v))) : null;
+}
+
+/** The frames of one that draws: how many so far, when the last began, how far they lie apart and how many a turn has. */
+interface Frames {
+  count: number;
+  at: number;
+  apartMs: number | null;
+  of: number;
+}
+
+const noFrames = (): Frames => ({ count: 0, at: Number.NaN, apartMs: null, of: 1 });
+
+export class FrameTurns {
+  /** The frames everything has a turn in, whatever their rate (null: {@link of} goes by the rate). */
+  fixed: number | null = null;
+  private readonly drawers = new WeakMap<object, Frames>();
+  /** The frames of the one drawing now. */
+  private frames = noFrames();
+
+  constructor(private readonly arbiter: Pick<FrameArbiter, 'intervalMs' | 'unseen'> = frameArbiter) {}
+
+  /** `who` begins its next frame at `now` (ms): what is asked from here on has its turns by that one's frames. */
+  begin(who: object, now: number): void {
+    let f = this.drawers.get(who);
+    if (f === undefined) this.drawers.set(who, (f = noFrames()));
+    this.frames = f;
+    f.count += 1;
+    const took = now - f.at;
+    f.at = now;
+    if (!(took > 0)) return;
+    f.apartMs = f.apartMs === null ? took : f.apartMs + (Math.min(took, RATE_MOST * f.apartMs) - f.apartMs) * RATE_SHARE;
+    const fit = Math.max(1, Math.min(MOST_FRAMES, Math.floor(TURN_LATE_MS / f.apartMs)));
+    if (fit > f.of || f.of * f.apartMs > TURN_LATE_MS * HELD_OVER) f.of = fit;
+  }
+
+  /** In how many frames each has its turn (1: in every one, also where no display sets their pace and while nobody sees them). */
+  get of(): number {
+    return this.fixed ?? (this.arbiter.intervalMs === null || this.arbiter.unseen ? 1 : this.frames.of);
+  }
+
+  /** Whether `one` of the things asked the same (any whole number that is its own) has its turn in this frame. */
+  has(one: number): boolean {
+    const { of } = this;
+    return of === 1 || (this.frames.count + one) % of === 0;
+  }
+}
+
+/** The page's turns. */
+export const frameTurns = new FrameTurns();

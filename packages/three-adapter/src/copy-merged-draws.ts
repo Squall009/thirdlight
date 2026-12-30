@@ -34,7 +34,7 @@ import type { CopyMergedPath } from './occlusion-instances-rule';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { FIXED_ORIGIN_WORLD_KEY, markStaticDraw } from './static-draws';
 import { PAINT_COPIES_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
-import { VIEW_REST_TURNS } from './view-cull';
+import { restTurns } from './view-cull';
 
 export { COPY_MERGED_GROUP_KEY };
 
@@ -1201,13 +1201,14 @@ export class CopyMergedDraws {
       s.wanted = true;
       return false;
     }
-    s.turn = (s.turn + 1) % VIEW_REST_TURNS;
+    const turns = restTurns();
+    s.turn = (s.turn + 1) % turns;
     let turn = s.turn;
     for (let i = 0; i < s.rows.length; i += 1) {
       const row = s.rows[i]!;
       const was = s.states[i]!;
       const { mesh } = row;
-      turn = turn === 0 ? VIEW_REST_TURNS - 1 : turn - 1;
+      turn = turn === 0 ? turns - 1 : turn - 1;
       if (turn !== 0 && mesh.material === s.worn[i] && mesh.layers.mask === was.layersMask && mesh.castShadow === was.castShadow && mesh.receiveShadow === was.receiveShadow && mesh.renderOrder === was.renderOrder) continue;
       this.syncOneRow(row, stamp, opts);
       if (mesh.material === s.worn[i]) continue;

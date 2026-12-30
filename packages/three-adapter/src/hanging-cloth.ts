@@ -9,6 +9,8 @@
  *   large enough. Only what somebody just went through swings out though everybody turned away from it.
  * - **What is small in the picture goes on in long steps**, thirty times a second at most, unless somebody is in its way:
  *   a street of flags costs the frames of a fast display little more than those of a slow one.
+ * - **What sways slowly goes on once it would show**, however large it is, in the steps it always takes.
+ * - **Nobody is looked for where no cloth gives way**: whoever is so far off that the largest of them is too small there.
  * - **Its shadow is kept while it hangs still.** Its meshes are marked for who looks after what moves (scene-movers.ts):
  *   they are posed only as it swings.
  * - Where its joints stand is worked out as a character's are (model-pose.ts), over one list of numbers: the joints
@@ -24,7 +26,7 @@ import { ClothBodies, type Astray, type ClothBodyDeps } from './cloth-bodies';
 import { frameTimeMs } from './frame-time';
 import type { InteractorView } from './interactors';
 import { ModelPose } from './model-pose';
-import { SeenBy, seenBy, type PoseViews } from './pose-seen';
+import { SeenBy, seenBy, UNSEEN_PIXELS, type PoseViews } from './pose-seen';
 import type { HierarchyPoser, RenderGraph } from './render-graph';
 import { HANGING_CASTER_KEY } from './shadow-casters';
 import { heightAt, springAir, SpringBones, WIND_MS, type SpringAir, type SpringAmounts, type SpringView } from './spring-bones';
@@ -47,10 +49,15 @@ const SIZE_IN_THE_WAY = 0.025;
 const SIZE_SMALL = 0.12;
 const SMALL_EVERY_S = 1 / 30;
 const SMALL_STEP_S = 1 / 20;
+/** However slowly it moves, it goes on after this long (s): three steps of a spring's own length. */
+const SLOW_EVERY_S = 1 / 20;
 /** Spreads those small ones over the frames (the golden ratio's fraction). */
 const SPREAD = 0.618;
 /** How far past where it can get in the frame (m) somebody is taken to be near it. */
 const NEAR_M = 0.05;
+/** How far from a cloth (m, past its own reach) somebody is who may be in its way soon; one who was that near is until this much further. */
+const COMES_M = 4;
+const LEAVES_M = 8;
 /** How much wider its meshes are bounded than its points can swing (a share): for the cloth beside them. */
 const BOUNDS_MARGIN = 0.1;
 /** Times (s) this near each other are the same. */
@@ -134,6 +141,9 @@ export class HangingCloth {
   private readonly bodies = new ClothBodies();
   /** How many models give way to somebody: while none does nobody is looked for. */
   private yielding = 0;
+  /** How high a view may reach (m) where one of them stands for it to do so, and how far the widest of them reaches (m). */
+  private yieldsTo = 0;
+  private widest = 0;
   private readonly found: TouchBody[] = [];
   /** To be posed in the next frame, seen or not: new here, on an object that moved, or come to rest. */
   private readonly owed = new Set<Cloth>();
@@ -170,6 +180,7 @@ export class HangingCloth {
     this.cloths.set(id, cloth);
     this.awake.add(cloth);
     this.worn(springs, true);
+    if (this.placed(cloth)) this.reaches(springs);
     this.owed.add(cloth);
     markHanging(root, true);
     // Pieces on its joints were taken in as parts that stand still.
@@ -209,8 +220,8 @@ export class HangingCloth {
     this.wake(cloth);
   }
 
-  /** The frame begins (before anything is posed): the clock goes on, and those who moved are looked for. */
-  begin(paused: boolean): void {
+  /** The frame begins (before anything is posed): the clock goes on, and those who moved are looked for, where `view` could show it. */
+  begin(paused: boolean, view: Pick<SpringView, 'lenses'> | null = null): void {
     const now = frameTimeMs() / 1000;
     // (A picture taken beside the frames is of the same moment.)
     if (now === this.now) return;
@@ -218,21 +229,37 @@ export class HangingCloth {
     this.now = now;
     this.frame += 1;
     this.passed = paused || !(passed > 0) ? 0 : Math.min(FRAME_MOST_S, passed);
-    if (this.yielding === 0) return this.bodies.clear();
+    if (this.yielding === 0) {
+      this.yieldsTo = this.widest = 0;
+      return this.bodies.clear();
+    }
     if (paused) return;
     const { pressing, astray } = this.deps;
-    this.bodies.look(pressing.deps, pressing.subjects(), this.passed, astray);
+    const far = (at: THREE.Vector3, was: boolean): boolean =>
+      view !== null && heightAt(view.lenses, at.x, at.y, at.z, this.widest + (was ? LEAVES_M : COMES_M)) > this.yieldsTo;
+    this.bodies.look(pressing.deps, pressing.subjects(), this.passed, far, astray);
     this.bodies.stirred((box) => this.asleep.near(box, (cloth) => void (cloth.box.intersectsBox(box) && this.wake(cloth))));
   }
 
   /** The springs of a model came (an animator's too: they may give way to somebody) or are gone. */
   worn(springs: SpringBones | null, now: boolean): void {
-    if (springs?.touchable === true) this.yielding += now ? 1 : -1;
+    if (springs?.touchable !== true) return;
+    this.yielding += now ? 1 : -1;
+    if (now) this.yieldsTo = Math.max(this.yieldsTo, springs.swingsTo);
+  }
+
+  /** The springs of a cloth reach as far as `_sphere` does. */
+  private reaches({ touchable }: SpringBones): void {
+    if (!touchable) return;
+    this.widest = Math.max(this.widest, _sphere.radius);
+    this.yieldsTo = Math.max(this.yieldsTo, _sphere.radius / SIZE_IN_THE_WAY);
   }
 
   /** Who is in the way of the springs object `id` wears. */
   near(id: string, springs: SpringBones): readonly TouchBody[] {
-    return springs.touchable ? this.inTheWay(id, springs.bounds(_box).expandByScalar(NEAR_M)) : NOBODY;
+    if (!springs.touchable) return NOBODY;
+    this.yieldsTo = Math.max(this.yieldsTo, springs.swingsTo);
+    return this.inTheWay(id, springs.bounds(_box).expandByScalar(NEAR_M));
   }
 
   /** Move on what the pictures show (`view` null: no game runs, everything hangs as it was made). */
@@ -290,6 +317,7 @@ export class HangingCloth {
   private follow(cloth: Cloth, view: SpringView, views: PoseViews | null): void {
     const { springs } = cloth;
     if (!this.placed(cloth)) return;
+    this.reaches(springs);
     const size = this.sizeIn(view, views, cloth.id);
     const seen = size >= SIZE_IN_THE_WAY;
     if (seen) cloth.seenAt = this.now;
@@ -299,13 +327,21 @@ export class HangingCloth {
       const near = springs.touchable ? this.inTheWay(cloth.id, this.withinReach(cloth)) : NOBODY;
       if (near.length > 0) cloth.touchedAt = this.now;
       if (size >= SIZE_IN_WIND || swingsOn || near.length > 0 || tries) {
-        const small = size < SIZE_SMALL && near.length === 0 && !cloth.moved;
+        const alone = near.length === 0 && !cloth.moved;
         cloth.behind += this.passed;
-        if (small && cloth.behind < SMALL_EVERY_S - ABOUT_S) cloth.frame = this.frame;
-        else this.step(cloth, view, near, small ? SMALL_STEP_S : undefined);
+        if (alone && this.waits(cloth, view, size)) cloth.frame = this.frame;
+        else this.step(cloth, view, near, alone && size < SIZE_SMALL ? SMALL_STEP_S : undefined);
       }
     }
     if (seen && cloth.shown !== cloth.seconds) this.pose(cloth);
+  }
+
+  /** Whether a cloth may go on later: it is small in the picture, or nobody could tell what has moved on it since. (`_sphere`: round it) */
+  private waits({ behind, tried, pace }: Cloth, { lenses, lines }: SpringView, size: number): boolean {
+    if (size < SIZE_SMALL && behind < SMALL_EVERY_S - ABOUT_S) return true;
+    if (!tried || behind > SLOW_EVERY_S - ABOUT_S) return false;
+    const { center: c, radius } = _sphere;
+    return pace * behind * lines < UNSEEN_PIXELS * heightAt(lenses, c.x, c.y, c.z, radius);
   }
 
   /** Move a cloth on by the time it is behind, in steps of `most` (s) at most (absent: as its springs take them). */

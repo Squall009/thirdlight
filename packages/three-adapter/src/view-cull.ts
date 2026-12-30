@@ -30,6 +30,7 @@ import * as THREE from 'three';
 import { aimOf, seenFrustum, seenOf } from './aimed-camera';
 import { FAR_DEPTH_SPLIT } from './far-depth';
 import { hearersOf, type MoveHearer } from './object-news';
+import { frameTurns } from '@thirdlight/shared';
 
 import type { BatchMembership } from './batching';
 
@@ -67,10 +68,23 @@ export interface ViewCullRest {
   still: boolean;
   /** Set each frame it is in the scene, culled or left to rest (its owner takes it back). */
   visited: boolean;
+  /**
+   * Another number whenever what it holds may have changed: raised by its owner (at each cull), and here when it comes
+   * into the scene or leaves it. Who reads what it holds has to only then.
+   */
+  news: number;
 }
 
-/** A resting draw is looked at once in this many frames: what changes on it without a word (another material) is seen then. */
+/**
+ * A resting draw is looked at once in this many frames of a common display, and in as many more of a faster one
+ * ({@link restTurns}): what changes on it without a word (another material) is seen then.
+ */
 export const VIEW_REST_TURNS = 4;
+
+/** In how many frames a resting draw is looked at once now. */
+export function restTurns(): number {
+  return VIEW_REST_TURNS * frameTurns.of;
+}
 
 /** Where a sphere stands against the view: outside, crossing a plane, or wholly inside. */
 export const SphereSide = { Outside: 0, Crossing: 1, Inside: 2 } as const;
@@ -563,6 +577,7 @@ export class ViewCuller implements BatchMembership {
       list.push(c);
       this.items.add(c);
       this.listings.set(c, (this.listings.get(c) ?? 0) + 1);
+      if (c.rest !== undefined) c.rest.news += 1;
     });
     if (list.length > 0) this.byRoot.set(o, list);
   }
@@ -580,6 +595,9 @@ export class ViewCuller implements BatchMembership {
       }
       this.listings.delete(c);
       this.items.delete(c);
+      if (c.rest === undefined) continue;
+      c.rest.visited = false;
+      c.rest.news += 1;
     }
   }
 
@@ -606,13 +624,14 @@ export class ViewCuller implements BatchMembership {
     const taken = this.guarded.stamp;
     const rests = this.view.guard !== null && taken === this.restedAt;
     this.restedAt = taken;
-    this.turn = (this.turn + 1) % VIEW_REST_TURNS;
+    const turns = restTurns();
+    this.turn = (this.turn + 1) % turns;
     let turn = this.turn;
     for (const c of this.items) {
       const { rest } = c;
       if (rest !== undefined) {
         rest.visited = true;
-        turn = turn === 0 ? VIEW_REST_TURNS - 1 : turn - 1;
+        turn = turn === 0 ? turns - 1 : turn - 1;
         if (rests && rest.still && turn !== 0) continue;
       }
       if (c.cull(this.view)) this.reorders += 1;

@@ -101,6 +101,55 @@ describe('RenderGraph', () => {
     expect(scene.children).not.toContain(chair);
   });
 
+  it('counts on an object\'s node what came or went below it, at any depth, and nothing on another\'s', () => {
+    const graph = new RenderGraph(new THREE.Scene(), () => false);
+    graph.addEntity('a', null);
+    graph.addEntity('b', 'a');
+    const [a, b] = [graph.nodeFor('a')!, graph.nodeFor('b')!];
+    const { root, mesh } = fileTree();
+    const inner = mesh.parent!;
+    b.add(root);
+    graph.update();
+    /** Whether `change` counts on the node of each. */
+    const counts = (change: () => void): [boolean, boolean] => {
+      const before = [a.changes, b.changes];
+      change();
+      return [a.changes !== before[0], b.changes !== before[1]];
+    };
+    const held = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    expect(counts(() => inner.add(held))).toEqual([false, true]);
+    expect(counts(() => held.removeFromParent())).toEqual([false, true]);
+    expect(counts(() => a.add(held))).toEqual([true, false]);
+    // What only moves, and what goes with an object above it, changes nothing of what each draws.
+    expect(counts(() => {
+      graph.world.setLocal('a', [1, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
+      graph.update();
+    })).toEqual([false, false]);
+    expect(counts(() => root.removeFromParent())).toEqual([false, true]);
+  });
+
+  it('tells everyone who hears of moves where an object is placed, each until that one is done', () => {
+    const graph = new RenderGraph(new THREE.Scene(), () => false);
+    graph.addEntity('a', null);
+    graph.nodeFor('a')!.add(fileTree().root);
+    const heard: string[] = [];
+    const done = graph.onEntityMoved('after', (id) => heard.push(`first ${id}`));
+    graph.onEntityMoved('after', (id) => heard.push(`second ${id}`));
+    graph.onEntityMoved('before', (id) => heard.push(`before ${id}`));
+    const moved = (x: number): string[] => {
+      heard.length = 0;
+      graph.world.setLocal('a', [x, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
+      graph.update();
+      return [...heard];
+    };
+    moved(1);
+    expect(moved(2)).toEqual(['before a', 'first a', 'second a']);
+    done();
+    // (Said twice, it ends nobody else's.)
+    done();
+    expect(moved(3)).toEqual(['before a', 'second a']);
+  });
+
   it('keeps an animated hierarchy outside the scene and poses it after the animation step', () => {
     const scene = new THREE.Scene();
     const graph = new RenderGraph(scene, (id) => id === 'walker');

@@ -43,10 +43,11 @@ function scattered(x0: number, z0: number, side: number, seed: number): Float32A
   return f;
 }
 
-/** A scene with the culled table attached, the view culler hearing its sets, and a frame as the adapter runs one. */
-function stage(): {
+/** A scene with the culled table attached, the view culler hearing its sets, and a frame as the adapter runs one (`tells`: its sets tell the table when they have news; else it asks them every frame). */
+function stage(tells = true): {
   scene: THREE.Scene;
   occ: InstanceOcclusion;
+  culler: ViewCuller;
   add(floats: Float32Array, options?: GpuCopySetOptions, cast?: boolean): GpuCopySetHandle;
   frame(cam: THREE.Camera, cover?: ShadowCover | null): { view: THREE.Mesh[]; shadow: THREE.Mesh[] };
 } {
@@ -69,8 +70,10 @@ function stage(): {
   return {
     scene,
     occ,
+    culler,
     add(floats, options = {}, cast = false) {
       const set = buildGpuCopySet(template(), floats, floats.length / INSTANCE_FLOATS, `set-${sets.length}`, { chunkSize: 32, ...options });
+      if (!tells) delete (set.member.sourceForShare() as { told?: unknown }).told;
       for (const m of set.meshes) m.castShadow = cast;
       scene.add(set.group);
       culler.listed(set.group);
@@ -153,9 +156,11 @@ describe('copy sets out of view cost no draws and no selection', () => {
   });
 });
 
+/** An end by the copies' size. */
+const band: CopyBandEnd = { metresPerSize: 10, min: 15, max: 60, share: 0.2, fadeS: 0.25 };
+
 describe('copy sets end by their size', () => {
   // Ends at 10 m a metre of the model's size (2 m: 20 m), within 15…60 m.
-  const band: CopyBandEnd = { metresPerSize: 10, min: 15, max: 60, share: 0.2, fadeS: 0.25 };
 
   it('a set wholly past its end draws nothing and is not listed; within it, it draws', () => {
     const s = stage();
@@ -239,5 +244,63 @@ describe('copy sets end by their size', () => {
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
     s.occ.dispose();
+  });
+});
+
+describe('copy sets tell when they have news', () => {
+  /** What the pick and the passes read of the copies' rows: the copies, the selection's data and numbers, the rows. */
+  const read = (occ: InstanceOcclusion): unknown[] => {
+    const t = occ.copySets as unknown as { data: { array: Uint32Array }; floats: { array: Float32Array }; host: { matrices: { array: Float32Array } }; held: { rows: { row: number; copies: number; firstPass: boolean }[] } };
+    return [t.data.array, t.floats.array, t.host.matrices.array, t.held.rows.map((r) => [r.row, r.copies, r.firstPass])];
+  };
+
+  it('and are asked only then: the table holds what it holds of sets it asks every frame, whatever changes', () => {
+    const stages = [stage(), stage(false)].map((s) => {
+      const sets = [0, 1, 2, 3].map((i) => s.add(scattered(-60 + i * 40, 20, 30, i + 1), i === 3 ? { end: { ...band, metresPerSize: 40 } } : {}));
+      let asked = 0;
+      for (const set of sets) {
+        const src = set.member.sourceForShare() as { shown(): boolean };
+        const shown = src.shown;
+        src.shown = () => ((asked += 1), shown());
+      }
+      return { s, sets, cam: benchCamera(), asks: () => { const n = asked; asked = 0; return n; } };
+    });
+    type Stage = (typeof stages)[number];
+    const frame = (what: string): number[] => {
+      for (const x of stages) x.s.frame(x.cam);
+      const [a, b] = stages.map((x) => read(x.s.occ));
+      expect(a, what).toEqual(b);
+      return stages.map((x) => x.asks());
+    };
+    /** `change` happens (to set `to`, if to one: it says so at once, whoever reads it next) and the frames after it. */
+    const after = (what: string, to: number | null, change: (x: Stage) => void): void => {
+      const was = structuredClone(read(stages[0]!.s.occ));
+      const news = (): number[] => stages[0]!.sets.map((set) => set.member.sourceForShare().told!.news);
+      const said = news();
+      stages.forEach(change);
+      expect(news().map((n, i) => n !== said[i]), `${what}: who has news`).toEqual(said.map((_, i) => i === to));
+      frame(what);
+      expect(read(stages[0]!.s.occ), `${what} changed something`).not.toEqual(was);
+      for (let i = 0; i < VIEW_REST_TURNS; i += 1) frame(`${what}, then nothing`);
+    };
+    for (let i = 0; i < 2 * VIEW_REST_TURNS; i += 1) frame('first');
+    expect([0, 1, 2, 3].map(() => frame('at rest')).reduce(([a, b], [c, d]) => [a! + c!, b! + d!], [0, 0]), 'each in its turn, against all of them each time').toEqual([4, 16]);
+    after('a copy moved', 1, ({ sets }) => sets[1]!.setCopies([{ index: 3, transform: [-10, 1, 40, 0, 0, 0, 1, 2, 2, 2] }]));
+    after('a copy came', 2, ({ sets }) => sets[2]!.setCopies([{ index: 5, presence: 7 }]));
+    after('its holder moved', null, ({ s, sets }) => {
+      sets[0]!.group.position.set(5, 0, 3);
+      s.scene.updateMatrixWorld(true);
+      s.culler.moved(sets[0]!.group);
+    });
+    after('the camera went on', null, ({ cam }) => void cam.position.add(new THREE.Vector3(30, 0, -90)));
+    after('it left the scene', 1, ({ s, sets }) => {
+      s.culler.unlisted(sets[1]!.group);
+      s.scene.remove(sets[1]!.group);
+    });
+    after('it came back', 1, ({ s, sets }) => {
+      s.scene.add(sets[1]!.group);
+      s.culler.listed(sets[1]!.group);
+    });
+    for (const { s } of stages) s.occ.dispose();
   });
 });
