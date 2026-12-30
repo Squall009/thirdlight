@@ -244,7 +244,10 @@ export class ShadowSquare {
       s.casters.reach = this.reaches;
       // What stands for now goes into the map where a place of it can be drawn again alone once it does not.
       const { standing } = this.revision;
-      if (standing !== null && this.opts.reach === 'square' && this.opts.shift === 'on') s.casters.stands = (o) => standing.stands(o);
+      if (standing !== null && this.opts.reach === 'square' && this.opts.shift === 'on') {
+        s.casters.stands = (o) => standing.stands(o);
+        s.casters.levelsOf = (o) => standing.levelsOf(o);
+      }
       this.filterStatic();
       this.schedule.due('other');
     }

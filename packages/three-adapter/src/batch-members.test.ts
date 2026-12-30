@@ -417,17 +417,34 @@ describe('the members of a scene\'s batches', () => {
     }
     still.inst.mesh.userData[STATIC_CASTER_KEY] = true;
     list.casting();
-    const handed = (takes: THREE.Object3D | null, meets: ((s: THREE.Sphere) => boolean) | null = null): string[] => {
+    const name = (mesh: THREE.Object3D): string => (mesh === still.inst.mesh ? 'still' : 'mixed');
+    const near = (meets: ((s: THREE.Sphere) => boolean) | null): string[] => {
       const names: string[] = [];
-      list.eachCasting(meets, takes === null ? null : (o) => o === takes, (mesh) => void names.push(mesh === still.inst.mesh ? 'still' : 'mixed'));
+      list.eachCasting(meets, (mesh) => void names.push(name(mesh)));
       return names;
     };
-    expect(handed(null)).toEqual(['still', 'mixed']);
-    expect(handed(still.members[1]!)).toEqual(['still']);
-    expect(handed(mixed.members[1]!)).toEqual(['mixed']);
-    expect(handed(still.inst.mesh)).toEqual(['still']);
-    expect(handed(mixed.inst.mesh)).toEqual([]);
+    expect(near(null)).toEqual(['still', 'mixed']);
     // Only where a member lies in that part.
-    expect(handed(still.inst.mesh, (s) => s.center.x > 20)).toEqual([]);
+    expect(near((s) => s.center.x > 20)).toEqual([]);
+    const having = (...these: THREE.Object3D[]): string[] => {
+      const names: string[] = [];
+      list.eachCastingOf(new Set(these), (mesh) => void names.push(name(mesh)));
+      return names;
+    };
+    let asked = 0;
+    // Nobody says who draws them, and then the batches' own maker does: it is asked of those alone.
+    for (const drawOf of [null, (o: THREE.Object3D) => ((asked += 1), [still, mixed].find((b) => b.members.includes(o as THREE.Mesh))?.inst.mesh ?? null)]) {
+      list.drawOf = drawOf;
+      expect(having(still.members[1]!)).toEqual(['still']);
+      expect(having(mixed.members[1]!, mixed.members[0]!)).toEqual(['mixed']);
+      expect(having(still.inst.mesh)).toEqual(['still']);
+      expect(having(mixed.inst.mesh, new THREE.Object3D())).toEqual([]);
+      mixed.inst.mesh.castShadow = false;
+      list.casting();
+      expect(having(mixed.members[1]!, still.members[0]!)).toEqual(['still']);
+      mixed.inst.mesh.castShadow = true;
+      list.casting();
+    }
+    expect(asked).toBe(6);
   });
 });

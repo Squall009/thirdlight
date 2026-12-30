@@ -6,11 +6,21 @@
  * by a larger attribute uploads everything it held: tens of megabytes in the frame a world's copies outgrow it. Here
  * the larger buffer is made empty and the GPU copies the old one's contents into it; what only the GPU wrote is kept
  * too. Nothing is read from the new array: the caller keeps it equal to what the old one held (zeros past it).
+ *
+ * The same for a shared vertex or index buffer that begins with one mesh in it and room for hundreds
+ * ({@link makeRoomEmpty}): only that mesh is sent.
  */
 import type * as THREE from 'three';
 
-/** three's `AttributeType.STORAGE`. */
+import { GPU_BUFFER_USAGE } from './tracer-gpu';
+
+/** three's `AttributeType`s. */
+const VERTEX = 1;
+const INDEX = 2;
 const STORAGE = 3;
+/** What three makes a geometry's own buffers for. */
+const VERTEX_USAGE = GPU_BUFFER_USAGE.VERTEX | GPU_BUFFER_USAGE.COPY_SRC | GPU_BUFFER_USAGE.COPY_DST;
+const INDEX_USAGE = GPU_BUFFER_USAGE.INDEX | GPU_BUFFER_USAGE.COPY_SRC | GPU_BUFFER_USAGE.COPY_DST;
 
 interface GpuBufferLike {
   readonly size: number;
@@ -72,4 +82,35 @@ export function growStorageByCopy(renderer: unknown, pairs: readonly (readonly [
   }
   device.queue.submit([encoder.finish()]);
   return true;
+}
+
+/** Whether three sends `a`'s array as it is: small integers it widens, and vertices that fill no whole words it pads. */
+function sentAsItIs(a: THREE.BufferAttribute, index: boolean): boolean {
+  const { array, itemSize, normalized } = a;
+  if (array.BYTES_PER_ELEMENT >= 4) return true;
+  if (index) return array instanceof Uint16Array;
+  return normalized && (itemSize * array.BYTES_PER_ELEMENT) % 4 === 0;
+}
+
+/**
+ * Make the buffers of a geometry nothing drew yet, whose arrays are zeros but for what their update ranges name: the GPU
+ * clears them, and the geometry's next draw sends those ranges alone. three would send each array whole, tens of
+ * megabytes in one frame where the arrays are the room of a large pool. What is left (no WebGPU device, a buffer made
+ * already, an array three sends otherwise than it is) three makes and fills as ever.
+ */
+export function makeRoomEmpty(renderer: unknown, geometry: THREE.BufferGeometry): void {
+  const r = renderer as GrowingRenderer | null | undefined;
+  const { _attributes: attributes, backend } = r ?? {};
+  const device = backend?.device;
+  if (attributes == null || typeof attributes.update !== 'function' || backend?.isWebGPUBackend !== true || device == null) return;
+  const make = (a: THREE.BufferAttribute, index: boolean): void => {
+    if (backend.get(a).buffer !== undefined || a.updateRanges.length === 0 || !sentAsItIs(a, index)) return;
+    const size = Math.ceil(a.array.byteLength / 4) * 4;
+    // Found there, three takes it as the attribute's and fills nothing.
+    backend.get(a).buffer = device.createBuffer({ label: a.name, size, usage: index ? INDEX_USAGE : VERTEX_USAGE });
+    attributes.update(a, index ? INDEX : VERTEX);
+    a.needsUpdate = true;
+  };
+  for (const a of new Set(Object.values(geometry.attributes))) if ((a as THREE.BufferAttribute).isBufferAttribute === true) make(a as THREE.BufferAttribute, false);
+  if (geometry.index !== null) make(geometry.index, true);
 }

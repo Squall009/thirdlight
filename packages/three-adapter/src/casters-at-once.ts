@@ -7,14 +7,16 @@
  * So each is set and drawn in the render at hand as three would, but for what is set already: one buffer holds all
  * their copies, and what they share is looked at once for all.
  */
+import { INSTANCE_MATRIX_FLOATS } from './attribute-instancing';
 import { alike, CASTER_PACKS_URL_PARAM, CasterDraws, type AlikeCasters, type KnownCaster } from './caster-draws';
 import { keptDrawsOf, type Kept, type RenderContext, type RendererParts } from './kept-draws';
 import { passCastersOf } from './pass-casters';
 import { inRender, nothingSet, setDraw } from './recorded-draw';
 import { pageSearch } from './renderer-factory';
 
-/** How often three draws a caster as it was before it is known. */
+/** How often three draws a caster as it was before it is known: one that moves, and one of a map that is kept, which draws it seldom. */
 const SETTLED_DRAWS = 2;
+const KEPT_MAP_DRAWS = 1;
 /** The drawings after which one no map took anything of is known no more, and how often that is looked at. */
 const FORGET_DRAWINGS = 2400;
 const SWEEP_DRAWINGS = 240;
@@ -23,7 +25,19 @@ interface Alike extends AlikeCasters {
   readonly members: Set<KnownCaster>;
 }
 
+const COPY_BYTES = INSTANCE_MATRIX_FLOATS * 4;
+
 export class CastersAtOnce extends CasterDraws<Alike> {
+  protected override readonly beginsAtNone = true;
+  private settledAfter = SETTLED_DRAWS;
+
+  /** For the parts of a map that is kept ({@link for}). */
+  static forKept(renderer: object): CastersAtOnce | null {
+    const c = CastersAtOnce.for(renderer);
+    if (c !== null) c.settledAfter = KEPT_MAP_DRAWS;
+    return c;
+  }
+
   /** For the maps `renderer` draws in one kind of target (null: it keeps no draws, or this is not wanted). */
   static for(renderer: object): CastersAtOnce | null {
     const r = renderer as RendererParts;
@@ -37,7 +51,7 @@ export class CastersAtOnce extends CasterDraws<Alike> {
   }
 
   protected isSettled(k: Kept): boolean {
-    return k.redrawn >= SETTLED_DRAWS;
+    return k.redrawn >= this.settledAfter;
   }
 
   protected join(m: KnownCaster): boolean {
@@ -64,9 +78,11 @@ export class CastersAtOnce extends CasterDraws<Alike> {
       for (const pack of packs) {
         for (const m of pack.want) {
           if (m.among !== pack) continue;
-          setDraw(pass, sets, m.set, m.bound, m.column, copiesBuffer);
-          if (m.set.index !== null) pass.drawIndexed(m.length, m.n, m.first, 0, m.from);
-          else pass.draw(m.length, m.n, m.first, m.from);
+          // (Another number to begin at costs nothing, another place in the buffer has it bound anew.)
+          const from = m.counts ? 0 : m.from;
+          setDraw(pass, sets, m.set, m.bound, m.column, copiesBuffer, (m.from - from) * COPY_BYTES);
+          if (m.set.index !== null) pass.drawIndexed(m.length, m.n, m.first, 0, from);
+          else pass.draw(m.length, m.n, m.first, from);
         }
       }
     });

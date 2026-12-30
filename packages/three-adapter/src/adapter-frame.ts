@@ -761,7 +761,7 @@ export class AdapterFrame {
     // The voxel worlds' surfaces drawn together, all but those a decal or a see-through subject has to find on their own.
     // The nearest of them are carved for each picture, as finely as it shows.
     for (const pool of groundPoolsOf(p.scene)) {
-      pool.update(viewCull.view, this.ownDraws);
+      pool.update(viewCull.view, this.ownDraws, renderer);
       pool.carve(renderer as unknown as WebGPURenderer, viewCull.view, shown);
     }
     // What presses into the interaction field, and its pass (after see-through has followed the scripts' subject list).

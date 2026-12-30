@@ -908,6 +908,19 @@ function splitFrom(options: AutoBatcherOptions): number {
   return options.viewCull === undefined ? (options.detailedTriangles ?? BATCH_DETAILED_TRIANGLES) : Number.POSITIVE_INFINITY;
 }
 
+/** Who asks the batches of `scene` what draws an object is told by `batcher`, until that is let go of. */
+function answersFor(scene: THREE.Scene, batcher: AutoBatcher): AutoBatcher {
+  const members = batchMembersOf(scene);
+  const dispose = batcher.dispose.bind(batcher);
+  members.drawOf = (o) => batcher.drawOf(o as THREE.Mesh);
+  return Object.assign(batcher, {
+    dispose: () => {
+      members.drawOf = null;
+      dispose();
+    },
+  });
+}
+
 export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOptions = {}): AutoBatcher {
   const minGroup = Math.max(2, options.minGroup ?? BATCH_MIN_GROUP);
   const cellSize = options.cellSize ?? BATCH_CELL_SIZE_M;
@@ -1409,7 +1422,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       disposed = true;
     },
   };
-  return api;
+  return answersFor(scene, api);
 }
 
 /** The page flag that turns automatic instancing off (`?batching=off`: a diagnostic comparison; drawn the same, one draw per object). */

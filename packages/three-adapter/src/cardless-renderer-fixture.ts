@@ -56,11 +56,12 @@ export interface ExecutedBundle extends RecordedBundle {
   readonly after: readonly THREE.Object3D[];
 }
 
-/** A draw made straight into a pass, past three: its numbers and the vertex buffers that were set for it, and what three had drawn by then. */
+/** A draw made straight into a pass, past three: its numbers, the vertex buffers that were set for it and from which byte of each it reads, and what three had drawn by then. */
 export interface PassedDraw {
   readonly numbers: readonly number[];
   readonly indexed: boolean;
   readonly vertices: readonly NotedBuffer[];
+  readonly from: readonly number[];
   readonly after: readonly THREE.Object3D[];
 }
 
@@ -72,16 +73,18 @@ export function recordsBundles({ r, drawn }: { readonly r: WebGPURenderer; reado
   /** What a draw reads that is made now: what was set and is not read stays set, as on a card. */
   const setting = () => {
     const vertices: NotedBuffer[] = [];
+    const from: number[] = [];
     let reads = 0;
     return {
       read: (): NotedBuffer[] => vertices.slice(0, reads),
-      calls: { setPipeline: (p: NotedPipeline) => void (reads = p.reads), setBindGroup: nothing, setIndexBuffer: nothing, setVertexBuffer: (i: number, b: NotedBuffer) => void (vertices[i] = b) },
+      from: (): number[] => from.slice(0, reads),
+      calls: { setPipeline: (p: NotedPipeline) => void (reads = p.reads), setBindGroup: nothing, setIndexBuffer: nothing, setVertexBuffer: (i: number, b: NotedBuffer, at = 0) => ((vertices[i] = b), void (from[i] = at)) },
     };
   };
   /** A pass that is under way: what is drawn in it with nothing told to three. */
   const pass = (): object => {
-    const { read, calls } = setting();
-    const draw = (indexed: boolean) => (...numbers: number[]): void => void passed.push({ numbers, indexed, vertices: read(), after: objects() });
+    const { read, from, calls } = setting();
+    const draw = (indexed: boolean) => (...numbers: number[]): void => void passed.push({ numbers, indexed, vertices: read(), from: from(), after: objects() });
     return { ...calls, executeBundles: (b: readonly RecordedBundle[]) => void executed.push(...b.map((one) => ({ ...one, after: objects() }))), drawIndexed: draw(true), draw: draw(false) };
   };
   const backend = r.backend as unknown as { get(o: object): Record<string, unknown> };
