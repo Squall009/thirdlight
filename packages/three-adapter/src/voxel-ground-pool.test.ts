@@ -9,8 +9,10 @@ import type { WebGPURenderer } from 'three/webgpu';
 import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
 import { ClusterLights } from './cluster-build';
+import { attachDecalPrograms, type DecalPrograms } from './decal-programs';
 import { firstDrawStage } from './first-draw-fixture';
 import { attachFirstDraws, FirstDraws, STAND_INS_KEY } from './first-draws';
+import { FlatScene } from './flat-scene';
 import { markOccludee, markOccludeeGroup, occludeeCandidates } from './occludees';
 import { drawWithAsyncPipelines, markRefused } from './node-builds';
 import { passCastersOf } from './pass-casters';
@@ -401,6 +403,38 @@ describe('what pooled ground casts', () => {
     expect([s.shared(), s.meshes.map((m) => m.castShadow)]).toEqual([[], [true, true, true, true]]);
   });
 
+  it('is in the lists of a frame\'s renders surface by surface only while one of them draws or casts itself', () => {
+    const s = casting([-10, 1], [-20, 2], [-30, 3]);
+    const [a, b, c] = s.meshes as [THREE.Mesh, THREE.Mesh, THREE.Mesh];
+    const flat = new FlatScene();
+    const listed = (): boolean[] => {
+      const seen = new Set<THREE.Object3D>();
+      flat.look(s.scene, (o) => void seen.add(o), () => undefined);
+      expect(s.root.children.filter((o) => o.name.startsWith('voxel ground')).every((o) => seen.has(o)), 'what draws and casts for them').toBe(true);
+      return s.meshes.map((m) => seen.has(m));
+    };
+    s.frame();
+    expect(listed(), 'each casts itself').toEqual([true, true, true]);
+    s.pool.castTogether(true);
+    s.frame();
+    expect(listed()).toEqual([false, false, false]);
+    s.own.add(a);
+    hideFromView(b, HIDDEN_BY_ROOM, true);
+    c.parent!.add(new THREE.Mesh());
+    s.pool.listAgain();
+    s.frame();
+    expect(listed(), 'one draws itself, one is in a room out of sight, one has something beside it').toEqual([true, false, false]);
+    s.own.clear();
+    s.pool.listAgain();
+    s.frame();
+    expect(listed()).toEqual([false, false, false]);
+    let more = 0;
+    flat.look(s.scene, (o) => void (more += o.parent === c.parent ? 1 : 0), () => undefined);
+    expect(more, 'what came beside it is drawn').toBe(1);
+    s.pool.remove(b);
+    expect(listed(), 'one let go').toEqual([false, true, false]);
+  });
+
   it('is drawn into the faces of a lamp by those in its reach, as one draw a face', () => {
     let now = 0;
     vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000 / 60));
@@ -657,6 +691,26 @@ describe('near surfaces whose bodies are drawn carved', () => {
       s.mark(1, null);
       s.frames();
       expect(s.drawn(s.camera)).toEqual([[1, 12], [2, 12], [3, 36]]);
+    });
+
+    it('leave what is not carved of them to the shared draw that wears their decals, once it can', () => {
+      const s = marked();
+      const wall = s.chunk(0, -1, 1);
+      s.chunk(-1, -1, 2);
+      const worn = (c: THREE.Camera): [number, number][] =>
+        s.root.children.filter((o): o is Drawn => o.name === 'voxel ground marked' && o.visible).flatMap((d) => {
+          d.onBeforeRender(s.renderer as never, s.scene, c, d.geometry, d.material as THREE.Material, null as never);
+          return d.geometry.indirectOffset.map((bytes): [number, number] => [s.surface.groundRows.table.array[d.geometry.indirect.array[bytes / 4 + 4]! * ROW_WORDS + 8]!, d.geometry.indirect.array[bytes / 4]!]);
+        });
+      attachDecalPrograms(s.scene, { shownWith: (o: THREE.Mesh) => o.material as THREE.Material } as unknown as DecalPrograms);
+      s.mark(0, [0, -16]);
+      s.frames();
+      s.frames();
+      expect(s.relief.stats()).toMatchObject({ surfaces: 2, inView: 2 });
+      expect([s.drawn(s.camera), worn(s.camera), worn(other)]).toEqual([[[2, 12]], [[1, 12]], [[1, 36]]]);
+      // The surface itself is drawn by nothing, and is whole for what reads it.
+      expect([wall.layers.isEnabled(0), keptFromOcclusion(wall), s.draws(wall, s.camera)]).toEqual([false, false, 36]);
+      expect(decalReaches(s.scene, s.relief.mesh)).toBe(true);
     });
 
     it('are drawn flat where something must find the surface whole too', () => {
@@ -1000,6 +1054,127 @@ describe('ground whose programs are still to be built', () => {
     expect(s.picture()).toEqual({ alone: [1, 3], shared: [2] });
     s.own.clear();
     expect(s.picture()).toEqual({ alone: [], shared: [1, 2] });
+  });
+});
+
+describe('ground that decals lie on, once its shared draw can wear them', () => {
+  /** As {@link setup}, with the scene's decals; `build` has the marked draws' programs there, `refuse` has the device refuse them. */
+  function marked() {
+    const s = setup();
+    const decals = new ProjectedDecals();
+    attachProjectedDecals(s.scene, decals);
+    const there = new Map<THREE.Object3D, THREE.Material>();
+    attachDecalPrograms(s.scene, { shownWith: (o: THREE.Object3D) => there.get(o) ?? null } as unknown as DecalPrograms);
+    const draws = (): Drawn[] => s.root.children.filter((o) => o.name === 'voxel ground marked') as Drawn[];
+    return {
+      ...s,
+      marks: draws,
+      mark: (k: number, z: number | null, layerMask = 0b01): void => decals.setBox(k, z === null ? undefined : { min: [-0.1, -0.1, z - 0.1], max: [0.1, 0.1, z + 0.1], layerMask }),
+      build: (): void => draws().forEach((d) => there.set(d, new THREE.MeshBasicMaterial())),
+      refuse: (): void => there.forEach((m) => markRefused(m)),
+      /** The slots of the surfaces the marked draws draw for `c`, in order. */
+      worn: (c: THREE.Camera): number[] =>
+        draws().filter((d) => d.visible).flatMap((d) => {
+          d.onBeforeRender(null as never, s.scene, c, d.geometry, d.material as THREE.Material, null as never);
+          return d.geometry.indirectOffset.map((bytes) => s.surface.groundRows.table.array[d.geometry.indirect.array[bytes / 4 + 4]! * ROW_WORDS + 8]!);
+        }),
+    };
+  }
+
+  it('is one draw beside the plain one: nearest first for the view, all of it for another camera; a surface goes over as its decals come and go', () => {
+    const s = marked();
+    const [near, , far] = [s.add(0, -10, 1), s.add(0, -20, 2), s.add(0, -30, 3)];
+    s.add(0, 60, 4);
+    const alone = (): boolean[] => [near, far].map((m) => m.layers.isEnabled(0));
+    s.mark(0, -10);
+    s.mark(1, -30);
+    s.mark(2, 60);
+    s.frame();
+    // Until its program is there they draw themselves, and it is drawn without any of them: so it is asked for.
+    expect([s.slots(s.camera), s.worn(s.camera), alone(), s.marks().map((d) => d.visible)]).toEqual([[2], [], [true, true], [true]]);
+    s.build();
+    s.frame();
+    expect([s.slots(s.camera), s.worn(s.camera), alone()]).toEqual([[2], [1, 3], [false, false]]);
+    expect(s.worn(new THREE.OrthographicCamera()).sort()).toEqual([1, 3, 4]);
+    expect(s.pool.stats()).toMatchObject({ draws: 2, surfaces: 4, inView: 3 });
+    // One must be found whole: that comes first.
+    s.own.add(near);
+    s.frame();
+    expect([s.slots(s.camera), s.worn(s.camera), alone()]).toEqual([[2], [3], [true, false]]);
+    s.own.clear();
+    s.mark(1, null);
+    s.frame();
+    expect([s.slots(s.camera), s.worn(s.camera), alone()]).toEqual([[2, 3], [1], [false, false]]);
+    for (const k of [0, 2]) s.mark(k, null);
+    s.frame();
+    expect([s.slots(s.camera), s.worn(s.camera), s.marks().map((d) => d.visible)]).toEqual([[1, 2, 3], [], [false]]);
+    s.pool.dispose();
+    expect([s.draws().length, s.marks().length]).toEqual([0, 0]);
+  });
+
+  it('takes its place among the draws beside it by how near its surfaces are, so none is coloured under one that comes after', () => {
+    const s = marked();
+    s.add(0, -10, 1);
+    s.add(0, -50, 2);
+    s.add(0, -60, 3);
+    s.mark(0, -10);
+    s.frame();
+    s.build();
+    /** The draws as three puts those of one render order: the nearest centre of a sphere first. All lie ahead of the eye. */
+    const inOrder = (): string[] => {
+      s.frame();
+      const placed = [...s.draws(), ...s.marks()].map((d) => ({ name: d.name, ahead: -d.geometry.boundingSphere!.center.clone().applyMatrix4(d.matrixWorld).applyMatrix4(s.camera.matrixWorldInverse).z }));
+      for (const { ahead } of placed) expect(ahead).toBeGreaterThan(0);
+      return placed.sort((a, b) => a.ahead - b.ahead).map((d) => d.name);
+    };
+    expect(inOrder()).toEqual(['voxel ground marked', 'voxel ground']);
+    // Seen from the street's other end.
+    s.camera.position.set(0, 0, -72);
+    s.camera.rotation.y = Math.PI;
+    expect(inOrder()).toEqual(['voxel ground', 'voxel ground marked']);
+    // In a world that stands turned about and elsewhere, all the same.
+    s.root.position.set(0, 0, 4);
+    s.root.rotation.y = Math.PI;
+    s.root.updateMatrixWorld(true);
+    s.camera.position.set(0, 0, 4);
+    s.mark(0, 14);
+    s.pool.touch();
+    expect(inOrder()).toEqual(['voxel ground marked', 'voxel ground']);
+  });
+
+  it('takes the decals of the surfaces\' layers, the plain draw none; what stands in for either is its own surfaces', () => {
+    const s = marked();
+    const [wall, beside] = [s.add(0, -10, 1), s.add(0, -20, 2)];
+    applyObjectDecalLayers(s.root, 0b11);
+    s.pool.decalLayersSet();
+    s.mark(0, -10);
+    s.frame();
+    s.build();
+    s.frame();
+    const [plain] = s.draws();
+    const [marks] = s.marks();
+    expect([plain!, marks!].map((d) => [decalReaches(s.scene, d), objectDecalLayers(d)])).toEqual([[false, 0], [true, 0b11]]);
+    const standIns = (d: THREE.Object3D): THREE.Mesh[] => [...(d.userData[STAND_INS_KEY] as () => Set<THREE.Mesh>)()];
+    expect([standIns(plain!), standIns(marks!)]).toEqual([[beside], [wall]]);
+    // In other layers than the decal's they are plain ground.
+    applyObjectDecalLayers(s.root, 0b10);
+    s.pool.decalLayersSet();
+    s.frame();
+    expect([decalReaches(s.scene, plain!), decalReaches(s.scene, marks!), s.slots(s.camera), s.worn(s.camera)]).toEqual([false, false, [1, 2], []]);
+  });
+
+  it('is drawn surface by surface again once the device refuses that program', () => {
+    const s = marked();
+    const wall = s.add(0, -10, 1);
+    s.add(0, -20, 2);
+    s.mark(0, -10);
+    s.frame();
+    s.build();
+    s.frame();
+    expect(wall.layers.isEnabled(0)).toBe(false);
+    s.refuse();
+    s.frame();
+    expect([s.slots(s.camera), s.worn(s.camera), wall.layers.isEnabled(0)]).toEqual([[2], [], true]);
   });
 });
 

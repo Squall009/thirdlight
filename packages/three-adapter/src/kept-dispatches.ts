@@ -43,8 +43,8 @@ export interface Dispatches {
   readonly passes?: readonly N[];
   /** Then those about which nothing changes but how many threads they have; two of which one reads what the other writes are new, or have another number of threads, together. */
   readonly fixed?: Iterable<N>;
-  /** Last: more of that kind. */
-  readonly last?: Iterable<N>;
+  /** Then these, about which nothing changes either: each may read what the one before it writes, whatever is new of them. */
+  readonly chain?: readonly N[];
   /** Buffers written here since they were run, which go up before all of them (the ranges asked for alone, where some are). */
   readonly written?: readonly THREE.BufferAttribute[];
 }
@@ -56,7 +56,7 @@ export class KeptDispatches {
   /** What three keeps its encoder by, and what its passes are timed as. */
   private readonly group: N[] = [];
 
-  run(renderer: object, { passes = NONE, fixed = NONE, last = NONE, written = NO_BUFFERS }: Dispatches): void {
+  run(renderer: object, { passes = NONE, fixed = NONE, chain = NONE, written = NO_BUFFERS }: Dispatches): void {
     if (this.renderer !== renderer) {
       this.renderer = renderer;
       this.ran = new WeakMap();
@@ -64,18 +64,17 @@ export class KeptDispatches {
     const { group } = this;
     const { backend } = renderer as RendererParts;
     const before: N[] = [];
-    const after: N[] = [];
     group.length = 0;
     for (const pass of fixed) (this.asBefore(pass) ? group : before).push(pass);
-    for (const pass of last) (this.asBefore(pass) ? group : after).push(pass);
+    // (What is new runs ahead of what is not.)
+    (chain.every((pass) => this.asBefore(pass)) ? group : before).push(...chain);
     for (const buffer of written) {
       // (One no pass has read yet is made as it is by three, before the first that does.)
       if (backend?.isWebGPUBackend === true && backend.get(buffer).buffer !== undefined) backend.updateAttribute(buffer);
       else buffer.needsUpdate = true;
     }
     if (group.length === 0 || backend === undefined) {
-      const fresh = [...before, ...after];
-      this.throughThree(renderer, [...passes, ...fresh], fresh);
+      this.throughThree(renderer, [...passes, ...before], before);
       return;
     }
     this.throughThree(renderer, [...passes, ...before], before);
@@ -87,7 +86,11 @@ export class KeptDispatches {
       backend.compute(group, pass, bindings, pipeline);
     }
     backend.finishCompute(group);
-    this.throughThree(renderer, after, after);
+  }
+
+  /** Something they bind is another one now: each goes through three once more. */
+  forget(): void {
+    this.ran = new WeakMap();
   }
 
   /** Whether `pass` ran before, over as many threads. */

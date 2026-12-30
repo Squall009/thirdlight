@@ -7,9 +7,12 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { CharacterSkeleton, PLACE_FLOATS, placeOf } from './character-skeleton';
+import { INTERACTION_REACH_M } from './interaction-field';
 import { LOD_OWNER_KEY } from './lod-switch';
 import { SceneMovers } from './scene-movers';
 import { HANGING_CASTER_KEY, MOVING_CASTER_KEY, reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
+import type { EyeList } from './view-eyes';
+import { WIND_REACH_KEY } from './wind-reach';
 
 /** The lamps asked about: one at the origin reaching 10 m. */
 const LAMP = [0, 0, 0, 10];
@@ -295,6 +298,55 @@ describe('what moves near the lamps', () => {
     m.unlisted(crate);
     wait(30);
     expect(m.standsSince(crate)).toBe(0);
+  });
+
+  it('a plant stands while every eye is past its wind\'s reach, and sways from when one comes within it; one the wind reaches everywhere never stands', () => {
+    /** A plant's material, its wind ending `reach` metres from the eye (0: nowhere). */
+    const plant = (x: number, reach: number): THREE.Mesh => {
+      const o = box(x);
+      Object.assign(o.material, { positionNode: {} });
+      (o.material as THREE.Material).userData[WIND_REACH_KEY] = reach;
+      return o;
+    };
+    const m = new SceneMovers();
+    const [tree, everywhere, mixed] = [plant(100, 60), plant(100, 0), plant(100, 60)];
+    // Bark that the wind bends, and leaves that something else moves too.
+    mixed.material = [mixed.material as THREE.Material, Object.assign(new THREE.MeshBasicMaterial(), { positionNode: {} })];
+    for (const o of [tree, everywhere, mixed]) m.listed(o);
+    const eyes = (...x: number[]): EyeList => ({ eyes: x.flatMap((v) => [v, 0, 0]), count: x.length });
+    /** `frames` drawn frames seen from there, the plants asked about in each as the maps do. */
+    const seen = (from: EyeList | null, frames = 30): boolean[] => {
+      for (let i = 0; i < frames; i += 1) {
+        m.update(from);
+        for (const o of [tree, everywhere, mixed]) m.stands(o);
+      }
+      return [tree, everywhere, mixed].map((o) => m.stands(o));
+    };
+    expect(seen(eyes(0))).toEqual([true, false, false]);
+    // Its nearest branch is 0.9 m from its middle.
+    expect(seen(eyes(39), 1)).toEqual([true, false, false]);
+    expect(seen(eyes(39.5), 1)).toEqual([false, false, false]);
+    // An eye at the edge does not have it come and go.
+    expect(seen(eyes(38.5), 200)).toEqual([false, false, false]);
+    expect(seen(eyes(30), 1)).toEqual([false, false, false]);
+    expect(seen(eyes(30), 100)).toEqual([true, false, false]);
+    // The other player stands beside it.
+    expect(seen(eyes(30, 95), 1)).toEqual([false, false, false]);
+    // Nobody says where it is seen from.
+    expect(seen(null, 2000)).toEqual([false, false, false]);
+  });
+
+  it('a plant is left standing no nearer to an eye than something there may press it down', () => {
+    const m = new SceneMovers();
+    const o = box(100);
+    Object.assign(o.material, { positionNode: {} });
+    (o.material as THREE.Material).userData[WIND_REACH_KEY] = 5;
+    m.listed(o);
+    const at_ = (x: number): boolean => {
+      for (let i = 0; i < 2000; i += 1) m.update({ eyes: [x, 0, 0], count: 1 });
+      return m.stands(o);
+    };
+    expect([at_(100 - INTERACTION_REACH_M - 4), at_(100 - INTERACTION_REACH_M)]).toEqual([true, false]);
   });
 
   it('what hangs is posed as it swings alone: it stands once it has hung still for a while, and moved by as much as its joints did; played on, it is posed every frame', () => {

@@ -1,9 +1,9 @@
 /**
  * Kit pieces in the voxel chunk view, from the real derive with a real piece
  * table and a real GLB parsed by the engine's loader port: one instanced
- * mesh a (kit piece, slot mesh, mirror) a chunk, each instance at its cell,
- * turned by its case transform (+x to +z a quarter turn) and mirrored by a
- * mirrored copy of the mesh, never by its matrix; the kit found from the
+ * mesh a (slot mesh, mirror), each instance at its cell, turned by its case
+ * transform (+x to +z a quarter turn) and mirrored by a mirrored copy of
+ * the mesh, never by its matrix; the kit found from the
  * cell's material in the shader data; a chunk drawn before its kit's GLB has
  * loaded builds those pieces when it arrives; a kit swap draws the chunks
  * derived again with the new kit's meshes while the others keep theirs; no
@@ -547,8 +547,9 @@ describe('kit pieces in the chunk view', () => {
     const v = view(meshes.set(table, [kit]));
     draw(v, derive(s, table));
     const perM = DRAFT_TRIM_LAYOUT.pxPerMetre / DRAFT_TRIM_LAYOUT.size;
+    // Both slots' pieces are one draw: the turns and the U are the copies' own.
     const trim = pieceMeshes(v).filter((x) => x.userData['voxelTrimGeometry'] === true);
-    expect(trim.length).toBe(2);
+    expect(trim.length).toBe(1);
     let vertical = 0;
     let horizontal = 0;
     const m4 = new THREE.Matrix4();

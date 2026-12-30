@@ -305,7 +305,7 @@ export { detailReadReachCells, StreamLod, type LevelEvent, type LodHost } from '
 export { faceLevels, StreamSeams, type LevelSelection, type SeamEvent, type SeamHold, type SeamHost, type SeamKey } from './stream-seams';
 export { chunkNearFoci, COLLISION_LEAD_MAX_SPEED, COLLISION_LEAD_MIN_SPEED, COLLISION_LEAD_SECONDS, collisionLeadPoints, COLLISION_PART, COLLISION_RING_HYSTERESIS_CELLS, CollisionRing, collisionRingBounds, COLUMN_BODY_REACH_CELLS, COLUMN_BODY_SIDE_CELLS, COLUMN_GROUND_DEPTH_CELLS, type CollisionBodies, type CollisionRingBounds, type CollisionRingFeed, type CollisionRingOptions, type CollisionRingUpdate } from './collision-ring';
 export { sectionsOfChunk, type SwapReport } from './stream-sections';
-export { joinCollision, joinInstances, joinSections, joinSectionsForDraw, joinShader, joinShaderCells, joinSurfaces, type JoinedChunk, type JoinedDraw, type JoinTimes } from './chunk-join';
+export { joinChangedSurfaces, joinCollision, joinInstances, joinSections, joinSectionsForDraw, joinShader, joinShaderCells, joinSurfaces, SECTION_COUNTS, type JoinedChunk, type JoinedDraw, type JoinTimes, type SectionSurface } from './chunk-join';
 export { binClearBoxes, ChunkCoverStream, clearBoxColumns, clearBoxesInFrame, COVER_FED_BY, COVER_NEAR_M, COVER_POINT_BYTES, COVER_RETRY_MS, VOXEL_COVER_JOB, type ChunkCoverFeed, type CoverClearBoxes, type ChunkCoverSetWire, type ChunkCoverStats, type ChunkCoverStreamOptions, type ChunkCoverWire } from './cover-stream';
 export { ChunkDrawBatcher, chunkDrawBatchTransfer, MESH_PART, type ChunkDrawBatch, type FocusCellsWire, type ChunkDrawBatcherOptions, type ChunkDrawFeed, type ChunkDrawLevels, type ChunkDrawWire, type ChunkSwapWire, type FarDrawWire, type FocusRoomsWire, type FocusRoomWire, type SeamDrawWire, type SeamPieceWire, type ShutOpeningWire, type ViewPartWire } from './chunk-batch';
 export { NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEVEL_NONE, type NearCoverWire } from './near-cover';
@@ -364,7 +364,8 @@ export {
   type NavOut,
   type OccupancyOut,
 } from './derived-data';
-export { dressingWord, INSTANCE_BYTES, INSTANCE_DRESSING_OFFSET, instanceDressingCell, instanceFlushFaces, instanceScatter, INSTANCE_FLAG, INSTANCE_PLACE, INSTANCE_PLACE_SHIFT, instancePlaceOf, levelDrawsPieces, POSITION_STEPS_PER_CELL, snorm8, SURFACE_BAR, surfaceCrackOf, SURFACE_INSIDE, SURFACE_ISO, SURFACE_OWNER_STEPS_PER_CELL, surfaceOwnerOf, SURFACE_VERTEX_BYTES, writeSurfaceExtras, type CellPiece, type InstanceList, type SurfaceBuffer } from './derived-mesh';
+export { MESH_CHANGED } from './derived-changes';
+export { dressingWord, INSTANCE_BYTES, INSTANCE_DRESSING_OFFSET, instanceDressingCell, instanceFlushFaces, instanceScatter, INSTANCE_FLAG, INSTANCE_PLACE, INSTANCE_PLACE_SHIFT, instancePlaceOf, levelDrawsPieces, POSITION_STEPS_PER_CELL, snorm8, SURFACE_BAR, surfaceCrackOf, SURFACE_INSIDE, SURFACE_ISO, SURFACE_OWNER_STEPS_PER_CELL, surfaceOwnerOf, SURFACE_VERTEX_BYTES, writeSurfaceExtras, unpackSurface, type SurfaceArrays, type CellPiece, type InstanceList, type SurfaceBuffer } from './derived-mesh';
 export { applyCubeRotation, CUBE_ROTATION_COUNT, CUBE_ROTATION_X90, CUBE_ROTATION_ZM90, CUBE_ROTATIONS, cubeRotationIndex, mirrorAxisOf, type CubeRotation } from './cube-rotations';
 export { caseFlushFaces, cutFlush, DAMAGE_SCATTER_REACH, damageScatter, isDamagePieceCase, meshRunAxis, PIECE_FLUSH_INSET, PIECE_JITTER_DEFAULT, PIECE_JITTER_MAX, PIECE_STAGGER, PIECE_STAGGER_FRAMES, pieceHalfRun, pieceRunAxis, pieceStagger, roofPitch, type Affine34, type PieceStaggerFrame } from './piece-placement';
 export {

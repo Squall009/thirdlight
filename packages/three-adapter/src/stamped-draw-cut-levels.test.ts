@@ -244,7 +244,7 @@ describe('the stamped models cut by the levels drawn', () => {
     let flush = (): void => {};
     new ChunkDrawBatcher('far', feed, 16, (b: ChunkDrawBatch) => b.nearCover !== undefined && cover.set(b.nearCover as NearCoverWire), (fn) => (flush = fn));
     // Level 0 over the chunks within 3 of the camera's (16 m chunks: about 48 m).
-    for (let cx = -3; cx <= 3; cx++) for (let cz = -3; cz <= 3; cz++) listener!({ type: 'chunk', cx, cy: 0, cz, shaderOnly: false, reliefOnly: false, parts: 0xff } as unknown as StreamEvent);
+    for (let cx = -3; cx <= 3; cx++) for (let cz = -3; cz <= 3; cz++) listener!({ type: 'chunk', cx, cy: 0, cz, shaderOnly: false, reliefOnly: false, parts: 0xff, changed: 0xff } as unknown as StreamEvent);
     flush();
     const s = stand(20);
     const eyes = eyeAt(0, 1.7, 0);

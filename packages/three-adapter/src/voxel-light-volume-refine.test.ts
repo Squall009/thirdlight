@@ -66,4 +66,69 @@ describe('the refining', () => {
     new VolumeRefiner<B>().take(() => bricks, (b) => !taken.includes(b), [0.5, 0.5, 21, 0.5, 0.5, 181], [0, 0, -1, 0, 0, 1], 2, next, VOLUME_HISTORY_UPDATES);
     expect(next.map((b) => b.bz).sort((a, b) => a - b)).toEqual([8, 92]);
   });
+
+  /** The bricks of refining in each of some frames that have `listed` others and take at most 100. */
+  const rooms = (listed: readonly number[], own: number | null): number[] => {
+    const r = new VolumeRefiner<B>();
+    return listed.map((n) => r.room(n, 100, own, 0.5));
+  };
+
+  it('fills a share of its own in every frame, whatever else the frame updates', () => {
+    expect(rooms([0, 0, 0, 0], 40)).toEqual([40, 40, 40, 40]);
+    expect(rooms([10, 40, 70, 100], 40)).toEqual([30, 0, 0, 0]);
+    // Never more than a frame takes at all.
+    expect(rooms([0], 140)).toEqual([100]);
+  });
+
+  it('goes with what a dispatch is made for anyway where a small one is hardly worth its fixed time', () => {
+    expect(rooms([10, 70, 100], null)).toEqual([90, 30, 0]);
+    // Alone: a full one on the half of the frames its share comes to.
+    expect(rooms([0, 0, 0, 0, 0, 0], null)).toEqual([0, 100, 0, 100, 0, 100]);
+  });
+
+  it('takes less of its share the more light the bricks next in turn have had', () => {
+    const r = new VolumeRefiner<B>();
+    const near = brick(0, 0);
+    const far = brick(0, -12);
+    /** The share once `near` and `far` have had these updates. */
+    const worth = (a: number, b: number): number => {
+      near.updates = a;
+      far.updates = b;
+      r.changed();
+      // (So many calls: an order of all there are, one a call here, is gone through four times.)
+      for (let k = 0; k < 9; k++) r.take(() => [near, far], (x) => x.updates < 128, [0.5, 0.5, 0.5], [0, 0, -1], 1, [], 128);
+      return r.worth;
+    };
+    expect(r.worth).toBe(1);
+    expect([worth(8, 8), worth(32, 32), worth(64, 64), worth(127, 127)]).toEqual([1, 1, 0.5, 32 / 127]);
+    // By the order: a brick 24 m off that has had none to speak of hurries nobody; one beside the eye does.
+    expect([worth(128, 40), worth(64, 8), worth(8, 64)]).toEqual([0.5, 1, 1]);
+  });
+
+  it('looks through all the bricks once in four frames while the frame has room for more than there are', () => {
+    const bricks = Array.from({ length: 40 }, (_, i) => brick(0, i));
+    const r = new VolumeRefiner<B>();
+    let looked = 0;
+    const all = (): B[] => {
+      looked++;
+      return bricks;
+    };
+    for (let frame = 0; frame < 40; frame++) {
+      const list: B[] = [];
+      r.take(all, (b) => b.updates < 128, [0.5, 0.5, 0.5], [0, 0, -1], 100, list, 128);
+      expect(new Set(list).size).toBe(40);
+      expect(list.length).toBe(40);
+      for (const b of list) b.updates++;
+    }
+    expect(looked).toBe(10);
+  });
+
+  it('adds nothing once every brick has had its history', () => {
+    const r = new VolumeRefiner<B>();
+    r.take(() => [], () => true, [0.5, 0.5, 0.5], [0, 0, -1], 4, [], VOLUME_HISTORY_UPDATES);
+    expect(r.refined).toBe(true);
+    expect([r.room(0, 100, 40, 0.5), r.room(10, 100, null, 0.5)]).toEqual([0, 0]);
+    r.changed();
+    expect(r.room(0, 100, 40, 0.5)).toBe(40);
+  });
 });

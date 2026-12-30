@@ -168,12 +168,12 @@ describe('the static depths under the moving map', () => {
     const code = wgslOf(wgslRenderer(), scene, u.mesh).split('@fragment')[1]!;
     const texel = /(\w+) = textureLoad\(/.exec(code)![1]!;
     const lets = [...code.slice(0, code.indexOf('output.depth')).matchAll(/let (\w+) = (.+);/g)].map((m) => [m[1]!, m[2]!] as const);
-    const [, scale, shift] = /\* object\.(\w+) \) \+ object\.(\w+)/.exec(code)!;
+    const [, scale, shift, nearest] = /\* object\.(\w+) \) \+ object\.(\w+)[ )]*, object\.(\w+)/.exec(code)!;
     // The texel lies inside the map; the program's other values are worked out as it does.
     const given = (e: string): string => (e.includes('fragCoord') ? '({ x: 4, y: 4 })' : e.startsWith('i32(') ? '7' : e);
     const run = new Function(texel, 'object', 'max', `${lets.map(([n, e]) => `const ${n} = ${given(e)};`).join(' ')} return ${/if \( (.+) \) \{/.exec(code)![1]!} ? null : ${/output\.depth = (.+);/.exec(code)![1]!};`) as (stored: number, object: object, max: typeof Math.max) => number | null;
     return (stored) => {
-      const out = run(reversed ? 1 - stored : stored, { [scale!]: u.scale.value, [shift!]: u.shift.value }, Math.max);
+      const out = run(reversed ? 1 - stored : stored, { [scale!]: u.scale.value, [shift!]: u.shift.value, [nearest!]: u.nearest.value }, Math.max);
       return out === null || !reversed ? out : 1 - out;
     };
   };
@@ -192,6 +192,18 @@ describe('the static depths under the moving map', () => {
     expect(through(true)).toEqual([0, 0.02, 0.5, null, null]);
     // From one static map into the next it is left out, as a whole drawing would clip it.
     expect(through(false)).toEqual([null, 0.02, 0.5, null, null]);
+  });
+
+  it('are copied by one program, whichever map they go into: a map that steps builds none', () => {
+    const programs = [false, true].map((pressed) => {
+      const u = new ShadowUnderlay(new THREE.DepthTexture(8, 8), 8, false, pressed);
+      const scene = new THREE.Scene();
+      scene.add(u.mesh);
+      const code = wgslOf(wgslRenderer(), scene, u.mesh);
+      u.dispose();
+      return code;
+    });
+    expect(programs[0]).toBe(programs[1]);
   });
 
   it('are copied where each picture reads the map, or all over it', () => {

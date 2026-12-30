@@ -23,17 +23,21 @@ export interface ListSort {
   readonly order: N;
   /** The passes, in turn; the first asks for the keys. */
   readonly passes: readonly N[];
-  /** What the passes keep in the graphics card's memory. */
+  /** What the passes keep in the graphics card's memory of their own. */
   readonly buffers: readonly N[];
   /** The passes sort the first `lists` lists from now on. */
   over(lists: number): void;
 }
 
-/** A sort of up to `lists` lists of `size` entries (a power of two); `key`: what entry `entry` of list `list` is sorted by. */
-export function listSort(size: number, lists: number, key: (list: N, entry: N) => N): ListSort {
+/**
+ * A sort of up to `lists` lists of `size` entries (a power of two); `key`: what entry `entry` of list `list` is sorted by.
+ * The order goes into a buffer of its own, or into `into` from `at` on.
+ */
+export function listSort(size: number, lists: number, key: (list: N, entry: N) => N, into?: { readonly node: N; readonly at: N }): ListSort {
   const block = Math.min(size, SORT_BLOCK);
   const last = TSL.uint(size - 1);
-  const order = TSL.instancedArray(size * lists, 'uint');
+  const order = into?.node ?? TSL.instancedArray(size * lists, 'uint');
+  const ordered = (i: N): N => order.element(into === undefined ? i : into.at.add(i));
   // (Lists within a block need their keys in the workgroup alone.)
   const kept: N | null = size > block ? TSL.instancedArray(size * lists, 'float') : null;
   const keys = TSL.workgroupArray('float', block).setName('tlSortKeys');
@@ -66,7 +70,7 @@ export function listSort(size: number, lists: number, key: (list: N, entry: N) =
     TSL.workgroupBarrier();
   };
   const put = (): void => {
-    order.element(place).assign(from.element(thread));
+    ordered(place).assign(from.element(thread));
     kept?.element(place).assign(keys.element(thread));
   };
 
@@ -90,11 +94,11 @@ export function listSort(size: number, lists: number, key: (list: N, entry: N) =
         const a = kept!.element(place).toVar();
         const b = kept!.element(other).toVar();
         TSL.If(misplaced(reach, a, b), () => {
-          const entry = order.element(place).toVar();
+          const entry = ordered(place).toVar();
           kept!.element(place).assign(b);
           kept!.element(other).assign(a);
-          order.element(place).assign(order.element(other));
-          order.element(other).assign(entry);
+          ordered(place).assign(ordered(other));
+          ordered(other).assign(entry);
         });
       });
     })().compute([1, 1, 1], [FAR_GROUP]);
@@ -103,7 +107,7 @@ export function listSort(size: number, lists: number, key: (list: N, entry: N) =
     const reach = TSL.uniform(of, 'uint');
     return inBlocks(() => {
       keys.element(thread).assign(kept!.element(place));
-      from.element(thread).assign(order.element(place));
+      from.element(thread).assign(ordered(place));
       near(reach, TSL.uint(block >> 1));
       put();
     });
@@ -116,7 +120,7 @@ export function listSort(size: number, lists: number, key: (list: N, entry: N) =
   return {
     order,
     passes,
-    buffers: kept === null ? [order] : [order, kept],
+    buffers: [...(into === undefined ? [order] : []), ...(kept === null ? [] : [kept])],
     over(n) {
       for (const pass of passes) pass.dispatchSize[0] = (size * n) / pass.workgroupSize[0];
     },

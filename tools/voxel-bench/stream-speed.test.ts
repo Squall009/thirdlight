@@ -173,18 +173,23 @@ describe('streaming at racing speed', () => {
     const s = new VoxelStreamer({ store: createWorldStore(grid), source: disk.source(grid, 'stacked', 512), pool, ring: RING, budgetBytes: 512 * 1024 * 1024, dependencyRadius: jobRadius(WORLD_RULES), derive: true, rules: WORLD_RULES });
     s.collision!.bounds = collisionRingBounds();
     // Loads queued or running (at most the pool's size of them running) each time one is queued, by whether a body's
-    // ground was waiting then.
+    // ground was waiting at the streamer's last look: it looks once an update, and a chunk that lands before the next
+    // may make ground wanted that loads do not know of yet (many of them where updates are far apart).
     let loads = 0;
     let peakFree = 0;
     let peakWaiting = 0;
+    let whileWaiting = 0;
+    let holdGround = false;
     const submit = pool.submit.bind(pool);
     pool.submit = ((job: PoolJob) => {
       // While the loads are held, any other job finds the queue full: where the region files are read slowly, a few got
       // places in it before the loads did. It is asked for again after.
-      if (job.kind !== 'load') return holdLoads ? Promise.resolve({ status: 'queue_full' }) : submit(job);
+      if (job.kind !== 'load') return holdLoads || holdGround ? Promise.resolve({ status: 'queue_full' }) : submit(job);
       loads++;
-      if (s.collision!.pending()) peakWaiting = Math.max(peakWaiting, loads);
-      else peakFree = Math.max(peakFree, loads);
+      if (s.collision!.waiting) {
+        whileWaiting++;
+        peakWaiting = Math.max(peakWaiting, loads);
+      } else peakFree = Math.max(peakFree, loads);
       return submit(job).then((o) => {
         loads--;
         return o;
@@ -206,13 +211,24 @@ describe('streaming at racing speed', () => {
     holdLoads = false;
     for (const go of heldReplies.splice(0)) go();
     await s.settle();
-    // A body placed far off: its ground waits while the chunks round it load, and loads leave the reserve free then.
+    // A body placed far off: its ground waits while the chunks round it load, and loads leave the reserve free then. Its
+    // ground is kept waiting until loads enough for several queues have gone out: sent as soon as it is wanted, it waits
+    // for part of an update only, and whether a load is queued just then is chance.
+    const derives = s['derives']!;
+    const first = derives.first.bind(derives);
+    derives.first = (...a) => !holdGround && first(...a);
+    holdGround = true;
     const x = HALF - 96;
     s.collision!.setFoci([{ x, y: yAt(x), z: 0 }]);
     s.setFocus(x, yAt(x), 0);
+    for (let i = 0; i < 5000 && whileWaiting < 4 * full; i++) {
+      s.update();
+      await sleep(4);
+    }
+    holdGround = false;
     await s.settle();
-    console.log(`reserve ${JSON.stringify({ filled, peakWaiting, reserve, collision: s.counters.collisionDerives })}`);
-    expect(peakWaiting, 'loads queued while a body\'s ground waits').toBeGreaterThan(0);
+    console.log(`reserve ${JSON.stringify({ filled, peakWaiting, whileWaiting, reserve, collision: s.counters.collisionDerives })}`);
+    expect(whileWaiting, 'loads sent while a body\'s ground waits').toBeGreaterThanOrEqual(4 * full);
     expect(peakWaiting, 'loads queued while a body\'s ground waits').toBeLessThanOrEqual(pool.capacity - reserve + pool.size);
     // Level 0 is drawn there, so the ground is the full derive's: no chunk is derived twice.
     expect(s.counters.collisionDerives).toBe(0);
@@ -268,7 +284,7 @@ describe('streaming at racing speed', () => {
     s.on((e) => {
       if (e.type === 'chunk' && s.collision!.fullCurrent(e.cx, e.cy, e.cz) && s.collision!.fresh(e.cx, e.cy, e.cz)) {
         handovers++;
-        if (bodiesOf(s.collision!.source(e.cx, e.cy, e.cz)) !== bodiesOf(s.collisionSections(e.cx, e.cy, e.cz))) differ++;
+        if (bodiesOf(s.collision!.source(e.cx, e.cy, e.cz)) !== bodiesOf(s.sectionResults(e.cx, e.cy, e.cz))) differ++;
       }
       if (e.type !== 'levels' || e.reason !== 'swap') return;
       const held = s.detail.held && heldSwaps++ > 0;

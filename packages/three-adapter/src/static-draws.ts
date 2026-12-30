@@ -27,7 +27,7 @@ import { NODE_INPUTS_URL_PARAM, refreshOnInputChange, setInputRefresh } from './
 import { hearGeometry, hearWrites, type GeometryReader } from './geometry-news';
 import { addRefreshRule, asksInputs, FIXED_NODES_KEY, watched, type FixedNodesTracker, type NeedsRefresh, type RefreshDraw } from './observer-refresh';
 import { pageSearch } from './renderer-factory';
-import { textureDisposals, type DisposalCounter } from './texture-disposals';
+import { boundVersion, textureDisposals, type DisposalCounter } from './texture-disposals';
 
 export { FIXED_NODES_KEY, type FixedNodesTracker };
 
@@ -166,7 +166,7 @@ function makeTextureSlot(t: THREE.Texture): TextureSlot {
     tex: t,
     dispCounter,
     disp: dispCounter.count,
-    ver: t.version,
+    ver: boundVersion(t),
     ox: t.offset.x,
     oy: t.offset.y,
     rx: t.repeat.x,
@@ -195,7 +195,7 @@ function pollTextureSlot(slot: TextureSlot, t: THREE.Texture): boolean {
     slot.dispCounter = counter;
   }
   const disp = counter.count;
-  const ver = t.version;
+  const ver = boundVersion(t);
   const ox = t.offset.x;
   const oy = t.offset.y;
   const rx = t.repeat.x;
@@ -665,6 +665,8 @@ interface GeometryLook extends Look, GeometryReader {
   writes: number;
   /** Per attribute: its buffer's identity and version, in the geometry's order; then the index's. */
   readonly seen: unknown[];
+  /** Per buffer of those, what `writes` became when it was found written last. */
+  readonly wrote: number[];
 }
 
 const geometryLooks = new WeakMap<THREE.BufferGeometry, GeometryLook>();
@@ -673,7 +675,7 @@ function geometryLookOf(g: THREE.BufferGeometry): GeometryLook {
   let look = geometryLooks.get(g);
   if (look === undefined) {
     turns = (turns + 1) % READ_ANYWAY;
-    look = { geometry: g, self: null, turn: turns, told: true, range: g.drawRange, start: Number.NaN, count: Number.NaN, seen: [], renderId: Number.NaN, stamp: 0, buffers: 0, writes: 0 };
+    look = { geometry: g, self: null, turn: turns, told: true, range: g.drawRange, start: Number.NaN, count: Number.NaN, seen: [], wrote: [], renderId: Number.NaN, stamp: 0, buffers: 0, writes: 0 };
     look.self = new WeakRef(look);
     hearGeometry(g, look);
     pollGeometry(look);
@@ -684,8 +686,9 @@ function geometryLookOf(g: THREE.BufferGeometry): GeometryLook {
 
 function pollGeometry(look: GeometryLook): void {
   const g = look.geometry;
-  const seen = look.seen;
+  const { seen, wrote } = look;
   const self = look.self!;
+  const next = look.writes + 1;
   look.told = false;
   let at = 0;
   let others = false;
@@ -697,7 +700,7 @@ function pollGeometry(look: GeometryLook): void {
     const ver = data.version;
     if (seen[at] !== data) { seen[at] = data; others = true; hearWrites(data, look, self); }
     at += 1;
-    if (seen[at] !== ver) { seen[at] = ver; written = true; }
+    if (seen[at] !== ver) { seen[at] = ver; written = true; wrote[at >> 1] = next; }
     at += 1;
   }
   const idx = g.index;
@@ -708,7 +711,7 @@ function pollGeometry(look: GeometryLook): void {
     if (idx !== null) hearWrites(idx, look, self);
   }
   at += 1;
-  if (seen[at] !== idxVer) { seen[at] = idxVer; written = true; }
+  if (seen[at] !== idxVer) { seen[at] = idxVer; written = true; wrote[at >> 1] = next; }
   at += 1;
   look.range = g.drawRange;
   const { start, count } = g.drawRange;
@@ -722,8 +725,17 @@ function pollGeometry(look: GeometryLook): void {
     others = true;
   }
   if (others) look.buffers += 1;
-  if (written) look.writes += 1;
+  if (written) look.writes = next;
   if (others || written || range) look.stamp += 1;
+}
+
+/** Each buffer of `look`'s geometry (its attributes', its index) found written since its `writes` was `since` (NaN: every one). */
+export function eachWritten(look: GeometryLook, since: number, see: (buffer: object) => void): void {
+  const { seen, wrote } = look;
+  for (let at = 0; at < seen.length; at += 2) {
+    const buffer = seen[at] as object | null;
+    if (buffer !== null && !(wrote[at >> 1]! <= since)) see(buffer);
+  }
 }
 
 // ---- lights and environment (one stamp for every static draw of a render)

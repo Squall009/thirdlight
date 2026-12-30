@@ -645,6 +645,19 @@ export const VOLUME_BLOCK_BRICKS_SHIFT = Math.log2(BLOCK_BRICKS);
 
 /** Bricks round a changed brick whose light starts again from nothing (farther ones within the reach keep half). */
 export const VOLUME_MARK_NEAR_BRICKS = 2;
+/** The same in the bricks of level `level`: a coarse one's next brick. */
+const nearBricks = (level: number): number => (level === 0 ? VOLUME_MARK_NEAR_BRICKS : 1);
+
+/** The keys ({@link volumeBrickKey}) of the bricks of every level beside the level-0 bricks lo … hi (inclusive), those with them. */
+export function volumeBesideKeys(lo: readonly number[], hi: readonly number[]): number[] {
+  const out: number[] = [];
+  for (let level = 0; level < VOLUME_LEVELS; level++) {
+    const [x0, y0, z0] = lo.map((v) => Math.floor(v / (1 << level)) - nearBricks(level)) as [number, number, number];
+    const [x1, y1, z1] = hi.map((v) => Math.floor(v / (1 << level)) + nearBricks(level)) as [number, number, number];
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) out.push(volumeBrickKey(x, y, z, level));
+  }
+  return out;
+}
 
 /** Bricks from brick `b` to the box lo … hi (inclusive): the largest of the axes' gaps, 0 inside. */
 export function volumeBoxGap(b: readonly number[], lo: readonly number[], hi: readonly number[]): number {
@@ -667,6 +680,28 @@ export function volumeMarkedUpdates(b: readonly number[], lo: readonly number[],
   return d <= nearBricks ? 0 : Math.min(updates, settle >> 1);
 }
 
+/**
+ * The updates of its history a brick keeps when blocks change in places that cover `seen` of all directions round it,
+ * of the tier's `history`: that part of its rays brings other light now, the rest what they brought before. Light held
+ * at a cut to k updates makes up (k / u)⁴ of the mean at u ({@link volumeBlendWeight}), so it comes round to the edit
+ * within about as many updates again; the less it can have changed the more it keeps, three quarters of its history at
+ * most (a third of so small a change is then left when it is refined). From nothing, one block broken in a street took
+ * the light of every room within the rays' reach back to a single noisy estimate, and cost the graphics card a whole
+ * history of updates of each of them.
+ */
+export function volumeEditKeeps(seen: number, history: number): number {
+  return Math.min((history * 3) >> 2, Math.floor(VOLUME_EDIT_SEEN / seen));
+}
+
+/** {@link volumeEditKeeps}: an edit that covers this part of what a brick sees would leave it one update. */
+const VOLUME_EDIT_SEEN = 1 / 8;
+
+/** How much of all directions a box of `size` bricks covers at most, seen from `gap` bricks away (its largest outline). */
+export function volumeBoxSeen(size: readonly number[], gap: number): number {
+  const [x, y, z] = size as [number, number, number];
+  return Math.hypot(x * y, y * z, z * x) / (4 * Math.PI * gap * gap);
+}
+
 /** A kept brick as marking reads and writes it. */
 export interface VolumeMarkable {
   readonly bx: number;
@@ -682,9 +717,16 @@ export interface VolumeMarkable {
  * nothing beats half, half beats untouched: the order of the boxes changes nothing), and is listed where the first
  * box that reaches it would have listed it. `reach`: each level's reach in its own bricks; a coarse brick is measured
  * in its own bricks (the boxes scaled to its level; near: the next brick). Returns the bricks marked, in that order.
+ *
+ * `history` (the tier's; an edit of the world's blocks, absent for light that changed): the bricks beside the boxes are
+ * left out (they start from nothing as the edit comes: {@link volumeBesideKeys}), and one farther off is cut to what the
+ * boxes leave it together ({@link volumeEditKeeps}, one update at least). It is among the bricks returned only where that
+ * is too little to count as settled: the others are refined on from there.
  */
-export function volumeMarkBoxes<B extends VolumeMarkable>(bricks: Iterable<B>, list: ReadonlyArray<readonly [readonly number[], readonly number[]]>, reach: readonly number[], settle: number): B[] {
+export function volumeMarkBoxes<B extends VolumeMarkable>(bricks: Iterable<B>, list: ReadonlyArray<readonly [readonly number[], readonly number[]]>, reach: readonly number[], settle: number, history = 0): B[] {
   const at = [0, 0, 0];
+  // What each box covers of the directions round a place one level-0 brick from it.
+  const covers = list.map(([lo, hi]) => volumeBoxSeen([0, 1, 2].map((a) => hi[a]! - lo[a]! + 1), 1));
   // Each level's boxes in its own bricks, flat (lo x y z, hi x y z): a brick is held against every box.
   const levels = reach.map((r, l) => {
     const flat = new Int32Array(list.length * 6);
@@ -694,7 +736,7 @@ export function volumeMarkBoxes<B extends VolumeMarkable>(bricks: Iterable<B>, l
         flat[i * 6 + 3 + a] = Math.floor(hi[a]! / (1 << l));
       }
     });
-    return { reach: r, near: l === 0 ? VOLUME_MARK_NEAR_BRICKS : 1, flat };
+    return { reach: r, near: nearBricks(l), flat };
   });
   const lo = [0, 0, 0];
   const hi = [0, 0, 0];
@@ -707,6 +749,7 @@ export function volumeMarkBoxes<B extends VolumeMarkable>(bricks: Iterable<B>, l
     let first = -1;
     let nearest = -1;
     let best = Infinity;
+    let seen = 0;
     for (let o = 0; o < flat.length; o += 6) {
       const gx = x < flat[o]! ? flat[o]! - x : x > flat[o + 3]! ? x - flat[o + 3]! : 0;
       if (gx > r) continue;
@@ -716,6 +759,7 @@ export function volumeMarkBoxes<B extends VolumeMarkable>(bricks: Iterable<B>, l
       if (gz > r) continue;
       const d = Math.max(gx, gy, gz);
       if (first < 0) first = o / 6;
+      seen += covers[o / 6]! / (d << b.level) ** 2;
       if (d < best) {
         best = d;
         nearest = o;
@@ -724,6 +768,13 @@ export function volumeMarkBoxes<B extends VolumeMarkable>(bricks: Iterable<B>, l
       }
     }
     if (first < 0) continue;
+    if (history > 0) {
+      if (best <= near) continue;
+      const keeps = Math.max(1, volumeEditKeeps(seen, history));
+      b.updates = Math.min(b.updates, keeps);
+      if (keeps < settle) marked.push([first, b]);
+      continue;
+    }
     at[0] = x;
     at[1] = y;
     at[2] = z;

@@ -64,7 +64,8 @@ the tab:
     ([below](#the-steering-blocks)).
   - *Output*: Billboard (facing the camera, along the velocity or around a
     fixed axis; texture (a texture asset, found in Play and an export as any
-    asset is, the build's catalog included; one that cannot be found, read or
+    asset is, the build's catalog included; until it is loaded nothing is
+    drawn of its particles; one that cannot be found, read or
     decoded draws its particles untextured, white, and is one Problems line,
     `effect_asset_missing`; a Mesh particles model the same), flipbook over the life or at a frame rate,
     blending alpha/additive/premultiplied/multiply/opaque, soft particles,
@@ -236,15 +237,16 @@ the effect (in its tab or over MCP) shows there at once.
 One graph, two executors:
 
 - **WebGPU** (the renderer draws on WebGPU): the graph runs as TSL compute
-  passes over storage buffers — per system an update pass and a spawn pass
-  (the CPU counts births with the rate carry, bursts and distance; the GPU
+  passes over storage buffers — one moves the particles of every effect,
+  one gives birth to them (the CPU counts births with the rate carry, bursts and distance; the GPU
   initialises them with the reference's random stream, so a particle
   starts and moves as the CPU reference would, to float precision — checked
   particle by particle in the tests); a free list of slots is the pool;
   alpha and premultiplied outputs are sorted back to front each frame on
   the GPU (all plays of a system in one pass, which up to 128 particles
   each do in the memory of one workgroup; up to 65 536 slots per system,
-  beyond that they draw unsorted). Caps: 262 144 particles per system, 1 048 576 over all
+  beyond that they draw unsorted). The draws read the particles where the
+  passes left them: more plays of an effect add draws, no passes. Caps: 262 144 particles per system, 1 048 576 over all
   playing effects, 64 playing effects.
 - **CPU** (the WebGL 2 backend; on WebGPU also the effects with *From
   event* spawns, which tie systems together): the reference evaluator of
@@ -259,18 +261,29 @@ One graph, two executors:
   fire's flames and smoke stay on the GPU and only its light system runs on
   the CPU; nothing is read back from the GPU and the light is not a frame
   late. An effect left with no GPU system plays on the CPU executor alone.
-- **Plays share their passes on WebGPU.** Every play of one effect
+- **All effects share two passes on WebGPU.** The graphics card ends each
+  pass that writes particles before it begins the next, and with passes of
+  its own for each system a street with fires waited over a hundred times a
+  frame. Now a frame's step is one list of what there is to do, and a block
+  and what it is given are read as numbers, so one program runs any chain:
+  there is nothing to compile when another effect is first played either. A
+  system whose particles are gone is left out until it has births again. A
+  system has two passes of its own (a flock four) when it has a *Flock*,
+  *Flee characters*, *Cruise* or *Collide with scene* block, or when what is
+  wired to a block's input differs from particle to particle or with time
+  (parameters, constants and simple maths on them do not).
+  `?effectsJoint=off` gives every system its own, to compare.
+- **Plays share a batch on WebGPU.** Every play of one effect
   definition takes a slot in a shared batch (up to 64 plays, or fewer when
-  a play holds many particles: about 16 384 particles a batch), and one
-  compute dispatch steps the slots its plays are in; the frame's sorts (of
-  those slots too) and the copies into each play's draw buffers go to the GPU
-  in one more call. So the GPU works on the plays that are going, not on the
-  room a batch has for more; a play costs the main thread its spawn planning
-  and a few numbers, not passes of its own; and small systems stay on the
-  GPU (16 fires of three small systems on the Iris Xe: 2 compute passes a
-  frame instead of 101, 0.49 ms of effects work instead of 2.2). A new batch
-  builds its compute passes on its first frame (about 8 ms); later plays of
-  the effect join it.
+  a play holds many particles: about 16 384 particles a batch), and a
+  system's own passes step the slots its plays are in; the frame's sorts (of
+  those slots too) go to the GPU in one more call. So the GPU works on the
+  plays that are going, not on the room a batch has for more; a play costs
+  the main thread its spawn planning and a few numbers, not passes of its
+  own; and small systems stay on the GPU (16 fires of three small systems on
+  the Iris Xe: 2 compute passes a frame instead of 101, 0.49 ms of effects
+  work instead of 2.2). A new batch builds the passes of its own it has on
+  its first frame (about 8 ms); later plays of the effect join it.
 
 A system's *max particles* is capped to its executor's cap; a play past the
 total or the instance cap is refused (counted in the diagnostics). Point
@@ -295,7 +308,9 @@ mask builds the lit programs with the test once, before its first frame. A frame
 1/30 s is split into up to four steps.
 *Collide with scene (depth)* is honoured on WebGPU only (the depth of the
 last frame the player drew); *Soft particles* fade against the scene depth
-on WebGPU only. Output block inputs (a billboard's axis, soft distance, a
+on WebGPU only. A billboard's pixels where its texture is empty end before
+they are lit (*Alpha* and *Additive* blends), so what is left empty round a
+puff costs little; `?effectHoles=off` lights them too, to compare. Output block inputs (a billboard's axis, soft distance, a
 ribbon's width, a light's intensity and range) are read once per frame
 (their field, or their wire in the spawn context), not per particle.
 Effects outside their bounds box (around their origin) are not drawn (they

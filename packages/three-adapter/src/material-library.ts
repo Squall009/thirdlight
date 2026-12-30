@@ -85,7 +85,7 @@ import { OBJECT_FRAME_KEY } from './static-merge';
 import { CHANGING_ALPHA_KEY } from './shadow-casters';
 import { LOCAL_LIGHTS_KEY } from './local-lights';
 import { KEEP_MATERIAL_KEY, MATERIAL_NO_SHADOW_KEY, SOURCE_MATERIAL_KEY } from './material-keys';
-import { TextureArrivals, texturesArrivingUnder } from './material-texture-arrivals';
+import { TextureArrivals, textureDresser, texturesArrivingUnder } from './material-texture-arrivals';
 import { declareVertexReach } from './vertex-reach';
 import { EyeNodes, type EyeList } from './view-eyes';
 import { WindField, type WindFieldWind, type WindSample, type WindZoneLike } from './wind-field';
@@ -626,6 +626,13 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
   /** A decoded texture, held for the material that draws with it. */
   const texture = (assetId: string, holder: THREE.Material | string): Promise<THREE.Texture | null> =>
     typeof holder === 'string' ? holds.get(assetId, holder) : arrivals.track(holder, holds.get(assetId, holderOf(holder)));
+  const dress = textureDresser({ now: (id, m) => holds.now(id, holderOf(m)), coming: texture, gone: (m) => disposed || retired.has(m) });
+  /** A built material whose texture came late: its nodes and its program are made again with it. */
+  const cameLate = (m: THREE.Material) => (): void => {
+    refreshNodes(m);
+    m.needsUpdate = true;
+    options.onChange?.();
+  };
   /** Each graph material's compile, by the material its meshes wear (its textures still on their way are its `pending`). */
   const graphOfMaterial = new WeakMap<THREE.Material, GraphEntry>();
 
@@ -690,16 +697,13 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     loadSlot(def, m, 'normalMap', 'normalMap', false);
     loadSlot(def, m, 'emissiveMap', 'emissiveMap', true);
     if (def.textures['ormMap'] !== undefined) {
-      void texture(def.textures['ormMap'], m).then((t) => {
-        if (t === null || disposed || retired.has(m)) return;
+      const put = (t: THREE.Texture): void => {
         const orm = prepared(m, t, false, def, 0);
         m.roughnessMap = orm;
         m.metalnessMap = orm;
         m.aoMap = orm;
-        refreshNodes(m);
-        m.needsUpdate = true;
-        options.onChange?.();
-      });
+      };
+      dress(m, def.textures['ormMap'], put, cameLate(m));
     }
     if (def.shader === 'foliage') installFoliageNodes(m, p);
     else if (def.shader === 'kit') installKitNodes(m, def);
@@ -741,7 +745,6 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     // The nodes are put on once the sources are known (below); an image arriving later rebuilds them.
     let refresh = (): void => undefined;
     const arrived = (): void => {
-      if (disposed || retired.has(m)) return;
       refresh();
       m.needsUpdate = true;
       options.onChange?.();
@@ -757,14 +760,13 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       for (const set of ['albedo', 'normal', 'orm'] as const) {
         const ref = page[set];
         if (ref === undefined) continue;
-        void texture(ref.texture, m).then((t) => {
-          if (t === null) return;
+        const put = (t: THREE.Texture): void => {
           const a = decalPageArray(t);
           const side = (a.image as { width?: number } | null)?.width ?? 1;
           place.size = [side, side];
           images[set] = { texture: a, layer: ref.layer };
-          arrived();
-        });
+        };
+        dress(m, ref.texture, put, arrived);
       }
     } else if (sheet !== undefined && cell !== null) {
       // The sheet itself, read inside the cell and its gutter.
@@ -777,22 +779,14 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       for (const [slot, set] of [['map', 'albedo'], ['normalMap', 'normal'], ['ormMap', 'orm']] as const) {
         const id = sheet.textures[slot];
         if (id === undefined) continue;
-        void texture(id, m).then((t) => {
-          if (t === null) return;
-          images[set] = { texture: decalTexture(m, t, slot === 'map'), layer: null };
-          arrived();
-        });
+        dress(m, id, (t) => void (images[set] = { texture: decalTexture(m, t, slot === 'map'), layer: null }), arrived);
       }
     } else if (def.decal === undefined && Object.keys(def.textures).length > 0) {
       images.albedoComing = def.textures['map'] !== undefined;
       for (const [slot, set] of [['map', 'albedo'], ['normalMap', 'normal'], ['ormMap', 'orm'], ['emissiveMap', 'emissive']] as const) {
         const id = def.textures[slot];
         if (id === undefined) continue;
-        void texture(id, m).then((t) => {
-          if (t === null) return;
-          images[set] = { texture: decalTexture(m, t, slot === 'map' || slot === 'emissiveMap'), layer: null };
-          arrived();
-        });
+        dress(m, id, (t) => void (images[set] = { texture: decalTexture(m, t, slot === 'map' || slot === 'emissiveMap'), layer: null }), arrived);
       }
     } else if (def.decal === undefined && source instanceof THREE.MeshStandardMaterial) {
       // A model file's decal geometry mapped to a decal material without images: the file's own.
@@ -835,13 +829,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
   function loadSlot(def: MaterialDefLike, m: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial, slot: string, key: 'map' | 'normalMap' | 'emissiveMap', colour: boolean): void {
     const id = def.textures[slot];
     if (id === undefined) return;
-    void texture(id, m).then((t) => {
-      if (t === null || disposed || retired.has(m)) return;
-      (m as unknown as Record<string, THREE.Texture | null>)[key] = prepared(m, t, colour, def, 0);
-      refreshNodes(m);
-      m.needsUpdate = true;
-      options.onChange?.();
-    });
+    dress(m, id, (t) => void ((m as unknown as Record<string, THREE.Texture | null>)[key] = prepared(m, t, colour, def, 0)), cameLate(m));
   }
 
   // ---- The shader types as node materials (TSL) --------------------------
@@ -894,12 +882,9 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       (n as unknown as { normalMapType: THREE.NormalMapTypes }).normalMapType = m.normalMapType;
       nm.normalNode = n;
     };
-    refresh();
-    nodeRefresh.set(m, refresh);
     const macroId = def.textures['macroNormalMap'];
     if (macroId !== undefined) {
-      void texture(macroId, m).then((t) => {
-        if (t === null || disposed || retired.has(m)) return;
+      const put = (t: THREE.Texture): void => {
         macro = sharedTexture(m, `${t.uuid}|macro`, () => {
           const c = t.clone();
           c.colorSpace = THREE.NoColorSpace;
@@ -907,11 +892,11 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
           c.needsUpdate = true;
           return c;
         });
-        refresh();
-        m.needsUpdate = true;
-        options.onChange?.();
-      });
+      };
+      dress(m, macroId, put, cameLate(m));
     }
+    refresh();
+    nodeRefresh.set(m, refresh);
   }
 
   /** A `water` material as the fluid shader: its params (and normal map) read as a fluid block's. */
@@ -997,6 +982,14 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     return false;
   };
   const samplerTexture = (assetId: string, sampler: SamplerLike): THREE.Texture | 'loading' | null => {
+    if (!loadedTextures.has(assetId)) {
+      // Decoded already: sampled at once (the graph compiled now holds it from here on, as below).
+      const here = holds.now(assetId, GRAPH_LOAD_HOLDER);
+      if (here !== undefined) {
+        holds.release(assetId, GRAPH_LOAD_HOLDER);
+        loadedTextures.set(assetId, here);
+      }
+    }
     if (!loadedTextures.has(assetId)) {
       // The stand-in is asked for first, so a host that makes both can start its work first.
       if (options.previewTexture !== undefined && !previewAsked.has(assetId)) {

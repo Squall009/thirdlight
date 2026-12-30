@@ -53,6 +53,7 @@ import {
   collisionLeadPoints,
   CollisionRing,
   collisionRingBounds,
+  DERIVED_PART,
   GRID_EXTENT_MARGIN_CHUNKS,
   GridFrame,
   gridWalkOf,
@@ -107,7 +108,7 @@ export function streamerCollisionFeed(streamer: VoxelStreamer): CollisionRingFee
     collisionOf: (cx, cy, cz) => {
       const alone = streamer.collision?.source(cx, cy, cz) ?? null;
       if (alone !== null && (streamer.collision!.fresh(cx, cy, cz) || !streamer.chunkReady(cx, cy, cz))) return alone;
-      return streamer.collisionSections(cx, cy, cz);
+      return streamer.sectionResults(cx, cy, cz);
     },
   };
 }
@@ -262,9 +263,10 @@ export class VoxelGridHost {
       this.grounded.delete(chunkKey(this.streamer.grid, e.cx, e.cy, e.cz));
       this.ring?.unloaded(e.cx, e.cy, e.cz);
       this.walk.touch(e.cx, e.cy, e.cz);
-    } else if ((e.type === 'chunk' && !e.shaderOnly && !e.reliefOnly) || e.type === 'collision') {
-      this.ring?.changed(e.cx, e.cy, e.cz);
-      if (e.type === 'chunk') this.walk.touch(e.cx, e.cy, e.cz);
+    } else if (e.type === 'collision') this.ring?.changed(e.cx, e.cy, e.cz);
+    else if (e.type === 'chunk') {
+      if ((e.changed & DERIVED_PART.collision) !== 0) this.ring?.changed(e.cx, e.cy, e.cz);
+      if ((e.changed & DERIVED_PART.nav) !== 0) this.walk.touch(e.cx, e.cy, e.cz);
     }
     if (bodiesFollow(e)) this.ring?.flush();
   }

@@ -50,7 +50,6 @@
  * Kept out of `occlusion.ts` and `occlusion-passes.ts`, which run it.
  */
 import * as THREE from 'three';
-import { grownArray } from '@thirdlight/shared';
 import { IndirectStorageBufferAttribute, ReadbackBuffer, StorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
 
 import { CULLABLE_COPIES_KEY, CULLED_COPIES_KEY, culledCopiesSupported, INSTANCE_CULLER_KEY, type CullableCopies, type CulledCopies, type CulledDepth, type InstanceCullerHost, type InstanceViewDraw } from './attribute-instancing';
@@ -60,9 +59,11 @@ import type { N } from './effects-tsl';
 import { drawTrianglesOf, OCCLUDEE_KIND_KEY } from './occludees';
 import { COPY_BOX_FLOAT, COPY_FLOATS, copiesInViewWorthCulling, copiesWorthCulling, LIST_WORDS, poolCopiesLimit, poolPlacesLimit, PoolRefusals, drawsFirstInstance, selectCopyMergedPath, type CopyMergedPath, type PoolDeviceLimits } from './occlusion-instances-rule';
 import { PoolPlaces } from './pool-places';
+import { grownInPlace } from './growing-array';
 import { growStorageByCopy } from './storage-growth';
 import { LateCopiesFrame, type LateCopiesCount } from './occlusion-late';
 import { ARGS_OTHER, ARGS_PASS, ARGS_POOLED, ARGS_STRIDE, COPY_ROWS_LAYOUT, CullDispatches, type CullPools, FLAG_BOX, FLAG_FAR_DEPTH, FLAG_FIRST_PASS, FLAG_FRESH, FLAG_NON_INDEXED, FLAG_OTHER_ONLY, FLAG_SELECTED, FLAG_SHARER, FLAG_WHOLE, type RowTests, ROW_COPIES, ROW_FIRST_INSTANCE, ROW_OUTPUT, ROW_POOLED_BASE_VERTEX, ROW_POOLED_FIRST, ROW_SHARERS, TABLE_STRIDE } from './occlusion-dispatches';
+import { stirred } from './object-news';
 import type { DepthPyramid } from './occlusion-pyramid';
 import { vertexReachOf } from './vertex-reach';
 import { MOST_VIEWS, VIEW_CULL_KEY, type CullView } from './view-cull';
@@ -645,6 +646,26 @@ export class InstanceOcclusion implements InstanceCullerHost {
   }
 
   /**
+   * Those of `meshes` whose copies are worth testing, which are adopted: the others need not be handed to {@link update}
+   * until they wear something else.
+   */
+  worthTesting(meshes: Iterable<THREE.Object3D>): THREE.Object3D[] {
+    const worth: THREE.Object3D[] = [];
+    for (const o of meshes) if (this.drawOf(o) !== null) worth.push(o);
+    return worth;
+  }
+
+  /** The culled draw that draws `o` (null: its copies are not tested one by one). */
+  private drawOf(o: THREE.Object3D): Draw | null {
+    // Draws through instance-matrix columns carry their handle as their view culling (batches' and chunks' draws),
+    // terrain pages theirs on its own.
+    const handle = (o.userData[VIEW_CULL_KEY] ?? o.userData[CULLABLE_COPIES_KEY]) as Partial<CullableCopies> | undefined;
+    if (handle === undefined || handle.mesh !== o || typeof handle.viewDraw !== 'function') return null;
+    if (!this.draws.has(handle as CullableCopies)) this.adopt(handle as CullableCopies);
+    return this.draws.get(handle as CullableCopies) ?? null;
+  }
+
+  /**
    * Once a frame, after the view's culling (for the view's `camera`, or all those of `view`): the
    * draws in the scene (`meshes`: the scene's drawables) are adopted, given ranges, copied where their
    * drawn buffers changed, and listed in the table the dispatches read.
@@ -663,17 +684,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.mergedDraws.beginFrame();
     asked += 1;
     for (const o of meshes) {
-      // Draws through instance-matrix columns carry their handle as their view culling (batches' and chunks' draws),
-      // terrain pages theirs on its own.
-      const handle = (o.userData[VIEW_CULL_KEY] ?? o.userData[CULLABLE_COPIES_KEY]) as Partial<CullableCopies> | undefined;
-      if (handle === undefined || handle.mesh !== o || typeof handle.viewDraw !== 'function') continue;
-      let d = this.draws.get(handle as CullableCopies);
-      if (d === undefined) {
-        this.adopt(handle as CullableCopies);
-        d = this.draws.get(handle as CullableCopies);
-        if (d === undefined) continue;
-      }
-      this.list(d);
+      const d = this.drawOf(o);
+      if (d !== null) this.list(d);
     }
     // Draws below the scene's drawables (a voxel world's kit pieces, inside its chunk view) are no occludees of the
     // scene's own: they were adopted at their first draw and are listed while they are in the scene and shown.
@@ -739,6 +751,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
 
   /** One draw in this frame's table, if the view's copies of it are worth testing (else drawn whole this frame). */
   private list(d: Draw): void {
+    const whole = d.row < 0;
     d.seen = this.lateCopies.stamp;
     d.row = -1;
     const m = d.handle.mesh;
@@ -765,8 +778,9 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.copy(d, vd);
     d.n = vd.count;
     d.firstPass = this.passes.firstPass(m);
-    d.row = this.frameRows.length;
-    this.frameRows.push(d);
+    d.row = this.frameRows.push(d) - 1;
+    // (A recording of it as it is drawn whole ends here.)
+    if (whole) stirred(m);
   }
 
   /** `d` is not culled any more, nor taken again while it wears what it wears. */
@@ -1013,6 +1027,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
       this.copyRows.regrown(kept);
     }
     this.generation += 1;
+    // (What was recorded of the draws names the pools as they were, whether it reads them or not.)
+    for (const d of this.draws.values()) stirred(d.handle.mesh);
   }
 
   /**
@@ -1300,9 +1316,10 @@ function makeOcclusionPools(copies: number, places: number, from: CullPools | nu
     b.name = `tl-occlusion-${name}`;
     return b;
   };
-  // What the CPU wrote is kept; the GPU-only pools start again.
-  const f32 = (was: StorageBufferAttribute | undefined, n: number): Float32Array => (was === undefined ? new Float32Array(n) : grownArray(was.array as Float32Array<ArrayBuffer>, n));
-  const u32 = (was: StorageBufferAttribute | undefined, n: number): Uint32Array => (was === undefined ? new Uint32Array(n) : grownArray(was.array as Uint32Array<ArrayBuffer>, n));
+  // What the CPU wrote is kept, where it lies once it is large: pools grow in the middle of play, and copying one
+  // would hold that frame up. The GPU-only pools start again.
+  const f32 = (was: StorageBufferAttribute | undefined, n: number): Float32Array => (was === undefined ? new Float32Array(n) : grownInPlace(was.array as Float32Array<ArrayBuffer>, n));
+  const u32 = (was: StorageBufferAttribute | undefined, n: number): Uint32Array => (was === undefined ? new Uint32Array(n) : grownInPlace(was.array as Uint32Array<ArrayBuffer>, n));
   const keepCopies = from !== null && from.copies === copies;
   const keepPlaces = from !== null && from.places === places;
   return {

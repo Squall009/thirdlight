@@ -1446,6 +1446,16 @@ differ from a whole-chunk derive's while covering the same faces once each with 
 whole-chunk derive's (`encodeShader`). Nothing is kept: the join is rebuilt from the section results when asked.
 Measured (Node, 16³, plan-46a 46a.5a): 0.28–0.31 ms p50 / 0.59–0.69 ms p95 a drawn chunk, nine tenths of it the grid.
 
+**What a new result changed (D2841, `derived-changes.ts`).** An edit makes every section within the rules' reach of its
+cells stale and a stale section is derived whole, but most of what comes out is what was there: rubble that settles
+moves a few vertices of the ground beside walls of tens of thousands. So a result is compared with the one it replaces,
+array by array (`changedParts`), and the `chunk` event says beside `parts` (what was derived again) what came out
+otherwise: `changed` (DERIVED_PART bits, with `MESH_CHANGED`'s for the ground, the base and the pieces), `within` (the
+box of cells everything that changed lies in: the edited cells grown by the rules' reach, cut to each section and one
+cell beside it) and `surfaces` (the sections whose ground or base is another one). What follows a chunk goes by
+`changed`: bodies by the collision, the open regions and the walk graph by the navigation, seams and the draw by the
+mesh. A first result, and one wanted for more than cells (other rules, other pieces), counts as changed in every part.
+
 **Lanes.** `edit` before `near` before `far` before `mip` (the chunk tree's nodes, built from level 0, so they never
 hold it back); within a lane by distance², then by arrival. The queue is an indexed
 heap with back-pressure: `maxQueued`, `room()`, and `queue_full` when full.
@@ -1996,7 +2006,14 @@ transition strip with flaps.
 
 **Drawing the levels (three-adapter `chunk-batch.ts`, `voxel-chunk-view.ts`, `voxel-surface.ts`).** The batcher
 sends only what the selection draws; a level swap and its seams leave in one batch and are applied between two
-frames (one apply path, `applyChunkDrawBatch`, for the slice page, Play, the Scene view and exports). One draw a
+frames (one apply path, `applyChunkDrawBatch`, for the slice page, Play, the Scene view and exports). Of a chunk the
+page has, only what came out otherwise goes: its grid, its liquid, its gas, and of its surfaces those of the sections
+that are others (a `surface` entry; `joinChangedSurfaces`). A `draw` says for that how much each section brought to its
+ground and base (`JoinedDraw.sections`, absent with relief patches, whose bodies lie last); the page keeps a section's
+place in the chunk's buffers and writes only there while the new surface fits, else the chunk gets a buffer with room
+to spare (`voxel-surface-geometry.ts` `SectionedSurface`). The entry's `within` is where the draw differs, and all that
+is told to what keeps something of the place (the shadow maps' squares and tiles). A chunk whose pieces changed is sent
+whole. One draw a
 node, placed at its corner (level-0 cells × 2^L) and scaled by `mipCellMetres(L)`; seams one object a face, shaded
 from the coarse node's grid. **Shader data per level:** each node's 34³ grid is its own (the surface's material,
 above); each object passes its grid's cell size (`cellMetres`); the blend distance is a metres setting divided by

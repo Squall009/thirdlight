@@ -18,6 +18,7 @@ import { applyStampedCut, coverReach } from './stamped-draw-cut';
 import { PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS } from './adapter-types';
 import { putBackOnThrow, type OwnTargetRenderer } from './own-target-draw';
 import { seenFrustum } from './aimed-camera';
+import { batchMembersOf } from './batch-members';
 import type { AutoBatcher } from './batching';
 import { buildPacerOf } from './build-pacer';
 import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
@@ -600,7 +601,7 @@ export class AdapterFrame {
     // measurement runs: a hidden pass's textures would be let go and read again, their uploads landing in the
     // measured frames.
     P.begin(FS.textures);
-    if (!p.gpuLoad.measuring) p.opts.textureStreamer?.update(p.scene, shown, false, graph.parkedObjects(), renderer);
+    if (!p.gpuLoad.measuring) p.opts.textureStreamer?.update(p.scene, shown, false, graph.parkedObjects().apart, renderer, batchMembersOf(p.scene));
     P.end(FS.textures);
     P.begin(FS.decals);
     this.decalsBeforeFrame(renderer);
@@ -741,7 +742,7 @@ export class AdapterFrame {
     // keep their casters where the key light's maps, followed to this camera above, take them).
     viewCull.view.setShadowCover(p.lights.keyShadowCover(), p.clusters.shadowCasterReach(this.poseLights).length > 0);
     viewCull.update(cameras);
-    level.movers.update();
+    level.movers.update({ eyes: viewCull.view.eyes, count: viewCull.view.eyeCount });
     p.isolation.sweep();
     p.leftOut.hide();
     // Ground cover around the view's eye, and the eye every pass reads distance from (foliage's wind distance).

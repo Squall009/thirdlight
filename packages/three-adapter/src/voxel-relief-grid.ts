@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { ReliefPart } from '@thirdlight/voxel';
 
+import type { GeometryPart } from './copy-geometry-pool';
 import { SphereSide, type CullView } from './view-cull';
 import { mayBeShown, viewNumberOf, viewsLeftOut } from './view-hidden';
 import { reliefPlaceKey, reliefSurface, type OwnReason, type ReliefFrame, type ReliefSurface } from './voxel-relief-draw';
@@ -22,8 +23,10 @@ export interface NearSurfaces {
   add(mesh: THREE.Mesh, bodies?: SurfaceBodies | null): void;
   /** A surface went (before its geometry is let go). */
   remove(mesh: THREE.Mesh): void;
-  /** The place, program or values of a surface changed (a seam's follow its node's), or of every one (none named). */
+  /** The place, program, values or bounds of a surface changed (a seam's follow its node's), or it has another geometry; or any of that of every one (none named). */
   touch(mesh?: THREE.Mesh): void;
+  /** Parts of a surface's geometry were written, within its bounds. */
+  wrote(mesh: THREE.Mesh, parts: readonly GeometryPart[]): void;
   /** Surfaces are in other pictures than they were, or were shown or hidden (`visible`). */
   listAgain(): void;
   dispose(): void;
@@ -86,6 +89,9 @@ export class ReliefGrid implements NearSurfaces, ReliefFrame {
     this.moved = true;
     this.host.listAgain();
   }
+
+  /** (Each draws itself, from its own geometry.) */
+  wrote(): void {}
 
   listAgain(): void {
     this.host.listAgain();

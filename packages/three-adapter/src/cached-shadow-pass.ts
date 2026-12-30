@@ -123,6 +123,8 @@ export class PassShadowNode extends ShadowNodeBase {
   private readonly hiddenScratch: THREE.Object3D[] = [];
   /** What stands for now and lies in a strip of the last shift in part, but was not in the map before: a part of it is there, and it is to be drawn whole. */
   readonly partly: THREE.Object3D[] = [];
+  /** What the map lacks and is to be drawn into it whole (null: nobody says). */
+  awaited: ReadonlySet<THREE.Object3D> | null = null;
   /** The warm pass's stand-in of the map's target (one texel, the map's formats), made at the first warm. */
   private warmTarget: THREE.RenderTarget | null = null;
   /** A warm pass runs: three's own function draws (no bookkeeping), into the stand-in. */
@@ -265,8 +267,10 @@ export class PassShadowNode extends ShadowNodeBase {
       return;
     }
     const list = passDrawListOf((frame as { scene: THREE.Object3D }).scene);
+    const { casters } = this;
     if (list === null) this.hideHeld(this.staticDrawnWith);
-    else list.beginCasters(this.casters.walked);
+    else if (casters.holding === null) list.beginCasters(casters.walked);
+    else list.beginCastersOver(casters);
     this.list = list;
     try {
       super.renderShadow(frame);
@@ -459,7 +463,8 @@ export class PassShadowNode extends ShadowNodeBase {
           );
           this.mergedDraws = merged;
         }
-        list?.beginCasters((o) => casters.mayStand(o, reach), shown);
+        const { adding } = casters;
+        list?.beginCasters((o) => casters.mayStand(o, reach), shown, meets, adding === null ? null : (o) => isAdded(adding, o));
         this.list = list;
         renderer.render(scene, this.shadow.camera);
       }, reach);
@@ -530,10 +535,13 @@ export class PassShadowNode extends ShadowNodeBase {
   /**
    * What the strips of `plan` were drawn with is in the map from now on. One that only stands for now, was not in the
    * map before and lies in the part of it that is kept as well is not whole there: it is still to be drawn ({@link partly}).
+   * Nor is a static one that waited to be drawn into the map ({@link awaited}): it goes on waiting.
    */
   private takeStrips(plan: StaticShiftPlan): void {
     const strips = this.spareDrawnWith;
-    strips.forEachObject((o) => this.drawnWith.add(o));
+    strips.forEachObject((o) => {
+      if (this.awaited?.has(o) !== true) this.drawnWith.add(o);
+    });
     strips.forEachStanding((o, at) => {
       if (this.drawnWith.has(o) || plan.changeWhollyInStrips(at, null)) this.drawnWith.add(o);
       else this.partly.push(o);
@@ -830,6 +838,8 @@ export class ShadowUnderlay {
   readonly offset = uniform(new THREE.Vector2());
   readonly scale = uniform(1);
   readonly shift = uniform(0);
+  /** A depth is written no nearer than this (0: held at the near end; −1: what lies before that is left out). A uniform: the first step of a static map builds no program beside the one each frame draws with. */
+  readonly nearest = uniform(-1);
   /** The polygons' corners in the map's clip space, and whether they are the whole map's. */
   private readonly corners: THREE.BufferAttribute;
   private whole = false;
@@ -839,6 +849,7 @@ export class ShadowUnderlay {
   private readonly last = uniform(0);
   constructor(staticDepth: THREE.DepthTexture, staticSize: number, reversed: boolean, pressed = false) {
     this.setSize(staticSize);
+    if (pressed) this.nearest.value = 0;
     const m = new THREE.MeshBasicNodeMaterial();
     m.name = 'static shadow underlay';
     // Drawn with this material in the shadow pass, not the pass's depth material.
@@ -855,8 +866,7 @@ export class ShadowUnderlay {
     const stored = textureLoad(staticDepth, texel);
     this.source = stored;
     const forward = reversed ? float(1).sub(stored) : stored;
-    const along = forward.mul(this.scale).add(this.shift);
-    const moved = pressed ? along.max(0) : along;
+    const moved = forward.mul(this.scale).add(this.shift).max(this.nearest);
     m.depthNode = Fn(() => {
       const outside = raw.x.lessThan(0).or(raw.y.lessThan(0)).or(raw.x.greaterThan(last)).or(raw.y.greaterThan(last));
       If(outside.or(forward.greaterThanEqual(1)).or(moved.lessThan(0)).or(moved.greaterThanEqual(1)), () => {

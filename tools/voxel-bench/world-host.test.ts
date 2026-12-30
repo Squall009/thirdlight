@@ -27,7 +27,7 @@ import {
 } from '@thirdlight/runtime';
 import { bufferResolver as bufferResolverOf, memoryReport, presentVoxelWorlds, shippedVoxelPorts, type ShippedVoxelPortsOptions } from '@thirdlight/game-host';
 import { bytesToHex, crc32, residentBytes, sha256Hex, threadProfiler } from '@thirdlight/shared';
-import { chunkDrawBatchTransfer, chunkGrid, nearFieldDraws, DEFAULT_SECTION_EDGE, RELIEF_RING_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type StreamEvent, parseRegionFileName, shippedChunkSource, shippedVoxelWorldsProblem, type ShippedVoxelWorld, createWorldStore, dependentChunks, jobRadius, lightCoverageAt, WORLD_RULES, PROP_COVERAGE_PART, propBounds, propCoverageChunk, readSave, shaderGridSide, VOXEL_SIZE_M, VoxelStreamer, WorkerPool, livePoolQueues, writeSave, type ChunkDrawBatch, type ChunkDrawWire, type PaletteStore, type PropShape, type VoxelRecord } from '@thirdlight/voxel';
+import { chunkDrawBatchTransfer, chunkGrid, nearFieldDraws, DEFAULT_SECTION_EDGE, RELIEF_RING_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type StreamEvent, parseRegionFileName, shippedChunkSource, shippedVoxelWorldsProblem, type ShippedVoxelWorld, createWorldStore, dependentChunks, jobRadius, lightCoverageAt, WORLD_RULES, PROP_COVERAGE_PART, propBounds, propCoverageChunk, readSave, SECTION_COUNTS, shaderGridSide, SURFACE_VERTEX_BYTES, VOXEL_SIZE_M, VoxelStreamer, WorkerPool, livePoolQueues, writeSave, type ChunkDrawBatch, type ChunkDrawWire, type PaletteStore, type PropShape, type SectionSurface, type SurfaceBuffer, type VoxelRecord } from '@thirdlight/voxel';
 import { resolveMaterialInstances, withResolvedPhysics, type MaterialDef, type QualityLevelConfig } from '@thirdlight/project-model';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO, TEST_WORLD_ID, writeWorldRegions } from './stream-node';
@@ -36,6 +36,33 @@ import { hillyWorld } from './worlds';
 type SceneCatalogIoLike = ShippedVoxelPortsOptions['io'];
 
 const grid = chunkGrid(32);
+/** A chunk's draw with the surfaces of one of its sections in place of those it had, as the page puts them. */
+function withSection(draw: ChunkDrawWire, s: SectionSurface): ChunkDrawWire {
+  const sections = draw.sections!.slice();
+  const put = (part: 'ground' | 'base', at: number): SurfaceBuffer => {
+    const was = draw[part]!;
+    const now = s[part];
+    if (now === undefined) return was;
+    const own = s.id * SECTION_COUNTS + at;
+    let vertex = 0;
+    let index = 0;
+    for (let k = at; k < own; k += SECTION_COUNTS) {
+      vertex += sections[k]!;
+      index += sections[k + 1]!;
+    }
+    const [vertices, indices] = [sections[own]!, sections[own + 1]!];
+    sections[own] = now.vertexCount;
+    sections[own + 1] = now.indices.length;
+    const moved = now.vertexCount - vertices;
+    return {
+      vertexCount: was.vertexCount + moved,
+      vertices: Uint8Array.from([...was.vertices.subarray(0, vertex * SURFACE_VERTEX_BYTES), ...now.vertices, ...was.vertices.subarray((vertex + vertices) * SURFACE_VERTEX_BYTES)]),
+      indices: Uint32Array.from([...was.indices.subarray(0, index), ...Array.from(now.indices, (i) => i + vertex), ...Array.from(was.indices.subarray(index + indices), (i) => i + moved)]),
+    };
+  };
+  return { ...draw, ground: put('ground', 0), base: put('base', 2), sections };
+}
+
 /** A 128 m hilly square centred on the origin (four region columns meet at 0, 0). */
 const HALF = 128;
 const DT = 1 / 60;
@@ -525,7 +552,10 @@ describe('voxel worlds in the runtime (ctx.voxels)', () => {
         const k = `${c.cx},${c.cy},${c.cz}`;
         if (c.kind === 'remove') drawn.delete(k);
         else if (c.kind === 'draw') drawn.set(k, c);
-        else drawn.set(k, { ...drawn.get(k)!, solid: c.solid!, ...(c.cells !== undefined ? { cells: c.cells } : {}) });
+        else {
+          const was = (c.surfaces ?? []).reduce(withSection, drawn.get(k)!);
+          drawn.set(k, c.solid === undefined ? was : { ...was, solid: c.solid, ...(c.cells !== undefined ? { cells: c.cells } : {}) });
+        }
       }
     };
     const side = shaderGridSide(grid.edge);
@@ -562,7 +592,9 @@ describe('voxel worlds in the runtime (ctx.voxels)', () => {
     const swapBatch = withSwap[0]!;
     expect(swapBatch.swaps).toHaveLength(1);
     const swapped = new Set(swapBatch.chunks.filter((c) => c.kind === 'draw').map((c) => `${c.cx},${c.cy},${c.cz}`));
-    expect(swapped.size).toBe(swapBatch.swaps[0]!.chunks);
+    // (Those of the swap's chunks that look as they did, a border of the dig's reach within, are not sent again.)
+    expect(swapped.size).toBeGreaterThan(0);
+    expect(swapped.size).toBeLessThanOrEqual(swapBatch.swaps[0]!.chunks);
     expect(swapBatch.swaps[0]!.sections).toBeGreaterThan(1);
     for (const b of batches.splice(0)) apply(b);
     expect(sameAsFresh()).toBeGreaterThan(10);

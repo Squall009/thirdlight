@@ -154,6 +154,8 @@ class UniformPages {
   private sent = 0;
   readonly groups = SharedBindGroups.wanted() ? new SharedBindGroups() : null;
 
+  private readonly makeGroup: (d: BindGroupDescriptor) => object;
+
   constructor(private readonly device: GpuDevice) {
     const { queue } = device;
     const { submit } = queue;
@@ -164,6 +166,7 @@ class UniformPages {
     };
     const { groups } = this;
     const { createBindGroup, createBindGroupLayout } = device;
+    this.makeGroup = (d) => createBindGroup.call(device, d);
     device.createBindGroup = (d) => {
       for (const e of d.entries) {
         const buffer = (e.resource as { buffer?: unknown } | null)?.buffer;
@@ -178,6 +181,11 @@ class UniformPages {
       groups.madeLayout(layout, d.entries);
       return layout;
     };
+  }
+
+  /** Whatever binds one of `was` binds `now` from here on. */
+  exchange(was: ReadonlySet<unknown>, now: object): void {
+    this.groups!.exchange(was, now, this.makeGroup);
   }
 
   /** A place for `size` bytes, all zero as a new buffer is. */
@@ -248,6 +256,13 @@ const lies = (device: GpuDevice, size: number): boolean => size <= MOST_BYTES &&
 export function uniformPageCounts(renderer: { readonly backend?: unknown }): UniformPageCounts | null {
   const { device } = renderer.backend as BackendParts;
   return (device === null || device === undefined ? undefined : pagesOf.get(device))?.counts() ?? null;
+}
+
+/** What has every bind group three made that binds one of `was` bind `now` in its place (null: `renderer`'s groups are each object's own). */
+export function groupExchangeOf(renderer: { readonly backend?: unknown }): ((was: ReadonlySet<unknown>, now: object) => void) | null {
+  const { device } = renderer.backend as BackendParts;
+  const pages = device === null || device === undefined ? undefined : pagesOf.get(device);
+  return pages === undefined || pages.groups === null ? null : (was, now) => pages.exchange(was, now);
 }
 
 /** Have `renderer` keep its uniforms in pages (see the module's header), where it draws by WebGPU. */

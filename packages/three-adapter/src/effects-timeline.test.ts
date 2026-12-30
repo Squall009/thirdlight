@@ -161,8 +161,8 @@ describe('effect timeline (WebGPU executor, stub renderer)', () => {
     const { tl, computes } = make('webgpu');
     expect(tl.executor).toBe('webgpu');
     tl.seek(1);
-    // One clear, then per step one call (the update pass and the spawn pass of the 40/s births, read from the slot table).
-    expect(computes.length).toBe(1 + 60);
+    // One clear, then per step one call (the update pass and the spawn pass of the 40/s births, read from the slot table), but for the first: no particle is there yet, and none is born.
+    expect(computes.length).toBe(1 + 59);
     expect(tl.counters()[0]).toMatchObject({ spawned: 40, living: null });
     computes.length = 0;
     tl.seek(0);
@@ -174,7 +174,7 @@ describe('effect timeline (WebGPU executor, stub renderer)', () => {
     const { r, freed } = stubRenderer();
     const gpu = new GpuEffectExecutor(STREAM, { capacityLimit: 1000, sortedSystems: new Set() });
     gpu.dispose(r);
-    // Per system: state, serial numbers, free list, its count, 4 draw buffers; plus the slot table and the noise table (its batch empties).
-    expect(freed.filter((x) => x !== null && x !== undefined).length).toBe(10);
+    // The slot table and the noise table (its batch empties); the particles, their free list with the serial numbers, its count and where they are seen from (it had them to itself).
+    expect(freed.filter((x) => x !== null && x !== undefined).length).toBe(6);
   });
 });

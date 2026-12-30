@@ -152,6 +152,40 @@ describe('the light volume update pacing', () => {
     expect(Math.abs((mean(bricks.slice(180, 190)) * 0.09 + 0.4) / budget - 1)).toBeLessThan(0.1);
   });
 
+  it('keeps what it knew of a dispatch\'s fixed time through dispatches that all hold as much', () => {
+    const known = { floorMs: 0.2, msPerBrick: 0.001 };
+    // All as large as each other: both parts dearer alike. (600 bricks cost 0.8 ms by what was known.)
+    const dearer = volumeDispatchFit([[600, 1.2], [600, 1.2], [600, 1.2]], known)!;
+    expect([dearer.floorMs, dearer.msPerBrick]).toEqual([expect.closeTo(0.3, 9), expect.closeTo(0.0015, 9)]);
+    // Nearly so, and what differs is noise: the line through these alone has no slope at all.
+    const noisy = [[600, 0.83], [601, 0.77], [600, 0.8], [602, 0.8]] as const;
+    expect(volumeDispatchFit(noisy)!.floorMs).toBeGreaterThan(0.7);
+    expect(volumeDispatchFit(noisy, known)!.floorMs).toBeCloseTo(0.2, 1);
+    // Sizes a quarter to each side of their mean tell a new floor within a few readings all the same.
+    const told = [[450, 1.45], [750, 1.75], [450, 1.45], [750, 1.75]] as const;
+    let now = known;
+    for (let k = 0; k < 3; k++) now = volumeDispatchFit(told, now)!;
+    expect(now.floorMs).toBeCloseTo(1, 1);
+  });
+
+  it('does not put thousands of bricks into one dispatch after a while with few left', () => {
+    const share = 1.2;
+    for (const seed of [7, 8, 9]) {
+      const r = rng(seed);
+      const pacing = new VolumePacing(32);
+      const turn = (left: number, k: number): number => {
+        const n = Math.min(left, pacing.bricks(pacing.worksEvenly(share) ? share : 2 * share));
+        const ms = 0.13 + 0.00135 * n;
+        if (k % 2 === 0) pacing.read(n, ms * (1 + (r() * 2 - 1) * 0.06));
+        return ms;
+      };
+      for (let k = 0; k < 100; k++) turn(Infinity, k);
+      for (let k = 0; k < 200; k++) turn(600, k);
+      // A wall breaks. (A dispatch goes a quarter past the share in its turn.)
+      for (let k = 0; k < 100; k++) expect(turn(4000, k)).toBeLessThan(1.4 * share);
+    }
+  });
+
   it('runs over by the factor its reading falls short: why the reading must hold the whole cost', () => {
     // A reading of the dispatch alone, 1.5 × short of what the frame pays: the frame's cost settles at 1.5 × the budget.
     const short = run([{ fixed: 0, perBrick: 0.03, frames: 400 }], { budget, noise: 0.05, read: (c) => c / 1.5 });
@@ -160,6 +194,35 @@ describe('the light volume update pacing', () => {
 });
 
 describe('the light volume update beside the drawing', () => {
+  it('knows when a small dispatch is worth its fixed time', () => {
+    const card = (floorMs: number): VolumePacing => {
+      const pacing = new VolumePacing(32);
+      expect(pacing.worksEvenly(1)).toBe(false);
+      for (const n of [400, 600, 500, 700]) pacing.read(n, floorMs + n * 0.0015);
+      return pacing;
+    };
+    expect(card(0.05).worksEvenly(0.9)).toBe(true);
+    expect(card(4).worksEvenly(1.5)).toBe(false);
+  });
+
+  it('goes on with small dispatches while their fixed time, read anew each time, wanders round what they were begun at', () => {
+    const pacing = new VolumePacing(32);
+    /** Read often enough to be all that is known. */
+    const floor = (ms: number): void => {
+      for (let k = 0; k < 40; k++) pacing.read(k % 2 === 0 ? 450 : 750, ms + (k % 2 === 0 ? 450 : 750) * 0.001);
+    };
+    floor(0.4);
+    expect(pacing.worksEvenly(1)).toBe(false);
+    floor(0.3);
+    expect(pacing.worksEvenly(1)).toBe(true);
+    floor(0.5);
+    expect(pacing.worksEvenly(1)).toBe(true);
+    floor(0.7);
+    expect(pacing.worksEvenly(1)).toBe(false);
+    floor(0.5);
+    expect(pacing.worksEvenly(1)).toBe(false);
+  });
+
   it('says what a dispatch costs once two sizes were read, and nothing before', () => {
     const pacing = new VolumePacing(32);
     expect(pacing.ms(32)).toBe(0);
@@ -191,5 +254,39 @@ describe('the light volume update beside the drawing', () => {
     expect(turns.due(5, VOLUME_UNDRAWN_MS)).toBe(true);
     expect(turns.due(5, VOLUME_UNDRAWN_MS + 1)).toBe(false);
     expect(turns.due(6, VOLUME_UNDRAWN_MS + 2)).toBe(true);
+  });
+
+  it.each([
+    [30, 1],
+    [60, 1],
+    [100, 0.6],
+    [240, 0.25],
+  ])('at %i pictures a second a picture holds %f of a share planned for sixty', (rate, share) => {
+    const turns = new VolumeTurns();
+    expect(turns.share(1000 / 60)).toBe(1);
+    for (let k = 0; k < 200; k++) turns.due(k, k * (1000 / rate));
+    expect(turns.share(1000 / 60)).toBeCloseTo(share, 6);
+  });
+
+  it('takes the pictures it had nothing to do in for what they were, not for one long one', () => {
+    const turns = new VolumeTurns();
+    for (let k = 0; k < 50; k++) turns.due(k, k * 10);
+    // Nothing was asked for over three hundred pictures of ten milliseconds each.
+    turns.due(350, 3500);
+    expect(turns.share(1000 / 60)).toBeCloseTo(0.6, 6);
+  });
+
+  it('follows a scene that grows heavier within a few pictures of its length', () => {
+    const turns = new VolumeTurns();
+    let now = 0;
+    for (let k = 0; k < 50; k++) turns.due(k, (now += 8));
+    for (let k = 50; k < 100; k++) turns.due(k, (now += 16));
+    expect(turns.share(1000 / 60)).toBeGreaterThan(0.9);
+  });
+
+  it('has a turn whenever it is asked while what it lights comes in unseen', () => {
+    const turns = new VolumeTurns();
+    expect([0, 1, 2].map((now) => turns.due(5, now, true))).toEqual([true, true, true]);
+    expect(turns.due(5, 3)).toBe(false);
   });
 });

@@ -7,12 +7,14 @@
  * by a crowd held the page for a second. Here the nodes of a draw are made
  * once per **shape** (what its shader is written from: orientation, blend,
  * shading) and everything that differs between two draws is read from the
- * object drawn: its particles are attributes of its geometry, its numbers
+ * object drawn: its particles are attributes of its geometry (or lie in the
+ * one buffer of all plays, from a place of its own on), its numbers
  * sit in {@link EffectDrawValues}, its texture in its material's table.
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 
+import { GPU_STATE_FIELDS, storedField } from './effects-gpu-particle';
 import type { N } from './effects-tsl';
 import { drawThroughBank, GraphBank } from './graph-share';
 
@@ -32,23 +34,32 @@ export interface ParticleData {
 /** The particles of one source, as the buffers its draws read. */
 export type ParticleAttributes = { readonly [K in keyof ParticleData]: THREE.BufferAttribute };
 
+/** Particles read where the graphics card's passes left them: the buffer they are in, and the one of their order (null: as they lie), each from `first` on. */
+export interface StoredParticles {
+  readonly state: { readonly node: N; readonly first: number };
+  readonly order: { readonly node: N; readonly first: number } | null;
+}
+
+/** Which buffers `p` is read from, as part of a shape's name: two draws share nodes that read the same ones. */
+export const storedKey = (p: StoredParticles): string => `${p.state.node.id}|${p.order?.node.id ?? '-'}`;
+
 const ATTRIBUTE_NAMES: { readonly [K in keyof ParticleData]: string } = { posAge: 'fxPosAge', velLife: 'fxVelLife', color: 'fxColor', sizeRot: 'fxSizeRot' };
 const FIELDS = Object.keys(ATTRIBUTE_NAMES) as (keyof ParticleData)[];
 
 /**
- * A copy of `shape` drawn once a particle. Its geometry holds how many are drawn: three takes a mesh with a count of
+ * A copy of `shape` drawn once a particle, with their attributes on it (`from` null: its nodes read storage). Its geometry holds how many are drawn: three takes a mesh with a count of
  * its own for one of a kind and builds it a program no other mesh shares, again each time the count passes one.
  */
-export function particleGeometry(shape: THREE.BufferGeometry, from: ParticleAttributes): THREE.InstancedBufferGeometry {
+export function particleGeometry(shape: THREE.BufferGeometry, from: ParticleAttributes | null): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry();
   THREE.BufferGeometry.prototype.copy.call(g, shape);
-  for (const k of FIELDS) g.setAttribute(ATTRIBUTE_NAMES[k], from[k]);
+  if (from !== null) for (const k of FIELDS) g.setAttribute(ATTRIBUTE_NAMES[k], from[k]);
   g.instanceCount = 0;
   return g;
 }
 
 /**
- * Take them off again (a disposed geometry frees the buffers on it, and a GPU source's are its simulation's to free).
+ * Take them off again (a kept material's render object holds a geometry past its end: not the particles' memory with it).
  * One empty particle stands in for each: a program is built over several frames, and one still being built for this
  * draw when it ends would find an attribute its shader reads gone, and fail for every draw that shares it.
  */
@@ -62,12 +73,42 @@ export function particleNodes(): ParticleData {
   return { posAge: read('posAge'), velLife: read('velLife'), color: read('color'), sizeRot: read('sizeRot') };
 }
 
+/** The particles of whichever object is drawn, from the buffers `from` names; where in them they begin is the object's own ({@link EffectDrawValues}). A dead one has size 0. */
+export function storedParticleNodes(from: StoredParticles): ParticleData {
+  const { state, order } = from;
+  const first = drawValue(0, (v) => v.first, 'uint');
+  const own = order === null ? TSL.instanceIndex : order.node.element(drawValue(0, (v) => v.firstOfOrder, 'uint').add(TSL.instanceIndex));
+  return storedParticle(state.node, first.add(own));
+}
+
+/** The particle in place `at` of the buffer `state`. A dead one has size 0, and so has one that is not `there` (absent: it is). */
+export function storedParticle(state: N, at: N, there: N | null = null): ParticleData {
+  const field = (k: number): N => storedField(state, at, k);
+  const size = field(GPU_STATE_FIELDS.sizeRot);
+  const born = field(GPU_STATE_FIELDS.massRand);
+  const alive = born.z.greaterThan(0.5);
+  return {
+    posAge: field(GPU_STATE_FIELDS.posAge),
+    velLife: field(GPU_STATE_FIELDS.velLife),
+    color: field(GPU_STATE_FIELDS.color),
+    sizeRot: TSL.vec4(TSL.select(there === null ? alive : alive.and(there), size.x, TSL.float(0)), size.y, size.z, born.y),
+  };
+}
+
+/** `d` as a pixel reads it: of the particle its vertices are of. (An attribute is handed on by itself; from storage each pixel would read it.) */
+export function particleInPixels(d: ParticleData): ParticleData {
+  return { posAge: TSL.varying(d.posAge), velLife: TSL.varying(d.velLife), color: TSL.varying(d.color), sizeRot: TSL.varying(d.sizeRot) };
+}
+
 /** What one draw gives the nodes it shares. */
 export class EffectDrawValues {
   /** Local → world of a local-space system. */
   readonly origin = new THREE.Matrix4();
   readonly axis = new THREE.Vector3(0, 1, 0);
   soft = 0.25;
+  /** Where its particles begin, and their order, where they are read from storage. */
+  first = 0;
+  firstOfOrder = 0;
   /** A flipbook's columns, rows and frames a second. */
   readonly flipbook = new THREE.Vector3(1, 1, 0);
   /** A moving mesh's beat: how far into this one, how far through its round (both 0–1), how far it goes, how much it glides (effects-mesh-motion.ts). */
@@ -86,8 +127,8 @@ export function setDrawValues(object: THREE.Object3D, v: EffectDrawValues): void
 }
 
 /** A uniform holding what `read` takes from the drawn object's values. */
-export function drawValue<T>(initial: T, read: (v: EffectDrawValues) => T): N {
-  return TSL.uniform(initial).onObjectUpdate(({ object }: { object?: THREE.Object3D | null }) => {
+export function drawValue<T>(initial: T, read: (v: EffectDrawValues) => T, type?: 'uint'): N {
+  return TSL.uniform(initial, type).onObjectUpdate(({ object }: { object?: THREE.Object3D | null }) => {
     const v = object ? values.get(object) : undefined;
     return v === undefined ? undefined : read(v);
   });

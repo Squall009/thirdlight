@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { frameSliceMs } from '@thirdlight/shared';
-import { VOXEL_SIZE_M, WalkGraph, WalkQueries, type ChunkGrid, type FloatingOrigin, type VoxelStreamer, type WalkPathAnswer } from '@thirdlight/voxel';
+import { DERIVED_PART, VOXEL_SIZE_M, WalkGraph, WalkQueries, type ChunkGrid, type FloatingOrigin, type VoxelStreamer, type WalkPathAnswer } from '@thirdlight/voxel';
 import { OVERLAY_REBUILD_MS, PAGE_OVERLAY_REACH, PATH_LIFT_M, walkOverlayGeometry } from './debug-overlay-geometry';
 import { DebugOverlayMesh, WALK_LOOK } from './debug-overlay-mesh';
 
@@ -30,7 +30,7 @@ export function pageWalk(opts: { readonly streamer: VoxelStreamer; readonly grid
   const graph = new WalkGraph(streamer, VOXEL_SIZE_M);
   const queries = new WalkQueries(graph);
   streamer.on((e) => {
-    if (e.type === 'unloaded' || (e.type === 'chunk' && !e.shaderOnly && !e.reliefOnly)) graph.touch(e.cx, e.cy, e.cz);
+    if (e.type === 'unloaded' || (e.type === 'chunk' && (e.changed & DERIVED_PART.nav) !== 0)) graph.touch(e.cx, e.cy, e.cz);
   });
   const per = grid.edge / streamer.sections.edge;
   for (const d of streamer.derivedChunks()) graph.touch(Math.floor(d.cx / per), Math.floor(d.cy / per), Math.floor(d.cz / per));

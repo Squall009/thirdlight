@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import type { OpenRegionStitch } from './open-region-stitch';
 import type { PropLightChannel } from './prop-channel';
+import { ALL_DERIVED_PARTS, DERIVED_PART } from './record';
 import { followStamps, followStream } from './stream-followers';
 import type { StreamEvent } from './voxel-streamer';
 import type { WalkGraph } from './walk-graph';
@@ -27,16 +28,16 @@ describe('a world stream followed by its regions, walk graph and stamps', () => 
   it('passes each event to the followers that read it, and says whether it touched them', () => {
     const r = recorders();
     const at = { cx: 1, cy: 2, cz: 3 };
-    const chunk = (shaderOnly: boolean, reliefOnly: boolean): StreamEvent => ({ type: 'chunk', ...at, shaderOnly, reliefOnly }) as unknown as StreamEvent;
+    const chunk = (changed: number): StreamEvent => ({ type: 'chunk', ...at, changed }) as unknown as StreamEvent;
     expect(followStream({ type: 'loaded', ...at }, r.channel, r.regions, r.walk)).toBe(true);
     expect(followStream({ type: 'unloaded', ...at }, r.channel, r.regions, r.walk)).toBe(true);
-    expect(followStream(chunk(false, false), r.channel, r.regions, r.walk)).toBe(true);
+    expect(followStream(chunk(ALL_DERIVED_PARTS), r.channel, r.regions, r.walk)).toBe(true);
     expect(followStream({ type: 'swap', report: { groups: ['g'] } } as unknown as StreamEvent, r.channel, r.regions, r.walk)).toBe(true);
     expect(r.calls).toEqual(['channel.loaded(1,2,3)', 'regions.touch(1,2,3)', 'walk.touch(1,2,3)', 'channel.unloaded(1,2,3)', 'regions.touch(1,2,3)', 'walk.touch(1,2,3)', 'walk.editSwapped(["g"])']);
-    // Shader data or relief alone, and events these do not read: nothing touched.
+    // Everything but what one walks in and is enclosed by (derived again and as it was, or shader data or relief alone), and events these do not read: nothing touched.
     r.calls.length = 0;
-    expect(followStream(chunk(true, false), r.channel, r.regions, r.walk)).toBe(false);
-    expect(followStream(chunk(false, true), r.channel, r.regions, r.walk)).toBe(false);
+    expect(followStream(chunk(ALL_DERIVED_PARTS & ~DERIVED_PART.nav), r.channel, r.regions, r.walk)).toBe(false);
+    expect(followStream(chunk(0), r.channel, r.regions, r.walk)).toBe(false);
     expect(followStream({ type: 'mismatch', ...at, applied: true }, r.channel, r.regions, r.walk)).toBe(false);
     expect(r.calls).toEqual([]);
     // An absent follower is skipped (a world with no walk graph yet, a game with no stamp channel).

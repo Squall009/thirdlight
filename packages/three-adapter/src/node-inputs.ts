@@ -25,7 +25,7 @@ import { RenderObjectRefreshType, type NodeBuilder } from 'three/webgpu';
 import { MOTION_TARGET, motionNodeOf } from './motion-vectors';
 import type { NeedsRefresh, RefreshDraw } from './observer-refresh';
 import { isMaterialNode, isPlaceNode, readerOf } from './place-nodes';
-import { textureDisposals } from './texture-disposals';
+import { boundVersion, textureDisposals } from './texture-disposals';
 
 type Value = number | boolean | { x: number; y: number; z: number; w: number; r: number; g: number; b: number; elements: ArrayLike<number> };
 
@@ -418,11 +418,11 @@ function changedBinds(p: Binds, g: Given, d: InputsDraw): boolean {
     }
     const { count } = g.disposals[i]!;
     if (versions[i * 2 + 1] !== count) {
-      versions[i * 2] = t.version;
+      versions[i * 2] = boundVersion(t);
       versions[i * 2 + 1] = count;
       changed = true;
-    } else if (versions[i * 2] !== t.version) {
-      versions[i * 2] = t.version;
+    } else if (versions[i * 2] !== boundVersion(t)) {
+      versions[i * 2] = boundVersion(t);
       if (!sentInPlace(t, g.readAs[i]!, d.renderer)) {
         g.readAs[i] = readAs(t);
         changed = true;
@@ -484,7 +484,7 @@ export function ownBindsOf(p: Inputs, frame: AimedFrame): readonly OwnBind[] {
     if (i >= textures.length) return [{ node, value, texture: null }];
     const t = value as THREE.Texture;
     const disposals = textureDisposals(t);
-    return [{ node, value, texture: { version: settled(t) ? t.version : Number.NaN, disposals, count: disposals.count } }];
+    return [{ node, value, texture: { version: settled(t) ? boundVersion(t) : Number.NaN, disposals, count: disposals.count } }];
   });
 }
 
@@ -493,7 +493,7 @@ export function ownBindsChanged(binds: readonly OwnBind[]): boolean {
   for (let i = 0; i < binds.length; i += 1) {
     const { node, value, texture } = binds[i]!;
     if (node.value !== value) return true;
-    if (texture !== null && ((value as THREE.Texture).version !== texture.version || texture.disposals.count !== texture.count)) return true;
+    if (texture !== null && (boundVersion(value as THREE.Texture) !== texture.version || texture.disposals.count !== texture.count)) return true;
   }
   return false;
 }

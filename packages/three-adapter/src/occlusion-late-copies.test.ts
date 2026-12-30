@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { StorageBufferAttribute } from 'three/webgpu';
 
+import { frameDepth } from './frame-copy';
 import { InstanceOcclusion } from './occlusion-instances';
 import { computeWgsl, wgslRenderer } from './test-wgsl';
 import { kernelsOf, threeStandIn, twoPassScene } from './two-pass-fixture';
@@ -73,6 +74,45 @@ describe('late copies', () => {
     const pyramid = { storage: () => new StorageBufferAttribute(new Float32Array(16), 1), generation: 0 };
     const lists = (): string[] => [computeWgsl(kernel('early', null, false, false, true).node), computeWgsl(kernel('late', pyramid, false, false, true, false, false).node)];
     expect(lists()).toEqual(lists());
+    occ.dispose();
+  });
+});
+
+describe('the depth read by see-through draws of the second pass', () => {
+  it('is copied for the first of them, and again for the first after one that writes depth', () => {
+    const { renderer, occ, frame, s, camera, glass, cutout } = twoPassScene('next');
+    glass.visible = false;
+    const target = new THREE.RenderTarget(8, 8);
+    const copied: string[] = [];
+    /** A see-through draw that reads the depth (`reads`), or writes some. */
+    const add = (name: string, o: { reads?: boolean; depthWrite?: boolean }): void => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: o.depthWrite === true }));
+      mesh.name = name;
+      if (o.reads === true) mesh.userData['depth'] = frameDepth();
+      s.add(mesh);
+    };
+    add('smoke', { reads: true });
+    add('sparks', { reads: true });
+    add('net', { depthWrite: true });
+    add('mist', { reads: true });
+    add('dust', { reads: true });
+    occ.update([], camera, undefined, null);
+    const t = threeStandIn(renderer, frame);
+    const r = renderer as unknown as { renderObject: (...a: unknown[]) => void };
+    const drawn = r.renderObject;
+    r.renderObject = (...a) => {
+      const o = a[0] as THREE.Object3D;
+      const renderers = { getRenderTarget: () => target, getCanvasTarget: () => null, copyFramebufferToTexture: () => void copied.push(o.name) };
+      (o.userData['depth'] as { updateBefore(f: unknown): void } | undefined)?.updateBefore({ renderer: renderers });
+      drawn(...a);
+    };
+    for (let picture = 0; picture < 2; picture++) {
+      copied.length = 0;
+      frame.draw(t.render, s, camera, { depthTexture: null } as unknown as THREE.RenderTarget);
+      expect(copied).toEqual(['smoke', 'mist']);
+    }
+    expect(t.drawn[2].filter((o) => o !== cutout).map((o) => o.name).slice(0, 5)).toEqual(['smoke', 'sparks', 'net', 'mist', 'dust']);
+    frame.dispose();
     occ.dispose();
   });
 });

@@ -38,6 +38,11 @@ export class DecalPrograms {
     private readonly now: () => number = () => performance.now(),
   ) {}
 
+  /** The variant `object` draws its decals with (null: it has drawn none yet). */
+  shownWith(object: THREE.Object3D): THREE.Material | null {
+    return this.drawn.get(object) ?? null;
+  }
+
   /** Whether this draw goes without its decals for now: `variant` has no program yet and `plain` has. */
   waitsFor(renderer: object, draw: DrawArgs, variant: THREE.Material, plain: THREE.Material): boolean {
     const { object } = draw;

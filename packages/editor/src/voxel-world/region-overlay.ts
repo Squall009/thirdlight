@@ -13,7 +13,7 @@
  */
 import type * as THREE from 'three';
 import { frameSliceMs } from '@thirdlight/shared';
-import { OpenRegionStitch, type ChunkGrid, type FloatingOrigin, type VoxelStreamer } from '@thirdlight/voxel';
+import { DERIVED_PART, OpenRegionStitch, type ChunkGrid, type FloatingOrigin, type VoxelStreamer } from '@thirdlight/voxel';
 import { OVERLAY_REBUILD_MS, PAGE_OVERLAY_REACH, regionOverlayGeometry } from './debug-overlay-geometry';
 import { DebugOverlayMesh, REGION_LOOK } from './debug-overlay-mesh';
 
@@ -29,7 +29,7 @@ export function pageRegions(opts: { readonly streamer: VoxelStreamer; readonly g
   const { streamer, grid, origin, scene } = opts;
   const stitch = new OpenRegionStitch(streamer);
   streamer.on((e) => {
-    if (e.type === 'unloaded' || (e.type === 'chunk' && !e.shaderOnly && !e.reliefOnly)) stitch.touch(e.cx, e.cy, e.cz);
+    if (e.type === 'unloaded' || (e.type === 'chunk' && (e.changed & DERIVED_PART.nav) !== 0)) stitch.touch(e.cx, e.cy, e.cz);
   });
   // What was derived before the stitching was made: its chunks, once each.
   const per = grid.edge / streamer.sections.edge;

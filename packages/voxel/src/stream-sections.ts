@@ -39,7 +39,7 @@ import { payloadTransfer, type ChunkPayload } from './chunk-wire';
 import { chunkInWorld, chunkKey, chunkKeyOrNone, sectionGrid, type CellGrid, type ChunkGrid, type SectionEdge } from './coords';
 import { partsApronRadius, SURFACE_KEEPING_PARTS, type SectionResult } from './derive-assembly';
 import { cutByCost, sectionCostUnits } from './derive-cost';
-import type { SectionCollision } from './derived-collision';
+import { changedParts, drawnOtherwise, MESH_CHANGED } from './derived-changes';
 import { derivedBytes, hashDerived, type DerivedData } from './derived-data';
 import { EDGE_REACH } from './edge-cases';
 import type { DirtyTracker } from './dirty-tracker';
@@ -47,7 +47,7 @@ import { ALL_DERIVED_PARTS, DERIVED_PART } from './record';
 import type { VoxelStoreCandidate } from './store';
 import type { ChunkBox } from './grid-place';
 import { airThrough, OneValueResults, sectionValues } from './one-value';
-import { chunkCells, type CellBox } from './stroke';
+import { chunkCells, emptyBox, growBox, type CellBox } from './stroke';
 import type { DeriveInput, DeriveOutput, JobLane } from './stream-job';
 import type { SeamSurface } from './lod-seam';
 import type { PieceTable } from './piece-table';
@@ -97,8 +97,25 @@ export type SectionEvent =
    * navigation, light and occupancy are byte for byte
    * what they were, so bodies stand. `last`: the last of those told of
    * together (a swap's, a job's: what goes with all of them can go now).
+   *
+   * `parts` is what was derived again, most of which may have come out as it was: `changed` is what did not
+   * (DERIVED_PART bits, with {@link MESH_CHANGED}'s for the mesh; every part of a first result), `within` the box of
+   * cells everything that changed lies in, and `surfaces` the sections (by id) whose ground or base is another one, by
+   * those bits.
    */
-  | { readonly type: 'chunk'; readonly cx: number; readonly cy: number; readonly cz: number; readonly shaderOnly: boolean; readonly reliefOnly: boolean; readonly parts: number; readonly last?: true }
+  | {
+      readonly type: 'chunk';
+      readonly cx: number;
+      readonly cy: number;
+      readonly cz: number;
+      readonly shaderOnly: boolean;
+      readonly reliefOnly: boolean;
+      readonly parts: number;
+      readonly changed: number;
+      readonly within: CellBox;
+      readonly surfaces: ReadonlyMap<number, number>;
+      readonly last?: true;
+    }
   | { readonly type: 'swap'; readonly report: SwapReport };
 
 /**
@@ -165,6 +182,16 @@ export interface SectionHost {
   seamHold?(groups: readonly number[], chunks: ReadonlyArray<readonly [number, number, number]>, surfaces: (cx: number, cy: number, cz: number, axis: number, plane: number) => SeamSurface[] | undefined, ready: () => void): EditHold | null;
 }
 
+/** Every part of a result, as {@link changedParts} names them. */
+const EVERY_CHANGE = ALL_DERIVED_PARTS | MESH_CHANGED.ground | MESH_CHANGED.base | MESH_CHANGED.pieces;
+
+/** What a section's result `now` changed of the one before it ({@link changedParts}; every part where one of them is air, or it is the first). */
+function changedBy(was: DeriveOutput | null, now: DeriveOutput): number {
+  if (was === null) return EVERY_CHANGE;
+  if (was.assembly === null || now.assembly === null) return was.assembly === now.assembly ? 0 : EVERY_CHANGE;
+  return was.assembly === now.assembly ? 0 : changedParts(was.assembly, now.assembly);
+}
+
 /** The sections a change would make stale ({@link SectionDerives.reach}). */
 export interface SectionReach {
   /** By section key. */
@@ -200,8 +227,23 @@ interface Section {
   heldTimes: SectionResult['times'] | null;
   /** The pending derive is wanted only for its relief patches (its other outputs cannot change). */
   reliefOnly: boolean;
+  /** Where the voxels it reads changed since its last result went in (null: nowhere, or it has had none; 'all': it is wanted for more than cells). */
+  moved: CellBox | 'all' | null;
   /** It reaches a chunk past the streamer's extent, which is never resident (worked out when first asked). */
   pastExtent?: boolean;
+}
+
+/** What the sections of a chunk that took new results in one task changed (the `chunk` event's fields). */
+interface TouchedChunk {
+  readonly cx: number;
+  readonly cy: number;
+  readonly cz: number;
+  shaderOnly: boolean;
+  reliefOnly: boolean;
+  parts: number;
+  changed: number;
+  readonly within: CellBox;
+  readonly surfaces: Map<number, number>;
 }
 
 /** A derive job on its way, as its answer is read. */
@@ -429,7 +471,7 @@ export class SectionDerives {
   private stampSeq = 0;
   private groupSeq = 0;
   /** Chunks whose sections took new results in this task, not yet announced: chunk key → what changed (DERIVED_PART bits), whether only those the surfaces keep. */
-  private readonly touched = new Map<number, { cx: number; cy: number; cz: number; shaderOnly: boolean; reliefOnly: boolean; parts: number }>();
+  private readonly touched = new Map<number, TouchedChunk>();
   /**
    * Worker µs a section spent evaluating the rules (classes and every pass
    * the set has: cases, runs, forms), over all sections and over those whose
@@ -488,23 +530,18 @@ export class SectionDerives {
     return out;
   }
 
-  /** {@link joinedChunk} as a renderer uploads it: the shader grid's entries written into `cells` (chunk-join.ts `joinSectionsForDraw`). */
-  joinedDraw(cx: number, cy: number, cz: number, cells: Uint16Array, times?: JoinTimes): JoinedDraw | null {
+  /** {@link joinedChunk} as a renderer uploads it: the shader grid's entries written into `cells`, `parts` of it joined (chunk-join.ts `joinSectionsForDraw`). */
+  joinedDraw(cx: number, cy: number, cz: number, cells: Uint16Array, times?: JoinTimes, parts?: number): JoinedDraw | null {
     const results = this.sectionResults(cx, cy, cz);
     if (results === null) return null;
     const t0 = performance.now();
-    const out = joinSectionsForDraw(this.host.grid.edge, this.sections.edge, results, cells, times);
+    const out = joinSectionsForDraw(this.host.grid.edge, this.sections.edge, results, cells, times, parts);
     this.host.rings.joinUs.add((performance.now() - t0) * 1000);
     return out;
   }
 
-  /** What a chunk's bodies are made of: its sections' newest collision ({@link joinedChunk}'s, apart; null: none has a result). */
-  collisionSections(cx: number, cy: number, cz: number): SectionCollision | null {
-    return this.sectionResults(cx, cy, cz);
-  }
-
-  /** A chunk's sections' newest committed assembly results by section id (null: none of them has one). */
-  private sectionResults(cx: number, cy: number, cz: number): Array<DerivedData | null> | null {
+  /** A chunk's sections' newest committed assembly results by section id (null: none of them has one): what {@link joinedChunk} joins, apart. */
+  sectionResults(cx: number, cy: number, cz: number): Array<DerivedData | null> | null {
     const k = chunkKeyIfInt(this.host.grid, cx, cy, cz);
     if (k < 0) return null;
     const list = this.byChunk.get(k);
@@ -686,7 +723,7 @@ export class SectionDerives {
         const sx = cx * n + x;
         const sy = cy * n + y;
         const sz = cz * n + z;
-        const s: Section = { sx, sy, sz, key: chunkKey(this.sections, sx, sy, sz), id: (x * n + z) * n + y, cx, cy, cz, chunk: ck, derive: 'no', parts: 0, job: 0, stamp: 0, derived: null, group: null, held: null, heldTimes: null, reliefOnly: false };
+        const s: Section = { sx, sy, sz, key: chunkKey(this.sections, sx, sy, sz), id: (x * n + z) * n + y, cx, cy, cz, chunk: ck, derive: 'no', parts: 0, job: 0, stamp: 0, derived: null, group: null, held: null, heldTimes: null, reliefOnly: false, moved: null };
         list.push(s);
         this.bySection.set(s.key, s);
       }
@@ -810,7 +847,7 @@ export class SectionDerives {
    */
   invalidate(box: CellBox, why: 'yes' | 'edit', parts: number, groupOrId: EditGroup | number | null): void {
     let g = typeof groupOrId === 'number' ? this.group(groupOrId) : groupOrId;
-    for (const [s, own] of this.reached(box, parts)) g = this.stale(s, why, own, g);
+    for (const [s, own] of this.reached(box, parts)) g = this.stale(s, why, own, g, false, box);
   }
 
   /** The resident sections a change feeding `parts` in `box` makes stale, each with the parts it derives again (one that comes twice: with both). */
@@ -882,9 +919,17 @@ export class SectionDerives {
     }
   }
 
-  /** A section's inputs changed: its stamp moves (results on their way are refused), it is wanted again, in group `g` when given; `relief`: only its patches are missing. */
-  private stale(s: Section, why: 'yes' | 'edit', parts: number, g: EditGroup | null, relief = false): EditGroup | null {
+  /**
+   * A section's inputs changed: its stamp moves (results on their way are refused), it is wanted again, in group `g`
+   * when given; `relief`: only its patches are missing; `box`: where they changed (none: not only in cells).
+   */
+  private stale(s: Section, why: 'yes' | 'edit', parts: number, g: EditGroup | null, relief = false, box?: CellBox): EditGroup | null {
     s.stamp = ++this.stampSeq;
+    if (box === undefined || s.moved === 'all') s.moved = 'all';
+    else {
+      s.moved ??= emptyBox();
+      growBox(s.moved, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+    }
     // Only a section with nothing else pending keeps its other outputs as they are.
     s.reliefOnly = relief && (s.derive === 'no' || s.reliefOnly);
     this.want(s, why, parts);
@@ -1009,10 +1054,16 @@ export class SectionDerives {
 
   /** Puts a section's new result in; answers the parts it replaced (DERIVED_PART bits). */
   private commit(s: Section, out: DeriveOutput): number {
+    const pending = s.parts;
     s.derive = 'no';
     s.parts = 0;
     const reliefOnly = s.reliefOnly;
     s.reliefOnly = false;
+    const within = this.changedCells(s, pending);
+    // Wanted for more than cells, it was made from other tables: what is drawn from the same bytes may be others' pieces.
+    const remade = s.moved === 'all' && !reliefOnly;
+    s.moved = null;
+    const was = s.derived;
     const counters = this.host.counters;
     if (out.assembly === null && (out.shader !== null || out.liquid !== undefined || out.gas !== undefined) && s.derived?.assembly != null) {
       // Only surface-keeping parts were rebuilt: each replaces that part of the full result (its relief patches stay:
@@ -1039,13 +1090,13 @@ export class SectionDerives {
         parts |= DERIVED_PART.gas;
         this.host.emit({ type: 'gas', cx: s.sx, cy: s.sy, cz: s.sz });
       }
+      this.touch(s, parts, false, changedParts(s.derived.assembly, assembly), within);
       s.derived = { ...s.derived, assembly, hash };
       this.setParts(s, assembly);
-      this.touch(s, parts, false);
       return parts;
     }
     // Patches alone leave the canonical bytes as they were (the relief part lies outside them): bodies and the rest stand.
-    this.touch(s, ALL_DERIVED_PARTS, reliefOnly && s.derived?.assembly != null && out.assembly !== null && s.derived.hash === out.hash);
+    this.touch(s, ALL_DERIVED_PARTS, reliefOnly && was?.assembly != null && out.assembly !== null && was.hash === out.hash, remade ? EVERY_CHANGE : changedBy(was, out), within);
     s.derived = out;
     counters.derives++;
     if (out.assembly !== null) this.setParts(s, out.assembly);
@@ -1059,16 +1110,29 @@ export class SectionDerives {
     this.host.setPart(s.cx, s.cy, s.cz, `derive#${s.id}`, derivedBytes(a));
   }
 
-  /** A section of a chunk took a new result changing `parts` (every part for a whole derive). */
-  private touch(s: Section, parts: number, reliefOnly: boolean): void {
+  /** The cells in which a section's new result can draw otherwise than its last: anywhere in it for its first, and where it was wanted for more than cells. */
+  private changedCells(s: Section, parts: number): CellBox {
+    const own = chunkCells(this.sections, s.sx, s.sy, s.sz);
+    const { moved } = s;
+    if (moved === null || moved === 'all' || s.derived === null) return drawnOtherwise(own, own, 1);
+    return drawnOtherwise(own, moved, parts === 0 || geometryParts(parts) ? this.host.radius : partsApronRadius(parts));
+  }
+
+  /** A section of a chunk took a new result replacing `parts` (every part for a whole derive), of which `changed` is another than it was, `within` these cells. */
+  private touch(s: Section, parts: number, reliefOnly: boolean, changed: number, within: CellBox): void {
     const shaderOnly = !geometryParts(parts);
-    const t = this.touched.get(s.chunk);
-    if (t === undefined) this.touched.set(s.chunk, { cx: s.cx, cy: s.cy, cz: s.cz, shaderOnly, reliefOnly, parts });
+    let t = this.touched.get(s.chunk);
+    if (t === undefined) this.touched.set(s.chunk, (t = { cx: s.cx, cy: s.cy, cz: s.cz, shaderOnly, reliefOnly, parts, changed, within: emptyBox(), surfaces: new Map() }));
     else {
       t.shaderOnly &&= shaderOnly;
       t.reliefOnly &&= reliefOnly;
       t.parts |= parts;
+      t.changed |= changed;
     }
+    if (changed === 0) return;
+    growBox(t.within, within.minX, within.minY, within.minZ, within.maxX, within.maxY, within.maxZ);
+    const surfaces = changed & (MESH_CHANGED.ground | MESH_CHANGED.base);
+    if (surfaces !== 0) t.surfaces.set(s.id, (t.surfaces.get(s.id) ?? 0) | surfaces);
   }
 
   /** Announces every chunk whose sections took new results since the last flush (one `chunk` event each, key order). */
@@ -1076,7 +1140,7 @@ export class SectionDerives {
     if (this.touched.size === 0) return;
     const list = [...this.touched.entries()].sort((a, b) => a[0] - b[0]);
     this.touched.clear();
-    list.forEach(([, t], i) => this.host.emit({ type: 'chunk', cx: t.cx, cy: t.cy, cz: t.cz, shaderOnly: t.shaderOnly, reliefOnly: t.reliefOnly, parts: t.parts, ...(i === list.length - 1 ? { last: true as const } : {}) }));
+    list.forEach(([, t], i) => this.host.emit({ type: 'chunk', ...t, ...(i === list.length - 1 ? { last: true as const } : {}) }));
   }
 
   /**

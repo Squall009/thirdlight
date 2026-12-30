@@ -5,7 +5,7 @@
  * whole in the frame that first draws it: tens of megabytes for an array of many layers, 21 for one picture of 4,096
  * texels a side. Here the larger texture is made beside the one drawn from, the new level written into it a few layers a
  * frame (a few rows of a layer that is more than a frame's share), the levels held already copied on the GPU, and the
- * finished texture exchanged for the old one between two frames (`region-texture.ts` `takeGpuTexture`).
+ * finished texture exchanged for the old one between two frames (`texture-exchange.ts`, `region-texture.ts` `takeGpuTexture`).
  *
  * An array's levels are let go on the CPU once they are on the GPU; only its mip tail stays, so an array whose GPU
  * textures all went can start from it again. A plain texture keeps the data of what it holds: it is drawn by more than
@@ -17,6 +17,7 @@
 import * as THREE from 'three';
 
 import { initTextureGuarded, isOnGpu, takeGpuTexture, uploadTextureRegion, type TakeTextureRenderer, type TexelBlock } from './region-texture';
+import { exchangeGpuTexture } from './texture-exchange';
 import { formatBlock } from './voxel-slot-files';
 
 /** Bytes of new levels written a frame: about 1 ms of copying on the floor machine's slow cores. */
@@ -76,16 +77,16 @@ function blocksOf(z: { readonly width: number; readonly height: number }, block:
   return { across: Math.ceil(z.width / block.width), down: Math.ceil(z.height / block.height) };
 }
 
-/** A texture of `s` from `level` down with no data behind it, of the kind `like` is and read as it is read. */
-function emptyTexture(s: StagedTexture, level: number, like: THREE.Texture): THREE.Texture {
+/** A texture of `s` from `level` down with no data behind it (or with `data`, that of each level), of the kind `like` is and read as it is read. */
+export function textureLike(s: Pick<StagedTexture, 'sizes' | 'format' | 'layers'>, level: number, like: THREE.Texture, data: THREE.CompressedTexture['mipmaps'] | null = null): THREE.Texture {
   const { width, height } = s.sizes[level]!;
-  const mips = emptyMips(s, level);
+  const mips = data ?? emptyMips(s, level);
   const format = s.format as THREE.CompressedPixelFormat;
   const type = like.type as THREE.TextureDataType;
   const t: THREE.Texture = isArray(like)
     ? new THREE.CompressedArrayTexture(mips, width, height, s.layers, format, type)
     : (like as { isDataTexture?: boolean }).isDataTexture === true
-      ? new THREE.DataTexture(null, width, height, s.format as THREE.PixelFormat, type)
+      ? new THREE.DataTexture((data?.[0]?.data ?? null) as THREE.TypedArray | null, width, height, s.format as THREE.PixelFormat, type)
       : new THREE.CompressedTexture(mips, width, height, format, type);
   t.mipmaps = mips;
   t.name = like.name;
@@ -93,12 +94,12 @@ function emptyTexture(s: StagedTexture, level: number, like: THREE.Texture): THR
   t.colorSpace = like.colorSpace;
   t.generateMipmaps = false;
   t.flipY = false;
-  t.source.dataReady = false;
+  t.source.dataReady = data !== null;
   t.needsUpdate = true;
   return t;
 }
 
-function emptyMips(s: StagedTexture, level: number): THREE.CompressedTexture['mipmaps'] {
+function emptyMips(s: Pick<StagedTexture, 'sizes'>, level: number): THREE.CompressedTexture['mipmaps'] {
   return s.sizes.slice(level).map((z) => ({ data: EMPTY, width: z.width, height: z.height })) as unknown as THREE.CompressedTexture['mipmaps'];
 }
 
@@ -149,7 +150,7 @@ export class TextureStages {
   }
 
   private fillsOf(renderer: TakeTextureRenderer, s: StagedTexture, level: number): Fill[] {
-    return holdersOf(s).filter((t) => isOnGpu(renderer, t)).map((holder) => ({ holder, next: emptyTexture(s, level, holder), allocated: false, level, layer: 0, row: 0 }));
+    return holdersOf(s).filter((t) => isOnGpu(renderer, t)).map((holder) => ({ holder, next: textureLike(s, level, holder), allocated: false, level, layer: 0, row: 0 }));
   }
 
   /** Give up a change under way (what is drawn from stays). */
@@ -280,7 +281,7 @@ export class TextureStages {
         f.next.dispose();
         continue;
       }
-      takeGpuTexture(renderer, f.holder, f.next);
+      if (!exchangeGpuTexture(renderer, f.holder, f.next)) takeGpuTexture(renderer, f.holder, f.next);
       taken.add(f.holder);
     }
     s.resident = level;

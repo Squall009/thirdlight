@@ -90,8 +90,8 @@ export class FrameEncoder {
   /** The animators' poses the page has. */
   private readonly poses = new PosesSent();
   private countersKey = '';
-  /** The objects' health and the listed scene last sent. */
-  private healthsKey = '';
+  /** The objects' health last sent (the runtime hands out a new object only when one changes), and the listed scene. */
+  private healthsSent: ReturnType<NonNullable<Runtime['healthsView']>> | null = null;
   private listedSent = -2;
   /** The frame-rate cap last sent (undefined: none yet, so the first frame carries it). */
   private capSent: number | null | undefined = undefined;
@@ -345,12 +345,9 @@ export class FrameEncoder {
       }
     }
     const healths = rt.healthsView?.();
-    if (healths !== undefined) {
-      const key = JSON.stringify(healths);
-      if (key !== this.healthsKey) {
-        this.healthsKey = key;
-        out.healths = healths;
-      }
+    if (healths !== undefined && healths !== this.healthsSent) {
+      this.healthsSent = healths;
+      out.healths = healths;
     }
     const listed = rt.listedSceneIndex?.();
     if (listed !== undefined && listed !== this.listedSent) {

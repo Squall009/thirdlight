@@ -135,6 +135,36 @@ describe('installBuildReuse', () => {
     expect(s.pipelines.caches.size).toBe(0);
   });
 
+  it('keeps the pipelines let go last past their time, without what they were made for, for a thing drawn now and then', () => {
+    const s = stubRenderer();
+    let now = 0;
+    const reuse = installBuildReuse(s.renderer, 1000, () => now, 2)!;
+    const told: unknown[] = [];
+    listenBuildReleased(s.renderer, (o) => told.push(o));
+    const [bark, door, rock] = ['bark', 'door', 'rock'].map((key) => s.draw(key));
+    for (const ro of [bark!, door!, rock!]) s.drop(ro);
+    now = 1001;
+    reuse.sweep();
+    // The builds went, and all three were told of; only the pipeline let go first is released.
+    expect(s.nodes.nodeBuilderCache.size).toBe(0);
+    expect(told).toHaveLength(6);
+    expect(s.pipelines.released).toEqual(['bark']);
+    expect(reuse.held()).toEqual({ builds: 0, pipelines: 2, programs: 0, pinned: 0 });
+    // Minutes later one is drawn again with the pipeline it had, and let go again: it is the last let go now.
+    now = 300_000;
+    const again = s.draw('door');
+    expect([...s.pipelines.caches.keys()]).toEqual(['door', 'rock']);
+    reuse.sweep();
+    expect(reuse.held().pipelines).toBe(1);
+    s.drop(again);
+    s.drop(s.draw('tree'));
+    now = 302_000;
+    reuse.sweep();
+    expect(s.pipelines.released).toEqual(['bark', 'rock']);
+    reuse.releaseAll();
+    expect(s.pipelines.released).toEqual(['bark', 'rock', 'door', 'tree']);
+  });
+
   it('installs once per renderer and not without three\'s internals', () => {
     const s = stubRenderer();
     expect(installBuildReuse(s.renderer)).not.toBeNull();
