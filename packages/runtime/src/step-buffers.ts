@@ -5,9 +5,12 @@
  * - `TransformMirror` holds a copy of a transform map (the step's backup, the
  *   committed state) in objects it owns and overwrites in place. It keeps the
  *   source's key order exactly and remembers the source's objects by index,
- *   so a steady copy is one pass over two arrays. The copy is rebuilt when the
- *   source map, its size or its shape number (bumped by the runtime whenever
- *   it adds or removes transforms) changed.
+ *   so a steady copy is one pass over two arrays. When the source map, its size
+ *   or its shape number (bumped by the runtime whenever it adds or removes
+ *   transforms) changed, the source is walked through anew: what was there
+ *   before keeps its copy, only what is new gets one. (A game in which
+ *   something appears or goes several times a second would else leave a copy
+ *   of its whole world behind each time.)
  */
 import type { TransformState } from './types';
 
@@ -40,7 +43,7 @@ function copyTransform(dst: TransformState, src: TransformState): void {
 }
 
 export class TransformMirror {
-  /** The copy. Its objects belong to the mirror (others may add or delete keys; the next copy after a shape change rebuilds). */
+  /** The copy. Its objects belong to the mirror (others may add or delete keys as they do in the source, before the next copy of its new shape). */
   readonly map = new Map<string, TransformState>();
   /** Aligned by index, in the source's order: the ids, the source's objects, the mirror's objects. */
   readonly ids: string[] = [];
@@ -50,12 +53,33 @@ export class TransformMirror {
   generation = 0;
   private source: ReadonlyMap<string, TransformState> | null = null;
   private shape = -1;
-  private readonly rebuildVisit = (t: TransformState, id: string): void => {
-    const copy = cloneTransform(t);
-    this.map.set(id, copy);
-    this.ids.push(id);
-    this.src.push(t);
-    this.dst.push(copy);
+  /** A walk over a changed source: the ids there were, how many of them it is past, and the entries it has met. */
+  private had = 0;
+  private passed = 0;
+  private met = 0;
+  /**
+   * The next entry of the source. A map keeps its keys in the order they came, so of the ids there were those before
+   * its own have gone; once all of them are passed it is new, or came back, and goes to the end here as it did there.
+   * (What is written lies before what is still to be read.)
+   */
+  private readonly visit = (t: TransformState, id: string): void => {
+    const { ids, src, dst, map, had } = this;
+    while (this.passed < had && ids[this.passed] !== id) map.delete(ids[this.passed++]!);
+    let copy: TransformState;
+    if (this.passed < had) {
+      copy = dst[this.passed++]!;
+      copyTransform(copy, t);
+      // (The last one gone and come again: whoever told the copy of it put an object of theirs there.)
+      if (map.get(id) !== copy) map.set(id, copy);
+    } else {
+      copy = cloneTransform(t);
+      map.delete(id);
+      map.set(id, copy);
+    }
+    ids[this.met] = id;
+    src[this.met] = t;
+    dst[this.met] = copy;
+    this.met += 1;
   };
 
   /**
@@ -70,13 +94,25 @@ export class TransformMirror {
       for (let i = 0; i < s.length; i += 1) copyTransform(d[i]!, s[i]!);
       return;
     }
-    this.map.clear();
-    this.ids.length = 0;
-    this.src.length = 0;
-    this.dst.length = 0;
-    src.forEach(this.rebuildVisit);
+    this.walk(src, this.ids.length);
+    // Somebody took or added a key the source has or has not: from the start.
+    if (this.map.size !== src.size) {
+      this.map.clear();
+      this.walk(src, 0);
+    }
     this.source = src;
     this.shape = shape;
     this.generation += 1;
+  }
+
+  /** Copy a source whose keys changed, the first `had` of the entries kept being those of the copy before. */
+  private walk(src: ReadonlyMap<string, TransformState>, had: number): void {
+    this.had = had;
+    this.passed = 0;
+    this.met = 0;
+    src.forEach(this.visit);
+    // What is left of them has gone.
+    while (this.passed < had) this.map.delete(this.ids[this.passed++]!);
+    this.ids.length = this.src.length = this.dst.length = this.met;
   }
 }

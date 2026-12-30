@@ -116,6 +116,24 @@ describe('how far a grid\'s focus may move before its plan could change', () => 
   });
 });
 
+describe('a level choice after another', () => {
+  it('keeps the nodes that stay drawn, so a walk leaves only what it newly draws behind', () => {
+    const roots: LevelNode[] = [];
+    for (let nx = -2; nx <= 1; nx++) for (let nz = -2; nz <= 1; nz++) roots.push({ level: 2, nx, ny: 0, nz });
+    const at = (x: number, previous: ReturnType<typeof chooseLevels>['drawn'] | null) =>
+      chooseLevels({ grid, maxLevel: 2, rings: levelRings, foci: [{ x, y: 0, z: 0 }], roots, ready: () => true, previous }).drawn;
+    const key = (n: LevelNode): string => `${n.level}:${n.nx},${n.ny},${n.nz}`;
+    const first = at(0, null);
+    const were = new Map([...first.nodes()].map((n) => [key(n), n]));
+    const second = [...at(150, first).nodes()];
+    const stayed = second.filter((n) => were.has(key(n)));
+    expect(stayed.length).toBeGreaterThan(0);
+    expect(second.length).toBeGreaterThan(stayed.length);
+    expect(new Set(stayed.map((n) => n.level)).size).toBeGreaterThan(1);
+    expect(stayed.every((n) => n === were.get(key(n)))).toBe(true);
+  });
+});
+
 describe('the level choice over a structure grid\'s read box', () => {
   it('chooses what it chose without the box, and covers no node past it (only the 2 : 1 check looks there)', () => {
     const box: ChunkBox = { min: [5, -1, 6], max: [8, 2, 9] };
