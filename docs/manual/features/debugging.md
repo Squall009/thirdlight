@@ -192,7 +192,9 @@ five wait in line, and what the player does is seen that much later at the same 
 has one before it at most, on a display slower than 95 Hz two. One that has to wait for that is drawn the moment the GPU
 is done with another, between two animation frames, and is shown with the next (`ahead`: how many the GPU may have before
 it, how many frames waited and for how long). `?picturesAhead=1|2|3|off` in the page's address pins the number for a
-comparison. WebGPU only: WebGL 2 does not say what it is done with.
+comparison. WebGPU only: WebGL 2 does not say what it is done with. Such a frame is often begun right behind the last,
+before the simulation's worker has answered with the steps it is to show. It then waits for them too, 4 ms at most
+(`forAnswer` counts those), and not where the answers usually take longer than that.
 
 With the simulation in its worker the
 tick for a drawn frame goes out on the animation frame just before it, so the

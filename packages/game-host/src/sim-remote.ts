@@ -378,16 +378,14 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
       if (inFlight === null) {
         const tickAt = clock.at(due / 1000);
         inFlight = { seq: sendTick(tickAt), sentAt: performance.now() / 1000, tickAt, resolve: () => undefined, reject: () => undefined };
+        pacer.line.asked();
         ticked = tickedSinceDraw = true;
       } else stats.ticksSkipped += 1;
     }
     if (!draws) return;
     tickedSinceDraw = ticked;
-    if (undrawnSentAt !== null) {
-      const ms = (now - undrawnSentAt) * 1000;
-      undrawnSentAt = null;
-      countDraw(stats, ms);
-    }
+    if (undrawnSentAt !== null) countDraw(stats, (now - undrawnSentAt) * 1000);
+    undrawnSentAt = null;
     // (3) Draw now, between the last two finished steps by the page's clock: nothing here waits for the worker.
     mirror.present(now);
     stats.frames += 1;
@@ -440,8 +438,9 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
             if (m.state.seq >= seq) settleNow();
             return;
           }
-          // Drawn from the next animation frame on (the frame driver applies it there).
+          // Drawn from the next picture on (the frame driver applies it there), which may have waited for it.
           arrived.push({ state: m.state, tickAt: answers ? f.tickAt : null });
+          if (answers) pacer.line.answered();
           return;
         }
         const now = performance.now() / 1000;
