@@ -457,6 +457,9 @@ describe('the material pool asks for full slots only where they are read', () =>
     const gone = [{ key: 1, distance: DRAWN_NO_MORE_METRES + 1, filled: true }, { key: 2, distance: DRAWN_NO_MORE_METRES + 2 }];
     c.plan([...gone, { key: 3, distance: DRAWN_NO_MORE_METRES + 3 }], room());
     expect([1, 2, 3].map((k) => c.classOf(k))).toEqual(['full', 'quarter', 'mean']);
+    // The same where the slots are handed out however far, as behind a loading screen.
+    c.plan([...gone, { key: 3, distance: DRAWN_NO_MORE_METRES + 3 }], room({ reachMetres: Infinity }));
+    expect([1, 2, 3].map((k) => c.classOf(k))).toEqual(['full', 'quarter', 'mean']);
     // The longest gone goes first.
     c.plan([{ key: 4, distance: 5 }, ...gone], room({ budgetBytes: 2 * QUARTER + FULL }));
     expect([4, 1, 2].map((k) => c.classOf(k))).toEqual(['full', 'quarter', 'mean']);

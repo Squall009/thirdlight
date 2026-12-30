@@ -7,6 +7,7 @@ import * as THREE from 'three';
 
 import type { VoxelChunkView } from './voxel-chunk-view';
 import type { PictureEye } from './voxel-fluid-handover';
+import { pictureSight, sharperSight, type PictureSight } from './voxel-material-sight';
 import type { WorldPicture } from './voxel-near-parts';
 
 /** What is asked of a world's draws here (`shared`: a structure grid's, whose world has the ground round every view). */
@@ -52,6 +53,12 @@ export class WorldPictures {
     const at = this.eye();
     if (at === null) return [];
     return [{ slot: 0, at }, ...this.now.slice(1).map(({ slot, camera }) => ({ slot, at: camera.position.toArray() }))];
+  }
+
+  /** How sharp they show what is drawn, by how near it is (null: nothing says: no picture is named, or one shows near and far alike). */
+  sight(): PictureSight | null {
+    const [first, ...further] = this.now.map((p) => pictureSight(p.camera.projectionMatrix.elements, p.lines ?? 0));
+    return first === undefined ? null : further.reduce(sharperSight, first);
   }
 
   /** Cameras that stand where the pictures are seen from (none: no camera yet), the first's first: the further ones' are their own. */

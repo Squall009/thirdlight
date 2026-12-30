@@ -463,7 +463,7 @@ export class VoxelWorldDraws {
     frameTimes: [] as number[],
     unseen: [] as { e: Omit<VoxelEditToScreen, 'visibleMs' | 'frames'>; editAt: number }[],
     usesScratch: [] as ResidencyUse[],
-    usesResult: { eye: [0, 0, 0], beside: [], uses: [] } as { -readonly [K in keyof Required<LooksUses>]: LooksUses[K] & {} },
+    usesResult: { eye: [0, 0, 0], beside: [], uses: [], sight: null } as { -readonly [K in keyof LooksUses]-?: Exclude<LooksUses[K], undefined> },
   };
   /** The pictures these worlds are shown in. */
   readonly pictures = new WorldPictures(this.worlds, () => this.opts.eye?.() ?? null);
@@ -853,6 +853,7 @@ export class VoxelWorldDraws {
     const out = this.tickState.usesResult;
     out.eye = eye;
     out.beside = beside;
+    out.sight = this.pictures.sight();
     if (this.worlds.size === 1) {
       for (const w of this.worlds.values()) {
         if (!w.shared) {
