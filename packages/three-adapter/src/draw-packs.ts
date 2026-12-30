@@ -843,12 +843,13 @@ class PassPacks {
     // (three takes a texture that is disposed out of what a draw is bound to: its bind groups still hold it.)
     if (names === null) return;
     if (args !== null) names.push(args.buffer);
+    // (Its indices are none until its first turn counts them, as the page's numbers have it: a range may be endless.)
     const m: Member = {
       args, bundle: null, setUp: (object.userData[SET_UP_AGAIN_KEY] as (() => void) | undefined) ?? null,
       of: this, sphere: sphere === null ? null : Float64Array.of(sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius), testable: vertices / 3 >= OCCLUSION_MIN_TRIANGLES,
       local: bounds === null ? new Float64Array(4) : Float64Array.of(bounds.center.x, bounds.center.y, bounds.center.z, bounds.radius),
       geometry: k.geometry, receives: k.receives, before: k.before, after: k.after, order: object.renderOrder, matrix: object.matrixWorld, world: Float64Array.from(k.world), now: object.matrixWorld.elements,
-      k, part, object, worn, pack: null, slot: -1, bound: boundOf(this.backend, part.record), groups: [], set, names, wanted: -1, decalsAt: -1, away: 0, start: drawRange.start, count: drawRange.count, copies: 1, shown: false, brief: false, marks: k.material !== worn, by: k.material !== worn ? HIT_ANY : HIT_NONE,
+      k, part, object, worn, pack: null, slot: -1, bound: boundOf(this.backend, part.record), groups: [], set, names, wanted: -1, decalsAt: -1, away: 0, start: drawRange.start, count: 0, copies: 1, shown: false, brief: false, marks: k.material !== worn, by: k.material !== worn ? HIT_ANY : HIT_NONE,
       layers: object.layers.mask, mayRest: mayRest(k, part) && args === null && sphere !== null && vertices / 3 < OCCLUSION_MIN_TRIANGLES, quiet: 0, rest: -1, others: false,
     };
     this.members.set(object, m);
