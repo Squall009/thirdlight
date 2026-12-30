@@ -15,9 +15,11 @@
  *
  * The script gets `{id, …message}` and answers `{id, result}`.
  */
-import { Worker, type ResourceLimits } from 'node:worker_threads';
+import type { ResourceLimits, Worker } from 'node:worker_threads';
 
 import { FairLine } from '@thirdlight/shared';
+
+import { endThread, startThread } from './ending-threads';
 
 export interface WorkerPoolOptions<A> {
   /** Threads at most at once. An urgent job that finds none free may start one more; that one waits for the next urgent job, the others never use it beside all of them. */
@@ -89,10 +91,10 @@ export function createWorkerPool<A>(url: URL, options: WorkerPoolOptions<A>): Wo
     const job = t.job;
     t.job = null;
     if (job !== null) ended(job);
-    void t.worker.terminate().then(() => job?.done(lost(reason)));
+    void endThread(t.worker).then(() => job?.done(lost(reason)));
   };
   const start = (): Thread<A> => {
-    const worker = new Worker(url, options.limits !== undefined ? { resourceLimits: options.limits } : {});
+    const worker = startThread(url, options.limits !== undefined ? { resourceLimits: options.limits } : {});
     worker.unref();
     const t: Thread<A> = { worker, job: null, held: 0, idle: null };
     worker.on('message', (m: { id: number; result: A }) => {

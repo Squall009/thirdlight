@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { memoryScale } from '@thirdlight/project-model';
+import { memoryBudgetBytes, memoryScale } from '@thirdlight/project-model';
 import { MEMORY_BUDGET_BY_TIER } from '@thirdlight/runtime';
 import { MEMORY_BUDGET_IDS } from '@thirdlight/shared';
 import { memoryReport } from './page-memory';
@@ -42,16 +42,26 @@ describe('the resident-bytes report', () => {
     expect([m.page.resident, m.page.target, m.gpu.target]).toEqual([0, null, null]);
   });
 
-  it("on the page's machine: the four cache-like GPU rows scaled (each with its floor and scale), the far field's with them, the machine's target", () => {
-    const machine = { systemGiB: 32, gpuGiB: 24, gpuClass: 'discrete' as const };
+  it("on the page's machine: the four cache-like GPU rows and the voxel chunks scaled (each with its floor and scale), the far field's with them, the machine's target", () => {
+    const machine = { systemGiB: 32, gpuGiB: 32, gpuClass: 'discrete' as const };
     const m = memoryReport('high', [], { quality: { memory: { machine } } });
     const row = Object.fromEntries(m.rows.map((r) => [r.id, r]));
     const floor = Object.fromEntries(MEMORY_BUDGET_BY_TIER.high.entries.map((e) => [e.id, e.bytes]));
-    expect(memoryScale('high', machine)).toBe(4);
+    const scale = memoryScale('high', machine);
+    expect(scale).toBeGreaterThan(5);
     // The far field's too: the simulation is given the page's scaled bytes beside the quality id.
-    for (const id of ['textures', 'voxelMaterials', 'impostors', 'farGpu'] as const) expect([row[id]!.budget, row[id]!.floor, row[id]!.scale]).toEqual([4 * floor[id]!, floor[id], 4]);
-    for (const id of ['lightVolume', 'sunField', 'fogWindow', 'surfaceCache', 'probes', 'voxelStream'] as const) expect([row[id]!.budget, row[id]!.scale]).toEqual([floor[id], 1]);
-    expect(m.gpu.target).toBe(0.75 * 24 * 2 ** 30);
+    for (const id of ['textures', 'impostors', 'farGpu'] as const) {
+      expect([row[id]!.budget, row[id]!.floor]).toEqual([Math.floor(scale * floor[id]!), floor[id]]);
+      expect(row[id]!.scale).toBeCloseTo(scale, 6);
+    }
+    // The voxel materials end sooner: at what arrays a graphics card gives one texture hold.
+    expect([row.voxelMaterials!.budget, row.voxelMaterials!.floor]).toEqual([memoryBudgetBytes({ lighting: 'high' }, 'voxelMaterials', machine), floor.voxelMaterials]);
+    expect(row.voxelMaterials!.scale).toBeGreaterThan(4);
+    expect(row.voxelMaterials!.scale).toBeLessThan(scale);
+    for (const id of ['lightVolume', 'sunField', 'fogWindow', 'surfaceCache', 'probes', 'physics'] as const) expect([row[id]!.budget, row[id]!.scale]).toEqual([floor[id], 1]);
+    // The chunks round the player follow the system's memory.
+    expect([row.voxelStream!.budget, row.voxelStream!.scale]).toEqual([4 * floor.voxelStream!, 4]);
+    expect(m.gpu.target).toBe(0.75 * 32 * 2 ** 30);
     expect(m.gpu.budget).toBeLessThan(m.gpu.target!);
   });
 });

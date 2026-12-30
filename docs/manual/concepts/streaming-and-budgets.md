@@ -44,16 +44,24 @@ each:
 floor, set for the smallest machine a game aims at (8 GB, a shared GPU). The
 GPU budgets that act as caches — streamed textures, voxel material textures,
 the far field and plant impostors — grow above it with the memory the
-machine reports, up to four times the floor; fixed windows (the light
-volume, the fog window, ripples) and the page's own memory do not. The
-desktop build reports the system's memory, so a desktop with plenty gets
-more than a laptop; a web page gets only the browser's
-coarse hint and stays near the floor. A project's `texture_budget_mb` is an
+machine reports: up to eight times the floor on a graphics card whose memory
+is known, up to four times on any other. Voxel material textures end sooner,
+at 128 full sets of 4096² pixels, because a card gives one texture only so
+much however much is free. The voxel chunks loaded round the
+player grow with the system's memory, up to four times (32 GB), so a dense
+world or a further **Detail distance** is loaded whole. Fixed windows (the
+light volume, the fog window, ripples) and the rest of the page's own memory
+do not grow. The
+desktop build reports the system's memory and, on Windows and most Linux
+machines, the graphics card's own. A web page gets a coarse hint of the
+system's memory, and looks the card up by its name where the browser gives
+it: Chrome and Edge name the exact card, Firefox only a family of cards and
+Safari none, so there a card counts as a small one. A project's `texture_budget_mb` is an
 upper bound on the texture budget, never a raise. A player's **Texture
 memory** setting (in the [graphics menu](../features/graphics-settings.md))
 always lowers the budgets, and raises them only where the
-machine reported nothing for its GPU (a graphics card's own memory, which
-the desktop build does not know). A project may leave it out of the menu. If the GPU refuses memory, the budgets drop back
+machine reported nothing for its GPU (a web page counts as such: its card's
+name may be one sold with more memory). A project may leave it out of the menu. If the GPU refuses memory, the budgets drop back
 to the floor for the rest of the session.
 
 What stays fixed are **engine limits** that protect the running game: the

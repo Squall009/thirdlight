@@ -5,7 +5,7 @@
  * window, outside the input frame, so they are never in the digest or a
  * save.
  */
-import { frameRateCapOf, graphicsChoicesOf, LIGHTING_TIERS, NO_GRAPHICS_CHOICES, QUALITY_LEVEL_ID_RE, type GraphicsChoices } from '@thirdlight/project-model';
+import { frameRateCapOf, graphicsChoicesOf, LIGHTING_TIERS, NO_GRAPHICS_CHOICES, QUALITY_LEVEL_ID_RE, type GraphicsChoices, type VoxelWorldBudgets } from '@thirdlight/project-model';
 
 import { occlusionPathFrom } from './occlusion';
 import type { BehaviorLighting, BehaviorStats, BehaviorStatsAudio, BehaviorStatsLighting, BehaviorStatsOcclusion, BehaviorStatsPrepared, BehaviorStatsTime } from './types-behavior-world';
@@ -73,13 +73,14 @@ export function programsStateOfReport(v: unknown): ProgramsState {
 }
 
 /**
- * The far field's GPU budget the page holds to on its machine (bytes), as its reports carry it beside the quality id
- * (`farGpuBudgetBytes`, read here only, never by scripts): the page's `farGpu` memory row, scaled by the machine
- * figure only the page knows. Absent or not a positive number: null (the tier's floor).
+ * What the page holds the voxel worlds to on its machine (bytes), as its reports carry it beside the quality id
+ * (`worldBudgets`, read here only, never by scripts): scaled by the machine figure only the page knows. Absent or not
+ * two positive numbers: null (the tier's floor).
  */
-export function farGpuBytesOfReport(v: unknown): number | null {
-  const b = (v as { farGpuBudgetBytes?: unknown } | null)?.farGpuBudgetBytes;
-  return typeof b === 'number' && Number.isFinite(b) && b > 0 ? b : null;
+export function worldBudgetsOfReport(v: unknown): VoxelWorldBudgets | null {
+  const b = (v as { worldBudgets?: { farGpu?: unknown; stream?: unknown } | null } | null)?.worldBudgets;
+  const bytes = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
+  return bytes(b?.farGpu) && bytes(b.stream) ? { farGpu: b.farGpu, stream: b.stream } : null;
 }
 
 /**
@@ -93,28 +94,28 @@ export function graphicsOfReport(v: unknown): GraphicsChoices {
 
 /**
  * Reported stats as they go to a simulation in a worker: checked, with what only the runtime reads kept beside what
- * scripts read: the far field's GPU bytes and the player's own graphics choices beside the quality id, and the
+ * scripts read: the voxel worlds' budgets and the player's own graphics choices beside the quality id, and the
  * programs' state in the lighting part (a scene's ready waits for it there as on the page).
  */
 export type EngineStatsReport = Omit<BehaviorStats, 'lighting'> & {
   readonly lighting: BehaviorStatsLighting & { readonly programs?: ProgramsState };
-  readonly farGpuBudgetBytes?: number;
+  readonly worldBudgets?: VoxelWorldBudgets;
   readonly graphics?: GraphicsChoices;
 };
 
-/** Reported stats checked for a simulation in a worker ({@link engineStatsOf}), the far bytes, choices and programs kept (null: not stats). */
+/** Reported stats checked for a simulation in a worker ({@link engineStatsOf}), the worlds' budgets, choices and programs kept (null: not stats). */
 export function engineStatsReportOf(v: unknown): EngineStatsReport | null {
   const s = engineStatsOf(v);
   if (s === null) return null;
-  const far = farGpuBytesOfReport(v);
+  const budgets = worldBudgetsOfReport(v);
   const p = (v as { lighting?: { programs?: unknown } }).lighting?.programs;
   const programs = PROGRAMS_STATES.find((x) => x === p);
   const graphics = (v as { graphics?: unknown }).graphics;
-  if (far === null && programs === undefined && graphics === undefined) return s;
+  if (budgets === null && programs === undefined && graphics === undefined) return s;
   return Object.freeze({
     ...s,
     ...(programs !== undefined ? { lighting: Object.freeze({ ...s.lighting, programs }) } : {}),
-    ...(far !== null ? { farGpuBudgetBytes: far } : {}),
+    ...(budgets !== null ? { worldBudgets: budgets } : {}),
     ...(graphics !== undefined ? { graphics: graphicsChoicesOf(graphics) } : {}),
   });
 }
@@ -223,7 +224,7 @@ export class EngineStatsHolder {
   private settledAt: number | null = null;
   private reports = 0;
   private programs: ProgramsState = 'settled';
-  private farGpu: number | null = null;
+  private budgets: VoxelWorldBudgets | null = null;
   private chosen: { readonly key: string; readonly graphics: GraphicsChoices } = { key: '{}', graphics: NO_GRAPHICS_CHOICES };
   readonly lighting: BehaviorLighting;
   /** The reports so far and the light round the camera in the last ({@link NearLightReport}). */
@@ -269,7 +270,8 @@ export class EngineStatsHolder {
     if (s.lighting.settled && !this.current.lighting.settled) this.settledAt = this.stepIndex();
     this.current = s;
     this.programs = programsStateOfReport(v);
-    this.farGpu = farGpuBytesOfReport(v);
+    const budgets = worldBudgetsOfReport(v);
+    if (budgets?.farGpu !== this.budgets?.farGpu || budgets?.stream !== this.budgets?.stream) this.budgets = budgets;
     const graphics = graphicsOfReport(v);
     const key = JSON.stringify(graphics);
     if (key !== this.chosen.key) this.chosen = { key, graphics };
@@ -281,9 +283,9 @@ export class EngineStatsHolder {
     return this.current;
   }
 
-  /** The far field's GPU bytes the last report carried (null: none, the tier's floor). */
-  farGpuBytes(): number | null {
-    return this.farGpu;
+  /** The voxel worlds' budgets the last report carried (null: none, the tier's floor; the same record while they read the same). */
+  worldBudgets(): VoxelWorldBudgets | null {
+    return this.budgets;
   }
 
   /** What the player chose over the quality level in the last report (the same record while it reads the same). */

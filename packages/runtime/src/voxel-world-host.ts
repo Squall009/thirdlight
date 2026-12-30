@@ -50,7 +50,7 @@
  * stamp read again, its links and body following its swap), and saves
  * holding every grid's changes, restored into each grid by its id.
  */
-import { canonicalVoxelWorldRings, decodeBase64, encodeBase64, resolveVoxelWorld, validateVoxelWorldRings, type DrawnQualityLevel, type ModelErrorV2, type QualityLevelConfig, type ResolvedVoxelWorld, type VoxelWorldComponent, type VoxelWorldRings, type VoxelMaterialInfo, voxelMaterialInfos, type VoxelCoverTable, VOXEL_FAR_CACHE_BUILDING_PROBLEM, type WindConfig } from '@thirdlight/project-model';
+import { canonicalVoxelWorldRings, decodeBase64, encodeBase64, resolveVoxelWorld, validateVoxelWorldRings, type DrawnQualityLevel, type ModelErrorV2, type QualityLevelConfig, type ResolvedVoxelWorld, type VoxelWorldBudgets, type VoxelWorldComponent, type VoxelWorldRings, type VoxelMaterialInfo, voxelMaterialInfos, type VoxelCoverTable, VOXEL_FAR_CACHE_BUILDING_PROBLEM, type WindConfig } from '@thirdlight/project-model';
 import {
   COLUMN_BODY_SIDE_CELLS,
   applyWorldRings,
@@ -447,8 +447,8 @@ export class VoxelWorldHost {
   settings: ResolvedVoxelWorld;
   /** The scene's ring distances as a script set them (the object's own until `setRings`). */
   private rings0: VoxelWorldRings;
-  /** The quality level the page draws at (null: none known) and the far field's GPU bytes it told (null: the tier's floor). */
-  private quality: { readonly level: DrawnQualityLevel | null; readonly farGpuBytes: number | null };
+  /** The quality level the page draws at (null: none known) and the budgets it told (null: the tier's floor). */
+  private quality: { readonly level: DrawnQualityLevel | null; readonly budgets: VoxelWorldBudgets | null };
   private conn: VoxelWorldConnection | null = null;
   private streamer: VoxelStreamer | null = null;
   /** The flow records last given ({@link setFlow}), handed to the streamer once it is made. */
@@ -508,7 +508,7 @@ export class VoxelWorldHost {
     private readonly materials: ReadonlyMap<number, VoxelMaterialInfo> = new Map(),
   ) {
     this.rings0 = component;
-    this.quality = { level, farGpuBytes: null };
+    this.quality = { level, budgets: null };
     const settings = resolveVoxelWorld(component, level);
     this.name = settings.world;
     this.settings = settings;
@@ -675,17 +675,17 @@ export class VoxelWorldHost {
   }
 
   /**
-   * The quality level the page draws at (null: none known) and the far field's GPU bytes the page holds to (null: the
+   * The quality level the page draws at (null: none known) and the budgets the page holds to on its machine (null: the
    * tier's floor): the distances and budgets follow them, without a reload.
    */
-  setQuality(level: DrawnQualityLevel | null, farGpuBytes: number | null = null): void {
-    this.quality = { level, farGpuBytes };
+  setQuality(level: DrawnQualityLevel | null, budgets: VoxelWorldBudgets | null = null): void {
+    this.quality = { level, budgets };
     this.applyRings();
   }
 
   /** Resolves the distances again and hands them to the running streamer and collision ring. */
   private applyRings(): void {
-    this.settings = withPropCells(resolveVoxelWorld({ ...this.component, ...this.rings0 }, this.quality.level, this.quality.farGpuBytes), this.conn);
+    this.settings = withPropCells(resolveVoxelWorld({ ...this.component, ...this.rings0 }, this.quality.level, this.quality.budgets), this.conn);
     if (this.streamer === null || this.disposed) return;
     applyWorldRings(this.streamer, this.settings);
     const fine = this.conn?.fineBricks ?? this.settings.fineBricks;

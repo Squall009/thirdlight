@@ -59,6 +59,8 @@ export interface ClassRoom {
   readonly fullBytes: number;
   /** The most layers either array may hold (the device's). */
   readonly maxLayers: number;
+  /** The most layers a full array may hold (what one array's bytes allow; absent: {@link maxLayers}). */
+  readonly fullMaxLayers?: number;
   /** Layers the quarter array and the largest full array hold now (made or growing): reserved whatever the plan. */
   readonly quarterLayers: number;
   readonly fullLayers: number;
@@ -144,6 +146,8 @@ export class MaterialClasses {
       if (t === 0) full.push(c.key);
       if (t <= 1) quarter.push(c.key);
     }
+    // One array holds only so many full slots, however much memory is left: the least needed keep their quarter.
+    if (room.fullMaxLayers !== undefined && full.length > room.fullMaxLayers) full.length = Math.max(0, room.fullMaxLayers);
     // Only what the arrays do not hold yet is taken back: their layers are spent whatever is planned in them.
     while (Math.max(quarter.length, room.quarterLayers) * room.quarterBytes + Math.max(full.length, room.fullLayers) * room.fullBytes > room.budgetBytes) {
       if (full.length > room.fullLayers) full.pop();

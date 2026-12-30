@@ -44,7 +44,7 @@ export const VOXEL_NO_LAYER = -1;
 /** Texels a metre the voxel texture sets are authored at, on a construction tile (4096² for the 4 m tile). */
 export const VOXEL_AUTHORED_TEXEL_DENSITY = 1024;
 
-export { VOXEL_POOL_MAX_LAYERS, voxelPoolSetBytes, voxelPoolSlotEdge, voxelPoolSlots } from './voxel-pool-size';
+export { VOXEL_ARRAY_MAX_BYTES, VOXEL_POOL_MAX_LAYERS, voxelArrayLayers, voxelPoolSetBytes, voxelPoolSlotEdge, voxelPoolSlots } from './voxel-pool-size';
 
 /**
  * What a voxel texture set's ORM reads where it has no map (RGBA 0–1): the material graphs' absent ORM (AO 1,

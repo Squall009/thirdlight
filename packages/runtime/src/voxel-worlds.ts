@@ -34,7 +34,7 @@
  * twice.
  */
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
-import { type DrawnQualityLevel, type FluidWaves, type GraphicsChoices, type WaveAnswer, controllerCapsuleOf, drawnQualityLevel, fluidSoundsById, fluidWavesById, PHYSICAL_DEFAULTS, PRIMITIVE_DEFAULTS, flowFieldOf, fluidSettleRates, riverCourse, sourceWaterBodies, canonicalSpline, frameBudgetMs, isStampedObject, levelFrameBudget, NO_GRAPHICS_CHOICES, stampCellsPass, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
+import { type DrawnQualityLevel, type FluidWaves, type GraphicsChoices, type VoxelWorldBudgets, type WaveAnswer, controllerCapsuleOf, drawnQualityLevel, fluidSoundsById, fluidWavesById, PHYSICAL_DEFAULTS, PRIMITIVE_DEFAULTS, flowFieldOf, fluidSettleRates, riverCourse, sourceWaterBodies, canonicalSpline, frameBudgetMs, isStampedObject, levelFrameBudget, NO_GRAPHICS_CHOICES, stampCellsPass, qualityLevelsOf, resolveVoxelWorld, voxelMaterialInfos, voxelPortalOf, type VoxelPortalComponent, type EntityV3, type VoxelMaterialInfo, type VoxelWorldComponent } from '@thirdlight/project-model';
 import { courseIndex, fallPointsIn, PROP_SAMPLES_PER_AXIS, propClearances, surfaceSoundsIn, VOXEL_SIZE_M, type CellBox, type FallPoint, type SurfaceSoundPoint, type FlowField, type PropShape, type SettleRiver } from '@thirdlight/voxel';
 import type { PhysicsPort3D } from './ports';
 import type { BehaviorVoxels, BehaviorVoxelWorld, VoxelChange, VoxelMismatch, VoxelPathAnswer, VoxelRayOptions, VoxelReachAnswer, VoxelRefused, VoxelRestoreResult, VoxelRings, VoxelSaveAnswer, VoxelSurfaceOptions, VoxelWaitAnswer, VoxelWalkOptions } from './voxel-api';
@@ -215,8 +215,8 @@ export class RuntimeVoxels {
   private editSeq = 0;
   private waitSeq = 0;
   private saveSeq = 0;
-  /** The quality level the page draws at (null: none known), with what the player chose over it, and the far field's GPU bytes it told beside it (null: the tier's floor). */
-  private quality: { readonly level: DrawnQualityLevel | null; readonly farGpuBytes: number | null; readonly choices: GraphicsChoices } = { level: null, farGpuBytes: null, choices: NO_GRAPHICS_CHOICES };
+  /** The quality level the page draws at (null: none known), with what the player chose over it, and the budgets it told beside it (null: the tier's floor). */
+  private quality: { readonly level: DrawnQualityLevel | null; readonly budgets: VoxelWorldBudgets | null; readonly choices: GraphicsChoices } = { level: null, budgets: null, choices: NO_GRAPHICS_CHOICES };
   /** The build's voxel materials by id (frozen: scripts read them, never change them). */
   readonly materials: ReadonlyMap<number, VoxelMaterialInfo>;
   readonly api: BehaviorVoxels;
@@ -443,7 +443,7 @@ export class RuntimeVoxels {
         warn: (m) => this.view.warn(m),
         problem: (code, m) => this.view.problem?.(code, m),
       }, () => ++this.editSeq, this.materials);
-      if (this.quality.farGpuBytes !== null) host.setQuality(this.quality.level, this.quality.farGpuBytes);
+      if (this.quality.budgets !== null) host.setQuality(this.quality.level, this.quality.budgets);
       this.worlds.set(c.world, { host, objects: [e.id] });
       this.watersDirty = true;
       this.clearsDirty ||= this.clears.size > 0;
@@ -757,19 +757,19 @@ export class RuntimeVoxels {
   }
 
   /**
-   * The quality level the page draws at, by id (its frame stats name it), the far field's GPU bytes the page holds to
+   * The quality level the page draws at, by id (its frame stats name it), what the page holds the worlds to
    * on its machine beside it (null: none told, the tier's floor) and what the player chose over the level: a change of
    * any re-resolves every world's distances and budgets, applied without a reload. An id the project's levels lack
    * changes nothing.
    */
-  setQuality(id: string, farGpuBytes: number | null = null, choices = NO_GRAPHICS_CHOICES): void {
+  setQuality(id: string, budgets: VoxelWorldBudgets | null = null, choices = NO_GRAPHICS_CHOICES): void {
     const was = this.quality;
-    if (was.level?.id === id && was.farGpuBytes === farGpuBytes && was.choices === choices) return;
+    if (was.level?.id === id && was.budgets === budgets && was.choices === choices) return;
     const picked = qualityLevelsOf(this.ports).find((l) => l.id === id);
     if (picked === undefined) return;
     const level = drawnQualityLevel(picked, choices);
-    this.quality = { level, farGpuBytes, choices };
-    for (const held of this.worlds.values()) held.host.setQuality(level, farGpuBytes);
+    this.quality = { level, budgets, choices };
+    for (const held of this.worlds.values()) held.host.setQuality(level, budgets);
   }
 
   /**
