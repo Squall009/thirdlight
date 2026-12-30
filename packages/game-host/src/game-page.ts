@@ -59,7 +59,7 @@ import {
   type VoxelMaterialSources,
   type VoxelWorldPorts,
   frameRateCapFromUrl,
-  picturesAheadFromUrl,
+  pacingPinsFromUrl,
 } from '@thirdlight/runtime';
 import {
   AssetReadError,
@@ -748,8 +748,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   // The project's render settings; the page's flags pin theirs over a quality level and a player's choices.
   const graphicsBase = graphicsBaseOf(settings);
   const pinnedRender = renderSettingsFromUrl(pageSearch());
-  // ?picturesAhead= (a diagnostic comparison): how far the page may get ahead of the GPU.
-  const ahead = picturesAheadFromUrl(pageSearch());
+  // ?picturesAhead= and ?variableRefresh= (diagnostic comparisons): how far the page may get ahead of the GPU, and what the display is.
+  const pacingPins = pacingPinsFromUrl(pageSearch());
   const qualityLevels = voxelReliefFromUrl(qualityLevelsOf(manifest.environment), pageSearch());
   const pinnedQuality = qualityFromUrl(pageSearch());
   // KTX2 textures (and GLBs with KHR_texture_basisu) transcode with three's Basis files there.
@@ -971,7 +971,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
             // settings fields apply over them), the page's ?ao=, ?renderScale=, ?dynamicResolution=, ?sharpPixels= (over all of them),
             // ?upscale=bilinear and ?slowFrames= diagnostics, and the pacing both ways: the frame budget from the cap the
             // frames are paced by (a page pin included, never under the display's refresh), what the GPU needs back to it.
-            ...(o.shaderList !== undefined ? { programs: pageShaderLists({ file: o.shaderList, game: o.saveNamespace, build: manifest.buildId }) } : {}), render: { ...graphicsBase.render, pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), pacing: (gpu) => host.runtime?.framePacing?.(ahead === undefined ? gpu : { ...gpu, ahead }) },
+            ...(o.shaderList !== undefined ? { programs: pageShaderLists({ file: o.shaderList, game: o.saveNamespace, build: manifest.buildId }) } : {}), render: { ...graphicsBase.render, pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), pacing: (gpu) => host.runtime?.framePacing?.(pacingPins === null ? gpu : { ...gpu, ...pacingPins }) },
             // The page's ?quality= pins a level (a diagnostic comparison).
             qualityPinned: pinnedQuality,
             // Repeated objects, characters' parts from the palette pool and instance sets of one model drawn shared, sets in the static shadow map, unless the page says ?batching=off, ?skinBatching=off, ?shareRows=off or ?setShadows=dynamic (diagnostic comparisons).

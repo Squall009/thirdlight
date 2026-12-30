@@ -208,11 +208,18 @@ With the simulation in its worker the
 tick for a drawn frame goes out on the animation frame just before it, so the
 worker computes one frame per drawn frame and the input it samples reaches the
 screen a display refresh later. Play diagnostics report `framePacing`
-(`frameRateCap`, `drawnFrames`, `skippedFrames`, `displayMs`, `callbackMs`
+(`frameRateCap`, `drawnFrames`, `skippedFrames`, `displayMs`, `variableRefresh`, `callbackMs`
 (the last intervals' least, median and most), `steadyEvery`, `steadyMissed`, `free`, `ahead` and `pinned`),
 the stats overlay shows the cap. The page URL flag `?frameRateCap=none|30|60|120`
 pins the pacing whatever the game sets (Play takes the editor's); the
 performance harness always runs with `none`.
+
+A display with a variable refresh rate (G-SYNC, FreeSync) shows a frame when it is ready. The browser does not say that
+a display is one; the times between the animation frames tell, within a few seconds of uneven frames, and
+`framePacing.variableRefresh` is then `true` with `displayMs` the shortest refresh seen. Frames are drawn as they come
+there at any rate, none waits for a second refresh, and dynamic resolution has a sixtieth of a second. A game that keeps
+the display's full rate looks like one on a fixed display, and is drawn the same. `?variableRefresh=on|off` in the page's
+address says it is one or is not, for a comparison.
 
 ## Ambient occlusion, render scale and dynamic resolution
 

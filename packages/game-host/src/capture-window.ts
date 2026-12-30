@@ -186,6 +186,7 @@ export function startCaptureWindows(deps: CaptureWindowDeps, seconds: number, ev
 function pacingOfWindow(start: FramePacingStats | null, end: FramePacingStats): ProfileCapturePacing {
   return {
     displayMs: end.displayMs,
+    ...(end.variableRefresh === true ? { variableRefresh: true as const } : {}),
     ...(end.callbackMs !== undefined ? { callbackMs: end.callbackMs } : {}),
     ...(end.steadyEvery !== undefined ? { steadyEvery: end.steadyEvery } : {}),
     ...(end.steadyMissed === true ? { steadyMissed: true as const } : {}),
