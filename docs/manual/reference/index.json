@@ -983,6 +983,7 @@
 "limit.VIEW_LENS_DEFAULTS": {"page":"limits-project-model-1.md","section":"limits-project-model--cameras"},
 "limit.VIRTUAL_CAMERA_DEFAULTS": {"page":"limits-project-model-1.md","section":"limits-project-model--cameras"},
 "limit.VIRTUAL_CAMERA_LIMITS": {"page":"limits-project-model-1.md","section":"limits-project-model--cameras"},
+"limit.VOXEL_ARRAY_MAX_BYTES": {"page":"limits-project-model-4.md","section":"limits-project-model--voxel-pool-size"},
 "limit.VOXEL_COVER_BUDGET_BYTES_BY_TIER": {"page":"limits-project-model-3.md","section":"limits-project-model--quality-levels"},
 "limit.VOXEL_DAMAGE_LIMITS": {"page":"limits-project-model-3.md","section":"limits-project-model--voxel-damage"},
 "limit.VOXEL_KIT_LIMITS": {"page":"limits-project-model-4.md","section":"limits-project-model--voxel-kit"},

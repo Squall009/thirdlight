@@ -1240,7 +1240,7 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   three quarters of the reported dedicated memory, else of the larger of 4 GiB and an eighth of the system's), with
   half the floor `voxelMaterials` kept for a transient array; fixed windows and undo never scale, and of the page's rows only `voxelStream` does, by the system's memory
   (`systemMemoryScale`: system GiB / 8, 1 to 4), so that a dense world or a player's further detail distance is not
-  loaded short of its ring. At high a card with 24 GB gets 4.4, 32 GB 5.9 (18 GiB of budgets in all), 48 GB 8; one whose memory nothing tells 1 at 16 and 32 GB of system memory, 1.40 at
+  loaded short of its ring. At high a card with 24 GB gets 4.4, 32 GB 5.9 (14.6 GiB of budgets in all: `voxelMaterials` ends at 8.3 GiB, 128 full sets of 4096², because one array may hold `VOXEL_ARRAY_MAX_BYTES`; a 32 GB card made 128 layers and refused 192 with 28 GB free), 48 GB 8; one whose memory nothing tells 1 at 16 and 32 GB of system memory, 1.40 at
   64, 2.90 at 128. The figures come from the desktop shell's `?sysmem` (`os.totalmem()` × 1.25 rounded down to a power
   of two, so 15.8 GiB reads 16) and `?gpumem` (the operating system's answer, `card-memory.ts`, as the size the card is
   sold with: 31.4 GiB reads 32), else from `navigator.deviceMemory` and the card's name as WebGL gives it

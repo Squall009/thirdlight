@@ -72,7 +72,7 @@ import { FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, type FrameSlice, type FrameSli
 import { FAR_BUDGET_BYTES, FAR_ERROR_PIXELS_BY_TIER, FAR_FIELD_BY_TIER, FAR_FINE_HOLD_M_BY_TIER, FAR_GPU_BUDGET_BYTES_BY_TIER, PROP_CELLS_LEVEL_BY_TIER, RELIEF_RING_SCALES, RELIEF_STEPS_BY_TIER, SETTLE_SPANS_PER_TICK, UNDO_MEMORY_BUDGET_BYTES, VOXEL_REACH_SCALES, VOXEL_RING_SCALES, VOXEL_STREAM_BUDGET_BYTES, type FarFieldMode } from '@thirdlight/voxel';
 import { TEXTURE_BUDGET_DEFAULT_MB, TEXTURE_BUDGET_MAX_MB } from './texture-streaming';
 import type { DeviceGpuClass } from './quality-device';
-import { VOXEL_POOL_MAX_LAYERS, voxelPoolSetBytes, voxelPoolSlotEdge } from './voxel-pool-size';
+import { voxelPoolSlotEdge, voxelPoolUsableBytes } from './voxel-pool-size';
 import type { FrameRateCap } from './frame-rate-cap';
 import type { PostConfig } from './materials';
 import type { AmbientOcclusionKind, OcclusionCulling } from './render-settings';
@@ -1110,8 +1110,8 @@ const isScaled = (id: MemoryBudgetId): id is MemoryScaledId => (MEMORY_SCALED_ID
 
 /**
  * The most a scaled budget grows past its floor on a graphics card with memory of its own. At high a 32 GB card gets
- * about 5.9, a 24 GB one 4.3 and a 48 GB one this; the material pool's arrays end at their layers before that
- * (`VOXEL_POOL_MAX_LAYERS`). Nothing is grown by probing.
+ * about 5.9, a 24 GB one 4.3 and a 48 GB one this; the material pool's arrays end at their layers and bytes
+ * before that (`VOXEL_POOL_MAX_LAYERS`, `VOXEL_ARRAY_MAX_BYTES`). Nothing is grown by probing.
  */
 export const MEMORY_SCALE_MAX = 8;
 /** The most on a GPU that shares the system's memory (every other program needs it too), and on a card nothing is known of. */
@@ -1235,7 +1235,7 @@ export function voxelWorldBudgets(level: Pick<QualityLevelConfig, 'lighting' | '
 
 /** The most a scaled budget can use at a level, whatever the machine (null: no bound of its own). */
 function usableBytes(level: Pick<QualityLevelConfig, 'lighting' | 'voxelTexelDensity'>, id: MemoryScaledId): number | null {
-  if (id === 'voxelMaterials') return VOXEL_POOL_MAX_LAYERS * voxelPoolSetBytes(voxelPoolSlotEdge(level.voxelTexelDensity ?? VOXEL_TEXEL_DENSITY_BY_TIER[level.lighting ?? DEFAULT_LIGHTING_TIER]));
+  if (id === 'voxelMaterials') return voxelPoolUsableBytes(voxelPoolSlotEdge(level.voxelTexelDensity ?? VOXEL_TEXEL_DENSITY_BY_TIER[level.lighting ?? DEFAULT_LIGHTING_TIER]));
   if (id === 'textures') return TEXTURE_BUDGET_MAX_MB * MIB;
   return null;
 }

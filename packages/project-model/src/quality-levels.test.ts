@@ -4,7 +4,7 @@ import type { ModelErrorV2 } from './errors';
 import { canonicalEnvironment, validateEnvironment, type PostConfig } from './materials';
 import { TEXTURE_BUDGET_DEFAULT_MB, textureBudgetBoundOf, textureBudgetBytesOf } from './texture-streaming';
 import type { DeviceGpuClass } from './quality-device';
-import { VOXEL_POOL_MAX_LAYERS, voxelPoolSetBytes, voxelPoolSlotEdge } from './voxel-pool-size';
+import { voxelPoolSlotEdge, voxelPoolUsableBytes } from './voxel-pool-size';
 import { DEFAULT_QUALITY_LEVELS, FLUID_RIPPLE_BUDGET_BYTES_BY_TIER, FOG_WINDOW_BUDGET_BYTES_BY_TIER, FOG_WINDOW_TEXEL_BYTES, FOG_PRESENCE_BUDGET_BYTES_BY_TIER, FOG_PRESENCE_BYTES, IMPOSTOR_BUDGET_BYTES_BY_TIER, INSTANCE_SETS_READING_BYTES, SCENE_COLOUR_BUDGET_BYTES_BY_TIER, FRAME_BUDGET_BY_TIER, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, gpuPassBudgetMs, gpuPassIdleBudgetMs, LIGHT_VOLUME_BUDGET_BYTES_BY_TIER, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, PROBE_RESIDENT_BYTES, REGION_STITCH_BUDGET_BYTES, SUN_FIELD_BUDGET_BYTES, WALK_GRAPH_BUDGET_BYTES, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_WALK_GPU_BUDGET_BYTES, voxelLightVolumeSettingsProblems, frameBudgetMs, levelFrameBudget, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, levelLeastScaleShare, levelLighting, levelPost, levelScalingIsEngineDefault, levelVoxels, LOW_FRAME_RATE_CAP, LOW_MEMORY_BUDGET_MIB, qualityLevelOf, UPSCALED_RENDER_SCALE, qualityLevelsOf, type QualityLevelConfig, DISCRETE_ASSUMED_GIB, gpuTarget, largestTransientBytes, memoryBudgetBytes, memoryBudgetOn, memoryScale, playerMayRaise, MEMORY_SCALE_MAX, PLAYER_MEMORY_SCALE_MAX, SHARED_MEMORY_SCALE_MAX, SYSTEM_MEMORY_SCALE_MAX, voxelWorldBudgets, MEMORY_SCALED_IDS, VOXEL_TEXEL_DENSITY_BY_TIER, type MachineMemory } from './quality-levels';
 import { validateQualityBindings } from './save-schema';
 import { bucketSystemMemoryGiB, FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, SPAN_CATEGORIES } from '@thirdlight/shared';
@@ -491,14 +491,14 @@ describe('the memory budgets on a machine (memoryScale, memoryBudgetBytes)', () 
     expect(memoryScale('high', large)).toBeCloseTo(5.911, 3);
     expect(memoryScale('high', { ...card, gpuGiB: 48 })).toBe(MEMORY_SCALE_MAX);
     // All of a 32 GB card's budgets, and room for a grow, inside three quarters of it.
-    expect(memoryBudgetOn('high', large).sums.gpu / 2 ** 30).toBeCloseTo(18.1, 1);
+    expect(memoryBudgetOn('high', large).sums.gpu / 2 ** 30).toBeCloseTo(14.6, 1);
     expect(memoryScale('medium', { systemGiB: 1024, gpuClass: 'integrated' })).toBe(SHARED_MEMORY_SCALE_MAX);
     expect(memoryScale('high', { systemGiB: 1024, gpuClass: 'discrete' })).toBe(SHARED_MEMORY_SCALE_MAX);
     // A discrete GPU that reports nothing is taken at DISCRETE_ASSUMED_GIB: three quarters of it.
     expect(gpuTarget({ gpuClass: 'discrete' })).toBe(0.75 * DISCRETE_ASSUMED_GIB * 2 ** 30);
     // The voxel pool never gets more than its layers can hold at the level's slots.
     const low = memoryBudgetBytes({ lighting: 'low' }, 'voxelMaterials', { systemGiB: 1024, gpuGiB: 1024, gpuClass: 'discrete' });
-    expect(low).toBeLessThanOrEqual(VOXEL_POOL_MAX_LAYERS * voxelPoolSetBytes(voxelPoolSlotEdge(VOXEL_TEXEL_DENSITY_BY_TIER.low)));
+    expect(low).toBeLessThanOrEqual(voxelPoolUsableBytes(voxelPoolSlotEdge(VOXEL_TEXEL_DENSITY_BY_TIER.low)));
   });
 
   it("the chunks round the player follow the system's memory, whatever the GPU: what the simulation is told", () => {

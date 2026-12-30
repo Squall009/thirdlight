@@ -45,7 +45,9 @@ floor, set for the smallest machine a game aims at (8 GB, a shared GPU). The
 GPU budgets that act as caches — streamed textures, voxel material textures,
 the far field and plant impostors — grow above it with the memory the
 machine reports: up to eight times the floor on a graphics card whose memory
-is known, up to four times on any other. The voxel chunks loaded round the
+is known, up to four times on any other. Voxel material textures end sooner,
+at 128 full sets of 4096² pixels, because a card gives one texture only so
+much however much is free. The voxel chunks loaded round the
 player grow with the system's memory, up to four times (32 GB), so a dense
 world or a further **Detail distance** is loaded whole. Fixed windows (the
 light volume, the fog window, ripples) and the rest of the page's own memory
