@@ -132,6 +132,9 @@ export function writeBones(skeleton: THREE.Skeleton, out: Float32Array, at: numb
   return skeleton instanceof CharacterSkeleton ? skeleton.write(out, at) : fromBones(skeleton, out, at);
 }
 
+/** Figures of up to so many bones (or twice as many, and so on) are drawn by the same programs: a program names how long the list of matrices it reads is. */
+const BONES_HELD = 128;
+
 export class CharacterSkeleton extends THREE.Skeleton {
   /** The inverse binds in one list, shared by a model's copies (null: they cannot be, and it follows no pose). */
   private readonly inverses: Float64Array | null;
@@ -141,6 +144,12 @@ export class CharacterSkeleton extends THREE.Skeleton {
   constructor(bones: THREE.Bone[], boneInverses: THREE.Matrix4[]) {
     super(bones, boneInverses);
     this.inverses = flatOf(this.boneInverses);
+  }
+
+  /** three makes room for as many matrices as there are bones. */
+  override init(): void {
+    super.init();
+    this.boneMatrices = new Float32Array(Math.max(1, Math.ceil(this.bones.length / BONES_HELD)) * BONES_HELD * MATRIX_FLOATS);
   }
 
   /**

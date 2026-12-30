@@ -8,6 +8,7 @@ import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { EMPTY, lacking, merged, readList } from './shader-list.mjs';
+import { fewest, shapeOf } from './shader-list/survey.mjs';
 
 const list = (...programs) => ({ v: 1, texts: Object.fromEntries(programs.map(([key]) => [`t${key}`, `wgsl ${key}`])), layouts: {}, programs: programs.map(([key, ...levels]) => ({ key, name: `name ${key}`, levels, of: { compute: { module: `t${key}` } } })) });
 
@@ -49,5 +50,18 @@ describe('the recorded list of a game\'s shaders', () => {
     expect([status, stderr.includes('no shader was recorded')]).toEqual([1, true]);
     expect(readFileSync(join(folder, 'shaders.bin'))).toEqual(before);
     expect(readFileSync(join(keep, 'shaders.bin'), 'utf8')).toBe('of another engine');
+  });
+});
+
+describe('one of each kind', () => {
+  it('counts what differs in numbers and colours alone as the same, and a number there as another than none', () => {
+    const lamp = (intensity, castShadow) => shapeOf({ type: 'spot', color: '#ff0000', intensity, castShadow });
+    expect(lamp(4, true)).toEqual(shapeOf({ castShadow: true, color: '#00ff00', intensity: 9, type: 'spot' }));
+    expect(lamp(4, true)).not.toEqual(lamp(0, true));
+    expect(lamp(4, true)).not.toEqual(lamp(4, false));
+  });
+
+  it('is as few as have everything', () => {
+    expect(fewest(['ab', 'a', 'bcd', 'd', 'e'], (x) => [...x])).toEqual(['bcd', 'ab', 'e']);
   });
 });

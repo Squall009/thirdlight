@@ -1,27 +1,31 @@
 #!/usr/bin/env node
 /**
- * Records the list of an exported game's shaders (its GPU programs), so that the game can compile every one of them in
- * its start menu (`ctx.app.compileShaders()`): plays the export in a browser whose graphics card draws nothing, writes
- * down all it asks the card to compile, and puts the list into the export (`shaders.bin`, docs/manual/guides/desktop-export.md).
+ * Writes the list of an exported game's shaders (its GPU programs), so that the game can compile every one of them in
+ * its start menu (`ctx.app.compileShaders()`), and puts it into the export (`shaders.bin`, docs/manual/guides/desktop-export.md).
  *
- *   node tools/shader-list.mjs EXPORT --play PLAY.mjs [--keep FOLDER]... [--check] [--at-once N] [--browser FILE]
+ *   node tools/shader-list.mjs EXPORT [--keep FOLDER]... [--level NAME]... [--at-once N] [--browser FILE]
+ *   node tools/shader-list.mjs EXPORT --play PLAY.mjs [--check] [...]
+ *
+ * It goes through all materials, models, prefabs and effects the export has, and lets the engine draw one of each kind in
+ * a room of their own, in each way it draws such a thing, on a graphics card that draws nothing (shader-list/survey.mjs):
+ * no level is played, and what the engine asks the card to compile there is the list.
  *
  * EXPORT: a folder an export made, or the `resources/app/game` of an unpacked desktop build. A list that is there from
  * the same engine is added to. `--keep`: also into this folder (the project's own: its next exports ship the list;
- * another export of the same build). `--check`: writes nothing, and fails when anything is
- * met that the list lacks. `--browser`: this Chromium instead of Playwright's own.
+ * another export of the same build). `--level`: this quality level alone.
+ * `--browser`: this Chromium instead of Playwright's own.
  *
- * PLAY.mjs says how to see everything there is:
- *   export const levels = ['low', 'medium', 'high'];          the quality levels to record
+ * `--play`: plays the game instead, and adds what it meets. With `--check` it writes nothing, and fails when anything is
+ * met that the list lacks: something a script makes that no file of the game has. PLAY.mjs says how to see what there is:
+ *   export const levels = ['low', 'medium', 'high'];          the quality levels to play at
  *   export const runs = { solo: async (game) => { ... } };    each played once at each level, in a page of its own;
  *                                                             `{ play, query }` with more of the address for this one
  *   export const query = 'renderer=webgpu';                   more of the page's address (optional)
  *   export const commands = true;                             the game's debug console is there, for `command` (optional)
  * `game`: `page` (Playwright's), `press(text)` waits for a button of that text (or that a RegExp
- * fits) and clicks it, `says(pattern, seconds)`
- * waits until the page shows it, `wait(seconds)`, `command(line)` gives the debug console a line (what a script takes
- * with `ctx.debug.command`, such as one that turns the view to a place: a tour sees what a match shows only by chance), `note(text)` says how far it is and how many shaders
- * were met, `level`.
+ * fits) and clicks it, `says(pattern, seconds)` waits until the page shows it, `wait(seconds)`, `command(line)` gives the
+ * debug console a line (what a script takes with `ctx.debug.command`), `note(text)` says how far it is and how many
+ * shaders were met, `level`.
  */
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -33,11 +37,13 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 
 import { chromium } from 'playwright';
 
+import { survey } from './shader-list/survey.mjs';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The list's file (packages/shared/src/shader-list-file.ts) and the page script whose build it belongs to. */
 const [FILE, SCRIPT] = ['shaders.bin', 'js/main.js'];
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm' };
-const USAGE = 'usage: shader-list.mjs EXPORT --play PLAY.mjs [--keep FOLDER]... [--check] [--at-once N] [--browser FILE]';
+const USAGE = 'usage: shader-list.mjs EXPORT [--play PLAY.mjs [--check]] [--keep FOLDER]... [--level NAME]... [--at-once N] [--browser FILE]';
 
 export const EMPTY = Object.freeze({ v: 1, texts: {}, layouts: {}, programs: [] });
 
@@ -64,8 +70,10 @@ export function readList(file, engine) {
 export const engineOf = (folder) => createHash('sha256').update(readFileSync(join(folder, SCRIPT))).digest('hex');
 
 /** The export at an address of its own, with what a page needs for shared memory. */
-function serve(root, commands) {
+function serve(root, commands, instead = new Map()) {
   const server = createServer((req, res) => {
+    const asked = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '');
+    if (instead.has(asked)) return void res.writeHead(200, { 'content-type': TYPES[extname(asked)] ?? 'application/octet-stream', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' }).end(instead.get(asked));
     const file = join(root, normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^\/+/, '') || 'index.html');
     if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end();
     res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' });
@@ -124,15 +132,37 @@ async function record(browser, url, query, level, name, play) {
   }
 }
 
+/** Seconds without another shader after which a room has shown all it has, and the most it is given. */
+const [QUIET_SECONDS, MOST_SECONDS] = [10, 240];
+
+/** Waits until a page has asked for all its shaders. */
+async function settled({ page, note }) {
+  let [seen, since] = [0, Date.now()];
+  for (const end = since + MOST_SECONDS * 1000; Date.now() < end; await wait(0.5)) {
+    const n = await page.evaluate(() => window.__thirdlightShaders?.()?.made.programs.length ?? 0);
+    if (n !== seen) [seen, since] = [n, Date.now()];
+    else if (seen > 0 && Date.now() - since > QUIET_SECONDS * 1000) return note('all shown');
+    else if (seen === 0 && await page.evaluate(() => /could not start/.test(document.body.innerText))) throw new Error('the room did not start');
+  }
+  throw new Error(`still more shaders after ${MOST_SECONDS} s`);
+}
+
+/** What to play when nobody says: the rooms with everything the export has, at each of its quality levels. */
+function surveyed(folder) {
+  const { rooms, levels, said } = survey(folder);
+  console.log(said);
+  return { levels, query: 'renderer=webgpu&dynamicResolution=off', runs: Object.fromEntries(rooms.map(({ name, query, files }) => [name, { play: settled, query, files }])) };
+}
+
 async function main(args) {
-  const [plays, keeps, check, atOnce, browsers, folders] = [[], [], args.includes('--check'), [], [], []];
-  const into = { '--play': plays, '--keep': keeps, '--at-once': atOnce, '--browser': browsers };
+  const [plays, keeps, only, check, atOnce, browsers, folders] = [[], [], [], args.includes('--check'), [], [], []];
+  const into = { '--play': plays, '--keep': keeps, '--level': only, '--at-once': atOnce, '--browser': browsers };
   for (let i = 0; i < args.length; i += 1) if (into[args[i]] !== undefined) into[args[i]].push(args[(i += 1)]);
     else if (args[i] !== '--check') folders.push(args[i]);
-  if (folders.length !== 1 || plays.length !== 1 || [...plays, ...keeps].includes(undefined)) throw new Error(USAGE);
+  if (folders.length !== 1 || plays.length > 1 || (check && plays.length === 0) || [...plays, ...keeps].includes(undefined)) throw new Error(USAGE);
   const folder = resolve(folders[0]);
   if (!existsSync(join(folder, SCRIPT))) throw new Error(`${folder} is no exported game: it has no ${SCRIPT}`);
-  const { levels, runs, query = 'renderer=webgpu', commands = false } = await import(pathToFileURL(resolve(plays[0])).href);
+  const { levels, runs, query = 'renderer=webgpu', commands = false } = plays.length === 0 ? surveyed(folder) : await import(pathToFileURL(resolve(plays[0])).href);
   const engine = engineOf(folder);
   const had = readList(join(folder, FILE), engine);
   let list = had;
@@ -144,15 +174,15 @@ async function main(args) {
     for (const to of [folder, ...keeps.map((k) => resolve(k))]) writeFileSync(join(to, FILE), bytes);
     return bytes.length;
   };
-  const waiting = levels.flatMap((level) => Object.entries(runs).map(([name, run]) => ({ level, name, ...(typeof run === 'function' ? { play: run, query } : { play: run.play, query: `${query}&${run.query}` }) })));
-  const site = await serve(folder, commands);
+  const waiting = levels.filter((l) => only.length === 0 || only.includes(l)).flatMap((level) => Object.entries(runs).map(([name, run]) => ({ level, name, ...(typeof run === 'function' ? { play: run, query } : { play: run.play, query: `${query}&${run.query}`, files: run.files }) })));
   // A page a few cores: the game's simulation, its workers and its own thread.
   const lanes = Number(atOnce[0]) || Math.max(1, Math.floor(availableParallelism() / 4));
   const lane = async () => {
     for (let run = waiting.shift(); run !== undefined; run = waiting.shift()) {
       // Each its own browser: pages of one share the thread its timers and pictures run on.
-      let browser;
+      let [browser, site] = [undefined, undefined];
       try {
+        site = await serve(folder, commands, run.files);
         browser = await chromium.launch({ ...(browsers[0] !== undefined ? { executablePath: browsers[0] } : {}), args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
         const made = await record(browser, site.url, run.query, run.level, run.name, run.play);
         for (const m of lacking(had, made)) missed.add(m);
@@ -165,10 +195,11 @@ async function main(args) {
         console.error(e.message);
       } finally {
         await browser?.close();
+        site?.close();
       }
     }
   };
-  await Promise.all(Array.from({ length: lanes }, lane)).finally(() => site.close());
+  await Promise.all(Array.from({ length: lanes }, lane));
   if (check) {
     console.log(missed.size === 0 ? `the list has all of them (${had.programs.length})` : `the list lacks ${missed.size}:\n  ${[...missed].join('\n  ')}`);
     if (missed.size > 0) process.exitCode = 1;

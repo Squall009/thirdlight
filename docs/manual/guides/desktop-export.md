@@ -245,40 +245,36 @@ a match meets none it has to wait for. Three things make that up:
    threads, and again by itself when the player chooses another level. `total`
    is known as soon as the list is read and does not grow. In the editor's Play
    there is no list, and it is ready at once.
-2. **The export has the list of them**, `shaders.bin` beside `index.html`. It
-   is recorded by playing the finished export, in a browser whose graphics
-   card draws nothing, so any machine can do it:
+2. **The export has the list of them**, `shaders.bin` beside `index.html`. A
+   tool works it out from the finished export, on any machine (no graphics card
+   is needed), in some minutes:
 
    ```sh
-   node tools/shader-list.mjs EXPORT --play PLAY.mjs --keep PROJECT
+   node tools/shader-list.mjs EXPORT --keep PROJECT
    ```
 
    `EXPORT` is the exported folder, or `resources/app/game` of an unpacked
-   desktop build. `PLAY.mjs` is the game's own file and says how to see
-   everything there is: its quality levels, and what to press in each kind of
-   match (the head of `tools/shader-list.mjs` has the form). `--keep` puts the
-   list into the project's folder too, from where the next exports take it.
-   `--check` plays, writes nothing and names every shader the list lacks.
+   desktop build. The tool goes through every material, model, prefab and effect
+   the export has, puts one of each kind into a room of its own in each way the
+   engine draws such a thing (alone or with others alike, with marks or without,
+   near and far, at each quality level), and writes down the shaders the engine
+   makes of them. No level is played. `--keep` puts the list into the project's
+   folder too, from where the next exports take it.
 3. **The player's machine remembers the rest.** A shader that comes up in play
    and is not on the list is kept in the browser's storage and compiled in the
    start menu from the next start on.
 
 The list belongs to one build of the engine, as another writes some shaders
 differently. An export still ships an older list, which has most of them, and
-says so (`export_shader_list_stale`): record it again to have all. After a change to the game
-alone the list still holds, but for what is new in it.
+says so (`export_shader_list_stale`): run the tool again to have all. Run it
+again too when the game has new materials, models or effects.
 
-A list only holds what was seen while it was recorded, and matches show only
-part of a large map. Two things make a recording thorough:
-
-- **A tour.** With `export const commands = true` the game's debug console is
-  there while it is recorded, so a run can send the view to every kind of place
-  and break things there (`game.command('photo 10 2 40 90 0')`, for a game
-  whose script takes such a command).
-- **Every version of a material.** One has up to four shaders: for one of a
-  thing and for many alike, each with and without decals. A run with an address
-  of its own asks for them on purpose: `{ play: tour, query: 'decals=all' }`,
-  `'batching=off&merging=off&decals=off'` and `'batching=off&merging=off&decals=all'`.
+What no file of the game says, the tool cannot know: a material or a look that
+a script puts together while the game runs. Make it a material, a prefab or an
+environment preset of the project, and the list has it. To check a game, let the
+tool play it: `--play PLAY.mjs --check` writes nothing and names every shader a
+match needs that the list lacks. `PLAY.mjs` is the game's own file and says what
+to press (the head of `tools/shader-list.mjs` has the form).
 
 A small scene with
 one of everything (every model, material, effect and weapon), loaded behind the

@@ -116,6 +116,9 @@ function byThree(mixed: readonly Mixed[]): number[] {
   return stand(root);
 }
 
+/** Its bones' matrices: there is room for more. */
+const matricesOf = (s: THREE.Skeleton): number[] => [...s.boneMatrices!.subarray(0, s.bones.length * 16)];
+
 const worst = (a: readonly number[], b: readonly number[]): number => {
   expect(a.length).toBe(b.length);
   return a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i]!)), 0);
@@ -357,7 +360,7 @@ describe('a pose that writes the matrices itself', () => {
     // It stands at rest until the pose is first placed.
     writeBones(skeleton, pool, 3);
     twin.skeleton.update();
-    expect(worst([...pool.subarray(3)], [...twin.skeleton.boneMatrices!])).toBeLessThan(TOLERANCE);
+    expect(worst([...pool.subarray(3)], matricesOf(twin.skeleton))).toBeLessThan(TOLERANCE);
     for (const [time, x] of [[0.3, 0], [1.2, 5]] as const) {
       for (const [r, to] of [[root, p], [twin.root, q]] as const) {
         r.position.x = x;
@@ -366,11 +369,11 @@ describe('a pose that writes the matrices itself', () => {
       twin.root.updateMatrixWorld(true);
       twin.skeleton.update();
       expect(writeBones(skeleton, pool, 3)).toBe(true);
-      expect(worst([...pool.subarray(3)], [...twin.skeleton.boneMatrices!])).toBeLessThan(TOLERANCE);
+      expect(worst([...pool.subarray(3)], matricesOf(twin.skeleton))).toBeLessThan(TOLERANCE);
       expect(writeBones(skeleton, pool, 3)).toBe(false);
       // The mesh three draws by itself.
       skeleton.update();
-      expect([...skeleton.boneMatrices!]).toEqual([...pool.subarray(3)]);
+      expect(matricesOf(skeleton)).toEqual([...pool.subarray(3)]);
       expect(worst(hand.matrixWorld.toArray(), twin.root.getObjectByName('hand_r')!.matrixWorld.toArray())).toBeLessThan(TOLERANCE);
       expect(spine.matrixWorld.toArray()).toEqual(rest);
     }
@@ -384,7 +387,7 @@ describe('a pose that writes the matrices itself', () => {
     still.root.position.x = 5;
     still.root.updateMatrixWorld(true);
     still.skeleton.update();
-    expect(worst([...pool.subarray(3)], [...still.skeleton.boneMatrices!])).toBeLessThan(TOLERANCE);
+    expect(worst([...pool.subarray(3)], matricesOf(still.skeleton))).toBeLessThan(TOLERANCE);
   });
 
   it('writes every bone for a skeleton that cannot follow it', () => {
@@ -394,7 +397,7 @@ describe('a pose that writes the matrices itself', () => {
     for (const to of [p, q]) to.apply({ clips: [entry(CLIPS[0]!, 0.7, 1)] });
     twin.root.updateMatrixWorld(true);
     for (const s of [skeleton, twin.skeleton]) s.update();
-    expect(worst([...skeleton.boneMatrices!], [...twin.skeleton.boneMatrices!])).toBeLessThan(TOLERANCE);
+    expect(worst(matricesOf(skeleton), matricesOf(twin.skeleton))).toBeLessThan(TOLERANCE);
   });
 
   /** Two scenes with one entity each showing `build()`: posed directly, and by three on the twin. */
