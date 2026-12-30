@@ -27,8 +27,6 @@ export const LOOK_FRAMES = 32;
 /** The frames in which every geometry of one is read once, whether it told anything or not. */
 export const GEOMETRY_FRAMES = 128;
 const PLANES = 6;
-/** So many places on one is looked for that is not where it was. */
-const NEAR_PLACES = 4;
 
 /** What a recording says of the draws in it that rest. */
 export interface RestingPack {
@@ -87,14 +85,72 @@ interface Shared<M> {
   at: number;
 }
 
-/**
- * Those of one pass; `woken` hears of each that rests no more (`seen`: it is in view this frame), `counts` of each of whose
- * copies others are drawn, and `bounds` of each whose bounds are others (whether it is what it was within them): its
- * sphere is brought up to date there.
- */
-export class RestingDraws<P extends RestingPack, L extends RestingLook, M extends Restable<P, L>> implements ObjectReader, PassedBy {
+/** A child of a scene that rests: its place among the children (-1: it is looked for), and who wakes it. */
+interface RestingChild {
+  readonly object: THREE.Object3D;
+  place: number;
+  wake(): void;
+}
+
+/** The children of a scene that rest, in the recordings of whichever of its passes: a walk for all of these passes by them. */
+export class RestingChildren implements PassedBy {
   readonly passed: (THREE.Object3D | undefined)[] = [];
   at = -1;
+  private readonly byObject = new Map<THREE.Object3D, RestingChild>();
+  /** Those that are not where they were among the children, while those are gone through. */
+  private readonly astray: RestingChild[] = [];
+  /** The passes some rest for. */
+  readonly of = new Set<Pick<PassedBy, 'castersTo'>>();
+
+  add(c: RestingChild): void {
+    this.byObject.set(c.object, c);
+    this.passed[c.place] = c.object;
+  }
+
+  remove(c: RestingChild): void {
+    this.byObject.delete(c.object);
+    if (this.passed[c.place] === c.object) this.passed[c.place] = undefined;
+  }
+
+  elsewhere(i: number, o: THREE.Object3D): boolean {
+    this.leftPlace(i);
+    const c = this.byObject.get(o);
+    if (c === undefined) return false;
+    if (c.place >= 0) this.passed[c.place] = undefined;
+    c.place = i;
+    this.passed[i] = o;
+    return true;
+  }
+
+  /** The one passed by at `i` is not there: it is looked for among the children after that. */
+  private leftPlace(i: number): void {
+    const o = this.passed[i];
+    if (o === undefined) return;
+    this.passed[i] = undefined;
+    const c = this.byObject.get(o)!;
+    c.place = -1;
+    this.astray.push(c);
+  }
+
+  looked(count: number): void {
+    const { passed, astray } = this;
+    for (let i = count; i < passed.length; i += 1) this.leftPlace(i);
+    if (passed.length > count) passed.length = count;
+    for (const c of astray) if (c.place === -1) c.wake();
+    astray.length = 0;
+  }
+
+  castersTo(casters: THREE.Object3D[], places: number[] | null = null): void {
+    for (const r of this.of) r.castersTo(casters, places);
+  }
+}
+
+/**
+ * Those of one pass among the `children` that rest; `woken` hears of each that rests no more (`seen`: it is in view this
+ * frame), `counts` of each of whose copies others are drawn, and `bounds` of each whose bounds are others (whether it is
+ * what it was within them): its sphere is brought up to date there.
+ */
+export class RestingDraws<P extends RestingPack, L extends RestingLook, M extends Restable<P, L>> implements ObjectReader {
   /** By the place of a draw among those that rest. */
   private readonly draws: M[] = [];
   private readonly objects: THREE.Object3D[] = [];
@@ -106,7 +162,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   private readonly geometries: unknown[] = [];
   private readonly values: number[] = [];
   private readonly packs: P[] = [];
-  private readonly places: number[] = [];
+  private readonly among: RestingChild[] = [];
   private spheres = new Float64Array(4 * 256);
   private inView = new Uint8Array(256);
   private drawn = new Uint8Array(256);
@@ -122,17 +178,22 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   /** The packs with some in view. */
   readonly touched: P[] = [];
   private turn = 0;
-  /** Those that are not where they were among the children, while those are gone through. */
-  private readonly astray: M[] = [];
-  private forward = 1;
   /** What is in view is that of the frame at hand. */
   private gathered = false;
 
   constructor(
+    private readonly children: RestingChildren,
     private readonly woken: (m: M, seen: boolean) => void,
     private readonly counts: (m: M) => void,
     private readonly bounds: (m: M) => boolean,
-  ) {}
+  ) {
+    children.of.add(this);
+  }
+
+  /** (None of them rests any more.) */
+  dispose(): void {
+    this.children.of.delete(this);
+  }
 
   get size(): number {
     return this.draws.length;
@@ -141,53 +202,10 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   /** `m` was what it was for a while: it rests from the next walk on, if it can (asked in the walk, at its object). */
   offer(m: M): void {
     const o = m.object as THREE.Mesh;
-    if (this.at < 0 || m.rest >= 0 || m.sphere === null || o.children.length > 0 || o.matrixAutoUpdate || o.matrixWorldAutoUpdate) return;
+    const { at } = this.children;
+    if (at < 0 || m.rest >= 0 || m.sphere === null || o.children.length > 0 || o.matrixAutoUpdate || o.matrixWorldAutoUpdate) return;
     this.offered.push(m);
-    this.offeredAt.push(this.at);
-  }
-
-  elsewhere(i: number, o: THREE.Object3D): boolean {
-    this.leftPlace(i);
-    // Those after one that was taken out come forward. (One that came where none was from anywhere else is woken once it is looked at.)
-    if (this.astray.length === 0 && !this.cameForward(i, o)) return false;
-    const m = this.byObject.get(o);
-    if (m === undefined) return false;
-    const { rest } = m;
-    const was = this.places[rest]!;
-    if (was >= 0) this.passed[was] = undefined;
-    this.places[rest] = i;
-    this.passed[i] = o;
-    return true;
-  }
-
-  /** Whether `o`, the child at `i` now, was a little after that, or as far after it as the last one found so. */
-  private cameForward(i: number, o: THREE.Object3D): boolean {
-    const { passed } = this;
-    if (passed[i + this.forward] === o) return true;
-    for (let k = 1; k <= NEAR_PLACES; k += 1) {
-      if (passed[i + k] !== o) continue;
-      this.forward = k;
-      return true;
-    }
-    return false;
-  }
-
-  /** The one passed by at `i` is not there: it is looked for among the children after that. */
-  private leftPlace(i: number): void {
-    const o = this.passed[i];
-    if (o === undefined) return;
-    this.passed[i] = undefined;
-    const m = this.byObject.get(o)!;
-    this.places[m.rest] = -1;
-    this.astray.push(m);
-  }
-
-  looked(count: number): void {
-    const { passed, astray } = this;
-    for (let i = count; i < passed.length; i += 1) this.leftPlace(i);
-    if (passed.length > count) passed.length = count;
-    for (const m of astray) if (m.rest >= 0 && this.places[m.rest] === -1) this.wake(m);
-    astray.length = 0;
+    this.offeredAt.push(at);
   }
 
   stirred(o: THREE.Object3D): void {
@@ -288,7 +306,9 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     m.rest = i;
     draws.push(m);
     this.packs.push(m.pack!);
-    this.places.push(place);
+    const child = { object: m.object, place, wake: () => this.wake(m) };
+    this.among.push(child);
+    this.children.add(child);
     this.objects.push(m.object);
     this.indices.push(m.count);
     this.casts.push(castsItself(m.object));
@@ -299,7 +319,6 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     this.spheres.set(m.sphere!, i * 4);
     this.inView[i] = 0;
     this.drawn[i] = m.shown ? 1 : 0;
-    this.passed[place] = m.object;
     this.byObject.set(m.object, m);
     const look = m.k.buffers;
     let shared = this.byLook.get(look);
@@ -330,7 +349,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     const shared = this.byLook.get(m.k.buffers)!;
     shared.users.delete(m);
     if (shared.users.size === 0) this.leaveLook(m.k.buffers, shared.at);
-    if (this.passed[this.places[i]!] === m.object) this.passed[this.places[i]!] = undefined;
+    this.children.remove(this.among[i]!);
     const seen = this.gathered && this.inView[i] === 1;
     const p = this.packs[i]!;
     if (seen) {
@@ -342,7 +361,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
       const moved = (this.draws[i] = this.draws[last]!);
       moved.rest = i;
       this.packs[i] = this.packs[last]!;
-      this.places[i] = this.places[last]!;
+      this.among[i] = this.among[last]!;
       this.objects[i] = this.objects[last]!;
       this.indices[i] = this.indices[last]!;
       this.casts[i] = this.casts[last]!;
@@ -356,7 +375,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     }
     this.draws.pop();
     this.packs.pop();
-    this.places.pop();
+    this.among.pop();
     this.objects.pop();
     this.indices.pop();
     this.casts.pop();

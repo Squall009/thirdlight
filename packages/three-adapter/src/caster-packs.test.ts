@@ -2,6 +2,7 @@
  * The sun's map of what moves, drawn out of recordings: what is drawn from which copies, and what goes one by one. The
  * real pass (`cached-shadow-pass.ts`) over three's own renderer; the graphics card only notes.
  */
+import { instanceIndex, positionLocal, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -77,16 +78,28 @@ describe('the moving casters of the sun', () => {
     for (let i = 0; i < SETTLED; i += 1) frame();
     expect(frame()).toEqual([]);
   };
-  /** Where the copies stand that the last drawing's recordings drew (x, z), by the draws' numbers. */
+  /** Where the copies stand that the last drawing's recordings drew (x, z), by the draws' numbers; none for one object, which is no copy. */
   const recorded = (): number[][][] =>
     executed.flatMap(({ draws }) =>
       draws.flatMap(({ numbers, at, indexed, vertices }) => {
         const n = numbers.data.subarray(at / 4, at / 4 + 5);
         const from = indexed ? n[4]! : n[3]!;
-        const copies = new Float32Array(vertices.find((b) => b.label === 'casters')!.data.buffer);
-        return n[1] === 0 ? [] : [Array.from({ length: n[1]! }, (_, i) => [copies[(from + i) * INSTANCE_MATRIX_FLOATS + 12]!, copies[(from + i) * INSTANCE_MATRIX_FLOATS + 14]!])];
+        const shared = vertices.find((b) => b.label === 'casters');
+        if (n[1] === 0) return [];
+        if (shared === undefined) {
+          expect([n[1], from]).toEqual([1, 0]);
+          return [[]];
+        }
+        const copies = new Float32Array(shared.data.buffer);
+        return [Array.from({ length: n[1]! }, (_, i) => [copies[(from + i) * INSTANCE_MATRIX_FLOATS + 12]!, copies[(from + i) * INSTANCE_MATRIX_FLOATS + 14]!])];
       }),
     );
+  /** What was sent of draws' own numbers since it was asked last. */
+  const own = (): number[][] => {
+    const groups = card.sent.filter((g) => (g as { groupNode?: { shared: boolean } }).groupNode?.shared === false) as { buffer: Float32Array }[];
+    card.sent.length = 0;
+    return groups.map((g) => [...g.buffer]);
+  };
   const packs = (): CasterPacks => (node as unknown as { recordings: CasterPacks }).recordings;
 
   beforeAll(() => void installInputRefresh());
@@ -231,10 +244,93 @@ describe('the moving casters of the sun', () => {
     expect(recorded()).toHaveLength(70);
   });
 
-  it('go one by one where a program reads a texture for them, and all of them on a card that draws from no first copy on', () => {
-    const map = new THREE.DataTexture(new Uint8Array(4).fill(255), 1, 1);
-    map.needsUpdate = true;
-    const a = batchOf([[1, 1]], new THREE.MeshStandardMaterial({ map, alphaTest: 0.5 }));
+  it('are cut out by the texture they wear, each by its own and by its own threshold, and go by themselves once with another texture', () => {
+    const cutOut = (alphaTest: number): THREE.MeshStandardMaterial => {
+      const map = new THREE.DataTexture(new Uint8Array(4).fill(255), 1, 1);
+      map.needsUpdate = true;
+      return new THREE.MeshStandardMaterial({ map, alphaTest });
+    };
+    const leaves = cutOut(0.5);
+    const a = batchOf([[1, 1]], leaves);
+    batchOf([[-3, 0]], cutOut(0.25));
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(), cutOut(0.125));
+    sign.castShadow = true;
+    scene.add(sign);
+    settle();
+    expect(recorded().map(String).sort()).toEqual(['', '-3,0', '1,1']);
+    packs().takeCounts();
+    own();
+    // One source stands in for all of them: whoever of them is drawn in a frame, none takes the others' threshold for its own.
+    for (let i = 0; i < 6; i += 1) {
+      if (i % 2 === 0) held.add(a.members[0]!);
+      else held.clear();
+      expect(frame()).toEqual([]);
+      expect(recorded().map(String).sort()).toEqual(['', '-3,0', '1,1'].slice(0, 2 + (i % 2)));
+    }
+    expect(own()).toEqual([]);
+    // (A number of the material's: it is sent, and the draw stays.)
+    leaves.alphaTest = 0.75;
+    expect(frame()).toEqual([]);
+    expect(own().map((o) => [o.includes(0.75), o.includes(0.25)])).toEqual([[true, false]]);
+    expect(packs().takeCounts()).toMatchObject({ drawn: 18, left: 0, dissolved: 0, recordings: 0 });
+    leaves.map = cutOut(1).map;
+    expect(frame()).toHaveLength(1);
+    expect(recorded().map(String).sort()).toEqual(['', '-3,0']);
+    settle();
+    expect(recorded().map(String).sort()).toEqual(['', '-3,0', '1,1']);
+  });
+
+  it('may be one object: drawn where it is, left out where the map does not see it, and by itself once when it is turned inside out', () => {
+    const one: THREE.Mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 3, 1), new THREE.MeshStandardMaterial());
+    one.castShadow = true;
+    const put = (x: number, z: number): void => {
+      one.position.set(x, 0, z);
+      one.updateMatrixWorld(true);
+    };
+    put(5, 7);
+    scene.add(one);
+    batchOf([[-3, 0]]);
+    settle();
+    expect(recorded()).toEqual([[], [[-3, 0]]]);
+    packs().takeCounts();
+    own();
+    for (const [x, z] of [[4, 2], [3, 9]] as const) {
+      put(x, z);
+      expect(frame()).toEqual([]);
+      expect(recorded()).toEqual([[], [[-3, 0]]]);
+      // It alone is sent where it is, before the recording is executed.
+      const sent = own();
+      expect(sent).toHaveLength(1);
+      expect(String(sent[0])).toContain(String([...one.matrixWorld.elements]));
+    }
+    put(1000, 0);
+    expect(frame()).toEqual([]);
+    expect(recorded()).toEqual([[[-3, 0]]]);
+    put(6, 6);
+    expect(frame()).toEqual([]);
+    expect(recorded()).toEqual([[], [[-3, 0]]]);
+    expect(String(own().at(-1))).toContain(String([...one.matrixWorld.elements]));
+    expect(packs().takeCounts()).toMatchObject({ drawn: 7, left: 0, recordings: 0 });
+    one.scale.x = -1;
+    put(6, 6);
+    expect(frame()).toEqual([one]);
+    expect(recorded()).toEqual([[[-3, 0]]]);
+    settle();
+    expect(recorded().map(String).sort()).toEqual(['', '-3,0']);
+    // Another geometry in its place.
+    one.geometry = new THREE.SphereGeometry(1);
+    expect(frame()).toEqual([one]);
+    // (Its layers are not the map's: nobody draws it.)
+    settle();
+    one.layers.set(3);
+    expect(frame()).toEqual([]);
+    expect(recorded()).toEqual([[[-3, 0]]]);
+  });
+
+  it('go one by one where a program counts its copies, and all of them on a card that draws from no first copy on', () => {
+    const counting = new THREE.MeshStandardNodeMaterial();
+    counting.positionNode = positionLocal.add(vec3(0, instanceIndex.toFloat().mul(0.01), 0));
+    const a = batchOf([[1, 1]], counting);
     batchOf([[-3, 0]]);
     for (let i = 0; i < SETTLED; i += 1) frame();
     expect(frame()).toEqual([passCastersOf(a.batch.mesh)!.mesh]);

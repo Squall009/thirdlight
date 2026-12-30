@@ -105,6 +105,7 @@ import { groupBindOf, SKIN_POOL_KEY, type SkinPalettes } from './skin-palettes';
 import { isStaticCaster, STATIC_CASTER_KEY } from './shadow-casters';
 import { SPRITE_ROW_KEY } from './sprite-rows';
 import { createStaticMerger, MERGE_QUIET_MS, mergeRefusal, staticScopeOf, type StaticMergeDiagnostics, type StaticMerger } from './static-merge';
+import { takeOut } from './take-out';
 import { meshPaintOf, paintBaseOf, paintStream, PAINT_PREVIEW_KEY, PAINT_STREAM_KEY, type PaintStream } from './vertex-paint-draw';
 import { VIEW_CULL_KEY, type ViewCuller } from './view-cull';
 
@@ -1150,7 +1151,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
         const stream = g.stream;
         g.stream = null;
         options.viewCull?.remove(inst);
-        inst.mesh.removeFromParent();
+        takeOut(inst.mesh);
         queueMicrotask(() => {
           inst.dispose();
           stream?.dispose();

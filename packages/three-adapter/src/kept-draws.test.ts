@@ -88,7 +88,7 @@ describe('kept draws', () => {
     camera = new THREE.PerspectiveCamera();
   });
 
-  it('are drawn every frame, and go through three only until nothing about them changes any more', () => {
+  it('are drawn every frame, and go through three once, and once more with each change', () => {
     const plain = still(new THREE.MeshStandardMaterial());
     const nodes = new MeshStandardNodeMaterial();
     nodes.colorNode = vec3(uniform(0.5), 0, 0);
@@ -98,8 +98,9 @@ describe('kept draws', () => {
       expect(card.drawn.map((d) => d.object)).toEqual([plain, withNodes]);
       return n;
     });
-    expect(kept[0]).toBe(0);
-    expect(kept.slice(-3)).toEqual([2, 2, 2]);
+    expect(kept).toEqual([0, 2, 2, 2, 2, 2, 2, 2]);
+    (plain.material as THREE.MeshStandardMaterial).roughness = 0.4;
+    expect([frame(plain, withNodes), frame(plain, withNodes)]).toEqual([1, 2]);
   });
 
   it('go through three again when their material changes, their geometry does or they are mirrored, and are kept again after', () => {
@@ -127,7 +128,7 @@ describe('kept draws', () => {
     }
   });
 
-  it('go through three again when what their program reads changes: a uniform, a texture, a buffer', () => {
+  it('go through three again when what their program binds changes, a texture or a buffer, and are given another value as they stand', () => {
     const shade = uniform(0.5);
     const lift = uniform(0).onObjectUpdate(({ object }) => (object as THREE.Object3D).userData['lift'] as number);
     const map = texture(pixel());
@@ -147,9 +148,23 @@ describe('kept draws', () => {
     // One object's own value is written, and both are kept.
     b.userData['lift'] = 3;
     expect(frame(a, b)).toBe(2);
-    shade.value = 0.7;
-    expect(frame(a, b)).toBe(0);
-    settle();
+    // So is one both are given alike: each has its own copy of it, written before its next draw.
+    const givenShade = (): number => {
+      const n = card.sent.filter((g) => {
+        const { groupNode, buffer } = g as { groupNode?: { shared: boolean }; buffer?: Float32Array };
+        return groupNode?.shared === false && buffer?.includes(0.75) === true;
+      }).length;
+      card.sent.length = 0;
+      return n;
+    };
+    shade.value = 0.75;
+    givenShade();
+    expect(frame(a)).toBe(1);
+    expect(givenShade()).toBe(1);
+    expect(frame(a, b)).toBe(2);
+    expect(givenShade()).toBe(1);
+    expect(frame(a, b)).toBe(2);
+    expect(givenShade()).toBe(0);
     map.value = pixel();
     expect(frame(a, b)).toBe(0);
     settle();
@@ -547,8 +562,7 @@ describe('kept draws', () => {
     };
     frame(mesh);
     const kept = Array.from({ length: 4 }, () => [listed(render), listed(frame)]).flat();
-    expect(kept[0]).toBe(0);
-    expect(kept.slice(1)).toEqual([1, 1, 1, 1, 1, 1, 1]);
+    expect(kept).toEqual([1, 1, 1, 1, 1, 1, 1, 1]);
     // It goes somewhere else, and is the same draw there.
     mesh.matrixWorld.makeTranslation(1, 0, 0);
     expect(listed(frame)).toBe(1);
@@ -574,11 +588,12 @@ describe('kept draws', () => {
         }
         return tries;
       };
-      expect(moves(200)).toBe(50);
+      // At once, then after two, then after every four.
+      expect(moves(7)).toBe(3);
       expect(moves(96)).toBe(24);
       // At rest, it settles and lasts.
       for (let i = 0; i < 100; i += 1) frame(mesh);
-      expect(moves(3)).toBe(1);
+      expect(moves(3)).toBe(2);
       for (let i = 0; i < 3; i += 1) {
         columns.needsUpdate = true;
         frame(mesh);

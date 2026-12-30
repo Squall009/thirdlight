@@ -169,6 +169,10 @@ export interface OcclusionCullerDeps {
 /** Frames between two walks of the whole scene (what comes and goes is followed in its own frame). */
 const WALK_FRAMES = 6;
 
+const NO_DRAWS: readonly THREE.Object3D[] = [];
+/** Whether an occludee is culled copy by copy, if its copies are worth it. */
+const copiesCulled = (o: Occludee): boolean => o.kind === 'instanced' || o.kind === 'terrain';
+
 export class OcclusionCuller implements OcclusionSwitch {
   readonly registry = new OccludeeRegistry();
   /** What the registry follows this frame (reused). */
@@ -176,7 +180,6 @@ export class OcclusionCuller implements OcclusionSwitch {
   /** What came and went since the last frame, and the frames since the whole scene was walked. */
   private readonly arrivals = new OccludeeArrivals();
   private walked = 0;
-  private arrived = false;
   private pinned: OcclusionPath | null;
   /** The path the last frame culled on (what is hidden belongs to it). */
   private applied: OcclusionPath = 'off';
@@ -184,10 +187,10 @@ export class OcclusionCuller implements OcclusionSwitch {
   private readonly counts = { tested: 0, culled: 0, pass1Culled: 0, pass2Drawn: 0, gpuMs: null as number | null, ms: 0, standins: 0 };
   /** Stand-in draws so far in this frame (the last frame's when `update` starts the next). */
   private standinDraws = 0;
-  /** The occludees culled copy by copy (instanced draws, terrain pages' nodes), and those culled whole (null: to be listed); `chosen`: of the former only those whose copies are worth testing. */
-  private instancedDraws: THREE.Object3D[] | null = null;
-  private chosen = false;
-  private wholeDraws: Occludee[] = [];
+  /** The occludees culled copy by copy (instanced draws, terrain pages' nodes) whose copies are worth testing, those not asked yet whether theirs are, and those culled whole. */
+  private readonly instancedDraws = new Set<THREE.Object3D>();
+  private readonly unasked = new Set<THREE.Object3D>();
+  private readonly wholeDraws = new Set<Occludee>();
   /** The cameras the frame is drawn from (reused). */
   private readonly cameras: THREE.Camera[] = [];
   private markPath = '';
@@ -218,6 +221,17 @@ export class OcclusionCuller implements OcclusionSwitch {
     this.shownLevel = deps.showPyramid ?? null;
     this.kept = deps.keep !== undefined ? new OcclusionKeep(deps.keep) : null;
     this.overlay = new OcclusionOverlay(deps.scene);
+    this.registry.reader = {
+      came: (o) => {
+        if (copiesCulled(o)) this.unasked.add(o.object);
+        else if (culledWhole(o.kind)) this.wholeDraws.add(o);
+      },
+      left: (o) => {
+        this.instancedDraws.delete(o.object);
+        this.unasked.delete(o.object);
+        this.wholeDraws.delete(o);
+      },
+    };
     followOccludees(deps.scene);
     deps.scene.userData[OCCLUSION_SWITCH_KEY] = this;
     deps.scene.userData[STANDIN_VIEW_KEY] = (camera: THREE.Camera, standin: THREE.Mesh): boolean => this.drawsStandins(camera, standin);
@@ -306,17 +320,9 @@ export class OcclusionCuller implements OcclusionSwitch {
     if (path === 'off') {
       if (this.registry.size > 0) this.registry.clear();
       this.arrivals.listen(false);
-      this.instancedDraws = null;
-      this.wholeDraws = [];
-    } else if (this.walk() || this.instancedDraws === null) {
-      // The instanced draws the GPU may cull, listed again only when the scene's draws changed.
-      this.instancedDraws = [];
-      this.chosen = false;
-      this.wholeDraws = [];
-      for (const o of this.registry.values()) {
-        if (o.kind === 'instanced' || o.kind === 'terrain') this.instancedDraws.push(o.object);
-        else if (culledWhole(o.kind)) this.wholeDraws.push(o);
-      }
+    } else if (this.walk()) {
+      // (Something changed in place, and nobody tells what: a draw may be worth its tests by now that was not.)
+      this.askAgain();
     }
     if (path === 'hiz') this.dressStandins();
     const table = this.tableFor(this.deps.gpu?.() ?? null);
@@ -325,14 +331,14 @@ export class OcclusionCuller implements OcclusionSwitch {
     if (table !== null) {
       table.attach(this.deps.scene);
       table.setAllDraws(path === 'hiz');
-      if (path === 'hiz' && !this.chosen && this.instancedDraws !== null) {
-        this.instancedDraws = table.worthTesting(this.instancedDraws);
-        this.chosen = true;
+      if (path === 'hiz' && this.unasked.size > 0) {
+        for (const o of table.worthTesting(this.unasked)) this.instancedDraws.add(o);
+        this.unasked.clear();
       }
       // Off the pyramid's path only the copy sets' rows are listed (their levels, thinning and frustum in compute).
       const cameras = view !== null ? view.camerasInto(this.cameras) : camera === null ? [] : [camera];
       const wholes = path === 'hiz' && this.frame !== null ? this.frame.wholes.update(this.wholeDraws, cameras, this.wholeOccluderFn) : undefined;
-      table.update(path === 'hiz' ? (this.instancedDraws ?? []) : [], camera, wholes, view);
+      table.update(path === 'hiz' ? this.instancedDraws : NO_DRAWS, camera, wholes, view);
     }
     const instances = path === 'hiz' && this.frame !== null ? table : null;
     if (instances !== null) {
@@ -355,24 +361,27 @@ export class OcclusionCuller implements OcclusionSwitch {
     this.writeMark();
   }
 
-  /** The registry follows the scene's drawables; true when they changed. */
+  /** Of every draw culled copy by copy it is asked anew whether its copies are worth testing. */
+  private askAgain(): void {
+    this.instancedDraws.clear();
+    for (const o of this.registry.values()) if (copiesCulled(o)) this.unasked.add(o.object);
+  }
+
+  /** The registry follows the scene's drawables; true when a walk of the whole scene found that they changed. */
   private walk(): boolean {
     this.arrivals.listen(true);
     // What came or went is followed at once, on its own; what only changed in place (shown, hidden, another material)
     // a few frames on, when the whole scene is walked.
-    this.arrived = false;
     const told = this.arrivals.take(this.follow);
-    if (told && (this.walked += 1) < WALK_FRAMES) return this.arrived;
+    if (told && (this.walked += 1) < WALK_FRAMES) return false;
     this.walked = 0;
     P.begin(OCCLUDEE_WALK_SPAN);
     const changed = this.registry.sync(occludeeCandidates(this.deps.scene.children, this.candidates));
     P.end(OCCLUDEE_WALK_SPAN);
-    return changed || this.arrived;
+    return changed;
   }
 
-  private readonly follow = (o: THREE.Object3D): void => {
-    if (this.registry.came(o, occludeeCandidatesAt(this.deps.scene, o, this.candidates))) this.arrived = true;
-  };
+  private readonly follow = (o: THREE.Object3D): void => void this.registry.came(o, occludeeCandidatesAt(this.deps.scene, o, this.candidates));
 
   summary(): { readonly path: OcclusionPath; readonly tested: number; readonly culled: number } {
     return { path: this.choose().path, tested: this.counts.tested, culled: this.counts.culled };
@@ -513,6 +522,7 @@ export class OcclusionCuller implements OcclusionSwitch {
     this.table.dispose();
     this.table = null;
     this.tableRenderer = null;
+    this.askAgain();
   }
 
   private writeMark(): void {

@@ -77,6 +77,8 @@ interface ProgramBinding {
 export type Buffered = { readonly version: number; readonly usage: number; readonly isIndirectStorageBufferAttribute?: boolean };
 
 export interface ProgramState {
+  /** Its vertex stage, as it is written. */
+  readonly vertexShader?: string | null;
   readonly bindings: readonly { readonly bindings: readonly ProgramBinding[] }[];
   readonly updateNodes: readonly InputNode[];
   readonly updateBeforeNodes: readonly InputNode[];
@@ -505,6 +507,8 @@ export class CommonInputs {
   private renderId = Number.NaN;
   private valuesAt = Number.NaN;
   private changes = 0;
+  /** Another number once a value they are given alike is another ({@link stamp} looks): each draw has its own copy of them, which is written then. */
+  valueStamp = 0;
 
   constructor(readonly inputs: Inputs) {
     this.binds = inputs;
@@ -530,21 +534,19 @@ export class CommonInputs {
   }
 
   /**
-   * A number that is another one once anything they are given alike changed. `d`: any draw of them; `frame` aimed at it
-   * (null: the material is not {@link due}). What they bind is looked at once a render.
+   * A number that is another one once a texture or a buffer they are given alike is another. `d`: any draw of them;
+   * `frame` aimed at it (null: the material is not {@link due}). What they bind is looked at once a render.
    */
   stamp(d: InputsDraw, frame: AimedFrame | null, renderId: number, at: number): number {
-    let changed = false;
     if (frame !== null && this.valuesAt !== at) {
       this.valuesAt = at;
       run(this.inputs.common, frame);
-      changed = takeAll(this.inputs.commonUniforms, this.given.values);
+      if (takeAll(this.inputs.commonUniforms, this.given.values)) this.valueStamp += 1;
     } else if (frame !== null && this.renderId !== renderId) run(this.inputs.commonTextures, frame);
     if (this.renderId !== renderId) {
       this.renderId = renderId;
-      if (changedBinds(this.binds, this.given, d)) changed = true;
+      if (changedBinds(this.binds, this.given, d)) this.changes += 1;
     }
-    if (changed) this.changes += 1;
     return this.changes;
   }
 }

@@ -10,8 +10,9 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { occludeeClassOf } from '@thirdlight/runtime';
 import { type OcclusionCulling } from '@thirdlight/project-model';
 
-import { markHostDrawing, markOccludee, markOccludeeGroup, OccludeeArrivals, occludeeCandidates, occludeeCandidatesAt, followOccludees, occludeeFactsOf, occludeeKindOf, OccludeeRegistry, occludeeWorldBounds } from './occludees';
+import { markHostDrawing, markOccludee, markOccludeeGroup, OccludeeArrivals, occludeeCandidates, occludeeCandidatesAt, followOccludees, occludeeFactsOf, occludeeKindOf, OccludeeRegistry, occludeeWorldBounds, type Occludee } from './occludees';
 import { OCCLUSION_NO_PATH_PROBLEM, OCCLUSION_SWITCH_KEY, OcclusionCuller, occlusionFromUrl, occlusionPyramidFromUrl, type OcclusionSwitch } from './occlusion';
+import { InstanceOcclusion } from './occlusion-instances';
 import { createQualityControl } from './quality-control';
 import { createRenderControl } from './render-control';
 import { LodTuning } from './lod-switch';
@@ -150,6 +151,53 @@ describe('the walk for occludees', () => {
 });
 
 describe('what comes and goes, followed on its own', () => {
+  it('is asked by itself whether its copies are worth testing, and all are once more where a walk of the scene finds a change, and for another renderer', () => {
+    const asked: number[] = [];
+    const worthTesting = vi.spyOn(InstanceOcclusion.prototype, 'worthTesting').mockImplementation((draws) => {
+      const list = [...draws];
+      asked.push(list.length);
+      return list.slice(1);
+    });
+    const handed: number[] = [];
+    const update = vi.spyOn(InstanceOcclusion.prototype, 'update').mockImplementation((draws) => void handed.push([...draws].length));
+    onTestFinished(() => [worthTesting, update].forEach((s) => s.mockRestore()));
+    let gpu: object | null = {};
+    const scene = new THREE.Scene();
+    const copies = (): THREE.InstancedMesh => new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 4);
+    const first = Array.from({ length: 5 }, copies);
+    scene.add(box(), ...first);
+    const c = new OcclusionCuller({ scene, setting: () => 'on', renderer: () => 'webgpu', pinned: null, gpu: () => gpu });
+    onTestFinished(() => c.dispose());
+    const frame = (): [number[], number | undefined] => {
+      asked.length = handed.length = 0;
+      c.update();
+      return [[...asked], handed.at(-1)];
+    };
+    expect(frame()).toEqual([[5], 4]);
+    expect(frame()).toEqual([[], 4]);
+    const [one, other] = [copies(), copies()];
+    scene.add(one, other);
+    expect(frame()).toEqual([[2], 5]);
+    scene.remove(other, first[1]!);
+    expect(frame()).toEqual([[], 3]);
+    // Another material of one is found by the next walk of the scene.
+    first[2]!.material = new THREE.MeshBasicMaterial();
+    let frames = 0;
+    let now = frame();
+    while (now[0].length === 0 && frames < 20) {
+      now = frame();
+      frames += 1;
+    }
+    expect(now).toEqual([[5], 4]);
+    gpu = {};
+    expect(frame()).toEqual([[5], 4]);
+    gpu = null;
+    frame();
+    scene.remove(one);
+    gpu = {};
+    expect(frame()).toEqual([[4], 3]);
+  });
+
   it('leaves the registry as a walk of the whole scene would, whatever comes, goes, is hidden or moves between groups', () => {
     const scene = new THREE.Scene();
     followOccludees(scene);
@@ -158,6 +206,8 @@ describe('what comes and goes, followed on its own', () => {
     onTestFinished(() => arrivals.listen(false));
     const own = new OccludeeRegistry();
     const whole = new OccludeeRegistry();
+    const told = new Set<Occludee>();
+    own.reader = { came: (o) => void told.add(o), left: (o) => expect(told.delete(o)).toBe(true) };
     const out: THREE.Object3D[] = [];
     const follow = (o: THREE.Object3D): void => void own.came(o, occludeeCandidatesAt(scene, o, out));
     const groups = [new THREE.Group(), new THREE.Group()];
@@ -193,9 +243,12 @@ describe('what comes and goes, followed on its own', () => {
       const ids = (r: OccludeeRegistry): number[] => [...r.values()].map((o) => o.object.id).sort((a, b) => a - b);
       expect(ids(own), `frame ${frame}`).toEqual(ids(whole));
       expect(own.counts()).toEqual(whole.counts());
+      expect(told).toEqual(new Set(own.values()));
       most = Math.max(most, own.size);
     }
     expect(most).toBeGreaterThan(8);
+    own.clear();
+    expect(told.size).toBe(0);
   });
 
   it('tells its revision only when something changed, and gives up telling apart past a flood', () => {

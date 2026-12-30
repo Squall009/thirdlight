@@ -8,7 +8,7 @@
 import * as THREE from 'three/webgpu';
 
 import { LOD_OWNER_KEY } from './lod-switch';
-import { passCastersOf, type CastersOfPass, type CastersOver, type MemberTest } from './pass-casters';
+import { passCastersOf, type CastersOfPass, type CastersOver, type CastersTaken, type MemberTest } from './pass-casters';
 import { casterMeetsRegion, casterSphereOf, castsWithin, isStaticCaster, type HeldState } from './shadow-casters';
 import type { ViewFootprint } from './shadow-view-footprint';
 
@@ -26,7 +26,7 @@ export function isAdded({ casters, things }: AddedCasters, o: THREE.Object3D): b
 
 const anywhere = (): boolean => true;
 
-export class MapCasters implements CastersOver {
+export class MapCasters implements CastersOver, CastersTaken {
   /** The casters the light's shadow caster mask lets in (null: every caster). */
   allows: ((o: THREE.Object3D) => boolean) | null = null;
   /**

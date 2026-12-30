@@ -122,8 +122,8 @@ export interface DrawnOtherwise {
   take(o: THREE.Object3D): boolean;
   /** The children of the scene that need not be looked at (null: all are). */
   passedBy?(): PassedBy | null;
-  /** The walk is done: those passed by that cast go to `casters` ({@link PassedBy.castersTo}). Returns one to be listed after all (null: none is). */
-  walked?(casters: THREE.Object3D[]): THREE.Object3D | null;
+  /** The walk is done: those of the children passed by that are to be listed after all are put into `listed`. */
+  walked?(listed: THREE.Object3D[]): void;
 }
 
 /** Who draws some of a shadow map's casters otherwise. */
@@ -198,8 +198,8 @@ export class PassDrawList {
     if (rests !== null) flat.rests = rests;
     flat.look(scene, this.visit, this.handWhole, rests);
     this.restFrom = this.casters.length;
-    const also = drawn?.walked?.(this.casters) ?? null;
-    if (also !== null) this.inView.push(also);
+    rests?.castersTo(this.casters);
+    drawn?.walked?.(this.inView);
     this.members = batchMembersOf(scene);
     this.casting = false;
     drawing.set(scene, this);
@@ -273,18 +273,21 @@ export class PassDrawList {
   }
 
   /**
-   * The next render of the scene looks through the casters that can reach into `region` (`part` of them), until
-   * {@link end} (after {@link collectCasters}). A region is looked through once, however many renders are for it.
+   * The next render of the scene looks through the casters that can reach into `region` (`part` of them), but those
+   * `otherwise` takes, until {@link end} (after {@link collectCasters}). A region is looked through once, however many
+   * renders are for it.
    */
-  beginCastersNear(region: THREE.Sphere, part: CasterPart = 'all'): void {
+  beginCastersNear(region: THREE.Sphere, part: CasterPart = 'all', otherwise: CastOtherwise | null = null): void {
     if (!this.free()) return;
     const near = this.nearTo(region);
     const { handed, whole } = this;
     handed.length = 0;
     for (let i = 0; i < whole.length; i += 1) handed.push(whole[i]!);
-    if (part !== 'moving') this.handVisible(near.standing);
-    if (part !== 'standing') this.handVisible(near.moving);
-    this.handVisible(near.mixed);
+    if (part !== 'moving') this.handVisible(near.standing, otherwise);
+    if (part !== 'standing') this.handVisible(near.moving, otherwise);
+    this.handVisible(near.mixed, otherwise);
+    const also = otherwise?.listed() ?? null;
+    if (also !== null) handed.push(also);
     this.hand();
   }
 
@@ -401,8 +404,8 @@ export class PassDrawList {
     }
   }
 
-  private handVisible(from: readonly THREE.Object3D[]): void {
-    for (let i = 0; i < from.length; i += 1) if (from[i]!.visible) this.handed.push(from[i]!);
+  private handVisible(from: readonly THREE.Object3D[], otherwise: CastOtherwise | null = null): void {
+    for (let i = 0; i < from.length; i += 1) if (from[i]!.visible && otherwise?.take(from[i]!) !== true) this.handed.push(from[i]!);
   }
 
   private nearTo(region: THREE.Sphere): NearCasters {

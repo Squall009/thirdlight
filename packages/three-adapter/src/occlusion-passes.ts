@@ -52,7 +52,7 @@ import { threadProfiler as P } from '@thirdlight/shared';
 
 import { DrawPacks } from './draw-packs';
 import { drawnAsTransparent, PassDrawList } from './pass-draw-list';
-import type { PassedBy } from './resting-draws';
+import { RestingChildren, type PassedBy } from './resting-draws';
 import type { N } from './effects-tsl';
 import { frameDepthCopies } from './frame-copy';
 import { frameParts } from './frame-parts';
@@ -223,7 +223,10 @@ export class TwoPassFrame implements ScenePasses {
       const taken = this.instances.mergedDraws.takeForPass(object, 'first');
       if (taken === 'suppress') return;
       if (taken !== 'none') {
+        packs?.drawing();
         this.drawObject(taken.mesh, scene, camera, taken.geometry, taken.material, group, lightsNode, clippingContext, passId);
+        // (One drawn in both passes is drawn otherwise in each.)
+        if (taken.keyParts.occlusionRole === 'first') packs?.drew(taken.mesh, taken.material);
         return;
       }
     }
@@ -231,6 +234,9 @@ export class TwoPassFrame implements ScenePasses {
     this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
     if (!this.instances.bothPasses(object) && !this.instances.isCopyRow(object)) packs?.drew(object, material);
   };
+
+  /** Whether the first pass has the draw of a merged group out of a recording. */
+  private readonly recordedMerged = (mesh: THREE.Mesh): boolean => this.recorded?.takeBeside(mesh) === true;
 
   /** A draw that was to come out of a recording and does not. */
   private readonly drawAlone: RenderObjectFunction = (...draw) => this.drawObject(...draw);
@@ -323,8 +329,9 @@ export class TwoPassFrame implements ScenePasses {
     try {
       P.begin(FIRST_RENDER_SPAN);
       if (this.recorded === undefined) {
-        this.recorded = DrawPacks.for(this.r);
-        this.recordedSecond = DrawPacks.for(this.r);
+        const children = new RestingChildren();
+        this.recorded = DrawPacks.for(this.r, children);
+        this.recordedSecond = DrawPacks.for(this.r, children);
       }
       const depth: PyramidSource | null = target.depthTexture === null ? null : { depth: target.depthTexture, width: target.width, height: target.height, samples: target.samples };
       const pyramid = depth !== null && this.pyramid.ready(depth);
@@ -338,7 +345,7 @@ export class TwoPassFrame implements ScenePasses {
       }
       if (this.instances.mergedPath === 'first-instance') {
         this.instances.mergedDraws.beginPass('first');
-        this.instances.mergedDraws.hideSuppressedForPass('first', this.lifted);
+        this.instances.mergedDraws.hideSuppressedForPass('first', this.lifted, listed ? this.recordedMerged : null);
       }
       this.drawing = 1;
       r.setRenderObjectFunction(measure ? this.measured[1] : this.first);
@@ -416,11 +423,12 @@ export class TwoPassFrame implements ScenePasses {
   }
 
   passedBy(): PassedBy | null {
-    return this.recorded?.passedBy() ?? null;
+    return this.recorded?.passedBy() ?? this.recordedSecond?.passedBy() ?? null;
   }
 
-  walked(casters: THREE.Object3D[]): THREE.Object3D | null {
-    return this.recorded?.walked(casters) ?? null;
+  walked(listed: THREE.Object3D[]): void {
+    this.recorded?.walked(listed);
+    this.recordedSecond?.walked(listed);
   }
 
   private readonly inFirst = (o: THREE.Object3D): boolean => !this.secondPass(o);

@@ -210,9 +210,9 @@ on an export's URL they apply directly):
   to hold;
 - `?transparentRuns=off` — every see-through object is a draw of its own
   (a comparison; WebGPU's pictures with the depth pyramid draw them in runs);
-- `?effectRuns=on` — the pictures of effects (flames, smoke, sparks) that
-  follow one another from far to near are one draw (off unless asked for;
-  needs `transparentRuns`);
+- `?effectRuns=off` — every system of every playing effect is a draw of its
+  own (a comparison; the pictures of effects that follow one another from far
+  to near are one draw; needs `transparentRuns`);
 - `?sharedSort=on` — the particles of all effects that blend are put in order
   by one pass of the graphics card, not some for each effect (off unless asked
   for);
@@ -220,6 +220,8 @@ on an export's URL they apply directly):
   buffer on the graphics card (off unless asked for; `split`: the points in one
   of their own);
 - `?shadowcache=off` — the sun's whole shadow map drawn every frame;
+- `?casterPacks=off` — what casts a shadow that moves, from the sun or near a
+  lamp, is a draw of its own each (a comparison);
 - `?sunReach=near` — the sun's maps take what stands up to 20 m toward the sun
   (100 m without it), so houses farther up a street do not shade it, and what
   may move (a door, a crate) is drawn into the map every frame, however long it

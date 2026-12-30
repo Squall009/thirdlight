@@ -58,6 +58,7 @@ import { LOD_OWNER_KEY } from './lod-switch';
 import { OCCLUDER_EARLY_RENDER_ORDER, setOccluderMarks } from './occluders';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { setCasterBoundsTest, STATIC_CASTER_KEY } from './shadow-casters';
+import { takeOut } from './take-out';
 import { PAINT_ATTRIBUTE } from './vertex-paint-draw';
 import { SphereSide, type CullView, type ViewCullable, type ViewCuller } from './view-cull';
 import { ViewSlack } from './view-slack';
@@ -758,7 +759,7 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
 
   const releaseBuilt = (b: Built): void => {
     options.viewCull?.remove(b);
-    b.mesh.removeFromParent();
+    takeOut(b.mesh);
     // Its render objects go with the object; the merged geometry is all its own.
     b.mesh.dispose();
     b.geometry.dispose();
@@ -790,7 +791,7 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
       c.built = null;
       if (b !== null) {
         // Its render objects go by the material's own event, still being dispatched: released after it.
-        b.mesh.removeFromParent();
+        takeOut(b.mesh);
         queueMicrotask(() => releaseBuilt(b));
       }
       dropCell(c);
