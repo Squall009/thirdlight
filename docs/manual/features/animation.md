@@ -82,7 +82,8 @@ somebody keep their face to one thing while they walk another way. People and
 animals [you bump into](physics.md#people-and-animals-you-bump-into) get the
 first five and `landed` as well, with a `bumped` trigger and where the bump
 sent them. Scripts use
-`ctx.animator(entityId)?.set(name, value)`, `.trigger(name)`, `.state()`;
+`ctx.animator(entityId)?.set(name, value)`, `.trigger(name)`, `.state()` (the
+same object at every call, for as long as the object is in the game);
 clip events of the previous step are in `ctx.events`. MCP: `setAnimator` /
 `deleteAnimator` through `tl_command`, or the graph ops through `graphEdit
 {owner: {kind: "animator", id}}` (id `<controllerId>` = the base layer,

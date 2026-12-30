@@ -160,6 +160,8 @@ interface Animated extends Turning {
   readonly reach: number;
   /** Its pose is played on until it runs again (`pose-ahead.ts`): it is far from everybody who plays. */
   playsOn: boolean;
+  /** What scripts hold of it (made when one first asks). */
+  handle: BehaviorAnimatorHandle | null;
 }
 
 /** What the animators that run in a step are told of it. */
@@ -264,46 +266,50 @@ export class AnimatorSystem {
       sprite: (entityId: string) => this.sprites.handle(String(entityId)),
       of: (entityId: string): BehaviorAnimatorHandle | null => {
         const rec = this.machines.get(String(entityId));
-        if (rec === undefined) return null;
-        const m = rec.machine;
-        const num = (v: unknown, d: number): number => (typeof v === 'number' ? v : d);
-        const look = rec.look;
-        /** What a script did shows in the pose before the animator runs again (far from everybody who plays when it does). */
-        const shows = <R>(r: R): R => {
-          if (!rec.playsOn) this.moved.add(rec);
-          return r;
-        };
-        return Object.freeze({
-          setLookTarget: (entityId: string | null) => {
-            if (look === null || (entityId !== null && (typeof entityId !== 'string' || entityId.length === 0))) return false;
-            if (look.target !== entityId) m.version += 1;
-            look.target = entityId;
-            return true;
-          },
-          setLookPoint: (point: readonly [number, number, number]) => {
-            if (look === null || !Array.isArray(point) || point.length !== 3 || !point.every((x) => typeof x === 'number' && Number.isFinite(x))) return false;
-            look.target = [point[0], point[1], point[2]] as const;
-            m.version += 1;
-            return true;
-          },
-          setLookWeight: (weight: number) => {
-            if (look === null || typeof weight !== 'number' || !Number.isFinite(weight) || weight < 0 || weight > 1) return false;
-            if (look.weight !== weight) m.version += 1;
-            look.weight = weight;
-            return true;
-          },
-          set: (name: string, value: number | boolean) => (m.get(String(name)) === value ? true : shows(m.set(String(name), value))),
-          trigger: (name: string) => m.trigger(String(name)),
-          get: (name: string) => m.get(String(name)),
-          state: (layer?: number) => m.stateName(typeof layer === 'number' && Number.isInteger(layer) && layer >= 0 ? layer : 0),
-          play: (state: string, fade?: number, layer?: number, time?: number) => shows(m.play(String(state), num(fade, 0), layerArg(layer), num(time, 0))),
-          // Per-instance playback speed and morph weights.
-          setSpeed: (speed: number) => shows(m.setSpeed(speed)),
-          speed: () => m.speed(),
-          setMorph: (name: string, weight: number) => shows(m.setMorph(String(name), weight)),
-          morph: (name: string) => m.morph(String(name)),
-        });
+        return rec === undefined ? null : (rec.handle ??= this.handleOf(rec));
       },
+    });
+  }
+
+  /** What a script holds of an animator: one for as long as it is in the game, since scripts ask for it at every step. */
+  private handleOf(rec: Animated): BehaviorAnimatorHandle {
+    const m = rec.machine;
+    const num = (v: unknown, d: number): number => (typeof v === 'number' ? v : d);
+    const look = rec.look;
+    /** What a script did shows in the pose before the animator runs again (far from everybody who plays when it does). */
+    const shows = <R>(r: R): R => {
+      if (!rec.playsOn) this.moved.add(rec);
+      return r;
+    };
+    return Object.freeze({
+      setLookTarget: (entityId: string | null) => {
+        if (look === null || (entityId !== null && (typeof entityId !== 'string' || entityId.length === 0))) return false;
+        if (look.target !== entityId) m.version += 1;
+        look.target = entityId;
+        return true;
+      },
+      setLookPoint: (point: readonly [number, number, number]) => {
+        if (look === null || !Array.isArray(point) || point.length !== 3 || !point.every((x) => typeof x === 'number' && Number.isFinite(x))) return false;
+        look.target = [point[0], point[1], point[2]] as const;
+        m.version += 1;
+        return true;
+      },
+      setLookWeight: (weight: number) => {
+        if (look === null || typeof weight !== 'number' || !Number.isFinite(weight) || weight < 0 || weight > 1) return false;
+        if (look.weight !== weight) m.version += 1;
+        look.weight = weight;
+        return true;
+      },
+      set: (name: string, value: number | boolean) => (m.get(String(name)) === value ? true : shows(m.set(String(name), value))),
+      trigger: (name: string) => m.trigger(String(name)),
+      get: (name: string) => m.get(String(name)),
+      state: (layer?: number) => m.stateName(typeof layer === 'number' && Number.isInteger(layer) && layer >= 0 ? layer : 0),
+      play: (state: string, fade?: number, layer?: number, time?: number) => shows(m.play(String(state), num(fade, 0), layerArg(layer), num(time, 0))),
+      // Per-instance playback speed and morph weights.
+      setSpeed: (speed: number) => shows(m.setSpeed(speed)),
+      speed: () => m.speed(),
+      setMorph: (name: string, weight: number) => shows(m.setMorph(String(name), weight)),
+      morph: (name: string) => m.morph(String(name)),
     });
   }
 
@@ -382,7 +388,7 @@ export class AnimatorSystem {
       this.leaves(e.id);
       const { nearby } = this.host;
       const reach = nearby === undefined ? 0 : nearby.range * Math.max(0, (this.host.sizeOf?.(e) ?? 0) / ANIMATION_RANGE_SIZE - 1);
-      const rec: Animated = { id: e.id, near: false, ran: 0, playsOn: false, reach, machine: new AnimatorMachine(controller, a.parameters ?? {}, start, stage, body), entity: e, look: a.lookAt !== undefined ? new LookAtState(a.lookAt) : null, body };
+      const rec: Animated = { id: e.id, near: false, ran: 0, playsOn: false, reach, machine: new AnimatorMachine(controller, a.parameters ?? {}, start, stage, body), entity: e, look: a.lookAt !== undefined ? new LookAtState(a.lookAt) : null, body, handle: null };
       this.machines.set(e.id, rec);
       this.turns.add(rec);
       // The poses are in the order the objects came in, whoever's is asked for first.
