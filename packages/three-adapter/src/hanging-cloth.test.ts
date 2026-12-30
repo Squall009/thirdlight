@@ -22,6 +22,8 @@ class Game {
   /** Where who presses stands. */
   readonly at = new Map<string, THREE.Vector3>();
   readonly eyes = [new THREE.Vector3(0, 1.6, 6)];
+  /** How many lines their pictures have: so many that the least move shows. */
+  lines = Number.POSITIVE_INFINITY;
   /** What the players' pictures show (null: everything). */
   views: PoseViews | null = null;
   subjects: string[] = [];
@@ -80,7 +82,7 @@ class Game {
   }
 
   draw(view: SpringView | null): void {
-    this.hanging.begin(this.paused);
+    this.hanging.begin(this.paused, view);
     this.hanging.swing(view, this.views);
     // (What the render graph does after the animation step.)
     for (const [id, poser] of this.posers) if (!this.hanging.rests(id)) poser.place();
@@ -90,7 +92,7 @@ class Game {
     this.seconds += 1 / 60;
     vi.stubGlobal('performance', { now: () => this.seconds * 1000 });
     const lenses = this.eyes.flatMap((e) => [e.x, e.y, e.z, Math.tan(Math.PI / 6)]);
-    this.draw({ seconds: this.seconds, at: 0, held: 0, lenses, wind: this.wind });
+    this.draw({ seconds: this.seconds, at: 0, held: 0, lenses, lines: this.lines, wind: this.wind });
   }
 
   play(seconds: number, each: (t: number) => void = () => {}): void {
@@ -325,6 +327,43 @@ describe('hanging cloth', () => {
     expect(deepestIn(far.c, somebody(who.x, who.z))).toBeLessThan(0.05);
   });
 
+  it('large in the picture and slow it goes on once what moved on it would show; fast, or with somebody in it, in every frame', () => {
+    // A light wind that comes and goes over some ten seconds.
+    const airs = (g: Game): SpringWind => ({ ...breeze(0.4), at: (_x, _z, out) => void (out.x = 1, out.z = 0, out.amount = 0.3 + 0.1 * Math.sin(g.seconds * 0.6), out.turbulence = 0) });
+    const [every, seen] = [Number.POSITIVE_INFINITY, 1080].map((lines) => {
+      const g = new Game();
+      g.lines = lines;
+      g.wind = airs(g);
+      return { g, c: g.hang('curtain'), steps: 0 };
+    }) as [{ g: Game; c: Curtain; steps: number }, { g: Game; c: Curtain; steps: number }];
+    const both = (seconds: number, each: (t: number) => void = () => {}): number => {
+      let apart = 0;
+      every.steps = seen.steps = 0;
+      for (let f = 1; f <= Math.round(seconds * 60); f += 1) {
+        each(f / 60);
+        for (const of of [every, seen]) {
+          steps = 0;
+          of.g.frame();
+          of.steps += steps;
+        }
+        const there = strandsOf(every.c).flat();
+        strandsOf(seen.c).flat().forEach((p, i) => (apart = Math.max(apart, p.distanceTo(there[i]!))));
+      }
+      return apart;
+    };
+    both(4);
+    const pixel = (2 * 6 * Math.tan(Math.PI / 6)) / 1080;
+    expect(both(8)).toBeLessThan(pixel);
+    expect(every.steps).toBe(480);
+    expect(seen.steps).toBeLessThan(320);
+    // (Twenty times a second at least.)
+    expect(seen.steps).toBeGreaterThanOrEqual(158);
+    const who = [every, seen].map(({ g }) => g.walker('walker', 0.07, -1.5));
+    both(1.2, (t) => who.forEach((w) => (w.z = 1.4 * t - 1.5)));
+    expect(seen.steps).toBeGreaterThanOrEqual(60);
+    expect(deepestIn(seen.c, somebody(who[1]!.x, who[1]!.z))).toBeLessThan(0.05);
+  });
+
   it('is not pushed by its own object, nor by what it hangs on', () => {
     const g = new Game();
     const c = g.hang('curtain');
@@ -366,6 +405,34 @@ describe('hanging cloth', () => {
     g.hang('curtain', {}, 5);
     g.play(0.1);
     expect(seen.mock.calls.some(([id]) => id === 'walker')).toBe(true);
+  });
+
+  it('looks for nobody where the largest of it is too small to give way, and for whoever comes nearer at once', () => {
+    const g = new Game();
+    const asked = vi.spyOn(g.deps, 'components');
+    const looksFor = (id: string): boolean => {
+      asked.mockClear();
+      g.play(0.1);
+      return asked.mock.calls.some(([who]) => who === id);
+    };
+    const c = g.hang('curtain');
+    const who = g.walker('walker', 0.07, -200);
+    expect(looksFor('walker')).toBe(false);
+    who.z = -40;
+    expect(looksFor('walker')).toBe(true);
+    who.z = -0.1;
+    g.play(0.5);
+    expect(deepestIn(c, somebody(who.x, who.z))).toBeLessThan(0.05);
+    g.eyes[0]!.z = 200;
+    expect(looksFor('walker')).toBe(false);
+    // Another player stands before it.
+    g.eyes.push(new THREE.Vector3(0, 1.6, 6));
+    expect(looksFor('walker')).toBe(true);
+    // A larger one gives way from further off.
+    g.eyes.pop();
+    g.hang('sail', { width: 20, length: 9, rail: 9 }, 40);
+    g.play(0.1);
+    expect(looksFor('walker')).toBe(true);
   });
 
   it('hangs just as joints that are turned themselves would, on an object that moves too, and leaves its own at rest', () => {

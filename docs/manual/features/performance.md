@@ -209,6 +209,12 @@ on an export's URL they apply directly):
   another object's script moves all the same counts as moving from then on.
   Lighting reads the mark alone, so mark what a bake or the surface cache is
   to hold;
+- `?turns=off` — everything is looked at in every picture. Without it what is
+  at rest is looked at in its turn on a fast display (whether a material, a
+  mark on a wall or a texture's sharpness is another): in every second picture
+  from 75 a second on, in every third from 111. A change is seen 27 ms late at
+  most, and what goes on changing in every picture. `?turns=3` gives turns in
+  three pictures whatever the rate;
 - `?transparentRuns=off` — every see-through object is a draw of its own
   (a comparison; WebGPU's pictures with the depth pyramid draw them in runs);
 - `?effectRuns=off` — every system of every playing effect is a draw of its

@@ -379,7 +379,7 @@ describe('the guarded view', () => {
     const culler = new ViewCuller();
     const o = new THREE.Object3D();
     let culls = 0;
-    const draw: ViewCullable = { cull: () => ((culls += 1), (draw.rest!.still = true), false), rest: { still: false, visited: false } };
+    const draw: ViewCullable = { cull: () => ((culls += 1), (draw.rest!.still = true), false), rest: { still: false, visited: false, news: 0 } };
     o.userData[VIEW_CULL_KEY] = draw;
     culler.listed(o);
     const cam = viewCamera();
@@ -400,7 +400,7 @@ describe('the guarded view', () => {
     const culler = new ViewCuller();
     const o = new THREE.Object3D();
     let culls = 0;
-    const draw: ViewCullable = { cull: (_v: CullView) => ((culls += 1), (draw.rest!.still = true), false), rest: { still: false, visited: false } };
+    const draw: ViewCullable = { cull: (_v: CullView) => ((culls += 1), (draw.rest!.still = true), false), rest: { still: false, visited: false, news: 0 } };
     o.userData['__tlViewCull'] = draw;
     culler.listed(o);
     const cam = viewCamera();

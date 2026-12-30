@@ -11,6 +11,14 @@ export interface TextureRecord {
 const RECORD = Symbol('record');
 type Recorded = THREE.Texture & { [RECORD]?: TextureRecord };
 
+let disposals = 0;
+
+/**
+ * How many textures with a record were disposed so far. Who does not look at its own in every frame (`frame-turns.ts`)
+ * looks at once when this is another number: a draw that names a disposed texture takes the whole frame's commands with it.
+ */
+export const textureDisposals = (): number => disposals;
+
 /** `t` has another version, and all who bind it have what came with it: its draws have nothing to do. */
 export function exchanged(t: THREE.Texture): void {
   t.needsUpdate = true;
@@ -29,6 +37,7 @@ export function textureRecord(t: THREE.Texture): TextureRecord {
   const target = (t as { renderTarget?: THREE.EventDispatcher<{ dispose: object }> | null }).renderTarget ?? null;
   const bump = (): void => {
     c.count += 1;
+    disposals += 1;
   };
   if (target !== null) target.addEventListener('dispose', bump);
   else t.addEventListener('dispose', bump);

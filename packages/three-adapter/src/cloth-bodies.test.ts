@@ -20,6 +20,8 @@ class World {
   readonly things = new Map<string, Thing>();
   readonly written = new Map<string, { strength?: number }>();
   subjects: string[] = [];
+  /** From how far along x on nothing gives way (m). */
+  reach = Number.POSITIVE_INFINITY;
   /** How far from their objects they are drawn. */
   readonly astray = new Map<string, readonly [number, number]>();
   looked = 0;
@@ -53,7 +55,7 @@ class World {
       o.matrixWorld.copy(o.matrix);
       for (const c of o.children) c.matrixWorld.multiplyMatrices(o.matrixWorld, c.matrix);
     }
-    this.bodies.look(this.deps, this.subjects, 1 / 60, (id, out) => void out.set(this.astray.get(id)?.[0] ?? 0, 0, this.astray.get(id)?.[1] ?? 0));
+    this.bodies.look(this.deps, this.subjects, 1 / 60, (at) => at.x > this.reach, (id, out) => void out.set(this.astray.get(id)?.[0] ?? 0, 0, this.astray.get(id)?.[1] ?? 0));
   }
 
   of(id: string): TouchBody[] {
@@ -276,6 +278,25 @@ describe('who cloth gives way to', () => {
     w.frame();
     expect(w.stirred()).toHaveLength(1);
     expect(w.of('player')).toHaveLength(0);
+    w.frame();
+    expect(w.stirred()).toHaveLength(0);
+  });
+
+  it('is nobody where nothing gives way: only where it stands is looked at', () => {
+    const w = new World();
+    w.reach = 50;
+    const crate = w.put('crate', {}, 60);
+    crate.drawn.push(drawn(1, 1, 1));
+    w.frame();
+    expect([w.of('crate').length, w.looked, w.stirred().length]).toEqual([0, 0, 0]);
+    crate.at.x = 40;
+    w.frame();
+    expect([w.of('crate').length, w.looked, w.stirred().length]).toEqual([1, 1, 1]);
+    // It stirs where it was once more, and no more after that.
+    crate.at.x = 60;
+    w.frame();
+    expect(w.of('crate')).toHaveLength(0);
+    expect(w.stirred().map((b) => b.min.x < 40 && b.max.x > 40)).toEqual([true]);
     w.frame();
     expect(w.stirred()).toHaveLength(0);
   });

@@ -36,6 +36,7 @@ import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { crownGiveSteps, plantBendSteps, unitPress, type PlantPress, type PlantVertex } from './interaction-field';
 import { subjectExtent, viewSubjects, type SeeThroughEntities, type SubjectExtent, type ViewTargets } from './see-through';
+import { reachNews } from './vertex-reach';
 
 const TSL: N = TSLTyped;
 
@@ -121,7 +122,9 @@ export class SubjectBend {
       this.data[i * 2 + 1]!.set(used ? packed[b + 4]! : 0, used ? packed[b + 5]! : 0, used ? packed[b + 6]! : 0, used ? packed[b + 7]! : 0);
       if (used) on += 1;
     }
+    const was = this.isLive();
     this.live.value = on > 0 ? count : 0;
+    if (this.isLive() !== was) reachNews.count += 1;
   }
 
   isLive(): boolean {

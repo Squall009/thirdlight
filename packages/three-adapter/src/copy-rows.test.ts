@@ -19,6 +19,7 @@ import { COPY_ROWS_LAYOUT as LAYOUT } from './occlusion-dispatches';
 import { InstanceOcclusion } from './occlusion-instances';
 import { computeWgsl, wgslRenderer } from './test-wgsl';
 import { kernelsOf as cullKernelsOf } from './two-pass-fixture';
+import { reachNews } from './vertex-reach';
 import { CullView } from './view-cull';
 
 const SEL: CopySelection = { switches: [0, 30, 80, 200], culls: true, toDistance: 1, hysteresis: 0.1, worldScale: 1, density: null, nearReach: null, ungrouped: false, levels: [true, true, true, true] };
@@ -476,6 +477,7 @@ describe('a set of copies as the table rows', () => {
     // A changed point set: only its range written (and uploaded).
     dirty.length = 0;
     (cover as { copiesVersion: number }).copiesVersion = 2;
+    table.list([], () => true);
     table.writeCopies();
     const at = rows.find((r) => r.output.cover)!.copies;
     expect(dirty).toEqual([[(at + 64) * 16, (at + 128) * 16]]);
@@ -761,11 +763,14 @@ describe('CopyRowsTable.place steady-state skip and repopulation', () => {
   });
 });
 
-describe('a set that says when its levels or its end changed', () => {
-  /** `source` with its blocks' levels, its end, its vertices' reach and its share to set, and how often its levels were read. */
-  function told(count: number, says: boolean, share?: CopyRowsShare) {
+describe('a set that says when its levels or its end changed, or when anything did', () => {
+  /** What a set says: nothing, when its levels or its end changed, or when anything it answers may be another. */
+  type Says = 'nothing' | 'levels' | 'all';
+
+  /** `source` with its blocks' levels, its end, its vertices' reach and its share to set, and how often its levels were read and it was asked. */
+  function told(count: number, says: Says, share?: CopyRowsShare) {
     const levels = new Int16Array(4);
-    const now = { changes: 0, reach: 1, reads: 0, version: 1, shown: true, end: { perScale: 10, min: 5, max: 50, share: 0.1, fadeS: 0.5 } };
+    const now = { changes: 0, news: 0, reach: 1, reaches: 0, reads: 0, asks: 0, version: 1, shown: true, end: { perScale: 10, min: 5, max: 50, share: 0.1, fadeS: 0.5 } };
     const src: CopyRowsSource = {
       ...source(count, 2, false),
       ...(share !== undefined ? { share } : {}),
@@ -776,13 +781,14 @@ describe('a set that says when its levels or its end changed', () => {
         return now.end;
       },
       blockLevels: () => ((now.reads += 1), levels),
-      vertexReach: () => now.reach,
-      shown: () => now.shown,
+      vertexReach: () => ((now.reaches += 1), now.reach),
+      shown: () => ((now.asks += 1), now.shown),
+      ...(says === 'all' ? { told: now } : {}),
     };
-    if (says) Object.defineProperty(src, 'changes', { get: () => now.changes });
+    if (says !== 'nothing') Object.defineProperty(src, 'changes', { get: () => now.changes });
     return { src, levels, now };
   }
-  function run(says: boolean) {
+  function run(says: Says) {
     const table = new CopyRowsTable({ compute: () => undefined } as never, host(), LAYOUT);
     const shared = source(1, 2, false);
     const share: CopyRowsShare = { name: 'm', groups: shared.groups, meshes: shared.meshes, world: new THREE.Matrix4() };
@@ -804,61 +810,76 @@ describe('a set that says when its levels or its end changed', () => {
   }
 
   it('is left alone while it says nothing, and has written what a set asked every frame has, whatever changes: levels, end, place, copies, zoom, tuning, reach, sets come, grown past the pools\' room and gone', () => {
-    const a = run(true);
-    const b = run(false);
+    const a = run('levels');
+    const b = run('nothing');
+    const c = run('all');
     type Run = typeof a;
-    const reads = (r: Run): number => {
-      const n = r.sets.reduce((sum, x) => sum + x.now.reads, 0);
-      for (const x of r.sets) x.now.reads = 0;
+    type Told = Run['sets'][number];
+    const count = (r: Run, what: 'reads' | 'asks' | 'reaches'): number => {
+      const n = r.sets.reduce((sum, x) => sum + x.now[what], 0);
+      for (const x of r.sets) x.now[what] = 0;
       return n;
     };
+    const says = (x: Told, levels = false): void => {
+      x.now.news += 1;
+      if (levels) x.now.changes += 1;
+    };
     const same = (what: string): void => {
-      a.frame();
-      b.frame();
-      const da = dataOf(a.table), db = dataOf(b.table);
-      expect([da.headers, da.outs], what).toEqual([db.headers, db.outs]);
-      expect(da.d, what).toEqual(db.d);
-      expect(da.f, what).toEqual(db.f);
+      for (const r of [a, b, c]) r.frame();
+      const db = dataOf(b.table);
       const m = (r: Run): ArrayLike<number> => (r.table as unknown as { host: CopyRowsHost }).host.matrices.array;
-      expect(m(a), what).toEqual(m(b));
+      for (const r of [a, c]) {
+        const d = dataOf(r.table);
+        expect([d.headers, d.outs], what).toEqual([db.headers, db.outs]);
+        expect(d.d, what).toEqual(db.d);
+        expect(d.f, what).toEqual(db.f);
+        expect(m(r), what).toEqual(m(b));
+      }
     };
     const both = (what: string, change: (r: Run) => void): void => {
       const before = Float32Array.from(dataOf(a.table).f), words = Uint32Array.from(dataOf(a.table).d);
-      change(a);
-      change(b);
+      for (const r of [a, b, c]) change(r);
       same(what);
       const { d, f } = dataOf(a.table);
       expect(before.length !== f.length || words.length !== d.length || before.some((v, i) => v !== f[i]) || words.some((v, i) => v !== d[i]), `${what} wrote something`).toBe(true);
     };
     same('first');
-    reads(a);
-    reads(b);
+    for (const r of [a, b, c]) for (const what of ['reads', 'asks', 'reaches'] as const) count(r, what);
     same('still');
-    expect([reads(a), reads(b) > 0]).toEqual([0, true]);
-    both('levels', (r) => { r.sets[1]!.levels[2] = 1; r.sets[1]!.now.changes += 1; });
+    expect([count(a, 'reads'), count(b, 'reads') > 0, count(c, 'reads')]).toEqual([0, true, 0]);
+    expect([count(a, 'asks'), count(c, 'asks')], 'one that tells everything is not even asked').toEqual([a.sets.length, 0]);
+    expect([count(a, 'reaches'), count(c, 'reaches')], 'nor how far its vertices move').toEqual([a.sets.length, 0]);
+    both('levels', (r) => { r.sets[1]!.levels[2] = 1; says(r.sets[1]!, true); });
     // Only the one that said so.
-    expect(a.sets.map((x) => x.now.reads > 0)).toEqual([false, true, false]);
-    both('end', (r) => { r.sets[0]!.now.end = { ...r.sets[0]!.now.end, max: 80 }; r.sets[0]!.now.changes += 1; });
-    both('place', (r) => { r.sets[0]!.src.world.setPosition(3, 4, 5); });
-    both('a shared set\'s place', (r) => { r.sets[2]!.src.world.setPosition(-3, 0, 5); });
+    for (const r of [a, c]) expect(r.sets.map((x) => x.now.reads > 0)).toEqual([false, true, false]);
+    expect(c.sets.map((x) => x.now.asks)).toEqual([0, 1, 0]);
+    both('end', (r) => { r.sets[0]!.now.end = { ...r.sets[0]!.now.end, max: 80 }; says(r.sets[0]!, true); });
+    both('place', (r) => { r.sets[0]!.src.world.setPosition(3, 4, 5); says(r.sets[0]!); });
+    both('a shared set\'s place', (r) => { r.sets[2]!.src.world.setPosition(-3, 0, 5); says(r.sets[2]!); });
     both('zoom', (r) => { r.cam.zoom = 2; });
-    both('tuning', (r) => { r.sets[1]!.src.tuning.set({ bias: 1.5 }); });
-    both('reach grown', (r) => { r.sets[1]!.now.reach = 3; });
-    both('reach fallen', (r) => { r.sets[1]!.now.reach = 0.5; });
+    both('tuning', (r) => { r.sets[1]!.src.tuning.set({ bias: 1.5 }); says(r.sets[1]!); });
+    both('reach grown', (r) => { r.sets[1]!.now.reach = 3; says(r.sets[1]!); });
+    both('reach fallen', (r) => { r.sets[1]!.now.reach = 0.5; says(r.sets[1]!); });
+    both('the reach of all of them, by the wind', (r) => { for (const x of r.sets) x.now.reach = 4; reachNews.count += 1; });
     both('a set come', (r) => { r.add(64, false); });
     both('a shared set come, its share grown', (r) => { r.add(200, true); });
     both('sets past the data\'s room', (r) => { for (let k = 0; k < 12; k += 1) r.add(65, k % 2 === 0); });
-    both('one out of the scene, its levels changed there', (r) => { r.sets[1]!.now.shown = false; r.frame(); r.sets[1]!.levels[0] = 1; r.sets[1]!.now.changes += 1; r.sets[1]!.src.world.setPosition(0, 0, 9); r.sets[1]!.now.shown = true; });
+    both('one out of the scene, its levels changed there', (r) => { r.sets[1]!.now.shown = false; says(r.sets[1]!); r.frame(); r.sets[1]!.levels[0] = 1; says(r.sets[1]!, true); r.sets[1]!.src.world.setPosition(0, 0, 9); r.sets[1]!.now.shown = true; });
     both('one gone, another in its place', (r) => { r.table.forget(r.sets[0]!.src); r.sets.shift(); r.add(70, false).now.reach = 7; });
     // Copies written in place are the pools' alone (the selection data stays).
-    a.sets[1]!.now.version += 1;
-    b.sets[1]!.now.version += 1;
+    for (const r of [a, b, c]) { r.sets[1]!.now.version += 1; says(r.sets[1]!); }
     same('copies');
-    // No view for a frame, then one again.
-    for (const r of [a, b]) r.table.run(new CullView(), 0, null as never, 0);
+    // No view for a frame, in which one changed; then a view again.
+    for (const r of [a, b, c]) {
+      r.sets[1]!.levels[1] = 2;
+      r.sets[1]!.src.world.setPosition(2, 2, 2);
+      says(r.sets[1]!, true);
+      r.table.list([], () => true);
+      r.table.writeCopies();
+      r.table.run(new CullView(), 0, null as never, 0);
+    }
     same('a view again');
-    a.table.dispose();
-    b.table.dispose();
+    for (const r of [a, b, c]) r.table.dispose();
   });
 
   it('every group takes the vertices\' reach, whatever its place held before', () => {

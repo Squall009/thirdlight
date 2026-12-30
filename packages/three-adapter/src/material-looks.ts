@@ -7,9 +7,10 @@
  * disposed, where the material looks into it), and the material's version. A plain standard material's are compared field
  * by field, any other's by the names it has.
  */
+import { frameTurns, RESTLESS_FRAMES } from '@thirdlight/shared';
 import type * as THREE from 'three';
 
-import { boundVersion, textureRecord, type TextureRecord } from './texture-disposals';
+import { boundVersion, textureDisposals, textureRecord, type TextureRecord } from './texture-disposals';
 
 /** A shared value's look: polled once a frame (or a render, below), its stamp moved when it changed. */
 export interface Look {
@@ -400,6 +401,10 @@ export interface MaterialLook extends Look {
   version: number;
   /** How often another's values had been copied onto it when it was looked at ({@link COPIES_KEY}; undefined: its own). */
   copies: number | undefined;
+  /** The frames it is looked at in without waiting for its turn: it changed not long ago. */
+  restless: number;
+  /** {@link textureDisposals} when it was looked at. */
+  disposals: number;
 }
 
 /**
@@ -440,6 +445,8 @@ export function materialLookOf(m: THREE.Material): MaterialLook {
       renderId: Number.NaN,
       stamp: 0,
       copies: undefined,
+      restless: 0,
+      disposals: textureDisposals(),
     };
     materialLooks.set(m, look);
     return look;
@@ -458,6 +465,8 @@ export function materialLookOf(m: THREE.Material): MaterialLook {
     renderId: Number.NaN,
     stamp: 0,
     copies: undefined,
+    restless: 0,
+    disposals: textureDisposals(),
   };
   for (let i = 0; i < MATERIAL_VALUES.length; i += 1) {
     const k = MATERIAL_VALUES[i]!;
@@ -548,14 +557,21 @@ export function materialStamp(look: MaterialLook, renderer: object, renderId: nu
   return materialStampAt(look, pollMark(renderer, renderId));
 }
 
-/** The same at the frame or the render `at` ({@link pollMark}). */
+/**
+ * The same at the frame or the render `at` ({@link pollMark}). A material that rests has its turn (`frame-turns.ts`): on
+ * a fast display it is seen a frame or two late that it changed, and from then on in every frame. That a texture went is
+ * seen at once, whoever wore it.
+ */
 export function materialStampAt(look: MaterialLook, at: number): number {
   if (look.renderId !== at) {
     look.renderId = at;
     const copies = (look.material as { [COPIES_KEY]?: number })[COPIES_KEY];
-    if (copies === undefined || copies !== look.copies) {
+    const disposals = textureDisposals();
+    // (What is another's copy changes with its copies alone, and is looked at once after each.)
+    if (copies === undefined ? look.restless > 0 || look.disposals !== disposals || frameTurns.has(look.material.id) : copies !== look.copies) {
       look.copies = copies;
-      pollMaterial(look);
+      look.disposals = disposals;
+      look.restless = pollMaterial(look) ? RESTLESS_FRAMES : Math.max(0, look.restless - 1);
     }
   }
   return look.stamp;

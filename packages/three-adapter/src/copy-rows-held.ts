@@ -1,12 +1,13 @@
 /**
  * The copy sets' last listing (`copy-rows.ts` `list`), taken again as it is while it still holds: a frame asks every
- * set whether it is in the scene and wanted, and goes through the rows, their lists and their places again only when
- * an answer changed, a row draws in the other pass, or a set came, went or lost its places.
+ * set that has news whether it is in the scene and wanted, and goes through the rows, their lists and their places again
+ * only when an answer changed, a row draws in the other pass, or a set came, went or lost its places. While the listing
+ * stands, only what those asked hold is looked at to be written ({@link HeldListing.due}).
  */
 import type * as THREE from 'three';
 
 import type { CopyRow, CopyRowsSource } from './copy-rows';
-import { VIEW_REST_TURNS } from './view-cull';
+import { restTurns } from './view-cull';
 
 /** Whether a set is in the scene, and which passes want it: none, a cached static shadow map alone, or the frame's own. */
 export const Asked = { Gone: 0, Idle: 1, Static: 2, Drawn: 3 } as const;
@@ -21,6 +22,8 @@ function ask(src: CopyRowsSource): Asked {
 interface AskedSet {
   readonly src: CopyRowsSource;
   asked: Asked;
+  /** Its source's news when it was last asked ({@link CopyRowsSource.told}; NaN: not yet, or it tells none). */
+  heard: number;
 }
 
 export class HeldListing<S extends AskedSet> {
@@ -31,11 +34,16 @@ export class HeldListing<S extends AskedSet> {
   readonly resting: CopyRow[] = [];
   /** The sets placed for that map only (not listed: their copies written, no selection). */
   readonly staticSets: S[] = [];
+  /** The sets asked and not written since: those with news; {@link all}: every set is to be written, whatever it said. */
+  private readonly asked: S[] = [];
+  private all = true;
   /** The last frame's listing was the one before it, row for row (their values in the table hold). */
   still = false;
   /** Listings made anew (a share's lists are listed once in each, with the first of its sets). */
   listings = 0;
   private stale = true;
+  /** What every set's parameters were last due for ({@link dueFloats}). */
+  private readonly floatsFor = { invZoom: Number.NaN, reach: Number.NaN };
   /** What the rows' passes were last asked under, and whose turn it is to be asked all the same. */
   private passes = Number.NaN;
   private turn = 0;
@@ -46,21 +54,29 @@ export class HeldListing<S extends AskedSet> {
   }
 
   /**
-   * Ask every set what it wants this frame; {@link still}: the rows would be the last ones.
+   * Ask the sets with news what they want this frame; {@link still}: the rows would be the last ones.
    * `passes` moves whenever `firstPass` may answer otherwise (absent: every row is asked every frame): while it stands
    * the rows are asked in turns (their owners {@link drop} the listing when `moved` would say so).
    */
   look(sets: Iterable<S>, firstPass: (o: THREE.Object3D) => boolean, moved: (r: CopyRow) => boolean, passes = Number.NaN): boolean {
     let still = !this.stale;
-    // Every set is asked, whatever the others said: asking is what hears that it left the scene.
+    // (A frame without a view wrote nothing.)
+    if (this.asked.length > 0) this.all = true;
+    this.asked.length = 0;
+    // Each of them is asked, whatever the others said: asking is what hears that it left the scene.
     for (const set of sets) {
+      const { told } = set.src;
+      if (told !== undefined && told.news === set.heard) continue;
+      set.heard = told?.news ?? Number.NaN;
+      this.asked.push(set);
       const asked = ask(set.src);
       if (asked !== set.asked) still = false;
       set.asked = asked;
     }
-    const every = passes === this.passes ? VIEW_REST_TURNS : 1;
+    const turns = restTurns();
+    const every = passes === this.passes ? turns : 1;
     this.passes = passes;
-    this.turn = (this.turn + 1) % VIEW_REST_TURNS;
+    this.turn = (this.turn + 1) % turns;
     for (let k = 0; k < 2 && still; k += 1) {
       const list = k === 0 ? this.rows : this.statics;
       for (let i = this.turn % every; i < list.length && still; i += every) still = firstPass(list[i]!.mesh) === list[i]!.firstPass && !moved(list[i]!);
@@ -68,9 +84,30 @@ export class HeldListing<S extends AskedSet> {
     return (this.still = still);
   }
 
+  /** Those of `sets` whose values may be others than last written: all of a new listing, else the sets asked (of `sets` or not). */
+  due(sets: readonly S[]): readonly S[] {
+    return this.all ? sets : this.asked;
+  }
+
+  /** Those of `sets` whose parameters may be others: all of them once the zoom or the news of how far vertices move (`reachNews`) is another, for it is the same for all. */
+  dueFloats(sets: readonly S[], invZoom: number, reach: number): readonly S[] {
+    const { floatsFor } = this;
+    const everyone = floatsFor.invZoom !== invZoom || floatsFor.reach !== reach;
+    floatsFor.invZoom = invZoom;
+    floatsFor.reach = reach;
+    return everyone ? sets : this.due(sets);
+  }
+
+  /** The due ones were written. */
+  written(): void {
+    this.asked.length = 0;
+    this.all = false;
+  }
+
   /** The listing is made anew. */
   begin(): void {
     this.stale = false;
+    this.all = true;
     this.rows.length = 0;
     this.statics.length = 0;
     this.resting.length = 0;

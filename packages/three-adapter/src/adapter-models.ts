@@ -124,6 +124,8 @@ export class AdapterModels {
   private componentsOf: ((entityId: string) => unknown) | null = null;
   /** The graph the poses go to (the last `animate`'s). */
   private graph: RenderGraph | null = null;
+  /** Ends hearing which of its objects moved. */
+  private hearsNoMore: (() => void) | null = null;
 
   /**
    * The entity nodes are made on demand (`holderFor`); the prepared ModelInstance roots attach as their
@@ -189,7 +191,7 @@ export class AdapterModels {
       const realization = result.realization;
       this.realization = realization;
       this.graph = graph;
-      graph.onEntityMoved('after', (id) => {
+      this.hearsNoMore = graph.onEntityMoved('after', (id) => {
         this.realization?.notifyMoved?.(id);
         this.hanging?.moved(id);
       });
@@ -263,7 +265,7 @@ export class AdapterModels {
     // The role controllers integrate time: they step every frame, seen or not.
     realization.update(delta);
     const { drawnSeconds, isPaused } = this.opts.runtime;
-    if (drawnSeconds !== undefined) this.hanging?.begin(isPaused === true);
+    if (drawnSeconds !== undefined) this.hanging?.begin(isPaused === true, springs);
     this.seen?.begin(views, graph, drawnSeconds ?? now / 1000);
     this.applyAnimatorPoses(realization, graph, views === null ? null : this.seen);
     this.seen?.end();
@@ -430,7 +432,7 @@ export class AdapterModels {
    */
   dispose(): void {
     if (this.realization === null) return;
-    this.graph?.onEntityMoved('after', null);
+    this.hearsNoMore?.();
     try {
       this.realization.dispose();
     } catch {

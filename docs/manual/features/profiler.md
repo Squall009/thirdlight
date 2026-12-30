@@ -107,7 +107,7 @@ Beside it a desktop build takes `--tl-cpu-profile` (a CPU profile of the page ov
 every window with `=repeat`, valid with `--tl-capture` only), `--tl-trace=<10–30>` (one browser trace window a run: the compositor, the GPU process and frame
 scheduling) and `--tl-page=<name>=<value>` (a page flag from a fixed list: `occlusion=off`,
 `frameRateCap=30|60|120|none`, `poseSkip=off`, `springs=off`, `lateCopies=same`, `rowMerge=off`, `staticShift=off`,
-`shadowView=off`), for a comparison without a build; the files and rules are in the desktop export guide's [Taking a capture](../guides/desktop-export.md#taking-a-capture).
+`shadowView=off`, `turns=off`), for a comparison without a build; the files and rules are in the desktop export guide's [Taking a capture](../guides/desktop-export.md#taking-a-capture).
 
 Each file is the capture above (the profile as it was at the window's end: the last frames of each thread, the
 spikes, the budget) plus `window`:

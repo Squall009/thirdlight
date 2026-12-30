@@ -31,6 +31,12 @@ export const DRAWN_WITHIN_KEY = '__tlDrawnWithin';
 
 const reaches = new WeakMap<THREE.Material, VertexReach>();
 
+/**
+ * Another number whenever something many reaches go by changed (the wind, what presses on the plants): who holds
+ * answers and asks for them in turns asks for all of them then.
+ */
+export const reachNews = { count: 0 };
+
 /** Say that `material`'s position node moves a vertex of `mesh` at most `reach(mesh, copyScale)` metres (in the world, now). */
 export function declareVertexReach(material: THREE.Material, reach: VertexReach): void {
   reaches.set(material, reach);

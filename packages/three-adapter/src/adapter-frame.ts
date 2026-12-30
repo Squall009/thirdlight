@@ -12,7 +12,7 @@ import type { SpringView } from './spring-bones';
 import { voxelWorldDecalsOf } from './voxel-world-decals';
 import * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
-import { frameArbiter, threadProfiler as P } from '@thirdlight/shared';
+import { frameArbiter, frameTurns, threadProfiler as P } from '@thirdlight/shared';
 import { applyStampedCut, coverReach } from './stamped-draw-cut';
 
 import { PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS } from './adapter-types';
@@ -136,7 +136,7 @@ export class AdapterFrame {
   private readonly passSize = new THREE.Vector2();
   /** What each picture sees as the pose test reads it, and the shadowed local lights' reach (scratch). */
   private readonly frustums: THREE.Frustum[] = [];
-  private readonly springs: SpringView = { seconds: 0, at: 0, held: 0, lenses: [], wind: null };
+  private readonly springs: SpringView = { seconds: 0, at: 0, held: 0, lenses: [], lines: 0, wind: null };
   private readonly poseLights: number[] = [];
   private readonly cutDraws = new Map<string, ResolvedVoxelDraw | null>();
   private readonly cutCovers = new Map<string, number | null>();
@@ -374,6 +374,7 @@ export class AdapterFrame {
       return { ok: true };
     }
     frameArbiter.beginFrame(frameStart);
+    frameTurns.begin(this, frameStart);
     const webgpu = p.renderer.backend === 'webgpu';
     const pending: Promise<void>[] = [];
     try {
@@ -559,7 +560,8 @@ export class AdapterFrame {
     const p = this.p;
     const { shown, eyes } = p.pictures;
     P.begin(FS.animation);
-    p.models.focusSets(eyes);
+    // (Which sets are near enough to be loaded: they take frames to come.)
+    if (frameTurns.has(0)) p.models.focusSets(eyes);
     p.models.attachSets(this.drawn);
     const { frustums } = this;
     frustums.length = shown.length;
@@ -581,8 +583,11 @@ export class AdapterFrame {
     if (this.rt.isPaused === true) v.held += seconds - v.at;
     v.at = seconds;
     v.seconds = seconds - v.held;
-    v.lenses.length = 0;
-    for (const { camera } of p.pictures.shown) v.lenses.push(camera.position.x, camera.position.y, camera.position.z, Math.tan((camera.fov * Math.PI) / 360) / (camera.zoom || 1));
+    v.lenses.length = v.lines = 0;
+    for (const { camera, lines } of p.pictures.shown) {
+      v.lenses.push(camera.position.x, camera.position.y, camera.position.z, Math.tan((camera.fov * Math.PI) / 360) / (camera.zoom || 1));
+      v.lines = Math.max(v.lines, lines);
+    }
     const { library } = p.materials;
     v.wind = library === null ? null : { at: (x, z, out) => library.windAtPoint(x, z, seconds, out), most: (x, z) => library.windMostAt(x, z), revision: library.windRevision() };
     return v;
