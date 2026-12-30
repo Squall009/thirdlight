@@ -435,8 +435,12 @@ export class DrawnCasters implements HeldState {
     for (const o of this.reporting) fn(o);
   }
 
-  /** Whether a caster drawn has since changed what its shadow looks like, or stopped being static: some are looked at now, others the next time. */
-  changed(): boolean {
+  /**
+   * Whether a caster drawn has since changed what its shadow looks like, or stopped being static: some are looked at
+   * now, others the next time. A batch is not static any more once something of it moves: what is static of it stands in
+   * the map as it did, and is kept by itself from now on where the map takes it so (`membersOf`; null: it does not).
+   */
+  changed(membersOf: (o: THREE.Object3D) => readonly THREE.Object3D[] | null = () => null): boolean {
     for (let left = Math.max(LOOKS_LEAST, Math.ceil(this.drawn.size / STATIC_LOOKS_ROUND)); left > 0; left -= 1) {
       const next = (this.staticLook ??= this.drawn.entries()).next();
       if (next.done === true) {
@@ -445,7 +449,12 @@ export class DrawnCasters implements HeldState {
       }
       const [o, w] = next.value;
       const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-      if (m !== w.material || lookOfMaterial(m) !== w.look || !isStaticCaster(o)) return true;
+      if (m !== w.material || lookOfMaterial(m) !== w.look) return true;
+      if (isStaticCaster(o)) continue;
+      const members = membersOf(o);
+      if (members === null) return true;
+      this.drawn.delete(o);
+      for (const x of members) if (isStaticCaster(x)) this.add(x);
     }
     for (const [m, look] of this.looks) if (lookOfMaterial(m) !== look || materialChangesOwnShadow(m)) return true;
     return false;

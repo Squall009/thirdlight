@@ -1520,7 +1520,8 @@ what a frame asks holds until something it reads changed:
   The sun's moving map asks once whether the kept one holds a caster: that stands until something left the kept map
   (`pass-draw-list.ts` `KnownHeld`).
   The kept map takes the static members of a batch that is not static as a whole as well (`cached-shadow-casters.ts`):
-  what changes of them is reported as of any static caster. A number of a draw's own that changed (`place-nodes.ts`
+  what changes of them is reported as of any static caster. So something moving may join a batch or leave it, and no
+  part of that map is drawn for it. A number of a draw's own that changed (`place-nodes.ts`
   `objectNumber`), or a value a node works out for it, is written as its new place is; the draw stays kept, and
   recorded, as long as its nodes bind the same textures and buffers: a batch binds the list of last places
   (`last-places.ts`) whether any of its copies moves or not.

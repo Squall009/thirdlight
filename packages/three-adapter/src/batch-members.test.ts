@@ -401,4 +401,28 @@ describe('the members of a scene\'s batches', () => {
     expect(list.standsIn(one.inst.mesh, 0)).toBeNull();
     expect(one.inst.mesh.userData[SIDE_BY_SIDE_KEY]).toBeUndefined();
   });
+
+  it('hand on a batch for the part of a map that takes a member of it, or, where all of it is static, the batch', () => {
+    const scene = new THREE.Scene();
+    const list = batchMembersOf(scene);
+    const [still, mixed] = [batchIn(scene, 8), batchIn(scene, 8)];
+    for (const b of [still, mixed]) {
+      b.members.push(made(0, 0), made(4, 0));
+      b.write();
+    }
+    still.inst.mesh.userData[STATIC_CASTER_KEY] = true;
+    list.casting();
+    const handed = (takes: THREE.Object3D | null, meets: ((s: THREE.Sphere) => boolean) | null = null): string[] => {
+      const names: string[] = [];
+      list.eachCasting(meets, takes === null ? null : (o) => o === takes, (mesh) => void names.push(mesh === still.inst.mesh ? 'still' : 'mixed'));
+      return names;
+    };
+    expect(handed(null)).toEqual(['still', 'mixed']);
+    expect(handed(still.members[1]!)).toEqual(['still']);
+    expect(handed(mixed.members[1]!)).toEqual(['mixed']);
+    expect(handed(still.inst.mesh)).toEqual(['still']);
+    expect(handed(mixed.inst.mesh)).toEqual([]);
+    // Only where a member lies in that part.
+    expect(handed(still.inst.mesh, (s) => s.center.x > 20)).toEqual([]);
+  });
 });

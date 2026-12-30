@@ -24,6 +24,8 @@ export function isAdded({ casters, things }: AddedCasters, o: THREE.Object3D): b
   return thing !== undefined && things.has(thing);
 }
 
+const anywhere = (): boolean => true;
+
 export class MapCasters implements CastersOver {
   /** The casters the light's shadow caster mask lets in (null: every caster). */
   allows: ((o: THREE.Object3D) => boolean) | null = null;
@@ -98,7 +100,7 @@ export class MapCasters implements CastersOver {
     // (What stands is most of what may move, and in the static map: that is asked first, it costs less than where it is.)
     if (cast?.eachMember === undefined) return (this.stands === null || this.held?.(o) !== true) && this.shadesView(o);
     // A batch whose members in view are all in the static map draws nothing here; most have all of them there, and stay so.
-    if (this.holding !== null && this.held !== null && cast.heldWhole?.(this.holding, this.held) === true) return false;
+    if (this.holdsEach(o)) return false;
     this.moves = false;
     cast.eachMember(this.meetsView, this.seeMoving);
     return this.moves;
@@ -110,11 +112,16 @@ export class MapCasters implements CastersOver {
    */
   readonly holdsWhole = (o: THREE.Object3D): boolean => {
     if (this.held === null) return false;
-    if (isStaticCaster(o)) return this.held(o);
+    if (isStaticCaster(o)) return this.held(o) || this.holdsEach(o);
     if (this.stands === null) return false;
-    const cast = passCastersOf(o);
-    return cast?.eachMember === undefined ? this.held(o) : this.holding !== null && cast.heldWhole?.(this.holding, this.held) === true;
+    return passCastersOf(o)?.eachMember === undefined ? this.held(o) : this.holdsEach(o);
   };
+
+  /** Whether the static map holds each member of the batch `o` by itself (it was not static, or is so since they were drawn). */
+  private holdsEach(o: THREE.Object3D): boolean {
+    if (this.stands === null || this.holding === null || this.held === null) return false;
+    return passCastersOf(o)?.heldWhole?.(this.holding, this.held) === true;
+  }
 
   private readonly seeMoving = (o: THREE.Object3D): void => {
     if (!this.moves && !this.holdsMember(o)) this.moves = true;
@@ -141,13 +148,22 @@ export class MapCasters implements CastersOver {
     return false;
   };
 
+  /** What the static map takes of the batch `o` each by itself while it is not static as a whole (null: it is no batch, or taken with all of it). */
+  readonly membersOf = (o: THREE.Object3D): readonly THREE.Object3D[] | null => {
+    const cast = this.stands === null ? null : passCastersOf(o);
+    if (cast?.eachMember === undefined) return null;
+    const members: THREE.Object3D[] = [];
+    cast.eachMember(anywhere, (m) => void members.push(m));
+    return members;
+  };
+
   private isReached(o: THREE.Object3D): boolean {
     return this.reach === null || this.reach(o);
   }
 
-  /** Whether the static caster `o` casts nowhere in the dynamic map: the static one holds it, or does not reach it (remembered while nothing changes). */
+  /** Whether the static caster `o` casts nowhere in the dynamic map: the static one holds it (or, of a batch, each member), or does not reach it (remembered while nothing changes). */
   private isElsewhere(o: THREE.Object3D): boolean {
-    if (this.outside?.has(o) === true || this.held?.(o) === true) return true;
+    if (this.outside?.has(o) === true || this.held?.(o) === true || this.holdsEach(o)) return true;
     if (this.isReached(o)) return false;
     this.outside?.add(o);
     return true;

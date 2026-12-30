@@ -603,7 +603,7 @@ export class ShadowSquare {
       // Else a step is drawn by itself: what changed is looked for where it lies after it.
       else if (!this.schedule.pending) patch = this.squarePatches();
     }
-    checkStaticCasters(this.schedule, this.revision, this.drawnRevision, this.missed, s.drawnWith);
+    checkStaticCasters(this.schedule, this.revision, this.drawnRevision, this.missed, s.drawnWith, s.casters);
     // The casters it was drawn without can be drawn now; the dynamic map leaves them to it, so nothing else shows them.
     if (s.leftOut.ready()) {
       s.leftOut.clear();

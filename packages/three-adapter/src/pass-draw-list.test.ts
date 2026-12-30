@@ -213,7 +213,8 @@ describe('the frame\'s draw list', () => {
       const wanted = were.filter((x) => {
         if (!x.visible || !x.castShadow) return false;
         const { members } = batches.get(x) ?? {};
-        if (x.userData[STATIC_CASTER_KEY] === true) return !held.has(x);
+        // (Of a static batch the kept map holds the batch, or each of its members from before it was static.)
+        if (x.userData[STATIC_CASTER_KEY] === true) return !held.has(x) && members?.every((m) => held.has(m)) !== true;
         return members === undefined ? !held.has(x) && isRead(x) : members.some((m) => !held.has(m) && isRead(m));
       });
       expect(handed, `step ${step}`).toEqual(new Set(wanted));

@@ -40,7 +40,7 @@ function town(meshes: readonly THREE.Mesh[]): { scene: THREE.Scene; rests: Resti
       flat.look(scene, (o) => {
         looked.push(o.name);
         rests.stirred(o);
-        if (due.delete(o)) rests.offer({ object: o, sphere: new Float64Array(4), pack, k: { buffers: geometryLookOf((o as THREE.Mesh).geometry) }, count: 3, shown: true, rest: -1, others: false });
+        if (due.delete(o)) rests.offer({ object: o, sphere: new Float64Array(4), pack, k: { buffers: geometryLookOf((o as THREE.Mesh).geometry) }, count: 3, by: 0, shown: true, rest: -1, others: false });
       }, () => undefined, rests);
       rests.settle();
       drawn();
