@@ -71,8 +71,8 @@ import { MEAN_UNKNOWN, VoxelMaterialMeans, type MeansPair } from './voxel-materi
 import type { LevelCopyRenderer } from './region-texture';
 import { VoxelMapPool } from './voxel-map-pool';
 import { MaterialWrites, VOXEL_TAIL_EDGE, type BandResult, type MaterialWrite } from './voxel-material-writes';
-import { MaterialClasses, slotBytesAt, VOXEL_POOL_MAX_LAYERS, VOXEL_QUARTER_LEVELS, type ClassRoom } from './voxel-material-levels';
-import { materialDistances, MaterialResidency, RESIDENCY_DEFAULTS, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
+import { fullClassReach, MaterialClasses, slotBytesAt, VOXEL_POOL_MAX_LAYERS, VOXEL_QUARTER_LEVELS, type ClassRoom } from './voxel-material-levels';
+import { materialDistances, MaterialResidency, MaterialsDrawn, RESIDENCY_DEFAULTS, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
 import { MAP_FILE_UNLISTED, openFile, readAtOnce, slotFileEdge, slotFilePlan, subsetOf, type DecodedLevels, type OpenFile, type SlotFilePlan, type SlotFileRefusal, type VoxelMapFile } from './voxel-slot-files';
 import { VOXEL_LAYER_NO_HEIGHT, VOXEL_SLOT_STRIDE, type VoxelArrayId } from './voxel-surface-sets';
 
@@ -403,14 +403,15 @@ export class VoxelMaterialPool {
   private readonly states: readonly MapState[];
   /** Each ranked albedo texture's slot class (keyed by the quarter array's keys). */
   private readonly classes = new MaterialClasses();
+  private readonly drawn = new MaterialsDrawn();
   /** Reused scratch containers for per-frame ranking, class planning, and residency updates. */
   private readonly frameScratch = {
     orderKeys: [] as number[],
-    classSetPool: [] as { key: number; distance: number }[],
-    classSets: [] as { key: number; distance: number }[],
+    classSetPool: [] as { key: number; distance: number; filled: boolean }[],
+    classSets: [] as { key: number; distance: number; filled: boolean }[],
     meanRank: [] as string[],
     planned: [] as number[],
-    room: { budgetBytes: 0, quarterBytes: 0, fullBytes: 0, maxLayers: 0, fullMaxLayers: 0, quarterLayers: 0, fullLayers: 0 },
+    room: { budgetBytes: 0, quarterBytes: 0, fullBytes: 0, maxLayers: 0, fullMaxLayers: 0, reachMetres: 0, quarterLayers: 0, fullLayers: 0 },
   };
   private overflow = 0;
   /** The decoded levels waiting to be written, every map. */
@@ -430,8 +431,8 @@ export class VoxelMaterialPool {
   private uploads = 0;
   private uploadBytes = 0;
   private growSteps = 0;
-  private promotions = 0;
-  private demotions = 0;
+  /** Sets given and taken the full class. */
+  private readonly regraded = { up: 0, down: 0 };
   private readonly recent: number[] = [];
   private missMs = 0;
   private meanColourMs = 0;
@@ -764,9 +765,10 @@ export class VoxelMaterialPool {
       return;
     }
     const q = this.quarter;
+    const full = this.maps.albedo;
     const near = this.opts.nearMetres;
     // Each unique material's distance to the eye's path, computed once and shared across all four map residencies.
-    const mats = materialDistances(eye, velocity, q.residency.opts.lookAheadSeconds, uses);
+    const mats = this.drawn.after(materialDistances(eye, velocity, q.residency.opts.lookAheadSeconds, uses));
     const rank = q.residency.rankFromMaterials(mats, (m) => q.keysFor(m));
     const orderKeys = this.frameScratch.orderKeys;
     orderKeys.length = 0;
@@ -778,14 +780,18 @@ export class VoxelMaterialPool {
       const key = orderKeys[i]!;
       let entry = this.frameScratch.classSetPool[i];
       if (entry === undefined) {
-        entry = { key, distance: 0 };
+        entry = { key, distance: 0, filled: false };
         this.frameScratch.classSetPool[i] = entry;
       }
       entry.key = key;
       entry.distance = rank.get(key)!;
+      const whole = full.keys.get(q.ids[key]!);
+      entry.filled = whole !== undefined && full.residency.residentSlot(whole) !== null;
       classSets[i] = entry;
     }
-    this.classes.plan(classSets, this.room());
+    // Behind a loading screen, once what it waits for is in, what lies farther comes as well: later it would come while someone looks on.
+    const reach = frameArbiter.unseen && this.readyNow ? Infinity : fullClassReach(Math.hypot(velocity[0] ?? 0, velocity[1] ?? 0, velocity[2] ?? 0));
+    this.classes.plan(classSets, this.room(reach));
     let overflow = 0;
     let meanMissing = false;
     for (let i = 0; i < classSets.length; i++) {
@@ -827,8 +833,8 @@ export class VoxelMaterialPool {
         this.start(s, l.set, l.slot);
       }
       if (s === this.maps.albedo) {
-        this.promotions += plan.load.length;
-        this.demotions += dropped.length;
+        this.regraded.up += plan.load.length;
+        this.regraded.down += dropped.length;
       }
     }
     // The means the drawn materials name are read before every other waiting, nearest first (the albedos' ranking).
@@ -884,9 +890,9 @@ export class VoxelMaterialPool {
 
   /**
    * What the class plan is given: the memory, a slot of each class, the device's layers (no more than an array the
-   * device refused to grow holds, nor than one array's bytes allow), the arrays' layers held.
+   * device refused to grow holds, nor than one array's bytes allow), the arrays' layers held, and how near a full set is asked for.
    */
-  private room(): ClassRoom {
+  private room(reach: number): ClassRoom {
     let fullBytes = 0;
     let maxLayers = Math.min(this.maxLayers, voxelArrayLayers(this.quarter.slotBytes));
     let fullMaxLayers = maxLayers;
@@ -907,6 +913,7 @@ export class VoxelMaterialPool {
     r.fullBytes = fullBytes;
     r.maxLayers = maxLayers;
     r.fullMaxLayers = fullMaxLayers;
+    r.reachMetres = reach;
     r.quarterLayers = this.quarter.pool.reserved;
     r.fullLayers = fullLayers;
     return r;
@@ -969,8 +976,8 @@ export class VoxelMaterialPool {
       uploadBytes: this.uploadBytes,
       bands: this.writes.bands,
       growSteps: this.growSteps,
-      promotions: this.promotions,
-      demotions: this.demotions,
+      promotions: this.regraded.up,
+      demotions: this.regraded.down,
       bytes: this.bytes,
       missMs: this.missMs,
       meanColourMs: this.meanColourMs,

@@ -145,7 +145,7 @@ describe('the voxel material pool on the machine', () => {
       surfaces: () => [],
       renderer: () => renderer,
       maxLayers: () => 2048,
-      uses: () => ({ eye: [0, 0, 0], uses: Array.from({ length: n }, (_, i) => ({ x: (i + 1) * 2, y: 0, z: 0, radius: 0, materials: [i + 1] })) }),
+      uses: () => ({ eye: [0, 0, 0], uses: Array.from({ length: n }, (_, i) => ({ x: (i + 1) * 0.4, y: 0, z: 0, radius: 0, materials: [i + 1] })) }),
       meansGiven: () => undefined,
       applied: () => undefined,
     };
