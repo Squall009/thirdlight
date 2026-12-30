@@ -69,6 +69,7 @@ describe('the large-plant set of a 1 km² world', () => {
     }
     const t2 = performance.now();
     const plan = propChunkWrites(grid, new Map(), after);
+    for (const w of plan.writes) void w.cells;
     const tStamp = performance.now() - t2;
     const tileMs = made.map((r) => r.ms);
     console.info(`[plants] 1 km² (${tiles.length} tiles, world ${tWorld.toFixed(0)} ms to make or read): ${plants.length} plants; tiles ${tTiles.toFixed(0)} ms on the worker threads (a tile ${Math.min(...tileMs).toFixed(0)}-${Math.max(...tileMs).toFixed(0)} ms); stamped ${plan.writes.length} chunks in ${tStamp.toFixed(0)} ms`);

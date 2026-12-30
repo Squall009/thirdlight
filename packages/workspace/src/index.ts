@@ -184,6 +184,7 @@ export { COLUMN_NO_CELL } from './voxel-world-columns';
 export { QUERY_COLUMNS_MAX, QUERY_POINTS_MAX, VoxelQueries, VOXEL_QUERY_OP, type VoxelQueryCell, type VoxelQueryDeps, type VoxelQueryResult, type VoxelQuerySurface, type VoxelWorldSummary } from './voxel-world-query';
 export { UndoTimeline, type AttachedStroke, type SkippedStep, type TimelineEntry, type TimelineStep } from './undo-timeline';
 export { HEIGHTMAP_PASS_ROWS, HeightmapUnreadable, parseHeightmapSpec, RowCount, type HeightMapping, type HeightmapOpen, type HeightmapSpec, type HeightSource } from './heightmap-source';
+export { decodeVoxelBoxes, encodeVoxelBoxes, VOXEL_BOXES_MAGIC, VOXEL_BOXES_VERSION, type VoxelBoxes } from './voxel-boxes';
 export { buildHeightmapTile, HEIGHTMAP_CHUNKS_BELOW, heightmapBox, newWriteCounts, writeHeightmapTiles, type HeightmapTileResult, type HeightmapTileTask, type HeightmapTileThreads, type HeightmapWriteCounts } from './heightmap-write';
 export { landscapeJobsHere, runLandscapeJob, type LandscapeJobInput, type LandscapeJobName, type LandscapeJobResult, type LandscapeJobs } from './landscape-jobs';
 export { StructureCommands, type StructureCommandOutcome } from './structure-commands';
