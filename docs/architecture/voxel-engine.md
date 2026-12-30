@@ -1474,9 +1474,24 @@ what a frame asks holds until something it reads changed:
   that draw it, and recorded anew when its place in the GPU's buffer is another. One that moved stays: only what its program works
   out from its place is written, and once more in the frame after where motion is drawn. A draw that changed otherwise
   leaves its pack and is worked out anew by three; a pack whose shared state changed is dissolved, and one that names a destroyed buffer or
-  texture is recorded again at once without the draws that read it. Not recorded: meshes the GPU tests whole, rows of
+  texture is recorded again at once without the draws that read it. Where many
+  of a pack's draws have been out of view for a while, those in view are recorded once more by themselves and that is
+  executed, for as long as no other is seen (the whole one stays). A decal that comes or goes asks only the draws it can
+  change: one that comes those it reaches that have no marks, one that goes those that are known to be marked by it. Not recorded: meshes the GPU tests whole, rows of
   copy sets, draws both passes make, see-through ones, skinned ones and the shadow maps. `?drawPacks=off` leaves
   them out, to compare.
+- *Recorded casters* (`caster-packs.ts`, where the card draws from a first copy on in an indirect draw): the key light's
+  moving map is drawn in every frame, most of it batches of which a member or two move. A batch drawn there
+  as it was for 10 frames joins a recording of up to 64 whose program, sides and material are the same (plain casters
+  share one: `shadow-source.ts`). In each frame the copies the map takes are picked as before (`pass-casters.ts`), but
+  written one behind the other into one buffer for all, and how many each batch has and from where on into another: two
+  writes and a few recordings in the place of a draw and a buffer for each. Batches the map took nothing of for 240 frames leave,
+  and thin recordings are put together. Only those whose shadow program reads nothing but vertices, copies and the
+  map's camera: cut-outs, skinned ones and single meshes go one by one. `?casterPacks=off` leaves them out, to compare.
+- *Panes that show both sides* (`transparent-runs.ts`): three draws a see-through object twice where its material shows
+  both sides, first the triangles turned away and then the others. Here each pane's triangles are sorted that way as seen
+  from the eye, on the page and only when one turned, so a run, and a pane by itself, is one draw. Materials that move
+  their vertices on the card, and copy sets, are still drawn twice.
 - *Effects drawn together* (`effect-runs.ts`, only with `?effectRuns=on`): one program (`effect-run-nodes.ts`) draws the
   pictures of every effect system, each particle by its system's row: how it stands, its texture (up to six a program),
   lit or not, its blend written as one. Which of them are one draw, and when it is drawn, is the see-through runs'
@@ -1493,7 +1508,8 @@ what a frame asks holds until something it reads changed:
   for in the scene any more, nor by the lamps' list of casters: both walks pass its place among the scene's children by.
   Its few own values (shown, material, geometry, order, shadows) are read once a frame; its sphere is tested against the
   view in one list with all others. The render graph wakes it when it places it, its geometry's buffers when they are
-  written, a decal that comes to it, and the end of its recording. Only an object with no children whose matrices its
+  written (`geometry-news.ts`; each is read once in 128 frames besides), a decal that comes to it, and the end of its
+  recording. Only an object with no children whose matrices its
   owner writes can rest, and only with a program that reads nothing else of it. The walk that brings the scene's world
   matrices up to date passes it by as well (`flat-scene.ts` `restingIn`).
   A batch rests as well: it says when the view draws others of its copies (`object-news.ts` `TELLS_KEY`, `recounted`),
@@ -1504,10 +1520,17 @@ what a frame asks holds until something it reads changed:
   The sun's moving map asks once whether the kept one holds a caster: that stands until something left the kept map
   (`pass-draw-list.ts` `KnownHeld`).
   The kept map takes the static members of a batch that is not static as a whole as well (`cached-shadow-casters.ts`):
-  what changes of them is reported as of any static caster. A number of a draw's own that changed (`place-nodes.ts`
+  what changes of them is reported as of any static caster. So something moving may join a batch or leave it, and no
+  part of that map is drawn for it. A number of a draw's own that changed (`place-nodes.ts`
   `objectNumber`), or a value a node works out for it, is written as its new place is; the draw stays kept, and
   recorded, as long as its nodes bind the same textures and buffers: a batch binds the list of last places
   (`last-places.ts`) whether any of its copies moves or not.
+- *Asked where something changed*: what many draws wear is looked at once a frame, the material itself
+  (`material-looks.ts`). A variant of it (`material-variant.ts`: decals, held things, local lights) is given its values
+  again only where one is another, and once in 32 frames besides; until then the variant is not looked at. A pane in a
+  see-through run is asked for what marks it (decals) when it was written into the run and where a decal came or went
+  near it (`transparent-runs.ts` `lookAtOwn`). The sun's list looks at the casters nobody moves in rounds of 8 frames
+  (`shadow-casters.ts` `STATIC_LOOKS_ROUND`): what is another of one is reported as it is found.
 - *A copy that moves* (`batching.ts` `MovedMembers`): in a scene of many moving things most of them are one of a batch,
   and what is another of that batch is this copy's matrix and its number in the list of last places. The copy is
   written where it lies in the drawn buffer and those 64 bytes are sent by themselves (`attribute-instancing.ts` `shift`,

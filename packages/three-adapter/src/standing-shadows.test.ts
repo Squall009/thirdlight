@@ -6,6 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
+import { BATCH_KEY, createAutoBatcher } from './batching';
 import { StaticPatcher, type StaticPatchPlan } from './cached-shadow-patch';
 import { keyLightStage, looseBox, moveBox, staticBox, SUN } from './key-light-stage-fixture';
 import { LOD_OWNER_KEY } from './lod-switch';
@@ -279,6 +280,81 @@ describe('the sun\'s maps over what stands for a while', () => {
     s.movers.moved(coarse);
     expect(s.frame()).toMatchObject({ still: [{ drawn: ['static shadow wipe'] }], moving: ['coarse'] });
     expect([fine, coarse].map((o) => s.inside.staticNode.drawnWith.has(o))).toEqual([false, false]);
+  });
+
+  /** Static walls and carts that may move of one shape and material, drawn in one batch. */
+  function together(still: number, moving: number) {
+    const [geometry, material] = [new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()];
+    const member = (o: THREE.Mesh): THREE.Mesh => {
+      o.geometry = geometry;
+      o.material = material;
+      o.userData[BATCH_KEY] = true;
+      return o;
+    };
+    const walls = Array.from({ length: still }, (_, i) => member(staticBox(`wall ${i}`, -8 + 3 * i, 0)));
+    const carts = Array.from({ length: moving }, (_, i) => member(looseBox(`cart ${i}`, 6 + 3 * i, 0)));
+    const s = watched(...walls);
+    const batcher = createAutoBatcher(s.scene, { merging: 'off', staticChanged: (o) => (o === null ? s.revision.bump() : s.revision.touched(o)), staticApart: () => s.revision.staticApart() });
+    for (const o of walls) batcher.listed(o);
+    const comes = (): void => {
+      for (const cart of carts) {
+        s.scene.add(cart);
+        s.movers.listed(cart);
+        batcher.listed(cart);
+      }
+    };
+    const goes = (): void => {
+      for (const cart of carts) {
+        s.movers.unlisted(cart);
+        s.scene.remove(cart);
+        batcher.unlisted(cart);
+      }
+    };
+    const camera = new THREE.PerspectiveCamera();
+    const { drawnWith } = s.inside.staticNode;
+    /** What draws a wall alone or with others, and whether the kept map holds it. */
+    const drawOf = (o: THREE.Mesh): THREE.Object3D => batcher.drawOf(o) ?? o;
+    const holds = (o: THREE.Mesh): boolean => drawnWith.has(o) || drawnWith.has(drawOf(o));
+    /** Whether its draw is among those of a map (a batch draws what a map takes of it by a mesh of its own). */
+    const casts = (drawn: readonly string[], o: THREE.Mesh): boolean => drawn.some((name) => name === drawOf(o).name || name === `${drawOf(o).name}:casters`);
+    /** Pictures in each of which every wall is in one of the two maps, and every cart that is there in the moving one; how often all of the kept one was drawn in them, and what was drawn into it or into the moving one. */
+    const run = (n: number) => {
+      const was = s.frame().by;
+      const drawn: string[] = [];
+      let by = was;
+      for (let i = 0; i < n; i += 1) {
+        batcher.update(camera);
+        const f = s.frame();
+        for (const o of walls) expect([o.name, holds(o) || casts(f.moving, o)]).toEqual([o.name, true]);
+        for (const o of carts) if (o.parent !== null) expect([o.name, casts(f.moving, o)]).toEqual([o.name, true]);
+        drawn.push(...f.moving, ...f.still.flatMap((r) => r.drawn));
+        by = f.by;
+      }
+      return { whole: by.change - was.change - (by.patch - was.patch) + by.other - was.other, drawn };
+    };
+    // The kept map is drawn with the batch: it is one caster as long as all of it is static.
+    batcher.update(camera);
+    s.revision.bump();
+    run(2 * FRAMES_TO_STAND);
+    return { ...s, walls, comes, goes, run, holds };
+  }
+
+  it.each([4, 1])('keep the shadows of what is static in a batch as things that move come to it and leave it (%s static ones)', (still) => {
+    const { walls, comes, goes, run, holds, inside } = together(still, 2);
+    const { drawnWith } = inside.staticNode;
+    expect(walls.some((o) => drawnWith.has(o))).toBe(still === 1);
+    expect(walls.map(holds)).toEqual(walls.map(() => true));
+    for (let i = 0; i < 3; i += 1) {
+      comes();
+      expect(run(FRAMES_TO_STAND / 2).whole).toBe(0);
+      expect(walls.map((o) => drawnWith.has(o))).toEqual(walls.map(() => true));
+      goes();
+      // (Each of them is there by itself: the batch, which is static now, need not be.)
+      expect(run(FRAMES_TO_STAND / 2)).toEqual({ whole: 0, drawn: [] });
+      expect(walls.map(holds)).toEqual(walls.map(() => true));
+    }
+    // Nothing comes any more: the kept map is what it was, and nothing is drawn over it.
+    expect(run(FRAMES_TO_STAND)).toEqual({ whole: 0, drawn: [] });
   });
 
   it('notice what nobody told of within a round of looks: its material was swapped, it casts no more', () => {

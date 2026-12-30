@@ -165,7 +165,13 @@ export class FlatScene {
     for (let i = 0; i < children.length; i += 1) {
       const o = children[i]!;
       if (rests !== null) {
-        if (rests.passed[i] === o || rests.elsewhere(i, o)) continue;
+        const passed = rests.passed[i];
+        if (passed === o) continue;
+        // (One that was here at the last walk already is no resting one that came to this place: that is asked of the others.)
+        if ((passed !== undefined || roots[i] !== o) && rests.elsewhere(i, o)) {
+          this.take(i, o);
+          continue;
+        }
         rests.at = i;
       }
       if (roots[i] !== o) this.take(i, o);

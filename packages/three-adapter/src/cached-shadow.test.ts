@@ -5,6 +5,7 @@ import { BATCH_KEY, createAutoBatcher } from './batching';
 import { staticShadowSize, STATIC_SHADOW_STEP } from './cached-shadow';
 import { snapToLightGrid } from './cached-shadow-schedule';
 import { RenderGraph } from './render-graph';
+import { SceneMovers } from './scene-movers';
 import { CHANGING_ALPHA_KEY, DrawnCasters, isStaticCaster, MOVING_CASTER_KEY, STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
 import { SPRITE_ROW_KEY } from './sprite-rows';
 import { STATIC_KEY } from './static-merge';
@@ -80,6 +81,36 @@ describe('the cached static shadow map', () => {
     // Posed from now on (an animator gained).
     wall.userData[MOVING_CASTER_KEY] = true;
     expect(drawn.changed()).toBe(true);
+  });
+
+  it('looks at a part of its static casters a frame, and at each of them within a few', () => {
+    const drawn = new DrawnCasters();
+    let looks = 0;
+    const walls = Array.from({ length: 1000 }, () => {
+      const wall = box();
+      const { material } = wall;
+      wall.userData[STATIC_CASTER_KEY] = true;
+      Object.defineProperty(wall, 'material', { get: () => ((looks += 1), material) });
+      drawn.add(wall);
+      return wall;
+    });
+    looks = 0;
+    for (let i = 0; i < 20; i += 1) expect(drawn.changed()).toBe(false);
+    expect(looks / 20).toBeLessThan(400);
+    for (const at of [3, 500, 999]) {
+      const wall = walls[at]!;
+      wall.userData[STATIC_CASTER_KEY] = false;
+      let frames = 1;
+      while (!drawn.changed()) frames += 1;
+      expect(frames).toBeLessThan(11);
+      wall.userData[STATIC_CASTER_KEY] = true;
+    }
+    // Drawn again with fewer of them, it goes on with those.
+    drawn.clear();
+    for (const wall of walls.slice(0, 3)) drawn.add(wall);
+    expect(drawn.changed()).toBe(false);
+    walls[2]!.userData[STATIC_CASTER_KEY] = false;
+    expect([drawn.changed(), drawn.changed()]).toContain(true);
   });
 
   it('snaps the square to whole steps of the light frame; the static map is larger by the step at the same texel size', () => {
@@ -238,10 +269,11 @@ describe('the cached static shadow map', () => {
     expect(revision.drain(all)).toBe(false);
   });
 
-  it('marks an instanced batch a static caster only while every member is static', () => {
+  it.each([false, true])('marks an instanced batch a static caster only while every member is static (the map takes each by itself: %s)', (each) => {
     const scene = new THREE.Scene();
     const revision = new StaticShadowRevision();
-    const batcher = createAutoBatcher(scene, { merging: 'off', staticChanged: (where) => (where === null ? revision.bump() : revision.touched(where)) });
+    if (each) revision.standing = new SceneMovers(revision);
+    const batcher = createAutoBatcher(scene, { merging: 'off', staticChanged: (where) => (where === null ? revision.bump() : revision.touched(where)), staticApart: () => revision.staticApart() });
     const geo = new THREE.BoxGeometry();
     const mat = new THREE.MeshBasicMaterial();
     const members: THREE.Mesh[] = [];
@@ -264,12 +296,12 @@ describe('the cached static shadow map', () => {
     batcher.listed(mover);
     batcher.update(camera);
     expect(isStaticCaster(scene.children.find((o) => o.userData['tlBatch'] === true)!)).toBe(false);
-    // It leaves: the static members' shadows go back to the static map, which is drawn again.
+    // It leaves: the static members' shadows go back to the static map, which is drawn again if it was without them.
     const before = revision.value;
     batcher.unlisted(mover);
     batcher.update(camera);
     expect(isStaticCaster(scene.children.find((o) => o.userData['tlBatch'] === true)!)).toBe(true);
-    expect(revision.value).toBeGreaterThan(before);
+    expect(revision.value).toBe(each ? before : before + 1);
   });
 
   it('draws sprites whose shadow stays apart from those that change, and one that is kept again redraws where it stands only', () => {

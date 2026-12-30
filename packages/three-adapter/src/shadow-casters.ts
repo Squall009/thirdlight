@@ -255,16 +255,18 @@ export interface HeldState {
 }
 let changes = 0;
 
-/** Of those that stand for now, as many are looked at a frame at least, and all of them within so many frames. */
+/** Of those that stand for now, as many are looked at a frame at least, and all of them within so many frames; and of the static ones. */
 const LOOKS_LEAST = 64;
 const LOOKS_ROUND = 32;
+const STATIC_LOOKS_ROUND = 8;
 
 /**
  * The casters a static map was drawn with and what each wore (its material
  * and their versions). A change made in place, which reports nothing (a
  * texture arriving, a graph compiled again, a material swapped, wind or a
  * clock-driven alpha gained), shows as a different material or version, or a
- * caster no longer static, and the map is drawn again.
+ * caster no longer static, and the map is drawn again. A level has a thousand
+ * of them, and hardly one ever does: a frame looks at some ({@link changed}).
  *
  * Self-reporting draws (instance sets') are not walked one by one: their set reports a swap or a turn to moving,
  * and the frame's poll looks once at each distinct material they wear (its version, and whether it moves its own
@@ -284,8 +286,9 @@ export class DrawnCasters implements HeldState {
   private readonly standing = new Map<THREE.Object3D, Stood>();
   /** The meshes among those of each LOD that has any. */
   private readonly standingOf = new Map<unknown, THREE.Object3D[]>();
-  /** How far the looks at them have come. */
+  /** How far the looks at them have come, and those at the static ones. */
   private look: Iterator<[THREE.Object3D, Stood], unknown> | null = null;
+  private staticLook: Iterator<[THREE.Object3D, { material: unknown; look: number }], unknown> | null = null;
   /** The LODs a level of which is among the casters. */
   private readonly things = new Set<unknown>();
 
@@ -297,7 +300,7 @@ export class DrawnCasters implements HeldState {
     this.looks.clear();
     this.standing.clear();
     this.standingOf.clear();
-    this.look = null;
+    this.look = this.staticLook = null;
     this.things.clear();
   }
 
@@ -432,11 +435,26 @@ export class DrawnCasters implements HeldState {
     for (const o of this.reporting) fn(o);
   }
 
-  /** Whether a caster drawn has since changed what its shadow looks like, or stopped being static. */
-  changed(): boolean {
-    for (const [o, w] of this.drawn) {
+  /**
+   * Whether a caster drawn has since changed what its shadow looks like, or stopped being static: some are looked at
+   * now, others the next time. A batch is not static any more once something of it moves: what is static of it stands in
+   * the map as it did, and is kept by itself from now on where the map takes it so (`membersOf`; null: it does not).
+   */
+  changed(membersOf: (o: THREE.Object3D) => readonly THREE.Object3D[] | null = () => null): boolean {
+    for (let left = Math.max(LOOKS_LEAST, Math.ceil(this.drawn.size / STATIC_LOOKS_ROUND)); left > 0; left -= 1) {
+      const next = (this.staticLook ??= this.drawn.entries()).next();
+      if (next.done === true) {
+        this.staticLook = null;
+        break;
+      }
+      const [o, w] = next.value;
       const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-      if (m !== w.material || lookOfMaterial(m) !== w.look || !isStaticCaster(o)) return true;
+      if (m !== w.material || lookOfMaterial(m) !== w.look) return true;
+      if (isStaticCaster(o)) continue;
+      const members = membersOf(o);
+      if (members === null) return true;
+      this.drawn.delete(o);
+      for (const x of members) if (isStaticCaster(x)) this.add(x);
     }
     for (const [m, look] of this.looks) if (lookOfMaterial(m) !== look || materialChangesOwnShadow(m)) return true;
     return false;
@@ -706,6 +724,15 @@ export class StaticShadowRevision {
   private bumped(): void {
     this.value += 1;
     this.changeCount += 1;
+  }
+
+  /**
+   * Static members of a batch that was none, for others of it move, are drawn by themselves or in a static batch from
+   * now on. A map that takes what stands takes each member by itself and has them: what draws them now and is not in it
+   * goes over it once met. One that does not left them to the moving map with their batch: it lacks them.
+   */
+  staticApart(): void {
+    if (this.standing === null) this.bump();
   }
 
   /** `o` entered or left the scene where it stands (its world matrix is current); without bounds it counts as anywhere. */

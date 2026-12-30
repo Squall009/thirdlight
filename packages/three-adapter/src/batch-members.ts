@@ -205,14 +205,15 @@ export class BatchMembers implements ViewCullable, SideBySide {
     for (let b = 0; b < meshes.length; b += 1) casts[b] = meshes[b]!.visible && meshes[b]!.castShadow;
   }
 
-  /** Each batch that casts with a member that `meets` accepts and `takes` takes (null: any). */
-  eachCasting(meets: CasterRegionTest | null, takes: ((member: THREE.Object3D) => boolean) | null, see: (mesh: THREE.Object3D) => void): void {
-    const { meshes, casts, from, counts, members } = this;
+  /** Each batch that casts with a member that `meets` accepts and `takes` takes (null: any; one caster to both maps can be taken as that as well). */
+  eachCasting(meets: CasterRegionTest | null, takes: ((caster: THREE.Object3D) => boolean) | null, see: (mesh: THREE.Object3D) => void): void {
+    const { meshes, casts, statics, from, counts, members } = this;
     for (let b = 0; b < meshes.length; b += 1) {
       if (!casts[b]!) continue;
+      const any = takes === null || (statics[b]! && takes(meshes[b]!));
       for (let i = from[b]!, to = i + counts[b]!; i < to; i += 1) {
         const o = members[i];
-        if (o === undefined || (meets !== null && !meets(this.sphereOf(i))) || (takes !== null && !takes(o))) continue;
+        if (o === undefined || (meets !== null && !meets(this.sphereOf(i))) || (!any && !takes(o))) continue;
         see(meshes[b]!);
         break;
       }

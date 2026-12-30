@@ -70,6 +70,7 @@ export class EffectKind {
   order: StoredParticles['order'] = null;
   soft = false;
   readonly twoSided = false;
+  readonly alone = false;
   readonly textures: THREE.Texture[] = [];
   material: EffectRunMaterial | null = null;
   readonly runs: Run[] = [];
@@ -78,8 +79,8 @@ export class EffectKind {
 
   constructor(readonly state: StoredParticles['state'], private readonly of: EffectRuns) {}
 
-  draw(place: { readonly turns: readonly { readonly object: THREE.Object3D }[] }, eye: THREE.Vector3, ties: number): THREE.Mesh {
-    return this.of.draw(this, place.turns, eye, ties);
+  draw(place: { readonly turns: readonly { readonly object: THREE.Object3D }[] }, ahead: THREE.Vector3, ties: number): THREE.Mesh {
+    return this.of.draw(this, place.turns, ahead, ties);
   }
 
   /** Whether `b` can be one of these; what its program lacks for that is made. */
@@ -128,9 +129,8 @@ export class EffectKind {
   }
 }
 
-const _away = new THREE.Vector3();
 /** As the other runs' (`transparent-runs.ts`): how much farther a run stands for each place at the very same distance that comes after it. */
-const TIE = 1e-9;
+const TIE = 1e-7;
 
 /** What of an array was written since it was sent. */
 class Written {
@@ -209,7 +209,7 @@ export class EffectRuns {
   }
 
   /** The next run of `kind`: `turns` in their order. */
-  draw(kind: EffectKind, turns: readonly { readonly object: THREE.Object3D }[], eye: THREE.Vector3, ties: number): THREE.Mesh {
+  draw(kind: EffectKind, turns: readonly { readonly object: THREE.Object3D }[], ahead: THREE.Vector3, ties: number): THREE.Mesh {
     const r = (kind.runs[kind.used] ??= this.makeRun(kind.materialNow(this.buffers)));
     kind.used += 1;
     r.drawn.length = 0;
@@ -226,7 +226,7 @@ export class EffectRuns {
     // three puts it in order by this: it stands where the first of it does.
     const { center } = r.geometry.boundingSphere!;
     center.copy(r.drawn[0]!.geometry.boundingSphere!.center);
-    if (ties > 0) center.addScaledVector(_away.subVectors(center, eye), ties * TIE);
+    if (ties > 0) center.addScaledVector(ahead, ties * TIE);
     return r.mesh;
   }
 

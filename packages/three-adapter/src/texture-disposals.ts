@@ -18,18 +18,19 @@ export interface DisposalCounter {
   count: number;
 }
 
-const disposals = new WeakMap<THREE.Texture, DisposalCounter>();
+/** On a texture: its counter (every material's maps are asked for theirs once a frame). */
+const DISPOSALS = Symbol('disposals');
+type Counted = THREE.Texture & { [DISPOSALS]?: DisposalCounter };
 
 /** The counter of `t`'s disposals, or of its render target's where it is one's picture. */
 export function textureDisposals(t: THREE.Texture): DisposalCounter {
-  let c = disposals.get(t);
-  if (c !== undefined) return c;
-  c = { count: 0 };
-  disposals.set(t, c);
+  const held = (t as Counted)[DISPOSALS];
+  if (held !== undefined) return held;
+  const c: DisposalCounter = { count: 0 };
+  (t as Counted)[DISPOSALS] = c;
   const target = (t as { renderTarget?: THREE.EventDispatcher<{ dispose: object }> | null }).renderTarget ?? null;
-  const counter = c;
   const bump = (): void => {
-    counter.count += 1;
+    c.count += 1;
   };
   if (target !== null) target.addEventListener('dispose', bump);
   else t.addEventListener('dispose', bump);

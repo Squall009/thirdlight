@@ -126,6 +126,14 @@ export interface DrawnOtherwise {
   walked?(casters: THREE.Object3D[]): THREE.Object3D | null;
 }
 
+/** Who draws some of a shadow map's casters otherwise. */
+export interface CastOtherwise {
+  /** Whether `o`, which the map takes, is drawn otherwise, or not at all: it is not listed. */
+  take(o: THREE.Object3D): boolean;
+  /** All casters were asked: what the render is handed beside those listed (null: nothing). */
+  listed(): THREE.Object3D | null;
+}
+
 export class PassDrawList {
   /** What the view may draw, but what is only see-through. */
   readonly inView: THREE.Object3D[] = [];
@@ -240,18 +248,20 @@ export class PassDrawList {
     this.hand();
   }
 
-  /** The next render of the scene (a shadow map's that goes over one that is kept) looks through the casters that `over` draws, until {@link end}. */
-  beginCastersOver(over: CastersOver): void {
+  /** The next render of the scene (a shadow map's that goes over one that is kept) looks through the casters that `over` draws, but those `otherwise` takes, until {@link end}. */
+  beginCastersOver(over: CastersOver, otherwise: CastOtherwise | null = null): void {
     if (!this.free()) return;
     const { handed, whole, casters, restFrom } = this;
     handed.length = 0;
     for (let i = 0; i < whole.length; i += 1) handed.push(whole[i]!);
     const see = (o: THREE.Object3D): void => {
-      if (o.visible) handed.push(o);
+      if (o.visible && otherwise?.take(o) !== true) handed.push(o);
     };
     this.held.look(over, casters, 0, restFrom, see);
     this.restsHeld.look(over, casters, restFrom, casters.length, see);
     this.membersNow()?.eachOver(over, see);
+    const also = otherwise?.listed() ?? null;
+    if (also !== null) handed.push(also);
     this.hand();
   }
 

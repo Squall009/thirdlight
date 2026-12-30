@@ -11,6 +11,7 @@ import { INSTANCE_CULLER_KEY, withEmptyInstanceDraws } from './attribute-instanc
 import { isAdded, MapCasters, type AddedCasters } from './cached-shadow-casters';
 import type { StaticPatchPlan } from './cached-shadow-patch';
 import { casterReaches, targetDepthBytes, type StaticShiftPlan, type StaticWholeSlicePlan, type TexelRect } from './cached-shadow-shift';
+import { CasterPacks } from './caster-packs';
 import type { CopyMergedDraws, CopyMergedPass } from './copy-merged-draws';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { depthOnlyTarget, sizeDepthOnly } from './depth-only-target';
@@ -116,6 +117,9 @@ export class PassShadowNode extends ShadowNodeBase {
   /** The frame's list whose casters three looks through for this pass (null: the scene). */
   private list: PassDrawList | null = null;
   private underlaid = false;
+  /** The dynamic pass: its recordings (undefined: not asked for yet; null: there are none), and those of the drawing at hand (null: it draws each caster by itself). */
+  private recordings: CasterPacks | null | undefined = undefined;
+  private packs: CasterPacks | null = null;
   /** The static pass: what each caster was drawn with (a change made in place draws the map again). */
   drawnWith = new DrawnCasters();
   /** The dynamic pass: the casters drawn into the static map. */
@@ -189,8 +193,11 @@ export class PassShadowNode extends ShadowNodeBase {
         if (!this.underlaid && u !== null) {
           this.underlaid = true;
           base(u, rest[0], rest[1], u.geometry, u.material, null, ...rest.slice(5));
+          // (They go over it as all others do.)
+          if (this.packs !== null) this.drawn += this.packs.draw(rest[0] as THREE.Scene, rest[1] as THREE.Camera, (o) => this.filtered!(o, rest[0], rest[1], (o as THREE.Mesh).geometry, (o as THREE.Mesh).material, null, ...rest.slice(5)));
         }
-        const { casters } = this;
+        if (object === u) return;
+        const { casters, packs } = this;
         // A caster outside the light's shadow caster mask is in neither map.
         if (casters.allows !== null && !casters.allows(object)) return;
         const isStatic = isStaticCaster(object);
@@ -219,7 +226,9 @@ export class PassShadowNode extends ShadowNodeBase {
           else for (let i = 0; i < casters.standing.length; i += 1) this.recordDrawn(casters.standing[i]!);
         }
         if (!this.checkPass) this.drawn += 1;
+        packs?.drawing();
         base(object, ...rest);
+        packs?.drew(object);
       };
     }
     return this.filtered!;
@@ -270,7 +279,10 @@ export class PassShadowNode extends ShadowNodeBase {
     const { casters } = this;
     if (list === null) this.hideHeld(this.staticDrawnWith);
     else if (casters.holding === null) list.beginCasters(casters.walked);
-    else list.beginCastersOver(casters);
+    else {
+      this.packs = this.packsOf((frame as PartFrame).renderer);
+      list.beginCastersOver(casters, this.packs);
+    }
     this.list = list;
     try {
       super.renderShadow(frame);
@@ -295,10 +307,22 @@ export class PassShadowNode extends ShadowNodeBase {
     } finally {
       list?.end();
       this.list = null;
+      this.packs?.end();
+      this.packs = null;
       const hidden = this.hiddenScratch;
       for (let i = 0; i < hidden.length; i += 1) hidden[i]!.visible = true;
       hidden.length = 0;
     }
+  }
+
+  /** The recordings the dynamic map about to be drawn is drawn out of (null: none; they go over the static map's depths). */
+  private packsOf(renderer: object): CasterPacks | null {
+    const { underlay } = this;
+    if (this.recordings === undefined) this.recordings = CasterPacks.for(renderer);
+    if (this.recordings === null || underlay === null) return null;
+    // (What a caster is chosen by is this drawing's camera, which three places as it begins.)
+    this.shadow.updateMatrices(this.light as unknown as THREE.Light);
+    return this.recordings.begin(this.shadow.camera, this.casters, this.meetsPart, underlay) ? this.recordings : null;
   }
 
   /** Where three walks the scene itself for the dynamic map: hide what is in the static map, and the static casters found out of its reach, so that it passes them by. */
@@ -795,6 +819,8 @@ export class PassShadowNode extends ShadowNodeBase {
     this.spareTarget?.dispose();
     this.spareTarget = null;
     this.shiftScene = null;
+    this.recordings?.dispose();
+    this.recordings = null;
     super.dispose();
   }
 

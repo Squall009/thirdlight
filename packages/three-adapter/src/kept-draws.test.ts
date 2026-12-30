@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createAttributeInstancedMesh } from './attribute-instancing';
 import { rendererWithoutCard } from './cardless-renderer-fixture';
 import { choosesWhatIsDrawn } from './draw-hooks';
-import { installKeptDraws, takeKeptDrawCounts } from './kept-draws';
+import { installKeptDraws, keptDrawsOf, takeKeptDrawCounts } from './kept-draws';
 import { LAST_PLACES_KEY, LastPlaces } from './last-places';
 import { installMotionVectors, MOTION_TARGET, motionFrameBegins, motionVectorOutput } from './motion-vectors';
 import { setInputRefresh } from './node-inputs';
@@ -19,7 +19,8 @@ import { objectNumber } from './place-nodes';
 import { withPlainShadow, withShadowSources, type ShadowRenderObjectFn } from './shadow-source';
 import { SKIN_DRAW_KEY, type SkinDraw } from './skin-draw';
 import { SkinPalettes } from './skin-palettes';
-import { FIXED_NODES_KEY, installInputRefresh, staticDrawsFrame } from './static-draws';
+import { staticDrawsFrame } from './material-looks';
+import { FIXED_NODES_KEY, installInputRefresh } from './static-draws';
 
 describe('kept draws', () => {
   let card: Awaited<ReturnType<typeof rendererWithoutCard>>;
@@ -660,6 +661,29 @@ describe('kept draws', () => {
     (mesh.material as THREE.Material).dispose();
     expect(frame(mesh)).toBe(0);
     expect(card.drawn).toHaveLength(1);
+  });
+
+  it('take up anew what they hold of the card only when a buffer of theirs went, though it is there again', () => {
+    const mesh = settled(new THREE.MeshStandardMaterial());
+    const other = settled(new THREE.MeshStandardMaterial());
+    const kept = keptDrawsOf(card.r)!;
+    const held = (): unknown => {
+      expect(frame(mesh)).toBe(1);
+      return kept.last!.parts[0]!.direct;
+    };
+    const first = held();
+    expect(first).toBeTruthy();
+    other.geometry.dispose();
+    expect(held()).toBe(first);
+    const { attributes } = kept.last!.parts[0]!.record._geometries as unknown as { attributes: { delete(b: object): void; update(b: object, type: number): void } };
+    const { normal } = mesh.geometry.attributes;
+    attributes.delete(normal!);
+    // (Another mesh that draws from it has it made again.)
+    attributes.update(normal!, 1);
+    const second = held();
+    expect(second).toBeTruthy();
+    expect(second).not.toBe(first);
+    expect(held()).toBe(second);
   });
 
   it('of what has bones stand while it moves: its bones and its place are sent with every draw, its material is asked as every other', () => {
