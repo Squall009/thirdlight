@@ -1445,6 +1445,12 @@ whole-chunk derive's with 1–6 % more vertices; the base merges faces inside ea
 differ from a whole-chunk derive's while covering the same faces once each with no T-junction, v6), one instance list, and one shader grid of side 34 whose bytes equal the
 whole-chunk derive's (`encodeShader`). Nothing is kept: the join is rebuilt from the section results when asked.
 Measured (Node, 16³, plan-46a 46a.5a): 0.28–0.31 ms p50 / 0.59–0.69 ms p95 a drawn chunk, nine tenths of it the grid.
+The join also says where the surfaces of the chunk's materials lie (`JoinedDraw.boxes`, D2892, `surface-boxes.ts`): of
+every material and eighth of the chunk that has one, the box of its cells with an open cell among the 26 round them, 8
+bytes each (the material's place in the list, first cell, one past the last). The grid's border cells count as the
+chunk's own beside them, for a ground that ends where the next chunk begins is drawn by that one. One pass over the
+grid's cells tells the open ones (`openRows`), for the boxes and for the near light's key (`nearLightGridKey`) alike:
+about 0.1 ms a chunk for both (4 cores, Node), less than the key alone cost before.
 
 **What a new result changed (D2841, `derived-changes.ts`).** An edit makes every section within the rules' reach of its
 cells stale and a stale section is derived whole, but most of what comes out is what was there: rubble that settles

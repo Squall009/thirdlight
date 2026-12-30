@@ -70,6 +70,30 @@ export function shaderGridSide(edge: number): number {
   return edge + 2 * SHADER_BORDER_CELLS;
 }
 
+/** Words {@link openRows} gives a row. */
+export const OPEN_ROW_WORDS = 2;
+let rowsOpen = new Uint32Array(0);
+
+/**
+ * Which cells of a chunk's shader grid are open (they have no entry), its border's with them: a bit a cell along y from
+ * the grid's first, {@link OPEN_ROW_WORDS} words a row, the rows in grid order. The next call writes over it.
+ */
+export function openRows(cells: Uint16Array, edge: number): Uint32Array {
+  const side = shaderGridSide(edge);
+  const words = side * side * OPEN_ROW_WORDS;
+  if (rowsOpen.length < words) rowsOpen = new Uint32Array(words);
+  const first = Math.min(side, 32);
+  for (let w = 0, i = 0; w < words; w += OPEN_ROW_WORDS, i += side) {
+    let low = 0;
+    let high = 0;
+    for (let y = 0; y < first; y++) if (cells[i + y] === 0) low |= 1 << y;
+    for (let y = first; y < side; y++) if (cells[i + y] === 0) high |= 1 << (y - first);
+    rowsOpen[w] = low;
+    rowsOpen[w + 1] = high;
+  }
+  return rowsOpen;
+}
+
 /**
  * A shader palette entry: material in the low bits, wetness above it, then the construction bit of the cell's role.
  * A liquid cell is air here: the surfaces it stands on blend from the ground and walls round it, never toward the
