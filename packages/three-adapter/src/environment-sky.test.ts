@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import { uniform } from 'three/tsl';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { cubeRenderer } from './cube-renderer-fixture';
 import type { SkyLike } from './environment';
@@ -96,6 +96,19 @@ describe('the sky', () => {
     t.sky.show(alone(DAWN));
     expect(t.frame().seen).toEqual(['#ff8040 1']);
     expect(t.scene.children).toEqual([dusk]);
+  });
+
+  it('is also drawn as one that fades in while a game\'s shaders are recorded', async () => {
+    vi.stubGlobal('location', { search: '?everyShader=on' });
+    try {
+      const { sky: s, frame } = sky();
+      s.show(alone(PANO));
+      await settled();
+      for (let i = 0; i < 12; i += 1) frame();
+      expect(frame().seen).toEqual(['behind #808080', 'picture 0.6']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('of the same kind takes its new numbers in place', () => {

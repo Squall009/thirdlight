@@ -15,7 +15,8 @@ import * as TSLTyped from 'three/tsl';
 import type { IndirectStorageBufferAttribute, StorageBufferAttribute, WebGPURenderer } from 'three/webgpu';
 
 import { seenFrustum } from './aimed-camera';
-import { dropPass, passReady } from './compute-passes';
+import { dropPass, passesReady, passReady } from './compute-passes';
+import { everyShaderWanted } from './every-shader';
 import type { SelectTableLayout } from './copy-rows-select';
 import type { N } from './effects-tsl';
 import { farNdcDepthOf } from './far-depth';
@@ -183,6 +184,7 @@ export class CullDispatches {
   /** The pyramid's dispatches by what they are built for (a frame with no boxes to test runs the lighter one), and this frame's (null: none). */
   private readonly lates = new Map<string, LateKernel>();
   private late: LateKernel | null = null;
+  private readonly everyShader = everyShaderWanted();
 
   constructor(
     private readonly renderer: WebGPURenderer,
@@ -198,6 +200,7 @@ export class CullDispatches {
   /** Whether the programs the rows take for `camera`'s picture are there; those that are not are being built. */
   ready(pyramid: DepthPyramid, camera: THREE.Camera, tests: RowTests): boolean {
     if (pyramid.storage() === null) return false;
+    if (this.everyShader) this.makeAll(pyramid, camera);
     this.early = tests.first ? this.earlyFor(tests) : null;
     this.late = this.lateFor(pyramid, camera, tests);
     return (!tests.first || this.early !== null) && this.late !== null;
@@ -225,6 +228,14 @@ export class CullDispatches {
     // (One that leaves nothing out draws the same picture: those copies' pixels are the near field's.)
     for (const l of this.lates.values()) if (l.kind === kind && (l.boxes || !boxes) && (l.farDepth || !farDepth) && passReady(this.renderer, l.node)) return l;
     return null;
+  }
+
+  /** Every dispatch rows could take in this picture, asked for once. */
+  private makeAll(pyramid: DepthPyramid, camera: THREE.Camera): void {
+    const both = [false, true];
+    const early = both.flatMap((several) => both.map((boxes) => this.earlyKernel(several, several && boxes).node));
+    passesReady(this.renderer, early);
+    for (const boxes of both) for (const farDepth of both) for (const several of both) if (boxes || !farDepth) this.lateFor(pyramid, camera, { first: true, boxes, farDepth, several });
   }
 
   private earlyKernel(several = false, boxes = false): TableKernel {

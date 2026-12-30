@@ -198,7 +198,7 @@ export function survey(folder) {
       put({ instances: { ...c.instances, buffer: digest, count: 3, bounds: { min: [x, y, z], max: [x + PLACES[2][0], y, z], scale: 1 } }, ...(c.materials ? { materials: c.materials } : {}) });
     }
     for (const c of base.doc.entities.map((e) => e.components)) if (c.voxelWorld ?? c.waterBody) put({ ...(c.voxelWorld ? { voxelWorld: c.voxelWorld } : { waterBody: c.waterBody }) }, c.transform.position);
-    // Water shows what moves in it: these fall into it one after the other.
+    // Water, grass and mist show what moves in them: these fall there one after the other.
     if (Y !== undefined) for (const [side, up] of [[-4, 6], [0, 80], [4, 400], [8, 1200]]) put({ box: { size: [1, 1, 1], material: { color: '#808080' } }, collider: { shape: { type: 'box', hx: 0.5, hy: 0.5, hz: 0.5 } }, physicsBody: { mass: 300 }, interactor: { strength: 1 } }, [X + side, Y + up, Z]);
     put({ box: { size: [ROW * GAP * 2, 0.1, (n / ROW) * GAP * 2], material: { color: '#808080' } } }, [X, UP - 2, Z]);
     entities.push({ id: EYE, name: 'Eye', components: { transform: still, virtualCamera: { ...Object.fromEntries(Object.entries(eye.find(seen) ?? {}).filter(([k]) => k === 'far' || /xposure/.test(k))), rig: 'orbitPoint', priority: 1000, distance: 34, pitch: 42, yaw: 0, fovY: 65, turnTime: 0, occlusion: 'none', point: [X, UP, Z] } } });
@@ -221,12 +221,15 @@ export function survey(folder) {
   const [many, alone] = ['batching=on', 'batching=off&merging=off'];
   const overWater = whole(water, environment, (c) => c.far !== undefined, at('waterBody')?.waterBody.level);
   // A view that ends far away sorts what it sees otherwise than one that ends where views do.
-  const overGround = whole(ground, dark, (c) => c.far === undefined);
+  const overGround = whole(ground, dark, (c) => c.far === undefined, ground[1] - LOW);
   const rooms = [
     { name: 'all, as it comes', files: overGround, query: many },
     { name: 'all, with marks', files: overGround, query: `${many}&decals=all` },
-    { name: 'all, with marks, by the water', files: overWater, query: `${many}&decals=all` },
+    { name: 'all, with marks, by the water', files: overWater, query: `${many}&decals=all&everyShader=on` },
     { name: 'all, without marks', files: overGround, query: `${many}&decals=off` },
+    // What the engine joins into one mesh here is moved in a game, or has more to it: drawn as copies.
+    { name: 'all as copies, with marks', files: overGround, query: `${many}&merging=off&decals=all` },
+    { name: 'all as copies, without marks', files: overWater, query: `${many}&merging=off&decals=off` },
     { name: 'each alone', files: overWater, query: `${alone}&decals=off` },
     { name: 'each alone, with marks', files: overGround, query: `${alone}&decals=all` },
     ...[...lit.values()].filter((s) => s !== null && key(s.doc.environment) !== key(environment ?? {})).flatMap((s) => {
