@@ -10,9 +10,11 @@ import { picturesAheadFromUrl } from './picture-line';
 
 interface Machine {
   readonly hz: number;
-  /** What the page needs for a picture, and how much of that goes by before the card has the first of it (ms). */
-  readonly page: number;
+  /** What the page needs for a picture (ms), a number for each or how to tell, and how much of that goes by before the card has the first of it. */
+  readonly page: number | ((picture: number) => number);
   readonly first?: number;
+  /** What the browser needs to hand on what the page told it, to the first of it and to the last (ms). */
+  readonly way?: number;
   /** What the card needs for one (ms), a number for each or how to tell. */
   readonly card: number | ((picture: number) => number);
   /** How far the page may get ahead (absent: as the display decides; 'nothing tells': the page is not told what the card does). */
@@ -28,6 +30,8 @@ interface Picture {
   shown: number;
   readonly done: number;
   readonly late: boolean;
+  /** How many the card was not done with when it was begun. */
+  readonly before: number;
   /** It shows an answer that no picture before it did. */
   readonly news: boolean;
 }
@@ -65,13 +69,16 @@ function play(m: Machine, seconds = 4): Picture[] {
     if (pictures.some((p) => p.shown === Number.POSITIVE_INFINITY)) throw new Error(`a picture is drawn over one that was not shown at ${now}`);
     const late = !inFrame;
     const cardMs = typeof m.card === 'number' ? m.card : m.card(pictures.length);
+    const pageMs = typeof m.page === 'number' ? m.page : m.page(pictures.length);
+    const { way = 0 } = m;
+    const before = pictures.filter((p) => p.done > now).length;
     // The card begins with what it has of a picture and is done once it has had all of it.
-    const starts = Math.max(cardFree, now + (m.first ?? m.page / 3));
-    now += m.page;
-    cardFree = Math.max(starts + cardMs, now + cardMs / 2);
-    const p: Picture = { begun, shown: Number.POSITIVE_INFINITY, done: cardFree, late, news };
+    const starts = Math.max(cardFree, now + (m.first ?? pageMs / 3) + way);
+    now += pageMs;
+    cardFree = Math.max(starts + cardMs, now + way + cardMs / 2);
+    const p: Picture = { begun, shown: Number.POSITIVE_INFINITY, done: cardFree, late, before, news };
     pictures.push(p);
-    pacer.worked(m.page);
+    pacer.worked(pageMs);
     if (m.ahead !== 'nothing tells') pacer.gpuNeeds({ nowMs: null, leastMs: null, ...(m.ahead !== undefined ? { ahead: m.ahead } : {}), done: { then: (over: () => void) => at(p.done, over) } as unknown as PromiseLike<unknown> });
   };
   let inFrame = false;
@@ -97,7 +104,7 @@ function play(m: Machine, seconds = 4): Picture[] {
   return pictures;
 }
 
-/** Over the second half: pictures a second, the time from a picture's begin to its end on the card, and between the ends and the begins of two (ms). */
+/** Over the second half: pictures a second, the time from a picture's begin to its end on the card (the longest and the mean), and between the ends and the begins of two (ms). */
 function settled(pictures: readonly Picture[]) {
   const half = pictures.slice(pictures.length >> 1);
   const between = (key: 'done' | 'begun'): number[] => half.slice(1).map((p, i) => p[key] - half[i]![key]);
@@ -105,6 +112,7 @@ function settled(pictures: readonly Picture[]) {
   return {
     fps: ((half.length - 1) * 1000) / (half.at(-1)!.done - half[0]!.done),
     takes: Math.max(...takes),
+    mean: takes.reduce((a, b) => a + b, 0) / takes.length,
     done: between('done'),
     begun: between('begun'),
     late: half.filter((p) => p.late).length / half.length,
@@ -113,7 +121,7 @@ function settled(pictures: readonly Picture[]) {
 
 describe('how far the page gets ahead of the graphics card', () => {
   it('a card slower than the page has one picture before it when the next is begun, and is never without work', () => {
-    const slow = { hz: 120, page: 5.5, first: 2, card: 9.1 };
+    const slow = { hz: 120, page: 4, first: 1.5, card: 9.1 };
     const alone = settled(play({ ...slow, ahead: 'nothing tells' }));
     const line = settled(play(slow));
     expect(line.fps).toBeCloseTo(1000 / 9.1, 1);
@@ -138,6 +146,97 @@ describe('how far the page gets ahead of the graphics card', () => {
   it('a page slower than the card waits for nothing', () => {
     const r = settled(play({ hz: 120, page: 13, card: 8 }));
     expect(r.fps).toBeCloseTo(settled(play({ hz: 120, page: 13, card: 8, ahead: 'nothing tells' })).fps, 3);
+  });
+
+  /** Both need about as long, one picture not quite as the next, and the browser as long again to hand on what the page told it. */
+  const alike = { hz: 120, way: 5.8, page: (n: number): number => 7.2 + Math.sin(n * 1.3), card: (n: number): number => 8.7 + Math.sin(n * 0.7) };
+
+  it('a page about as slow as the card is not kept waiting: its picture is begun before the card is done with the last but one', () => {
+    const slower = { ...alike, page: (n: number): number => 8.8 + Math.sin(n * 1.3), way: 7 };
+    for (const m of [alike, slower]) {
+      const free = settled(play({ ...m, ahead: 'nothing tells' }));
+      const pinned = play({ ...m, ahead: 1 });
+      const one = settled(pinned);
+      const line = settled(play(m));
+      // Never more than one before it: the card is done with that and has nothing of the next yet.
+      expect(pinned.slice(20).every((q) => q.before <= 1)).toBe(true);
+      expect(one.fps).toBeLessThan(0.975 * free.fps);
+      expect(line.fps).toBeGreaterThan(0.99 * free.fps);
+      // What the player does is seen a little later for it, not by a whole picture.
+      expect(line.mean).toBeLessThan(one.mean + 3.5);
+    }
+    // (Where the page is the slower one two before it make no line either.)
+    expect(settled(play(alike)).mean).toBeLessThan(settled(play({ ...alike, ahead: 2 })).mean - 4);
+  });
+
+  it('no line builds up behind a card that is done while the page draws and cannot tell it when', () => {
+    const p = play({ hz: 120, page: 5.5, first: 2, way: 3, card: 9.1 }, 8);
+    const from = p.length >> 1;
+    // Some are begun sooner than the card is done with the last but one, by no more than the way needs; and it stays so.
+    expect(p.slice(from).some((q) => q.before === 2)).toBe(true);
+    for (const q of p.slice(from)) expect(q.done - q.begun).toBeLessThan(2 * 9.1 + 1.4);
+    expect(settled(p).fps).toBeCloseTo(1000 / 9.1, 1);
+  });
+
+  it('what waits is looked at once more when the card will need it, and begun then without the answer it was to show', () => {
+    const line = new FramePacer().line;
+    let now = 100;
+    const timers: { at: number; run: () => void }[] = [];
+    const soon: (() => void)[] = [];
+    Object.assign(line, { now: () => now, soon: (run: () => void) => soon.push(run), later: (run: () => void, ms: number) => timers.push({ at: now + ms, run }) });
+    const drawn: number[] = [];
+    const settle: (() => void)[] = [];
+    const draw = (): void => {
+      drawn.push(now);
+      now += 2;
+      line.handed({ then: (over: () => void) => settle.push(over) } as unknown as PromiseLike<unknown>);
+    };
+    const frame = (at: number): void => {
+      now = at;
+      if (!line.taken(now, 8)) line.begin(now, draw);
+      for (const run of soon.splice(0)) run();
+    };
+    const over = (at: number): void => {
+      now = at;
+      settle.shift()!();
+    };
+    const timer = (): void => {
+      // (It counts whole milliseconds and may come a little early.)
+      const t = timers.shift()!;
+      now = t.at - 0.4;
+      t.run();
+    };
+    // One every 10 ms, and the card is done with it before the next: that is what is usual.
+    for (let i = 0; i < 40; i += 1) {
+      frame(100 + 10 * i);
+      line.asked();
+      now = 108 + 10 * i;
+      line.answered();
+      over(109 + 10 * i);
+    }
+    expect([timers.length, drawn.length]).toEqual([0, 40]);
+    expect(line.stats()).toMatchObject({ before: 0, waited: 0, ahead: 0 });
+    // Then it has two and says nothing: the next is begun 20 ms after it was last heard of, less 2 for the page and 1.6 for the way.
+    frame(500);
+    frame(510);
+    line.asked();
+    frame(513);
+    expect(timers.map((t) => t.at)).toEqual([expect.closeTo(499 + 20 - 3.6, 6)]);
+    timer();
+    expect(drawn.at(-1)).toBeCloseTo(499 + 20 - 3.6 - 0.4, 6);
+    expect(line.stats()).toMatchObject({ before: 3, waited: 1, ahead: 1, forAnswer: 0 });
+    // With three it waits for the card, and once there are two again until it is needed or there is one.
+    frame(518);
+    expect(timers).toHaveLength(0);
+    over(520);
+    // (Whatever else happens meanwhile, it is looked at once.)
+    line.answered();
+    expect([timers.length, drawn.length]).toEqual([1, 43]);
+    over(524);
+    expect([timers.length, drawn.length, drawn.at(-1)]).toEqual([1, 44, 524]);
+    timer();
+    expect([timers.length, drawn.length]).toEqual([0, 44]);
+    expect(line.stats()).toMatchObject({ before: 2, waited: 2, ahead: 1 });
   });
 
   it('after a picture that took the card long, the line is short again', () => {
@@ -179,7 +278,7 @@ describe('how far the page gets ahead of the graphics card', () => {
     expect(drawn[2]! - 24).toBeGreaterThanOrEqual(250);
     expect(drawn[2]! - 24).toBeLessThan(260);
     expect(drawn.slice(3).every((t, i) => t - drawn[i + 2]! === 8)).toBe(true);
-    expect(line.stats()).toMatchObject({ unheard: 1, waited: 1 });
+    expect(line.stats()).toMatchObject({ unheard: 1, waited: 1, ahead: 0 });
     // Heard of again: it is waited for again.
     for (const over of settle.splice(0, 3)) over();
     const before = drawn.length;
@@ -188,7 +287,7 @@ describe('how far the page gets ahead of the graphics card', () => {
   });
 
   /** A card that is done now sooner, now later: every second picture is begun right behind the last, before an answer of 8 ms is here. */
-  const uneven = { hz: 120, page: 5.5, first: 2, card: (n: number): number => (n % 2 === 0 ? 7 : 11) };
+  const uneven = { hz: 120, page: 4, first: 1.5, card: (n: number): number => (n % 2 === 0 ? 7 : 11) };
 
   it('a picture waits for what it shows where that is about to come, and none goes without', () => {
     const half = (m: Machine): Picture[] => play({ ...uneven, ...m }).slice(100);
@@ -201,7 +300,7 @@ describe('how far the page gets ahead of the graphics card', () => {
   });
 
   it('it waits a moment only, and once for the same answer', () => {
-    const calm = { hz: 120, page: 5.5, first: 2, card: 9.1 };
+    const calm = { hz: 120, page: 4, first: 1.5, card: 9.1 };
     const stall = (n: number): number => (n === 60 ? 70 : 6);
     const without = play({ ...calm, answers: stall, alone: true });
     const line = play({ ...calm, answers: stall });
