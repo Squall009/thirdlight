@@ -163,27 +163,33 @@ describe('a model file read into packed clips', () => {
   it("reads a build's files on the other end in the order asked, a few at once however many are asked for", async () => {
     const { port1, port2 } = new MessageChannel();
     const begun: string[] = [];
+    let asked = 0;
     const give = new Map<string, (failed?: string) => void>();
-    runModelFileWorker({ post: (m, t) => port2.postMessage(m, t === undefined ? [] : [...t]), listen: (on) => void (port2.onmessage = (e) => on(e.data)) }, (root) => (path) => {
+    runModelFileWorker({ post: (m, t) => port2.postMessage(m, t === undefined ? [] : [...t]), listen: (on) => void (port2.onmessage = (e) => (on(e.data), void (asked += 1))) }, (root) => (path) => {
       begun.push(root + path);
       return new Promise((ok, no) => give.set(path, (failed) => (failed !== undefined ? no(new Error(failed)) : ok(new TextEncoder().encode(path).buffer))));
     });
     const port: MeshWorkerPort = { post: (m, t) => port1.postMessage(m, t === undefined ? [] : [...t]), listen: (on) => void (port1.onmessage = (e) => on(e.data)), onError: () => undefined, terminate: () => undefined };
     const files = createModelFileReader(() => port, 'build/');
     const names = Array.from({ length: 30 }, (_, i) => `f${i}`);
+    // Messages and digests take as long as the machine lets them: what must come is waited for, and a turn more for what must not.
     const turn = (): Promise<void> => new Promise((r) => setTimeout(r, 5));
+    const until = async (there: () => boolean): Promise<void> => {
+      while (!there()) await turn();
+      await turn();
+    };
     try {
       const answers = names.map((n) => files.file(n).then((f) => new TextDecoder().decode(f!.bytes), (e: Error) => e.message));
-      await turn();
+      await until(() => asked === names.length);
       expect(begun).toEqual(names.slice(0, FILE_READS_AT_ONCE).map((n) => `build/${n}`));
       // One done and one that failed: the next two are read, whatever was asked for in between.
       give.get('f3')!();
       give.get('f0')!('HTTP 404');
-      await turn();
+      await until(() => begun.length >= FILE_READS_AT_ONCE + 2);
       expect(begun).toHaveLength(FILE_READS_AT_ONCE + 2);
-      for (let i = 0; i < names.length; i++) {
-        give.get(names[i]!)?.();
-        await turn();
+      for (const name of names) {
+        await until(() => give.has(name));
+        give.get(name)!();
       }
       expect(await Promise.all(answers)).toEqual(names.map((n) => (n === 'f0' ? 'HTTP 404' : n)));
       expect(begun).toEqual(names.map((n) => `build/${n}`));
