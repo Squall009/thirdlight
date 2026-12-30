@@ -194,7 +194,7 @@ interface Build {
 interface Group {
   readonly key: string;
   readonly root: THREE.Group;
-  /** Rules whose sets are made again (once the group's cells are read and its models ready). */
+  /** Rules whose sets are made again at the next update (one whose model is on its way: once that is there). */
   readonly dirty: Set<string>;
   /** Rules dropped from the source: their sets go at the next update. */
   stale: boolean;
@@ -217,6 +217,8 @@ interface Source {
   comesAndGoes: boolean;
   readonly cells: Map<string, Cell>;
   readonly groups: Map<string, Group>;
+  /** The rules whose models are on their way (each asked for once). */
+  readonly awaited: Set<string>;
   /** The world box of a cell key ("x,z"). */
   cellSize: number;
 }
@@ -409,7 +411,7 @@ export class StoredScatter {
           }
           for (const r of [...g.builds.keys()]) if (!ids.has(r)) g.builds.delete(r);
         }
-        if (g.dirty.size === 0 || !this.groupReady(src)) continue;
+        if (g.dirty.size === 0) continue;
         const rules = [...g.dirty];
         g.dirty.clear();
         for (const id of rules) {
@@ -463,7 +465,7 @@ export class StoredScatter {
       }
       for (const g of src.groups.values()) {
         groups += 1;
-        if (g.dirty.size > 0 || g.builds.size > 0) pending += 1;
+        if (g.dirty.size > 0 || g.builds.size > 0 || src.awaited.size > 0) pending += 1;
         for (const s of setsOf(g)) {
           sets += 1;
           const st = s.built.stats();
@@ -529,7 +531,7 @@ export class StoredScatter {
     // The band is part of how every set of the source is made: a change makes them again, as a rule's does.
     const key = JSON.stringify([rules, band]);
     if (src === undefined) {
-      src = { id, rules, rulesKey: key, band, origin: [origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0], hidden: false, comesAndGoes, cells: new Map(), groups: new Map(), cellSize };
+      src = { id, rules, rulesKey: key, band, origin: [origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0], hidden: false, comesAndGoes, cells: new Map(), groups: new Map(), awaited: new Set(), cellSize };
       this.sources.set(id, src);
       return src;
     }
@@ -538,6 +540,7 @@ export class StoredScatter {
       src.band = band;
       src.rulesKey = key;
       src.cellSize = cellSize;
+      src.awaited.clear();
       for (const g of src.groups.values()) {
         g.stale = true;
         for (const r of rules) this.markDirty(g, r.id);
@@ -616,10 +619,22 @@ export class StoredScatter {
     return true;
   }
 
-  /** Whether a source's groups can be prepared: every rule's model ready. */
-  private groupReady(src: Source): boolean {
-    for (const r of src.rules) if (this.deps.template(r.asset.assetId, r.asset.piece, () => this.modelReady(src, r), r.lod) === null) return false;
-    return true;
+  /** The model `rule` draws (null: it is on its way; asked for once, and {@link modelReady} hears of it). */
+  private modelOf(src: Source, rule: ScatterRule): ModelInstance | null {
+    if (src.awaited.has(rule.id)) return null;
+    let told = false;
+    const model = this.deps.template(
+      rule.asset.assetId,
+      rule.asset.piece,
+      () => {
+        told = true;
+        src.awaited.delete(rule.id);
+        this.modelReady(src, rule);
+      },
+      rule.lod,
+    );
+    if (model === null && !told) src.awaited.add(rule.id);
+    return model;
   }
 
   /** The model `rule` waited for (or what its far copies draw) is ready: the sets of the rules that draw it are made (again) with it. */
@@ -648,14 +663,14 @@ export class StoredScatter {
 
   /** Gather a rule's copies in a group (hidden ones shrunk to nothing, removed ones left out) and send them to be prepared. */
   private prepare(src: Source, g: Group, rule: ScatterRule): void {
-    const template = this.deps.template(rule.asset.assetId, rule.asset.piece, () => this.modelReady(src, rule), rule.lod);
-    if (template === null) {
-      g.dirty.add(rule.id);
-      return;
-    }
+    // Nothing of it here, and nothing drawn: its model is not asked for either.
+    if (!g.draws.has(rule.id) && !holds(src, g, rule.id)) return;
+    // Each kind comes as soon as its own model is there, whatever the others wait for.
+    const template = this.modelOf(src, rule);
+    if (template === null) return;
     const gathered = src.comesAndGoes ? this.gatherPlaced(src, g, rule) : this.gather(src, g, rule);
     const { floats, count } = gathered;
-    // Nothing of it here, and nothing drawn.
+    // (A script hid or removed all there were.)
     if (count === 0 && !g.draws.has(rule.id)) return;
     const gen = (g.gens.get(rule.id) ?? 0) + 1;
     g.gens.set(rule.id, gen);
@@ -946,6 +961,12 @@ function cellsOf(src: Source, g: Group): (readonly [string, ScatterCell])[] {
   const out: (readonly [string, ScatterCell])[] = [];
   for (const [key, c] of src.cells) if (c.group === g.key && c.cell !== null) out.push([key, c.cell]);
   return out;
+}
+
+/** Whether a cell of the group holds copies of `rule`. */
+function holds(src: Source, g: Group, rule: string): boolean {
+  for (const c of src.cells.values()) if (c.group === g.key && (c.cell?.get(rule)?.cells.length ?? 0) > 0) return true;
+  return false;
 }
 
 /** Copy `i` of `copies` as it is drawn (null: nothing is there, or a script hid or removed it). */
