@@ -9,7 +9,7 @@ import { createAttributeInstancedMesh } from './attribute-instancing';
 import { batchMembersOf, membersAreOthers } from './batch-members';
 import { MapCasters } from './cached-shadow-casters';
 import { LOD_OWNER_KEY } from './lod-switch';
-import { castByPass } from './pass-casters';
+import { castByPass, passCastersOf, type MemberTest } from './pass-casters';
 import { PassDrawList, passDrawListOf } from './pass-draw-list';
 import { RestingChildren } from './resting-draws';
 import { reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
@@ -168,8 +168,8 @@ describe('the frame\'s draw list', () => {
     };
     const held = new Set<THREE.Object3D>();
     let count = 1;
-    const map = { losses: 1, changes: 1 };
-    const lost = (): void => void (map.losses = map.changes = count += 1);
+    const map = { losses: 1, gains: 1 };
+    const lost = (): void => void (map.losses = count += 1);
     const casters = new MapCasters(false);
     let asked = 0;
     casters.held = (o) => ((asked += 1), held.has(o));
@@ -182,7 +182,8 @@ describe('the frame\'s draw list', () => {
     for (let i = 0; i < 8; i += 1) scene.add(thing());
     for (let i = 0; i < 8; i += 1) batch();
     const list = new PassDrawList();
-    const found = { held: 0, drawn: 0, asked: 0 };
+    const found = { held: 0, drawn: 0, asked: 0, chosen: 0 };
+    const anywhere = Float64Array.from({ length: 24 }, (_, i) => (i % 4 === 3 ? 1 : 0));
     for (let step = 0; step < 3000; step += 1) {
       const all = [...scene.children];
       const o = all[below(all.length)]!;
@@ -192,7 +193,7 @@ describe('the frame\'s draw list', () => {
       if (what < 40) {
         // The kept map is drawn with it.
         held.add(o.userData[STATIC_CASTER_KEY] === true ? o : one);
-        map.changes = count += 1;
+        map.gains = count += 1;
       } else if (what < 43) {
         // It is drawn again without it.
         if (held.delete(one)) lost();
@@ -222,7 +223,19 @@ describe('the frame\'s draw list', () => {
       list.collect(scene, camera);
       const were = scene.children;
       asked = 0;
-      list.beginCastersOver(casters);
+      list.beginCastersOver(casters, {
+        // (Who draws a batch picks its members by what is known of them: none of them is asked for again.)
+        take: (x) => {
+          const cast = passCastersOf(x);
+          if (cast?.eachMember === undefined || casters.known === null) return false;
+          const before = asked;
+          const chosen = cast.copies!.choose(anywhere, casters.meetsView, casters.of(x, false, cast) as MemberTest, casters.known);
+          expect([chosen, asked - before], `step ${step}`).toEqual([batches.get(x)!.members.filter((m) => !held.has(m) && isRead(m)).length, 0]);
+          found.chosen += chosen;
+          return false;
+        },
+        listed: () => null,
+      });
       const handed = new Set(scene.children);
       expect(scene.children).toHaveLength(handed.size);
       list.clear();
@@ -242,7 +255,41 @@ describe('the frame\'s draw list', () => {
     // (Most of what is held is not asked for.)
     expect(found.drawn).toBeGreaterThan(3000);
     expect(found.held).toBeGreaterThan(40000);
-    expect(found.asked - 2 * found.drawn).toBeLessThan(found.held / 3);
+    expect(found.asked).toBeLessThan(found.held / 3);
+    expect(found.chosen).toBeGreaterThan(2500);
+  });
+
+  it('asks what the kept map holds of what is drawn by itself again only once it lost something, of the others once something came', () => {
+    const { scene, camera } = city();
+    const loose = ['held', 'lacking'].map((name) => {
+      const m = mesh(name, 1, 0, { casts: true });
+      m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false;
+      return m;
+    }) as [THREE.Mesh, THREE.Mesh];
+    scene.clear();
+    scene.add(...loose);
+    const kept = new Set<THREE.Object3D>([loose[0]]);
+    const casters = new MapCasters(false);
+    const asked: string[] = [];
+    casters.held = (o) => (asked.push(o.name), kept.has(o));
+    casters.stands = () => false;
+    const list = new PassDrawList();
+    const drawn = (losses: number, gains: number): string[][] => {
+      casters.holding = { losses, gains };
+      asked.length = 0;
+      list.collect(scene, camera);
+      list.beginCastersOver(casters);
+      const out = scene.children.map((o) => o.name);
+      list.end();
+      list.clear();
+      return [asked.slice(), out];
+    };
+    expect(drawn(1, 1)).toEqual([['held', 'lacking'], ['lacking']]);
+    expect(drawn(1, 1)).toEqual([[], ['lacking']]);
+    expect(drawn(2, 1)).toEqual([['held'], ['lacking']]);
+    kept.add(loose[1]);
+    expect(drawn(2, 3)).toEqual([['lacking'], []]);
+    expect(drawn(2, 4)).toEqual([[], []]);
   });
 
   it('tells which casters stand near a lamp, and apart from how they are drawn which of them are not marked static', () => {

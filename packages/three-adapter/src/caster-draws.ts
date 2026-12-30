@@ -195,7 +195,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
       m.n = 1;
       m.from = 0;
     } else {
-      const n = copies.choose(this.planes, this.meets, takes);
+      const n = copies.choose(this.planes, this.meets, takes, casters.known);
       if (n === 0) return true;
       if ((this.next + n) * INSTANCE_MATRIX_FLOATS > this.copies.length) {
         this.lacked += n;

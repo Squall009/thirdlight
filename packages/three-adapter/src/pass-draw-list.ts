@@ -84,26 +84,37 @@ interface NearCasters {
   unmarked: number | null;
 }
 
-/** Which of a list of casters a kept map was found to hold, by their place in it: which was there, and what the map had lost then. */
+/**
+ * Which of a list of casters a kept map was found to hold, and which it was found to lack, by their place in it: which
+ * was there, and what the map had lost, or what had come to it, then (0: nothing was found).
+ */
 class KnownHeld {
   private readonly of: THREE.Object3D[] = [];
-  private readonly at: number[] = [];
+  private readonly heldAt: number[] = [];
+  private readonly lackedAt: number[] = [];
 
   /** `see` hears of those of `casters` from `from` to `to` that `over` draws. */
   look(over: CastersOver, casters: readonly THREE.Object3D[], from: number, to: number, see: (o: THREE.Object3D) => void): void {
-    const { of, at } = this;
-    const { losses } = over.holding!;
+    const { of, heldAt, lackedAt } = this;
+    const { losses, gains } = over.holding!;
     for (let i = from; i < to; i += 1) {
       const k = i - from;
       const o = casters[i]!;
-      if (of[k] === o && at[k] === losses) continue;
-      if (!over.holdsWhole(o)) {
-        if (over.walked(o)) see(o);
-      } else if (passCastersOf(o)?.eachMember === undefined) {
-        // (What a batch draws can change while the map stays.)
+      const same = of[k] === o;
+      if (same && heldAt[k] === losses) continue;
+      let lacked = same && lackedAt[k] === gains;
+      if (!lacked) {
         of[k] = o;
-        at[k] = losses;
+        heldAt[k] = lackedAt[k] = 0;
+        const holds = over.holdsWhole(o);
+        // (What a batch draws can change while the map stays.)
+        if (passCastersOf(o)?.eachMember === undefined) {
+          (holds ? heldAt : lackedAt)[k] = holds ? losses : gains;
+          lacked = !holds;
+        }
+        if (holds) continue;
       }
+      if (over.walked(o, lacked)) see(o);
     }
   }
 }

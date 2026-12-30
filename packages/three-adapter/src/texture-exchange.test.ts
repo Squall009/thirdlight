@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
 import type { TakeTextureRenderer } from './region-texture';
-import { boundVersion, textureDisposals } from './texture-disposals';
+import { boundVersion, textureRecord } from './texture-disposals';
 import { exchangeable, exchangeGpuTexture } from './texture-exchange';
 import { groupExchangeOf, installUniformPages } from './uniform-pages';
 
@@ -62,8 +62,9 @@ describe('another GPU texture for one that is drawn', () => {
     h.records.get(t)!['view-32-32-6-0'] = view;
     h.records.set(next, { texture: now, format: 'bc7' });
     const group = h.groupOf(view);
-    const disposals = textureDisposals(t).count;
-    const asked = boundVersion(t);
+    const record = textureRecord(t);
+    const disposals = record.count;
+    const asked = boundVersion(t, record);
     const { version } = t;
     expect(exchangeable(h.renderer, t)).toBe(true);
     expect(exchangeGpuTexture(h.renderer, t, next)).toBe(true);
@@ -77,9 +78,9 @@ describe('another GPU texture for one that is drawn', () => {
     // Another version, which three has sent and no draw asks for.
     expect(t.version).toBeGreaterThan(version);
     expect(h.sent.get(t)!.version).toBe(t.version);
-    expect([boundVersion(t), textureDisposals(t).count]).toEqual([asked, disposals]);
+    expect([boundVersion(t, record), record.count]).toEqual([asked, disposals]);
     t.needsUpdate = true;
-    expect(boundVersion(t)).toBe(asked + 1);
+    expect(boundVersion(t, record)).toBe(asked + 1);
   });
 
   it('is not for a renderer whose draws have a group each, nor for a texture it never sent', () => {

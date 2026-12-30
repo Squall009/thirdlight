@@ -8,7 +8,7 @@
 import * as THREE from 'three/webgpu';
 
 import { LOD_OWNER_KEY } from './lod-switch';
-import { passCastersOf, type CastersOfPass, type CastersOver, type CastersTaken, type MemberTest } from './pass-casters';
+import { passCastersOf, type CastersOfPass, type CastersOver, type CastersTaken, type KnownSlots, type MemberTest } from './pass-casters';
 import { casterMeetsRegion, casterSphereOf, castsWithin, isStaticCaster, type HeldState } from './shadow-casters';
 import type { ViewFootprint } from './shadow-view-footprint';
 
@@ -48,6 +48,8 @@ export class MapCasters implements CastersOver, CastersTaken {
   held: ((o: THREE.Object3D) => boolean) | null = null;
   /** What of the static map says that it holds others now (null: not known, all are asked each time). */
   holding: HeldState | null = null;
+  /** What is known of the static map of the members of the batch asked about now (null: nothing). */
+  known: KnownSlots | null = null;
   /** The dynamic map: static casters already found outside the static one's reach (null: they are not remembered). */
   outside: Set<THREE.Object3D> | null = null;
   missed = false;
@@ -94,11 +96,11 @@ export class MapCasters implements CastersOver, CastersTaken {
    * hundreds a frame aside: each is in the static map or lies beyond it. One that is not is for {@link of} to judge (the
    * map it is missing from is told). What may move and is in the static map for now is left out as well.
    */
-  readonly walked = (o: THREE.Object3D): boolean => {
+  readonly walked = (o: THREE.Object3D, lacked = false): boolean => {
     if (isStaticCaster(o)) return !this.isElsewhere(o);
     const cast = this.stands === null ? null : passCastersOf(o);
     // (What stands is most of what may move, and in the static map: that is asked first, it costs less than where it is.)
-    if (cast?.eachMember === undefined) return (this.stands === null || this.held?.(o) !== true) && this.shadesView(o);
+    if (cast?.eachMember === undefined) return (lacked || this.stands === null || this.held?.(o) !== true) && this.shadesView(o);
     // A batch whose members in view are all in the static map draws nothing here; most have all of them there, and stay so.
     if (this.holdsEach(o)) return false;
     this.moves = false;
@@ -186,8 +188,9 @@ export class MapCasters implements CastersOver, CastersTaken {
   };
 
   /** The dynamic map takes it: the static one has not got it. One that stands by now is asked for there. */
-  private readonly takesMoving = (o: THREE.Object3D): boolean => {
-    if (this.held?.(o) === true) return false;
+  private readonly takesMoving = (o: THREE.Object3D, slot = 0): boolean => {
+    const { known } = this;
+    if ((known === null || known.lackedAt[known.first + slot] !== known.gains) && this.held?.(o) === true) return false;
     if (this.isStanding(o) && this.isReached(o)) this.lacking.push(o);
     return true;
   };

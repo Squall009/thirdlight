@@ -9,7 +9,7 @@
  */
 import type * as THREE from 'three';
 
-import { boundVersion, textureDisposals, type DisposalCounter } from './texture-disposals';
+import { boundVersion, textureRecord, type TextureRecord } from './texture-disposals';
 
 /** A shared value's look: polled once a frame (or a render, below), its stamp moved when it changed. */
 export interface Look {
@@ -44,13 +44,13 @@ export const pollMark = (renderer: object, renderId: number): number => {
 
 /** How often `t` was disposed so far. */
 export function disposalsOf(t: THREE.Texture): number {
-  return textureDisposals(t).count;
+  return textureRecord(t).count;
 }
 
 /** A texture's look as three compares it: identity, version, disposals, offset, repeat, centre, rotation, matrix. */
 interface TextureSlot {
   tex: THREE.Texture;
-  dispCounter: DisposalCounter;
+  record: TextureRecord;
   disp: number;
   ver: number;
   ox: number;
@@ -72,13 +72,13 @@ interface TextureSlot {
 }
 
 function makeTextureSlot(t: THREE.Texture): TextureSlot {
-  const dispCounter = textureDisposals(t);
+  const record = textureRecord(t);
   const e = t.matrix.elements;
   return {
     tex: t,
-    dispCounter,
-    disp: dispCounter.count,
-    ver: boundVersion(t),
+    record,
+    disp: record.count,
+    ver: boundVersion(t, record),
     ox: t.offset.x,
     oy: t.offset.y,
     rx: t.repeat.x,
@@ -99,15 +99,15 @@ function makeTextureSlot(t: THREE.Texture): TextureSlot {
 }
 
 function pollTextureSlot(slot: TextureSlot, t: THREE.Texture): boolean {
-  let counter = slot.dispCounter;
+  let { record } = slot;
   const sameTex = slot.tex === t;
   if (!sameTex) {
     slot.tex = t;
-    counter = textureDisposals(t);
-    slot.dispCounter = counter;
+    record = textureRecord(t);
+    slot.record = record;
   }
-  const disp = counter.count;
-  const ver = boundVersion(t);
+  const disp = record.count;
+  const ver = boundVersion(t, record);
   const ox = t.offset.x;
   const oy = t.offset.y;
   const rx = t.repeat.x;

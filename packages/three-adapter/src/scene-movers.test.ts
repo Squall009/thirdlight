@@ -276,9 +276,18 @@ describe('what moves near the lamps', () => {
     wait(60);
     const second = m.standsSince(crate);
     expect(second).toBeGreaterThan(first);
-    // Its vertices are written again in place, or it is another shape now.
+    // Its vertices are written again in place, or it is another shape now: nobody says so, and it is found within four frames.
+    const found = (): number => {
+      let at = 0;
+      for (let n = 1; n <= 8 && at === 0; n += 1) {
+        m.update();
+        if (m.standsSince(crate) === 0) at = n;
+      }
+      return at;
+    };
     crate.geometry.getAttribute('position').needsUpdate = true;
-    expect(m.standsSince(crate)).toBe(0);
+    const at1 = found();
+    expect([at1 > 0, at1 <= 4]).toEqual([true, true]);
     wait(90);
     expect(m.standsSince(crate)).toBe(0);
     wait(300);
@@ -295,7 +304,8 @@ describe('what moves near the lamps', () => {
     }
     expect(stood).toBe(2);
     crate.geometry = new THREE.SphereGeometry();
-    expect(m.standsSince(crate)).toBe(0);
+    const at2 = found();
+    expect([at2 > 0, at2 <= 4]).toEqual([true, true]);
     m.unlisted(crate);
     wait(30);
     expect(m.standsSince(crate)).toBe(0);
@@ -320,8 +330,14 @@ describe('what moves near the lamps', () => {
       m.update();
     }
     for (let i = 0; i < 100 && asked()[1] === 0; i += 1) m.update();
-    const [since, seen] = asked();
-    expect([since > 0, seen]).toEqual([true, 1]);
+    // It is looked at every fourth frame from then on, however often it is asked for.
+    const seen = Array.from({ length: 12 }, () => {
+      m.update();
+      const [since, looked] = asked();
+      expect([since > 0, asked()[1]]).toEqual([true, 0]);
+      return looked;
+    });
+    expect(seen.reduce((n, x) => n + x, 0)).toBe(3);
     // Moved, and written over while it does: it stood long enough, and has to stand as it is now for as long again.
     m.moved(crate);
     m.update();

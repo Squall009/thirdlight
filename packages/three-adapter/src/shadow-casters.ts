@@ -48,6 +48,7 @@
 import * as THREE from 'three';
 
 import { LOD_OWNER_KEY } from './lod-switch';
+import { StandingList } from './standing-list';
 import { staticScopeOf } from './static-merge';
 import { windReachOf } from './wind-reach';
 
@@ -241,17 +242,13 @@ export function castsNear(o: THREE.Object3D, region: THREE.Sphere): boolean {
   return casterMeetsRegion(o, (part) => part.intersectsSphere(region), scratchSphere, region) !== false;
 }
 
-/** A caster that stands for now, as it was drawn into a map: what it wore, and the sphere it was within. */
-interface Stood {
-  readonly material: unknown;
-  readonly look: number;
-  readonly at: THREE.Sphere;
-}
-
-/** What a map holds, as two numbers no other map ever has: another `losses` where something is not in it any more, another `changes` where something came as well. */
+/**
+ * What a map holds, as two numbers no other map ever has: another `losses` where something is not in it any more (what
+ * was found to be in it is asked again), another `gains` where something came into it (so is what was found not to be).
+ */
 export interface HeldState {
   readonly losses: number;
-  readonly changes: number;
+  readonly gains: number;
 }
 let changes = 0;
 
@@ -278,16 +275,15 @@ const STATIC_LOOKS_ROUND = 8;
  */
 export class DrawnCasters implements HeldState {
   losses = (changes += 1);
-  changes = this.losses;
+  gains = (changes += 1);
   private readonly drawn = new Map<THREE.Object3D, { material: unknown; look: number }>();
   private readonly reporting = new Set<THREE.Object3D>();
   private readonly looks = new Map<THREE.Material | THREE.Material[], number>();
   /** Those that only stand for now, where they stood when they were drawn. */
-  private readonly standing = new Map<THREE.Object3D, Stood>();
+  private readonly standing = new StandingList();
   /** The meshes among those of each LOD that has any. */
   private readonly standingOf = new Map<unknown, THREE.Object3D[]>();
-  /** How far the looks at them have come, and those at the static ones. */
-  private look: Iterator<[THREE.Object3D, Stood], unknown> | null = null;
+  /** How far the looks at the static ones have come. */
   private staticLook: Iterator<[THREE.Object3D, { material: unknown; look: number }], unknown> | null = null;
   /** The LODs a level of which is among the casters. */
   private readonly things = new Set<unknown>();
@@ -300,18 +296,18 @@ export class DrawnCasters implements HeldState {
     this.looks.clear();
     this.standing.clear();
     this.standingOf.clear();
-    this.look = this.staticLook = null;
+    this.staticLook = null;
     this.things.clear();
   }
 
   private lost(): void {
-    this.losses = this.changes = changes += 1;
+    this.losses = changes += 1;
   }
 
-  /** `o` was drawn into the map now. */
+  /** `o` was drawn into the map now, and may have been in it before. */
   add(o: THREE.Object3D): void {
-    this.changes = changes += 1;
     const thing: unknown = o.userData[LOD_OWNER_KEY];
+    if (!this.has(o) || (thing !== undefined && !this.things.has(thing))) this.gains = changes += 1;
     if (thing !== undefined) this.things.add(thing);
     const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
     if (selfReporting.has(o)) {
@@ -319,16 +315,12 @@ export class DrawnCasters implements HeldState {
       if (m !== undefined && !this.looks.has(m)) this.looks.set(m, lookOfMaterial(m));
       return;
     }
-    const worn = { material: m, look: lookOfMaterial(m) };
+    const look = lookOfMaterial(m);
     if (isStaticCaster(o)) {
-      this.drawn.set(o, worn);
+      this.drawn.set(o, { material: m, look });
       return;
     }
-    const at = new THREE.Sphere();
-    if (castsWithin(o, at) === null) at.set(scratchCentre.set(0, 0, 0), Number.POSITIVE_INFINITY);
-    const known = this.standing.has(o);
-    this.standing.set(o, { ...worn, at });
-    if (thing === undefined || known) return;
+    if (this.standing.put(o, m, look, castsWithin(o, scratchSphere)) || thing === undefined) return;
     const beside = this.standingOf.get(thing);
     if (beside === undefined) this.standingOf.set(thing, [o]);
     else beside.push(o);
@@ -342,18 +334,18 @@ export class DrawnCasters implements HeldState {
     const thing: unknown = o.userData[LOD_OWNER_KEY];
     const all = thing === undefined ? undefined : this.standingOf.get(thing);
     if (all === undefined) {
-      const was = this.standing.get(o);
-      if (was === undefined) return false;
-      out.copy(was.at);
+      const at = this.standing.sphereOf(o);
+      if (at === null) return false;
+      out.copy(at);
       this.lost();
-      this.standing.delete(o);
+      this.standing.take(o);
       return true;
     }
     this.lost();
     out.makeEmpty();
     for (const x of all) {
-      out.union(this.standing.get(x)!.at);
-      this.standing.delete(x);
+      out.union(this.standing.sphereOf(x)!);
+      this.standing.take(x);
     }
     this.standingOf.delete(thing);
     this.things.delete(thing);
@@ -362,21 +354,15 @@ export class DrawnCasters implements HeldState {
 
   /** Look at some of those that stand for now, at others the next time: `strays` is told of each that `stands` says does not any more, or that casts otherwise than it was drawn. */
   lookAtStanding(stands: (o: THREE.Object3D) => boolean, strays: (o: THREE.Object3D) => void): void {
-    for (let left = Math.max(LOOKS_LEAST, Math.ceil(this.standing.size / LOOKS_ROUND)); left > 0; left -= 1) {
-      const next = (this.look ??= this.standing.entries()).next();
-      if (next.done === true) {
-        this.look = null;
-        return;
-      }
-      const [o, was] = next.value;
+    this.standing.lookAt(Math.max(LOOKS_LEAST, Math.ceil(this.standing.size / LOOKS_ROUND)), (o, material, look) => {
       const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-      if (m !== was.material || lookOfMaterial(m) !== was.look || !o.castShadow || !stands(o)) strays(o);
-    }
+      if (m !== material || lookOfMaterial(m) !== look || !o.castShadow || !stands(o)) strays(o);
+    });
   }
 
-  /** Visit those that stand for now, each with the sphere it was drawn within. */
+  /** Visit those that stand for now, each with the sphere it was drawn within, which is another's afterwards. */
   forEachStanding(fn: (o: THREE.Object3D, at: THREE.Sphere) => void): void {
-    for (const [o, was] of this.standing) fn(o, was.at);
+    this.standing.forEach(fn);
   }
 
   /** How many stand for now. */
@@ -386,12 +372,13 @@ export class DrawnCasters implements HeldState {
 
   /**
    * A part of the map was drawn again, with `casters`: what was in the map, meets that part (`meets`) and is none of
-   * them is not in it any more. Returns those it held nothing of before: a part of each is in it now.
+   * them is not in it any more. Returns those it held nothing of before: a part of each is in it now. (`near`: whether
+   * a sphere meets that part. Hardly one of them does, and those that stand for now are where they were drawn.)
    */
-  drawnAgain(casters: readonly THREE.Object3D[], meets: (o: THREE.Object3D) => boolean): THREE.Object3D[] {
+  drawnAgain(casters: readonly THREE.Object3D[], meets: (o: THREE.Object3D) => boolean, near: CasterRegionTest): THREE.Object3D[] {
     const now = new Set(casters);
     const held = casters.filter((o) => this.has(o));
-    this.drop((o) => !now.has(o) && meets(o));
+    this.drop((o) => !now.has(o) && meets(o), near);
     for (const o of held) {
       this.add(o);
       now.delete(o);
@@ -399,22 +386,28 @@ export class DrawnCasters implements HeldState {
     return [...now];
   }
 
-  /** What `gone` takes of what the map was drawn with is not in it any more. */
-  drop(gone: (o: THREE.Object3D) => boolean): void {
+  /** What `gone` takes of what the map was drawn with is not in it any more. (`near`: a sphere it takes none outside of, for those that stand for now; null: none is known.) */
+  drop(gone: (o: THREE.Object3D) => boolean, near: CasterRegionTest | null = null): void {
     let any = false;
-    for (const list of [this.drawn, this.reporting, this.standing]) {
+    const went = (o: THREE.Object3D): void => {
+      any = true;
+      this.things.delete(o.userData[LOD_OWNER_KEY]);
+    };
+    for (const list of [this.drawn, this.reporting]) {
       for (const o of list.keys()) {
         if (!gone(o)) continue;
-        any = true;
         list.delete(o);
-        const thing: unknown = o.userData[LOD_OWNER_KEY];
-        this.things.delete(thing);
-        const beside = list === this.standing ? this.standingOf.get(thing) : undefined;
-        if (beside === undefined) continue;
-        beside.splice(beside.indexOf(o), 1);
-        if (beside.length === 0) this.standingOf.delete(thing);
+        went(o);
       }
     }
+    this.standing.takeThose(gone, near, (o) => {
+      went(o);
+      const thing: unknown = o.userData[LOD_OWNER_KEY];
+      const beside = this.standingOf.get(thing);
+      if (beside === undefined) return;
+      beside.splice(beside.indexOf(o), 1);
+      if (beside.length === 0) this.standingOf.delete(thing);
+    });
     if (any) this.lost();
   }
 

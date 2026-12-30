@@ -517,7 +517,7 @@ export class PassShadowNode extends ShadowNodeBase {
     }
     this.leftOut.take(this.spareLeftOut);
     const region = regionOf(job);
-    return this.drawnWith.drawnAgain(casters, (o) => this.meetsRegion(o, region));
+    return this.drawnWith.drawnAgain(casters, (o) => this.meetsRegion(o, region), region.sphere);
   }
 
   /** Draw `casters`, which the map lacks, over what is in it: it holds them from now on, unless one of them cannot be drawn yet. What of them does not stand any more is left out. */

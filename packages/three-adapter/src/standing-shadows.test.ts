@@ -123,6 +123,44 @@ describe('what a kept map was drawn with', () => {
     expect([drawn.leaves(wall, at), drawn.leaves(fine, at), drawn.standingCount]).toEqual([false, false, 0]);
   });
 
+  it('says when something came to it and when something went, and neither where a part of it is only drawn again', () => {
+    const drawn = new DrawnCasters();
+    let last = [drawn.losses, drawn.gains];
+    /** What it says since it was asked last. */
+    const said = (): string => {
+      const now = [drawn.losses, drawn.gains];
+      const out = [now[0] === last[0] ? '' : 'lost', now[1] === last[1] ? '' : 'came'].join('');
+      last = now;
+      return out;
+    };
+    const [crate, barrel, wall] = [looseBox('crate', 1, 0), looseBox('barrel', 5, 0), staticBox('wall', 9, 0)];
+    const everywhere = (): boolean => true;
+    for (const o of [crate, barrel, wall]) {
+      drawn.add(o);
+      expect(said()).toBe('came');
+    }
+    drawn.add(crate);
+    expect([said(), drawn.drawnAgain([crate, barrel, wall], everywhere, everywhere), said()]).toEqual(['', [], '']);
+    // Where the part lies is told by its spheres first: what stands elsewhere is not even asked for.
+    const asked: string[] = [];
+    const meets = (o: THREE.Object3D): boolean => (asked.push(o.name), o !== wall);
+    expect(drawn.drawnAgain([], meets, (at) => at.center.x > 3)).toEqual([]);
+    expect([said(), asked.sort(), [crate, barrel, wall].map((o) => drawn.has(o))]).toEqual(['lost', ['barrel', 'wall'], [true, false, true]]);
+    drawn.leaves(crate, new THREE.Sphere());
+    expect(said()).toBe('lost');
+    // Another level of detail of a thing it holds stands in it too: until one is gone, and again once one is drawn.
+    const [fine, coarse] = levelsAt(1);
+    drawn.add(fine);
+    drawn.add(coarse);
+    said();
+    drawn.drop((o) => o === fine);
+    expect([said(), drawn.stands(fine)]).toEqual(['lost', false]);
+    drawn.add(coarse);
+    expect([said(), drawn.stands(fine)]).toEqual(['came', true]);
+    drawn.drop((o) => o === coarse);
+    expect([said(), drawn.leaves(fine, new THREE.Sphere()), said()]).toEqual(['lost', false, '']);
+  });
+
   it('is looked at a part a frame, and all of it within a round: another material, a changed one, no shadow, or no longer standing is told', () => {
     const crates = Array.from({ length: 500 }, (_, i) => looseBox(`crate ${i}`, i, 0));
     const drawn = new DrawnCasters();

@@ -1530,8 +1530,12 @@ what a frame asks holds until something it reads changed:
   written once it is in view. What a recording reads and ends takes the draws that read it out as the next frame begins;
   the others of that recording rest on. One whose copies the GPU may cull rests for as long as it is drawn whole
   (nearly all of small groups are: too few triangles in view to be worth the test); the culler says so when it lists it.
-  The sun's moving map asks once whether the kept one holds a caster: that stands until something left the kept map
-  (`pass-draw-list.ts` `KnownHeld`).
+  The sun's moving map asks once whether the kept one holds a caster or a batch's copy: that it does stands until
+  something left the kept map, that it does not until something came to it (`shadow-casters.ts` `HeldState`,
+  `pass-draw-list.ts` `KnownHeld`, `batch-members.ts` `eachOver`), and who then draws the batch asks for no copy again
+  (`pass-casters.ts` `KnownSlots`). What only stands for now in the kept map, thousands of things in a town, lies side
+  by side with its spheres (`standing-list.ts`): a part of that map which is drawn again rules nearly all of them out by
+  those.
   The kept map takes the static members of a batch that is not static as a whole as well (`cached-shadow-casters.ts`):
   what changes of them is reported as of any static caster. So something moving may join a batch or leave it, and no
   part of that map is drawn for it. A number of a draw's own that changed (`place-nodes.ts`
@@ -1551,7 +1555,9 @@ what a frame asks holds until something it reads changed:
   again only where one is another, and once in 32 frames besides; until then the variant is not looked at. A pane in a
   see-through run is asked for what marks it (decals) when it was written into the run and where a decal came or went
   near it (`transparent-runs.ts` `lookAtOwn`). The sun's list looks at the casters nobody moves in rounds of 8 frames
-  (`shadow-casters.ts` `STATIC_LOOKS_ROUND`): what is another of one is reported as it is found. Which draws of copies are
+  (`shadow-casters.ts` `STATIC_LOOKS_ROUND`): what is another of one is reported as it is found. A thing that stands where
+  the graph put it is looked at once in 4 frames for what it wears and draws, however many maps ask whether it stands
+  (`scene-movers.ts` `LOOKS_APART`): who changes either says so. Which draws of copies are
   worth the card's tests is asked of each that came (`occlusion.ts`), and of all once a walk of the scene finds that
   something changed in place; a draw that holds too few triangles to be tested whole is asked nothing more
   (`occlusion-whole.ts` `SMALL_FRAMES`). A draw that is taken out of the scene has the last child put in its place

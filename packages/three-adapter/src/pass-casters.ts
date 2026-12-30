@@ -40,8 +40,8 @@ export interface CastersOfPass {
 
 /** What {@link CastersOfPass.pick} picks, not drawn from the draw's own buffer. */
 export interface PickedCopies {
-  /** As {@link CastersOfPass.pick}, by the planes the map's camera sees between ({@link planesOf}): nothing is written. */
-  choose(planes: Float64Array, meets: CasterRegionTest | null, takes: MemberTest | null): number;
+  /** As {@link CastersOfPass.pick}, by the planes the map's camera sees between ({@link planesOf}): nothing is written. `known`: those a kept map holds are none of the pass, and are not asked. */
+  choose(planes: Float64Array, meets: CasterRegionTest | null, takes: MemberTest | null, known?: KnownSlots | null): number;
   /** Write the copies chosen last to `target`, from copy `at` on. */
   copyTo(target: Float32Array, at: number): void;
 }
@@ -49,12 +49,26 @@ export interface PickedCopies {
 /** Whether a pass is for a batch's member, the copy `slot` of it. */
 export type MemberTest = (member: THREE.Object3D, slot: number) => boolean;
 
+/**
+ * Which members of a batch a kept map is known to hold, and which it is known to lack: the one in slot `i` is in it where
+ * `heldAt[first + i]` is `losses`, and not where `lackedAt[first + i]` is `gains` ({@link HeldState}).
+ */
+export interface KnownSlots {
+  heldAt: Int32Array;
+  lackedAt: Int32Array;
+  first: number;
+  losses: number;
+  gains: number;
+}
+
 /** What a shadow map takes of the scene's casters. */
 export interface CastersTaken {
   /** The casters its mask lets in (null: every caster). */
   readonly allows: ((o: THREE.Object3D) => boolean) | null;
   /** What it takes of `o`, which a batch draws member by member where `cast` does: all of it (null), the members a test says, or nothing of it. */
   of(o: THREE.Object3D, isStatic: boolean, cast: CastersOfPass | null): MemberTest | null | 'nothing';
+  /** What is known of the members of the batch asked about (null, or none: nothing). */
+  readonly known?: KnownSlots | null;
 }
 
 /** What a map that goes over one that is kept asks of the scene's casters: what the kept one holds casts nothing in it. */
@@ -68,7 +82,10 @@ export interface CastersOver {
   readonly holdsMember: (member: THREE.Object3D) => boolean;
   /** Whether this map is read within a sphere, and whether it takes a caster that the kept one does not hold. */
   readonly meetsView: CasterRegionTest;
-  readonly walked: (o: THREE.Object3D) => boolean;
+  /** (`lacked`: the kept map is known not to hold it.) */
+  readonly walked: (o: THREE.Object3D, lacked?: boolean) => boolean;
+  /** What is known of the members of the batch that is seen now (null: nothing), for who draws it. */
+  known: KnownSlots | null;
 }
 
 const PLANES = 6;
@@ -146,13 +163,13 @@ export class PassCasters implements CastersOfPass, PickedCopies {
     const { slotsVersion } = this.batch;
     const known = this.askedAt === slotsVersion;
     if (known && this.wholeSince === map.losses) return true;
-    if (known && this.partOf === map.changes) return false;
+    if (known && this.partOf === map.gains) return false;
     this.askedAt = slotsVersion;
     this.wholeSince = this.partOf = -1;
     for (let i = 0; i < this.batch.count; i += 1) {
       const member = this.memberIn(i);
       if (member === undefined || held(member, i)) continue;
-      this.partOf = map.changes;
+      this.partOf = map.gains;
       return false;
     }
     this.wholeSince = map.losses;
@@ -172,11 +189,12 @@ export class PassCasters implements CastersOfPass, PickedCopies {
     return n;
   }
 
-  choose(planes: Float64Array, meets: CasterRegionTest | null, takes: MemberTest | null): number {
+  choose(planes: Float64Array, meets: CasterRegionTest | null, takes: MemberTest | null, known: KnownSlots | null = null): number {
     const { batch, picked } = this;
     const spheres = batch.slotSpheres();
     let n = 0;
     for (let i = 0; i < batch.count; i += 1) {
+      if (known !== null && known.heldAt[known.first + i] === known.losses) continue;
       const x = spheres[i * 4]!, y = spheres[i * 4 + 1]!, z = spheres[i * 4 + 2]!, r = spheres[i * 4 + 3]!;
       if (sphereOutside(planes, x, y, z, r)) continue;
       if (meets !== null && !meets(sphereAt(x, y, z, r))) continue;

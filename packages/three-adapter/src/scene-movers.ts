@@ -65,6 +65,11 @@ const STANDS_AFTER = 20;
 /** Each time one that stood moves again it has to stay this many times as long as before, up to {@link STANDS_AFTER_MOST} frames. */
 const STANDS_LONGER = 4;
 const STANDS_AFTER_MOST = STANDS_AFTER * STANDS_LONGER ** 3;
+/**
+ * Drawn frames from one look at what a thing that stands wears and draws to the next. Who changes either says so
+ * ({@link SceneMovers.changedInPlace}); this finds what nobody said, and hundreds of things are asked for every frame.
+ */
+const LOOKS_APART = 4;
 /** How much farther than it sways (m) an eye has to be from a plant that swayed for it to stand: one at the edge does not come and go. */
 const SWAY_BAND_M = 2;
 
@@ -100,7 +105,14 @@ interface Told {
   /** How it was placed ({@link PART_NUMBERS}), and the frames it has to stay there to stand. */
   readonly place: Float64Array;
   rest: number;
-  /** Whether its material moved it when that was last looked at (null: not yet), and the drawn frame that was in. */
+  /**
+   * The drawn frame it was looked at in last ({@link LOOKS_APART}; 0: not yet), and what was found: how near an eye its
+   * material moves its shadow ({@link shadowMovesWithin}), and whether something of it may change every frame unseen.
+   */
+  lookedAt: number;
+  within: number | null;
+  restless: boolean;
+  /** Whether its material moved it when that was last asked (null: not yet), and the drawn frame that was in. */
   sways: boolean | null;
   swaysAt: number;
 }
@@ -350,19 +362,27 @@ export class SceneMovers implements BatchMembership, StandingCasters {
     const t = this.tracked.get(o)?.told ?? null;
     // (What moved just now is asked for by every map that draws it: whatever else became of it is looked at once it rests.)
     if (t === null || this.frame - t.frame < t.rest) return 0;
-    if (this.sways(o, t) || o.userData[SPRITE_ROW_KEY] !== undefined || (o as THREE.Mesh).morphTargetInfluences !== undefined) return 0;
-    const shape = shapeOf(o);
-    if (shape !== t.shape) {
-      t.shape = shape;
-      t.rest = restAfter(this.frame - t.frame, t.rest);
-      t.frame = this.frame;
-    }
+    if (t.lookedAt === 0 || this.frame - t.lookedAt >= LOOKS_APART) this.lookAt(o, t);
+    if (t.restless || this.sways(t)) return 0;
     return this.frame - t.frame < t.rest ? 0 : t.frame;
   }
 
-  /** Whether the material of `o` moves its shadow in this drawn frame: a plant's does near an eye. (Asked for each of several maps, looked at once.) */
-  private sways(o: THREE.Object3D, t: Told): boolean {
-    const within = shadowMovesWithin(o);
+  /** Look at what `o`, which was not moved for a while, wears and draws. */
+  private lookAt(o: THREE.Object3D, t: Told): void {
+    // (Those first looked at in one frame are not all looked at in one frame again.)
+    t.lookedAt = t.lookedAt === 0 ? Math.max(1, this.frame - (o.id % LOOKS_APART)) : this.frame;
+    t.within = shadowMovesWithin(o);
+    t.restless = o.userData[SPRITE_ROW_KEY] !== undefined || (o as THREE.Mesh).morphTargetInfluences !== undefined;
+    const shape = shapeOf(o);
+    if (shape === t.shape) return;
+    t.shape = shape;
+    t.rest = restAfter(this.frame - t.frame, t.rest);
+    t.frame = this.frame;
+  }
+
+  /** Whether its material moves the shadow of what `t` is told of in this drawn frame: a plant's does near an eye. (Asked for each of several maps, worked out once.) */
+  private sways(t: Told): boolean {
+    const { within } = t;
     if (within === 0) return false;
     if (within === null || this.eyes === null) return true;
     if (t.swaysAt === this.frame) return t.sways!;
@@ -508,7 +528,7 @@ export class SceneMovers implements BatchMembership, StandingCasters {
     const { center: c, radius } = _sphere;
     const place = new Float64Array(PART_NUMBERS);
     keepPart(o.matrixWorld.elements, 0, MATRIX_COLUMN, place, 0);
-    return { x: c.x, y: c.y, z: c.z, radius, frame, shape: shapeOf(o), place, rest, sways: null, swaysAt: 0 };
+    return { x: c.x, y: c.y, z: c.z, radius, frame, shape: shapeOf(o), place, rest, lookedAt: 0, within: null, restless: false, sways: null, swaysAt: 0 };
   }
 
   /**
