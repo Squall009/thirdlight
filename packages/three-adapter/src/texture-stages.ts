@@ -1,23 +1,26 @@
 /**
- * A streamed texture's change of levels, spread over frames.
+ * A streamed texture's changes of levels, made on the graphics card.
  *
  * three makes a texture's storage once, so holding another level means another GPU texture; filled by three it is sent
  * whole in the frame that first draws it: tens of megabytes for an array of many layers, 21 for one picture of 4,096
- * texels a side. Here the larger texture is made beside the one drawn from, the new level written into it a few layers a
- * frame (a few rows of a layer that is more than a frame's share), the levels held already copied on the GPU, and the
- * finished texture exchanged for the old one between two frames (`texture-exchange.ts`, `region-texture.ts` `takeGpuTexture`).
+ * texels a side. Here the other texture is made beside the one drawn from: a new level is written into it, the levels
+ * held already are copied on the GPU, and the finished texture is exchanged for the old one between two frames
+ * (`texture-exchange.ts`, `region-texture.ts` `takeGpuTexture`). What is more than a frame's share is written over
+ * frames, a few layers of an array each or a few rows of a layer.
  *
- * An array's levels are let go on the CPU once they are on the GPU; only its mip tail stays, so an array whose GPU
- * textures all went can start from it again. A plain texture keeps the data of what it holds: it is drawn by more than
- * the scene's materials, and what joins it or comes back is sent whole by three, as are the changes of a small one.
+ * The levels are let go on the CPU once they are on the GPU, all but the mip tail: a browser counts what a page holds
+ * there toward its next long clean-up, and the levels of a big level's textures are gigabytes. So one that joins or
+ * comes back is filled on the GPU, from another there, when three has made it; the last to leave keeps its GPU texture
+ * for who comes next; and one whose GPU textures all went starts again from its tail. (A plain texture that is drawn by
+ * more than the scene's materials (`pin`), or whose levels are plain pixels, keeps their data: three sends it whole.)
  *
  * Every user that samples a texture its own way has a GPU texture of its own (three's copies share only the image), so
- * a change fills one for each that is on the GPU; an array's that joins later is filled from another on the GPU.
+ * a change fills one for each that is on the GPU.
  */
 import { frameArbiter, giveBack } from '@thirdlight/shared';
 import * as THREE from 'three';
 
-import { initTextureGuarded, isOnGpu, takeGpuTexture, uploadTextureRegion, type TakeTextureRenderer, type TexelBlock } from './region-texture';
+import { initTextureGuarded, isOnGpu, LevelCopies, takeGpuTexture, uploadTextureRegion, type TakeTextureRenderer, type TexelBlock } from './region-texture';
 import { exchangeGpuTexture } from './texture-exchange';
 import { formatBlock } from './voxel-slot-files';
 
@@ -43,8 +46,10 @@ export interface StagedTexture {
   readonly format: number;
   /** The file's level sizes (0 = largest). */
   readonly sizes: readonly { readonly width: number; readonly height: number }[];
-  /** The first level of the mip tail: from it down an array's data stays on the CPU. */
+  /** The first level of the mip tail: from it down the data stays on the CPU. */
   readonly tail: number;
+  /** Drawn by something other than a mesh's material (a plain one keeps its data then). */
+  readonly pinned: boolean;
   readonly levels: (StageLevel | null)[];
   /** The largest level drawn from now. */
   resident: number;
@@ -106,16 +111,28 @@ function emptyMips(s: Pick<StagedTexture, 'sizes'>, level: number): THREE.Compre
   return s.sizes.slice(level).map((z) => ({ data: EMPTY, width: z.width, height: z.height })) as unknown as THREE.CompressedTexture['mipmaps'];
 }
 
-export class TextureStages {
-  private readonly jobs = new Map<StagedTexture, Job>();
-  /** Arrays drawn with no data on the CPU, and which of their textures are filled. */
-  private readonly released = new Map<StagedTexture, Set<THREE.Texture>>();
+/** Where the levels of a texture are whose data is let go. */
+interface OnGpu {
+  /** Its textures that have all of them, and the GPU texture each had then (three may have made it another since). */
+  readonly filled: Map<THREE.Texture, object>;
+  /** The GPU texture of the last that left, kept for who comes next. */
+  kept: { destroy?(): void } | null;
+}
+
+export class TextureStages<S extends StagedTexture = StagedTexture> {
+  private readonly jobs = new Map<S, Job>();
+  private readonly released = new Map<S, OnGpu>();
+  /** Those of them that lost a GPU texture since they were looked at. */
+  private readonly lessened = new Set<S>();
+  private readonly copies = new LevelCopies();
+  /** While one takes another's GPU texture three makes a stand-in for it: nobody's to fill. */
+  private taking = false;
 
   /**
    * Whether a change to `level` is one for several frames, `textures` of `s` having to change: an array's, or one that
    * sends more than a frame's share where three sends it (never in a GPU format that is not written by blocks here).
    */
-  spreads(s: StagedTexture, level: number, textures: number): boolean {
+  spreads(s: S, level: number, textures: number): boolean {
     const block = formatBlock(s.format);
     if (block === null || isArray(s.root)) return block !== null;
     let bytes = 0;
@@ -126,17 +143,32 @@ export class TextureStages {
     return textures * bytes > STAGE_WRITE_BYTES_A_FRAME;
   }
 
-  /** Whether `s` changes to `level` here, over frames: beside what is drawn of it. */
-  takes(renderer: TakeTextureRenderer, s: StagedTexture, level: number): boolean {
+  /** Whether some texture of `s` is on the GPU. */
+  drawn(renderer: TakeTextureRenderer, s: S): boolean {
+    return isOnGpu(renderer, s.root) || [...s.copies].some((t) => isOnGpu(renderer, t));
+  }
+
+  /** Whether `s` changes to `level` here over frames: beside what is drawn of it. */
+  takes(renderer: TakeTextureRenderer, s: S, level: number): boolean {
     const drawn = holdersOf(s).filter((t) => isOnGpu(renderer, t)).length;
     return drawn > 0 && this.spreads(s, level, drawn);
   }
 
+  /** Whether the levels of `s` above its tail are on the GPU alone. */
+  holds(s: S): boolean {
+    return this.released.has(s);
+  }
+
+  /** Whether the data of `s` goes once it is on the GPU. */
+  private lets(s: S): boolean {
+    return isArray(s.root) || this.released.has(s) || (!s.pinned && (s.root as { isCompressedTexture?: boolean }).isCompressedTexture === true);
+  }
+
   /**
    * Begin filling textures from `level` (its data in `s.levels`) down. `ended` is called once, when it is given up or
-   * drawn from: then with those that are (the others a plain texture has are the caller's to give the new levels).
+   * drawn from: then with those that are (the others of one that keeps its data are the caller's to give the new levels).
    */
-  begin(renderer: TakeTextureRenderer, s: StagedTexture, level: number, ended: Job['ended']): void {
+  begin(renderer: TakeTextureRenderer, s: S, level: number, ended: Job['ended']): void {
     const fills = this.fillsOf(renderer, s, level);
     const job: Job = { level, fills, ended };
     this.jobs.set(s, job);
@@ -152,12 +184,12 @@ export class TextureStages {
     }
   }
 
-  private fillsOf(renderer: TakeTextureRenderer, s: StagedTexture, level: number): Fill[] {
+  private fillsOf(renderer: TakeTextureRenderer, s: S, level: number): Fill[] {
     return holdersOf(s).filter((t) => isOnGpu(renderer, t)).map((holder) => ({ holder, next: textureLike(s, level, holder), allocated: false, level, layer: 0, row: 0 }));
   }
 
   /** Give up a change under way (what is drawn from stays). */
-  cancel(s: StagedTexture, how: StageEnd = 'cancelled'): void {
+  cancel(s: S, how: StageEnd = 'cancelled'): void {
     const job = this.jobs.get(s);
     if (job === undefined) return;
     this.jobs.delete(s);
@@ -166,62 +198,138 @@ export class TextureStages {
   }
 
   /**
-   * Hold only the levels from `level` down, now: smaller textures filled from the ones drawn, on the GPU alone. Answers
-   * those drawn from (null: not changed here, see {@link takes}).
+   * Hold the levels from `level` down, now: a smaller texture, or one a level larger whose data is in `s.levels` and is
+   * no more than a frame's share. Answers those drawn from (null: nothing of it is on the GPU, and the caller gives `s`
+   * its levels from what data there is: its tail's where they were only kept for who comes next).
    */
-  drop(renderer: TakeTextureRenderer, s: StagedTexture, level: number): ReadonlySet<THREE.Texture> | null {
+  change(renderer: TakeTextureRenderer, s: S, level: number): ReadonlySet<THREE.Texture> | null {
     this.cancel(s);
-    if (!this.takes(renderer, s, level)) return null;
     const fills = this.fillsOf(renderer, s, level);
+    if (fills.length === 0) this.startOver(s);
+    if (fills.length === 0 || formatBlock(s.format) === null) return null;
     for (const f of fills) {
       renderer.initTexture(f.next);
       this.fill(renderer, s, f, { write: Infinity, copy: Infinity });
     }
+    this.copies.send(renderer);
     return this.take(renderer, s, level, fills);
   }
 
-  /** A frame of the changes under way, oldest first, and the textures that joined an array with no data to send. */
+  /** A frame of the changes under way, oldest first. */
   step(renderer: TakeTextureRenderer): void {
+    if (this.jobs.size === 0) return;
     const shares = frameArbiter.unseen ? STAGE_UNSEEN_SHARES : 1;
     const budget = { write: STAGE_WRITE_BYTES_A_FRAME * shares, copy: STAGE_COPY_BYTES_A_FRAME * shares };
-    for (const [s, job] of [...this.jobs]) {
+    const whole: S[] = [];
+    for (const [s, job] of this.jobs) {
       if (budget.write <= 0 || budget.copy <= 0) break;
-      let whole = true;
+      let all = true;
       for (const f of job.fills) {
         // One let go meanwhile is filled for nobody.
-        if (isOnGpu(renderer, f.holder)) whole = this.fill(renderer, s, f, budget) && f.allocated && whole;
+        if (isOnGpu(renderer, f.holder)) all = this.fill(renderer, s, f, budget) && f.allocated && all;
       }
-      if (!whole) continue;
+      if (all) whole.push(s);
+    }
+    this.copies.send(renderer);
+    for (const s of whole) {
+      const job = this.jobs.get(s)!;
+      // With nobody left to draw it, it would be let go with nothing to start from but the tail.
+      if (!job.fills.some((f) => isOnGpu(renderer, f.holder))) {
+        this.cancel(s);
+        continue;
+      }
       this.jobs.delete(s);
       job.ended('drawn', this.take(renderer, s, job.level, job.fills));
     }
-    for (const [s, filled] of this.released) this.fillJoined(renderer, s, filled);
   }
 
-  /** Whether every GPU texture of an array with no data on the CPU is gone: it starts again from its tail (the caller's `apply`). */
-  lost(renderer: TakeTextureRenderer, s: StagedTexture): boolean {
-    const filled = this.released.get(s);
-    if (filled === undefined) return false;
-    for (const t of filled) if (!isOnGpu(renderer, t)) filled.delete(t);
-    if (filled.size > 0) return false;
+  /**
+   * three has made a GPU texture for `t` of `s`, and sent what data there was: with none it is filled from another here,
+   * before anything draws from it; and what was sent is let go.
+   */
+  made(renderer: TakeTextureRenderer, s: S, t: THREE.Texture): void {
+    // (Another renderer of the page may have made one for itself.)
+    if (this.taking || !isOnGpu(renderer, t)) return;
+    const at = this.released.get(s);
+    if (at === undefined) {
+      if (s.resident < s.tail && s.root.source.dataReady && this.lets(s)) this.letGo(renderer, s, new Set([t]));
+      return;
+    }
+    const own = renderer.backend.get(t).texture as object;
+    if (at.filled.get(t) === own) return;
+    const from = at.kept ?? [...at.filled].find(([d, had]) => d !== t && renderer.backend.get(d).texture === had)?.[1];
+    if (from === undefined) return;
+    const block = formatBlock(s.format)!;
+    for (let l = s.resident; l < s.sizes.length; l++) {
+      const { across, down } = blocksOf(s.sizes[l]!, block);
+      this.copies.add(renderer, from, l - s.resident, own, l - s.resident, across * block.width, down * block.height, 0, s.layers);
+    }
+    this.copies.send(renderer);
+    at.filled.set(t, own);
+    at.kept?.destroy?.();
+    at.kept = null;
+  }
+
+  /** `t` leaves `s`, and its GPU texture goes: unless it is the last that has the levels, which stay for who comes next. */
+  leaves(renderer: TakeTextureRenderer, s: S, t: THREE.Texture): void {
+    const at = this.released.get(s);
+    const had = at?.filled.get(t);
+    if (at === undefined || had === undefined) return;
+    at.filled.delete(t);
+    const own = renderer.backend.get(t);
+    if (own.texture !== had || this.live(renderer, at)) return;
+    // (Out of three's record it outlives `t`.)
+    own.texture = undefined;
+    at.kept = had;
+  }
+
+  /** A GPU texture of `s` was let go by somebody else. */
+  lessens(s: S): void {
+    if (this.released.has(s)) this.lessened.add(s);
+  }
+
+  /** Those whose GPU textures are all gone since this was asked last: they start again from their tail (the caller's `apply`). */
+  lost(renderer: TakeTextureRenderer): S[] {
+    if (this.lessened.size === 0) return [];
+    const gone = [...this.lessened].filter((s) => {
+      const at = this.released.get(s);
+      return at !== undefined && at.kept === null && !this.live(renderer, at);
+    });
+    this.lessened.clear();
+    for (const s of gone) this.startOver(s);
+    return gone;
+  }
+
+  /** Whether one of the textures filled still has its GPU texture. */
+  private live(renderer: TakeTextureRenderer, at: OnGpu): boolean {
+    for (const [t, had] of at.filled) {
+      if (isOnGpu(renderer, t) && renderer.backend.get(t).texture === had) return true;
+      at.filled.delete(t);
+    }
+    return false;
+  }
+
+  /** `s` is drawn from the data it has, its tail's, from here on. */
+  private startOver(s: S): void {
+    if (!this.released.has(s)) return;
     this.forget(s);
     s.root.source.dataReady = true;
-    return true;
   }
 
   /** A stream closed, or drawn from its own data again. */
-  forget(s: StagedTexture): void {
+  forget(s: S): void {
     this.cancel(s);
+    this.released.get(s)?.kept?.destroy?.();
     this.released.delete(s);
+    this.lessened.delete(s);
   }
 
   dispose(): void {
-    for (const s of [...this.jobs.keys()]) this.cancel(s);
-    this.released.clear();
+    for (const s of [...this.jobs.keys(), ...this.released.keys()]) this.forget(s);
   }
 
   /** Fill `f.next` within `budget`: true when every level of every layer is there. */
-  private fill(renderer: TakeTextureRenderer, s: StagedTexture, f: Fill, budget: { write: number; copy: number }): boolean {
+  private fill(renderer: TakeTextureRenderer, s: S, f: Fill, budget: { write: number; copy: number }): boolean {
     const block = formatBlock(s.format)!;
     while (f.level < s.sizes.length) {
       // What is drawn from already is copied on the GPU; only a level above it is sent.
@@ -236,12 +344,12 @@ export class TextureStages {
     return true;
   }
 
-  private topOf(s: StagedTexture, t: THREE.Texture): number {
+  private topOf(s: S, t: THREE.Texture): number {
     return s.sizes.length - t.mipmaps!.length;
   }
 
   /** Sends what fits in `bytes` of the level `f` is at: whole layers, else rows of blocks of one. Answers the bytes sent. */
-  private writePart(renderer: TakeTextureRenderer, s: StagedTexture, f: Fill, block: TexelBlock, bytes: number): number {
+  private writePart(renderer: TakeTextureRenderer, s: S, f: Fill, block: TexelBlock, bytes: number): number {
     const { across, down } = blocksOf(s.sizes[f.level]!, block);
     const rowBytes = across * block.bytes;
     const layerBytes = down * rowBytes;
@@ -263,46 +371,48 @@ export class TextureStages {
   }
 
   /** Copies what `bytes` allow, a layer at least, of the level `f` is at from the texture drawn. Answers their bytes. */
-  private copyLayers(renderer: TakeTextureRenderer, s: StagedTexture, f: Fill, block: TexelBlock, bytes: number): number {
+  private copyLayers(renderer: TakeTextureRenderer, s: S, f: Fill, block: TexelBlock, bytes: number): number {
     if (bytes <= 0) return 0;
     const { across, down } = blocksOf(s.sizes[f.level]!, block);
     const layerBytes = across * down * block.bytes;
     const layers = Math.min(s.layers - f.layer, Math.max(1, Math.floor(bytes / layerBytes)));
-    this.copy(renderer, f.holder, f.level - s.resident, f.next, f.level - this.topOf(s, f.next), across * block.width, down * block.height, f.layer, layers);
+    const [from, to] = [renderer.backend.get(f.holder).texture as object, renderer.backend.get(f.next).texture as object];
+    this.copies.add(renderer, from, f.level - s.resident, to, f.level - this.topOf(s, f.next), across * block.width, down * block.height, f.layer, layers);
     f.layer += layers;
     return layers * layerBytes;
   }
 
-  private copy(renderer: TakeTextureRenderer, from: THREE.Texture, fromLevel: number, to: THREE.Texture, toLevel: number, width: number, height: number, layer: number, layers: number): void {
-    renderer.copyTextureToTexture(from, to, new THREE.Box3(new THREE.Vector3(0, 0, layer), new THREE.Vector3(width, height, layer + layers)), new THREE.Vector3(0, 0, layer), fromLevel, toLevel);
-  }
-
   /** Draw from the filled textures (answered: those of `s` that are on the GPU still). */
-  private take(renderer: TakeTextureRenderer, s: StagedTexture, level: number, fills: readonly Fill[]): ReadonlySet<THREE.Texture> {
+  private take(renderer: TakeTextureRenderer, s: S, level: number, fills: readonly Fill[]): ReadonlySet<THREE.Texture> {
     const taken = new Set<THREE.Texture>();
-    for (const f of fills) {
-      if (!isOnGpu(renderer, f.holder)) {
-        f.next.dispose();
-        continue;
+    this.taking = true;
+    try {
+      for (const f of fills) {
+        if (!isOnGpu(renderer, f.holder)) {
+          f.next.dispose();
+          continue;
+        }
+        if (!exchangeGpuTexture(renderer, f.holder, f.next)) takeGpuTexture(renderer, f.holder, f.next);
+        taken.add(f.holder);
       }
-      if (!exchangeGpuTexture(renderer, f.holder, f.next)) takeGpuTexture(renderer, f.holder, f.next);
-      taken.add(f.holder);
+    } finally {
+      this.taking = false;
     }
     s.resident = level;
-    if (isArray(s.root)) this.letGo(renderer, s, taken);
+    if (this.lets(s)) this.letGo(renderer, s, taken);
     return taken;
   }
 
-  /** An array drawn from `filled`: the data of its levels above the tail goes. */
-  private letGo(renderer: TakeTextureRenderer, s: StagedTexture, filled: Set<THREE.Texture>): void {
-    const top = s.sizes[s.resident]!;
+  /** `s` is drawn from what `filled` have on the GPU: the data of its levels above the tail goes. */
+  private letGo(renderer: TakeTextureRenderer, s: S, filled: ReadonlySet<THREE.Texture>): void {
+    const { width, height } = s.sizes[s.resident]!;
     const mips = emptyMips(s, s.resident);
     s.root.source.dataReady = false;
     // The image is the source's, which every copy shares.
-    s.root.image = { width: top.width, height: top.height, depth: s.layers };
+    s.root.image = isArray(s.root) ? { width, height, depth: s.layers } : { width, height };
     for (const t of holdersOf(s)) {
       t.mipmaps = mips;
-      // One that joined while the arrays filled has the old size: made again, and filled with those that join later.
+      // One that joined while the others filled has the old size: made again and filled when it is drawn next.
       if (filled.has(t) || !isOnGpu(renderer, t)) continue;
       t.dispatchEvent({ type: 'dispose' });
       t.needsUpdate = true;
@@ -312,24 +422,7 @@ export class TextureStages {
       if (data !== null && data !== undefined) giveBack(data);
       s.levels[l] = null;
     }
-    this.released.set(s, filled);
-  }
-
-  /** A texture that joined an array since is made at the size drawn and filled from one that is. */
-  private fillJoined(renderer: TakeTextureRenderer, s: StagedTexture, filled: Set<THREE.Texture>): void {
-    if (filled.size > s.copies.size) return;
-    for (const t of holdersOf(s)) {
-      // The shared original is drawn by few: it is filled only where something put it on the GPU.
-      if (filled.has(t) || (t === s.root && !isOnGpu(renderer, t))) continue;
-      const donor = [...filled].find((d) => isOnGpu(renderer, d));
-      if (donor === undefined) return;
-      renderer.initTexture(t);
-      const block = formatBlock(s.format)!;
-      for (let l = s.resident; l < s.sizes.length; l++) {
-        const { across, down } = blocksOf(s.sizes[l]!, block);
-        this.copy(renderer, donor, l - s.resident, t, l - s.resident, across * block.width, down * block.height, 0, s.layers);
-      }
-      filled.add(t);
-    }
+    this.released.get(s)?.kept?.destroy?.();
+    this.released.set(s, { filled: new Map([...filled].map((t) => [t, renderer.backend.get(t).texture as object])), kept: null });
   }
 }

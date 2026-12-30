@@ -80,18 +80,20 @@ class Shape {
   };
 }
 
-/** Twelve layers of 1,024; one picture of 4,096; one the GPU takes in plain pixels only. */
+/** Twelve layers of 1,024; one picture of 4,096; one the GPU takes in plain pixels only; one that is no more than a frame's share. */
 const STACK = new Shape(1024, 12, BC7);
 const PICTURE = new Shape(4096, 1, BC7);
 const PLAIN = new Shape(2048, 1, RGBA);
+const SMALL = new Shape(1024, 1, BC7);
 
 interface Gpu { width: number; layers: number; levels: number; destroyed: boolean; rows: Map<string, Uint8Array> }
 
 /** A renderer that keeps textures as three does (storage once, let go on `dispose`), each row of blocks by the byte it holds. */
 function fakeRenderer(shape: Shape, refuse: (width: number) => boolean = () => false) {
   const records = new Map<object, { texture?: Gpu; version?: number }>();
-  const frame = { sent: 0, whole: 0, copied: 0 };
-  const alive = (): Gpu[] => [...new Set([...records.values()].map((r) => r.texture).filter((t): t is Gpu => t !== undefined && !t.destroyed))];
+  const frame = { sent: 0, whole: 0, copied: 0, submits: 0 };
+  const every: Gpu[] = [];
+  const alive = (): Gpu[] => every.filter((t) => !t.destroyed);
   let refused = false;
   const rowsOf = (gpu: Gpu, level: number, layer: number): Uint8Array => {
     const key = `${level}:${layer}`;
@@ -115,6 +117,7 @@ function fakeRenderer(shape: Shape, refuse: (width: number) => boolean = () => f
     const image = t.image as { width: number; depth?: number };
     const gpu: Gpu = known?.texture ?? { width: image.width, layers: image.depth ?? 1, levels: mips.length, destroyed: false, rows: new Map() };
     if (known === undefined) {
+      every.push(gpu);
       if (refuse(gpu.width)) refused = true;
       const gone = (): void => {
         t.removeEventListener('dispose', gone);
@@ -125,21 +128,30 @@ function fakeRenderer(shape: Shape, refuse: (width: number) => boolean = () => f
       t.addEventListener('dispose', gone);
     }
     records.set(t, { texture: Object.assign(gpu, { destroy: () => void (gpu.destroyed = true) }), version: t.version });
-    if (!t.source.dataReady) return;
-    mips.forEach((m, l) => {
-      put(gpu, l, 0, gpu.layers, 0, rowsOf(gpu, l, 0).length, m.data);
-      frame.whole += m.data.byteLength;
-    });
+    if (t.source.dataReady) {
+      mips.forEach((m, l) => {
+        put(gpu, l, 0, gpu.layers, 0, rowsOf(gpu, l, 0).length, m.data);
+        frame.whole += m.data.byteLength;
+      });
+    }
+    t.onUpdate?.(t);
+  };
+  type Place = { texture: Gpu; mipLevel: number; origin: { z: number } };
+  type Copy = { from: Place; to: Place; size: { width: number; height: number; depthOrArrayLayers: number } };
+  const copy = ({ from, to, size }: Copy): void => {
+    const [src, dst] = [from.texture, to.texture];
+    expect(src.destroyed || dst.destroyed).toBe(false);
+    // Whole levels of one size, in whole blocks.
+    const side = src.width >> from.mipLevel;
+    expect(side).toBe(dst.width >> to.mipLevel);
+    expect(size).toMatchObject(shape.format === RGBA ? { width: side, height: side } : { width: Math.ceil(side / 4) * 4, height: Math.ceil(side / 4) * 4 });
+    for (let z = from.origin.z; z < from.origin.z + size.depthOrArrayLayers; z++) rowsOf(dst, to.mipLevel, z).set(rowsOf(src, from.mipLevel, z));
+    frame.copied += 1;
   };
   const renderer = {
     initTexture,
-    copyTextureToTexture: (from: THREE.Texture, to: THREE.Texture, box: THREE.Box3, _at: THREE.Vector3, a: number, b: number) => {
-      const [src, dst] = [records.get(from)!.texture!, records.get(to)!.texture!];
-      expect(src.destroyed || dst.destroyed).toBe(false);
-      expect(src.width >> a).toBe(dst.width >> b);
-      for (let z = box.min.z; z < box.max.z; z++) rowsOf(dst, b, z).set(rowsOf(src, a, z));
-      frame.copied += 1;
-    },
+    // (three makes both sure of their GPU texture first: not to be asked while it is making one.)
+    copyTextureToTexture: () => expect.unreachable(),
     backend: {
       has: (t: object) => records.has(t),
       get: (t: object) => {
@@ -150,7 +162,15 @@ function fakeRenderer(shape: Shape, refuse: (width: number) => boolean = () => f
       device: {
         pushErrorScope: () => void (refused = false),
         popErrorScope: () => Promise.resolve(refused ? { message: 'out of memory' } : null),
+        createCommandEncoder: () => {
+          const copies: Copy[] = [];
+          return { copyTextureToTexture: (from: Place, to: Place, size: Copy['size']) => void copies.push({ from, to, size }), finish: () => copies };
+        },
         queue: {
+          submit: (lists: Copy[][]) => {
+            frame.submits += 1;
+            for (const c of lists.flat()) copy(c);
+          },
           writeTexture: (dst: { texture: Gpu; mipLevel: number; origin: { y: number; z: number } }, data: Uint8Array, layout: { bytesPerRow: number; rowsPerImage: number }, size: { depthOrArrayLayers: number }) => {
             expect(data.byteLength).toBe(layout.bytesPerRow * layout.rowsPerImage * size.depthOrArrayLayers);
             put(dst.texture, dst.mipLevel, dst.origin.z, size.depthOrArrayLayers, dst.origin.y / (shape.format === RGBA ? 1 : 4), layout.rowsPerImage, data);
@@ -225,7 +245,7 @@ async function page(shape: Shape, o: { readonly refuse?: (width: number) => bool
     expect(decoded.length).toBeGreaterThan(0);
     for (const d of decoded) expect(d.byteLength > 0).toBe(held.has(d));
   };
-  return { fake, streamer, root, map, drawnMaps, frame, settle, until, sizes, whole, decoded, read, nothingElse, state: () => streamer.observe().textures[0]! };
+  return { fake, streamer, root, map, mesh, drawnMaps, frame, settle, until, sizes, whole, decoded, read, nothingElse, state: () => streamer.observe().textures[0]! };
 }
 
 const heldOnCpu = (t: AnyStreamed): boolean[] => t.stream!.levels.map((l) => l !== null);
@@ -327,60 +347,139 @@ describe.each([['array', STACK], ['picture', PICTURE], ['picture in plain pixels
   });
 });
 
-describe('what a streamed array keeps', () => {
-  it('no level above the tail on the CPU; three itself sent the tail alone', async () => {
-    const p = await page(STACK);
-    const frames = await p.settle();
-    expect(heldOnCpu(p.map)).toEqual([false, false, false, true, true, true, true, true, true, true, true]);
-    for (const m of p.map.mipmaps as unknown as { data: Uint8Array }[]) expect(m.data.byteLength).toBe(0);
-    expect(frames.reduce((n, f) => n + f.whole, 0)).toBe(STACK.bytes(3));
-    p.streamer.dispose();
-  });
-
-  it('one that joins later is filled from one already drawn', async () => {
-    const p = await page(STACK);
-    await p.settle();
+describe.each([['array', STACK], ['picture', PICTURE], ['small picture', SMALL]] as const)('what a streamed %s keeps', (_name, shape) => {
+  const above = shape.levels - 8;
+  const join = (p: Awaited<ReturnType<typeof page>>): AnyStreamed => {
     const late = p.root.clone() as AnyStreamed;
     late.needsUpdate = true;
     p.drawnMaps.push(late);
-    expect(await p.frame()).toEqual({ sent: 0, whole: 0 });
-    p.whole(late, 0);
+    return late;
+  };
+
+  it('no level above the tail on the CPU, each sent once; three itself sent the tail alone', async () => {
+    const p = await page(shape);
+    const frames = await p.settle();
     p.whole(p.map, 0);
+    expect(heldOnCpu(p.map)).toEqual(Array.from({ length: shape.levels }, (_, l) => l >= above));
+    for (const m of p.map.mipmaps as unknown as { data: Uint8Array }[]) expect(m.data.byteLength).toBe(0);
+    expect(frames.reduce((n, f) => n + f.whole, 0)).toBe(shape.bytes(above));
+    expect(frames.reduce((n, f) => n + f.sent, 0)).toBe(shape.bytes(0, above));
     p.streamer.dispose();
   });
 
+  it('one that joins later is filled from one already drawn, and so is one whose GPU texture went', async () => {
+    const p = await page(shape);
+    await p.settle();
+    const late = join(p);
+    expect(await p.frame()).toEqual({ sent: 0, whole: 0 });
+    p.whole(late, 0);
+    p.whole(p.map, 0);
+    p.map.dispatchEvent({ type: 'dispose' } as never);
+    // (Asked for by three twice, as when somebody marks it changed: filled once.)
+    p.fake.frame.submits = 0;
+    expect(await p.frame(200, () => ((p.map.needsUpdate = true), p.fake.renderer.initTexture(p.map)))).toEqual({ sent: 0, whole: 0 });
+    expect(p.fake.frame.submits).toBe(1);
+    p.whole(p.map, 0);
+    expect(p.fake.alive()).toHaveLength(2);
+    p.streamer.dispose();
+  });
+
+  it('the last to leave leaves its levels to who comes next, with nothing sent and one GPU texture left', async () => {
+    const p = await page(shape);
+    await p.settle();
+    const second = join(p);
+    await p.frame();
+    p.drawnMaps.length = 0;
+    p.map.dispose();
+    expect(p.fake.alive()).toHaveLength(1);
+    second.dispose();
+    await p.frame();
+    expect(p.fake.alive()).toHaveLength(1);
+    expect(p.state()).toMatchObject({ resident: 0 });
+    const late = join(p);
+    expect(await p.frame()).toEqual({ sent: 0, whole: 0 });
+    p.whole(late, 0);
+    expect(p.fake.alive()).toHaveLength(1);
+    p.streamer.dispose();
+  });
+
+  it('what is kept for who comes next goes with a smaller budget, and with its stream', async () => {
+    const p = await page(shape);
+    await p.settle();
+    p.drawnMaps.length = 0;
+    p.map.dispose();
+    p.streamer.setBudget(1);
+    await p.frame();
+    await p.frame();
+    expect(p.fake.alive()).toHaveLength(0);
+    expect(p.state()).toMatchObject({ resident: above });
+    expect(p.streamer.pending()).toBe(0);
+    const late = join(p);
+    expect(await p.frame()).toEqual({ sent: 0, whole: shape.bytes(above) });
+    p.whole(late, above);
+    p.streamer.dispose();
+
+    const q = await page(shape);
+    await q.settle();
+    q.drawnMaps.length = 0;
+    q.map.dispose();
+    q.root.dispose();
+    await q.frame();
+    expect(q.fake.alive()).toHaveLength(0);
+    q.streamer.dispose();
+  });
+
   it('starts again from the tail when every GPU texture of it went', async () => {
-    const p = await page(STACK);
+    const p = await page(shape);
     await p.settle();
     p.map.dispatchEvent({ type: 'dispose' } as never);
-    await p.frame();
-    p.whole(p.map, p.state().tail);
+    await p.frame(200, () => p.whole(p.map, above));
     await p.settle();
     p.whole(p.map, 0);
     p.streamer.dispose();
   });
 });
 
-describe('what a streamed picture keeps', () => {
-  it('the data of the levels it holds, sent again whole where a texture of it comes back or joins', async () => {
-    const p = await page(PICTURE);
+describe('a streamed picture', () => {
+  it('kept for who comes next goes back to its tail where a budget has no room for all of it, and nothing of it is read again for nobody', async () => {
+    const p = await page(SMALL);
     await p.settle();
-    expect(heldOnCpu(p.map)).toEqual(Array.from({ length: PICTURE.levels }, () => true));
-    p.map.dispatchEvent({ type: 'dispose' } as never);
-    const late = p.root.clone() as AnyStreamed;
-    late.needsUpdate = true;
-    p.drawnMaps.push(late);
-    expect(await p.frame()).toEqual({ sent: 0, whole: 2 * PICTURE.bytes(0) });
-    p.whole(p.map, 0);
-    p.whole(late, 0);
-    p.streamer.setBudget(2 * PICTURE.bytes(1));
-    await p.frame();
-    expect(p.state().resident).toBe(1);
-    expect(heldOnCpu(p.map)[0]).toBe(false);
+    p.drawnMaps.length = 0;
+    p.map.dispose();
+    p.mesh.removeFromParent();
+    await p.settle();
+    expect(p.state()).toMatchObject({ resident: 0 });
+    const read = p.decoded.length;
+    p.streamer.setBudget(SMALL.bytes(2));
+    await p.settle();
+    expect(p.state()).toMatchObject({ resident: p.state().tail });
+    expect(p.fake.alive()).toHaveLength(0);
+    expect(p.decoded).toHaveLength(read);
     p.streamer.dispose();
   });
 
-  it('fills one for each user that is on the GPU, and three gives the levels to one that joined meanwhile', async () => {
+  it('kept for who comes next takes no larger level until somebody draws it', async () => {
+    const p = await page(SMALL);
+    p.streamer.setBudget(SMALL.bytes(1));
+    await p.settle();
+    expect(p.state().resident).toBe(1);
+    // (The scene goes on asking for all of it.)
+    p.mesh.material.map = p.root;
+    p.drawnMaps.length = 0;
+    p.map.dispose();
+    p.streamer.setBudget(1 << 30);
+    await p.settle();
+    expect(p.state().resident).toBe(1);
+    const late = p.root.clone() as AnyStreamed;
+    late.needsUpdate = true;
+    p.drawnMaps.push(late);
+    expect(await p.frame(200, () => p.whole(late, 1))).toMatchObject({ whole: 0 });
+    await p.settle();
+    p.whole(late, 0);
+    p.streamer.dispose();
+  });
+
+  it('fills one for each user that is on the GPU, and one that joined meanwhile from those', async () => {
     const p = await page(PICTURE);
     const second = p.root.clone() as AnyStreamed;
     second.needsUpdate = true;
@@ -391,9 +490,100 @@ describe('what a streamed picture keeps', () => {
     p.drawnMaps.push(late);
     const frames = await p.settle();
     expect(Math.max(...frames.map((f) => f.sent))).toBeLessThanOrEqual(STAGE_WRITE_BYTES_A_FRAME);
-    expect(Math.max(...frames.map((f) => f.whole))).toBe(PICTURE.bytes(0));
+    expect(Math.max(...frames.map((f) => f.whole))).toBe(0);
     for (const t of [p.map, second, late]) p.whole(t, 0);
     expect(p.fake.alive()).toHaveLength(3);
+    p.streamer.dispose();
+  });
+
+  it('whose only user leaves while a larger one fills stays as it was, for who comes next', async () => {
+    const p = await page(PICTURE);
+    await p.until(() => p.state().resident === 1 && p.fake.alive().some((g) => g.width === PICTURE.edge));
+    p.drawnMaps.length = 0;
+    p.map.dispose();
+    for (let i = 0; i < 12; i++) await p.frame();
+    expect(p.state().resident).toBe(1);
+    expect(p.fake.alive()).toHaveLength(1);
+    const late = p.root.clone() as AnyStreamed;
+    late.needsUpdate = true;
+    p.drawnMaps.push(late);
+    expect(await p.frame()).toEqual({ sent: 0, whole: 0 });
+    p.whole(late, 1);
+    p.streamer.dispose();
+  });
+
+  it('of a frame\'s share is sharp in the frame a level comes, in one piece of work for the GPU', async () => {
+    const p = await page(SMALL);
+    let last = p.state().resident;
+    for (let i = 0; i < 20; i++) {
+      p.fake.frame.submits = 0;
+      await p.frame();
+      const { resident } = p.state();
+      p.whole(p.map, resident);
+      expect(p.fake.frame.submits).toBe(last - resident);
+      last = resident;
+    }
+    expect(last).toBe(0);
+    p.streamer.dispose();
+  });
+
+  it('made by another renderer of the page keeps its levels for the one it is drawn by', async () => {
+    const p = await page(SMALL);
+    p.drawnMaps.length = 0;
+    await p.settle();
+    expect(p.state().resident).toBe(0);
+    p.map.onUpdate!(p.map);
+    expect(heldOnCpu(p.map).every((held) => held)).toBe(true);
+    p.drawnMaps.push(p.map);
+    expect(await p.frame()).toEqual({ sent: 0, whole: SMALL.bytes(0) });
+    p.whole(p.map, 0);
+    p.streamer.dispose();
+  });
+
+  it('that nobody has drawn yet has its levels all the same, sent whole at its first draw and let go then', async () => {
+    const p = await page(SMALL);
+    p.drawnMaps.length = 0;
+    await p.settle();
+    expect(p.state().resident).toBe(0);
+    expect(heldOnCpu(p.map).every((held) => held)).toBe(true);
+    const second = p.root.clone() as AnyStreamed;
+    second.needsUpdate = true;
+    p.drawnMaps.push(p.map, second);
+    expect(await p.frame()).toEqual({ sent: 0, whole: SMALL.bytes(0) });
+    p.whole(p.map, 0);
+    p.whole(second, 0);
+    expect(heldOnCpu(p.map).indexOf(true)).toBe(p.state().tail);
+    p.nothingElse();
+    p.streamer.dispose();
+  });
+
+  it.each([['pinned', PICTURE, true], ['small and pinned', SMALL, true], ['in plain pixels', PLAIN, false]] as const)('that is %s keeps the data of its levels: who joins or comes back is sent them whole', async (_kind, shape, pinned) => {
+    const p = await page(shape);
+    if (pinned) p.streamer.pin(p.map);
+    await p.settle();
+    p.whole(p.map, 0);
+    expect(heldOnCpu(p.map).every((held) => held)).toBe(true);
+    p.map.dispatchEvent({ type: 'dispose' } as never);
+    const late = p.root.clone() as AnyStreamed;
+    late.needsUpdate = true;
+    p.drawnMaps.push(late);
+    expect(await p.frame()).toEqual({ sent: 0, whole: 2 * shape.bytes(0) });
+    p.whole(p.map, 0);
+    p.whole(late, 0);
+    p.streamer.dispose();
+  });
+
+  it('pinned after its data went is filled on the GPU as before', async () => {
+    const p = await page(SMALL);
+    await p.settle();
+    p.streamer.pin(p.map);
+    p.streamer.setBudget(SMALL.bytes(2));
+    await p.frame();
+    expect(p.state().resident).toBe(2);
+    p.whole(p.map, 2);
+    p.streamer.setBudget(1 << 30);
+    await p.settle();
+    p.whole(p.map, 0);
     p.streamer.dispose();
   });
 });
