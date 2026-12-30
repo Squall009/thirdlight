@@ -66,8 +66,13 @@ export function lacking(list, made) {
 /** The list in a folder, when it is of this engine. */
 export function readList(file, engine) {
   if (!existsSync(file)) return EMPTY;
-  const { engine: of, ...list } = JSON.parse(gunzipSync(readFileSync(file)).toString());
-  return of === engine ? list : EMPTY;
+  try {
+    const { engine: of, ...list } = JSON.parse(gunzipSync(readFileSync(file)).toString());
+    return of === engine ? list : EMPTY;
+  } catch {
+    // Damaged: it is made anew.
+    return EMPTY;
+  }
 }
 
 export const engineOf = (folder) => createHash('sha256').update(readFileSync(join(folder, SCRIPT))).digest('hex');

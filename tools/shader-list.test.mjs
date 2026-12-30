@@ -34,6 +34,8 @@ describe('the recorded list of a game\'s shaders', () => {
     writeFileSync(file, gzipSync(JSON.stringify({ engine: 'e1', ...list(['a', 'high']) })));
     expect(readList(file, 'e1')).toEqual(list(['a', 'high']));
     expect(readList(file, 'e2')).toEqual(EMPTY);
+    writeFileSync(file, 'damaged');
+    expect(readList(file, 'e1')).toEqual(EMPTY);
   });
 
   it('keeps what it says to have the shaders of, each level by itself', () => {
