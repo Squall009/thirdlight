@@ -387,7 +387,14 @@ export function drawProgram(renderer: object, draw: DrawArgs, material: THREE.Ma
   const cache = r._nodes?.nodeBuilderCache;
   if (typeof r._objects?.get !== 'function' || !(cache instanceof Map) || r._currentRenderContext == null) return null;
   beforeProgram(draw.object, draw.scene);
-  const ro = r._objects.get(draw.object, material, draw.scene, draw.camera, draw.lightsNode, r._currentRenderContext, draw.clippingContext ?? null, draw.passId ?? null);
+  const made = (): RenderObjectLike & object => r._objects!.get(draw.object, material, draw.scene, draw.camera, draw.lightsNode, r._currentRenderContext, draw.clippingContext ?? null, draw.passId ?? null);
+  let ro = made();
+  // three makes one again when a column its program reads is another. This one has no program: a mark that came since
+  // it was keyed goes unseen, and the program built for it would be nobody else's.
+  if (r._nodes!.get(ro).nodeBuilderState === undefined && ro.getGeometryCacheKey?.() !== ro.initialGeometryCacheKey && ro.dispose !== undefined) {
+    ro.dispose();
+    ro = made();
+  }
   const key = programKey(r._nodes!, ro);
   return { key, built: r._nodes!.get(ro).nodeBuilderState !== undefined || cache.has(key) };
 }

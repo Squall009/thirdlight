@@ -24,7 +24,7 @@ import { COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, rowsPlacement, type CopyRowDraw } fr
 import type { CopyRowsMesh, CopyRowsShare, CopyRowsSource } from './copy-rows';
 import { COVER_DRAW_KEY } from './cover-gpu';
 import { disposeSharingGeometry } from './dispose';
-import { choosesWhatIsDrawn } from './draw-hooks';
+import { BEFORE_PROGRAM_KEY, choosesWhatIsDrawn } from './draw-hooks';
 import { INSTANCE_SET_KEY } from './instancing';
 import { MATERIAL_IDS_KEY } from './material-graph';
 import { SOURCE_MATERIAL_KEY } from './material-keys';
@@ -103,6 +103,7 @@ export function ownDrawKeys(): ReadonlySet<string> {
       CULLED_COPIES_KEY,
       INSTANCE_SET_KEY,
       DRAWN_ELSEWHERE_KEY,
+      BEFORE_PROGRAM_KEY,
       STATIC_CASTER_KEY,
       SOURCE_MATERIAL_KEY,
       MATERIAL_IDS_KEY,
