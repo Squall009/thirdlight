@@ -31,7 +31,7 @@ or farther than the focus, as a lens does: the more, the further off it is.
   camera follows or looks at, wherever it goes. While the view blends from one
   camera to another, so does the focus. Where a camera has no target, the focus
   distance holds.
-- By command ([`setEnvironment`](../reference/ops-detail-r-w.md#op-setEnvironment),
+- By command ([`setEnvironment`](../reference/ops-detail-p-w.md#op-setEnvironment),
   `post.dof`) also `maxBlur`, how wide the blur may become (a share of the
   picture's width, 0.01), and `aperture`, how soon it does: it is full
   `maxBlur / aperture` metres off the focus (0.002: 5 m).
@@ -253,6 +253,11 @@ blow with it, and a graph's *Wind* node reads the same field.
   sways by its height share of its first metre. The material's `windBend`
   and `windFlutter` scale it, and its `windDistance` (m) keeps the wind's
   work near the camera ([the foliage policy](#foliage-best-practice-the-foliage-policy)).
+- **Occlusion baked into a plant**: COLOR_0 is the wind, so a plant carries
+  how much sky each vertex cannot see in trim data (`_TL_TRIM_DATA`, R: 0 open,
+  1 hidden). The foliage material takes all of it from the ambient light and up
+  to 0.7 of it from the sun and lamps. How strong it is, is set where the plant is
+  made; a plant without it draws as before.
 - The physical sky's clouds drift along the global wind at its `speed`
   (see *Clouds*).
 - **In the editor** foliage holds still in the Scene view (the view draws

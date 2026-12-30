@@ -10,7 +10,7 @@
 import type { QualityLevelConfig, VoxelTextureMap } from '@thirdlight/project-model';
 import { qualityLevelOf, type VoxelCoverTable, type VoxelMaterialSources, type VoxelWorldPorts } from '@thirdlight/runtime';
 import { drawnLevelsOf, farSolidAt, fineBricksFromUrl, pageSearch, propCellsFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, voxelKitImageRefs, VoxelKitMeshes, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type CoverTint, type GlbLoaderPort, type RendererInfo, type SceneAdapter, type VoxelDrawnLevels, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelKitTextures, type VoxelLightStore, type VoxelLookRecord, type VoxelMapFile, type WalkBenchKind, type WalkGpuRay } from '@thirdlight/three-adapter';
-import type { ChunkDrawBatch, FarSeenWire } from '@thirdlight/voxel';
+import type { ChunkDrawBatch, FarLightSource, FarSeenWire } from '@thirdlight/voxel';
 
 import { pageProfile } from './page-profile';
 import type { SimWorkerHandle } from './sim-protocol';
@@ -24,6 +24,8 @@ export interface PageVoxels {
   readonly root: string;
   readonly worlds?: readonly ShippedVoxelWorld[];
   ports(streams: VoxelStreamsReport): FollowedVoxelPorts;
+  /** Where a world's baked far light is read (Play: the backend's route; an export: its shipped files; absent: none drawn). */
+  readonly light?: (world: string) => FarLightSource | null;
   readonly plants?: { readonly tiles: PlantTilesRead } | { readonly whole: PagePlantsRead };
   readonly streams?: VoxelStreamsReport;
 }
@@ -224,6 +226,7 @@ export function pageVoxelWorlds(o: PageVoxelWorldsOptions) {
     fluid: () => adapter()?.materialLibrary?.()?.fluid ?? null,
     // The light volume's lamps: the clustered lights' record of them.
     lamps: () => adapter()?.localLights?.() ?? null,
+    ...(voxels.light !== undefined ? { farLight: voxels.light } : {}),
     report: (world, bytes, coarse, kitBytes) => report(world, bytes, coarse, kitBytes),
     farSeen: (world, seen) => farSeen(world, seen),
     fineUnavailable: () => {

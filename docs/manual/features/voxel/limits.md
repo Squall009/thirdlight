@@ -24,7 +24,8 @@ Each page says the limits of what it describes:
   How to make a kit today: [Make a voxel kit and a material set](make-a-kit.md).
 - **Materials**: texture sets in the material Inspector (set over the API),
   and the physical section in the Inspector (profiles are set over the API).
-- **Lighting**: the far field's bounce light.
+- **Lighting**: the far field's bounce light changing as you play (it is
+  [baked](../lighting.md#the-far-light-of-voxel-worlds) for fixed looks).
 - **Structures** that move (a ship, a moving building), and pillar or
   terrace options in a structure's definition (pillars are painted with the
   pillar role, terraces flattened with the brush).

@@ -56,6 +56,7 @@ import { ClusterGpu, type ClusterCameraLists, type ClusterUploadRenderer } from 
 import { ClusterHeatLight } from './cluster-heat';
 import { ClusteredLights } from './cluster-lights';
 import { CookieAtlas, COOKIE_LTC_SHARE, type CookieRequest } from './cookie-atlas';
+import { isSavedLamp } from './probe-lighting';
 import { effectLightPoolsIn, type EffectLights } from './effect-lights';
 import { CLUSTER_INDEX_MIB, CLUSTER_INDEX_WORDS, ClusterTextures } from './cluster-pack';
 import { ltcTablesTexture } from './cluster-area';
@@ -147,14 +148,14 @@ interface ClusterView {
 /** An area light's document, as the gathering reads it. */
 interface AreaDoc {
   readonly id: string;
-  readonly light: { color?: string; intensity?: number; range?: number; shape?: string; width?: number; height?: number; twoSided?: boolean; lightMask?: number; castShadow?: boolean; shadowCasterMask?: number };
+  readonly light: { color?: string; intensity?: number; range?: number; shape?: string; width?: number; height?: number; twoSided?: boolean; mode?: string; lightMask?: number; castShadow?: boolean; shadowCasterMask?: number };
   /** What stays the same for its shadow from one read to the next. */
   readonly key: object;
 }
 
 /** A light value written in place for each light (nothing allocated per light and frame). */
 function scratchValue(): ClusterLightValue & { position: Float64Array; color: Float64Array; direction: Float64Array; u: Float64Array; v: Float64Array } {
-  return { kind: 'point', position: new Float64Array(3), reach: 0, color: new Float64Array(3), direction: new Float64Array(3), u: new Float64Array(3), v: new Float64Array(3), turn: new Float64Array([0, 0, 0, 1]), decay: 2, cosOuter: -1, cosInner: -1, mask: LIGHT_LAYERS_ALL, room: -1, shadow: -1, cookie: -1, visible: true, twoSided: false, unbounded: false, uncached: false };
+  return { kind: 'point', position: new Float64Array(3), reach: 0, color: new Float64Array(3), direction: new Float64Array(3), u: new Float64Array(3), v: new Float64Array(3), turn: new Float64Array([0, 0, 0, 1]), decay: 2, cosOuter: -1, cosInner: -1, mask: LIGHT_LAYERS_ALL, room: -1, shadow: -1, cookie: -1, visible: true, twoSided: false, unbounded: false, uncached: false, saved: false };
 }
 
 const NONE_LISTED: ReadonlySet<string> = new Set();
@@ -572,6 +573,7 @@ export class AdapterClusters {
       v.reach = lightReachOf(point.distance, v.color);
       v.unbounded = !(point.distance > 0);
       v.decay = point.decay;
+      v.saved = isSavedLamp(light);
       // A layered light lights its layers and its room alone; a plain one lights everything.
       const layered = narrow && can.layered;
       v.mask = layered ? light.lightMask : LIGHT_LAYERS_ALL;
@@ -635,6 +637,7 @@ export class AdapterClusters {
     v.twoSided = false;
     v.unbounded = false;
     v.uncached = true;
+    v.saved = false;
     v.cosOuter = -1;
     v.cosInner = -1;
     v.room = -1;
@@ -699,6 +702,7 @@ export class AdapterClusters {
     v.reach = lightReachOf(l.range ?? 0, v.color);
     v.decay = 2;
     v.twoSided = l.twoSided === true;
+    v.saved = l.mode === 'baked' || l.mode === 'mixed';
     v.unbounded = false;
     v.mask = can.layered ? mask : LIGHT_LAYERS_ALL;
     v.room = -1;

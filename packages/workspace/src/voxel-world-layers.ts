@@ -27,7 +27,7 @@
  */
 import { ID_RE, type BiomeDef } from '@thirdlight/project-model';
 import { isPlainObject } from '@thirdlight/shared';
-import { BASE_LAYER_ID, BIOME_BLEND_DEFAULTS, BIOME_ID_MAX, editLayerOf, isLayerKind, isManualLayerKind, LAYER_ID_MAX, LAYER_KIND_FORMS, LAYER_STAMPS_FILE, MATERIAL_ID_MAX, parseColumnGridFileName, parseRegionFileName, type LayerKind, type RegionLayout, type VoxelEditCommand } from '@thirdlight/voxel';
+import { BASE_LAYER_ID, BIOME_BLEND_DEFAULTS, BIOME_ID_MAX, editLayerOf, isLayerKind, isManualLayerKind, LAYER_ID_MAX, LAYER_KIND_FORMS, LAYER_STAMPS_FILE, MATERIAL_ID_MAX, parseColumnGridFileName, parseRegionFileName, type LayerKind, type RegionLayout } from '@thirdlight/voxel';
 import { parseHeightmapSpec, projectPath, type HeightmapSpec } from './heightmap-source';
 import { refuse, type VoxelWorldError } from './voxel-world-answers';
 import type { LayerBiomes } from './voxel-layer-column';
@@ -332,16 +332,16 @@ export function propsRowShown(layers: readonly VoxelLayer[] | undefined): boolea
  * `layer_not_found`, as is a stack with no sculpt layer to take a stroke
  * naming none.
  */
-export function strokeLayerTarget(layers: readonly VoxelLayer[] | undefined, cmd: VoxelEditCommand): { ok: true; layer: VoxelLayer | null } | { ok: false; error: VoxelWorldError } {
-  if (cmd.layer === undefined) {
+export function strokeLayerTarget(layers: readonly VoxelLayer[] | undefined, layer: number | undefined, at = '/args/command/layer'): { ok: true; layer: VoxelLayer | null } | { ok: false; error: VoxelWorldError } {
+  if (layer === undefined) {
     if (layers === undefined) return { ok: true, layer: null };
     const edit = editLayerOf(layers);
     return edit === null ? refuse('layer_not_found', 'not_found', 'the world\'s stack holds no sculpt layer for a stroke to land on: add one, or name the layer') : { ok: true, layer: edit };
   }
-  const named = layers?.find((l) => l.id === cmd.layer) ?? (cmd.layer === BASE_LAYER_ID ? { kind: 'base' as const, name: 'Base' } : undefined);
-  if (named === undefined) return refuse('layer_not_found', 'not_found', `the world has no layer ${cmd.layer}`, '/args/command/layer');
-  if (!isManualLayerKind(named.kind)) return refuse('layer_not_manual', 'validation', `layer ${cmd.layer} (${named.name}) is a ${named.kind} layer, which changes only through its own sources and settings: hand edits land on a manual layer (sculpt, height, paint, stamp)`, '/args/command/layer');
-  if (named.kind !== 'sculpt' || !('id' in named)) return refuse('layer_wrong_kind', 'validation', `layer ${cmd.layer} (${named.name}) is a ${named.kind} layer: a voxel stroke lands on a sculpt layer (a column stroke, editLayer, edits height and paint layers)`, '/args/command/layer');
+  const named = layers?.find((l) => l.id === layer) ?? (layer === BASE_LAYER_ID ? { kind: 'base' as const, name: 'Base' } : undefined);
+  if (named === undefined) return refuse('layer_not_found', 'not_found', `the world has no layer ${layer}`, at);
+  if (!isManualLayerKind(named.kind)) return refuse('layer_not_manual', 'validation', `layer ${layer} (${named.name}) is a ${named.kind} layer, which changes only through its own sources and settings: hand edits land on a manual layer (sculpt, height, paint, stamp)`, at);
+  if (named.kind !== 'sculpt' || !('id' in named)) return refuse('layer_wrong_kind', 'validation', `layer ${layer} (${named.name}) is a ${named.kind} layer: a voxel stroke lands on a sculpt layer (a column stroke, editLayer, edits height and paint layers)`, at);
   return { ok: true, layer: named };
 }
 

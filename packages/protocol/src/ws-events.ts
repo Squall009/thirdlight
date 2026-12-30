@@ -323,9 +323,9 @@ export function makeGameControlRequest(relayId: string, command: string, expecte
 /** The longest answer (characters) a lighting bake's ack carries. */
 export const LIGHTING_BAKE_MESSAGE_MAX = 1024;
 
-/** "Bake lighting" of `sceneId`, asked of the project's editor (it answers with `lighting.bake.ack`). */
-export function makeLightingBakeRequest(relayId: string, sceneId: string): string {
-  return emit({ type: 'lighting.bake.request', relayId, sceneId });
+/** "Bake lighting" of `sceneId` (`far`: "Bake far light", its voxel worlds' far view), asked of the project's editor (it answers with `lighting.bake.ack`). */
+export function makeLightingBakeRequest(relayId: string, sceneId: string, far = false): string {
+  return emit({ type: 'lighting.bake.request', relayId, sceneId, ...(far ? { far } : {}) });
 }
 
 /** Game observation request forwarded to the owner editor. */

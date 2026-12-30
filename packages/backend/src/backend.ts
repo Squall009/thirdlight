@@ -398,6 +398,7 @@ export function createBackend(
   };
   const voxelWorlds = new VoxelWorlds({
     projectDir: (projectId) => service.projectDir(projectId),
+    gameDir: (projectId) => service.gameDir(projectId),
     farJobs,
     onFilesRead: checks.voxelFilesRead,
     // The scenes name each world's bake level: its far cache bakes down to the finest any of them asks.
@@ -477,7 +478,7 @@ export function createBackend(
       externalResolve: external.resolveRoute,
     },
     studio: makeStudioRoutes({ studio, requireAuth }),
-    voxels: { info: voxels.info, region: voxels.region, plants: voxels.plants, heldIds: voxels.heldIds, farInfo: voxels.farInfo, farRegion: voxels.farRegion, farBake: voxels.farBake, layerFocus: voxels.layerFocus, layerStack: voxels.layerStack, layerSelect: voxels.layerSelect, layerBiome: voxels.layerBiome },
+    voxels: { info: voxels.info, region: voxels.region, plants: voxels.plants, heldIds: voxels.heldIds, farInfo: voxels.farInfo, farRegion: voxels.farRegion, farBake: voxels.farBake, lightInfo: voxels.lightInfo, lightBake: voxels.lightBake, layerFocus: voxels.layerFocus, layerStack: voxels.layerStack, layerSelect: voxels.layerSelect, layerBiome: voxels.layerBiome },
     lighting: { bake: lightingBake.start, bakeJob: async (req, res, projectId, jobId) => lightingBake.read(req, res, projectId, jobId) },
     play: { start: playStartRoute, progress: playProgressRoute, stop: playStopRoute, snapshot: playSnapshotRoute, relay: relayRoute, input: inputRelayRoute, control: gameControlRoute, observe: gameObserveRoute, recording: playRecordings.fileRoute, recordingScript: playRecordings.scriptRoute },
     admin: { createProject: adminCreateProject, registerProject: adminRegisterProject, unregisterProject: adminUnregisterProject, projectOp: adminProjectOp, exportProject: adminExportRoute, backups: backups.listRoute, makeBackup: backups.makeRoute, restoreBackup: backups.restoreRoute, leftovers: leftovers.listRoute, removeLeftovers: leftovers.removeRoute },

@@ -42,7 +42,7 @@ import { sunReachesFar, type StaticShadowRevision } from './shadow-casters';
 import { shownLightNeeds, ShownLights, type SunValues } from './shown-lights';
 import { textureHolds } from './texture-holds';
 import type { ShadowCover } from './view-cull';
-import { markProbeHeld } from './probe-lighting';
+import { markProbeHeld, markSavedLamp } from './probe-lighting';
 import { pageSearch } from './renderer-factory';
 import {
   isLayeredLight,
@@ -354,6 +354,12 @@ export function createSceneLights(o: SceneLightsOptions): SceneLights {
       return flat;
     }
     const layered = wantsLayered(masks);
+    const lamp = realizeLamp(l, colour, layered, masks);
+    if (lamp !== null) markSavedLamp(lamp, probeHeldMode(l.mode));
+    return lamp;
+  };
+  /** A point or spot light's (null: another kind). */
+  const realizeLamp = (l: LightLike, colour: THREE.Color, layered: boolean, masks: LightMasks): THREE.Light | null => {
     if (l.type === 'point') {
       const p = new (layered ? LayeredPointLight : THREE.PointLight)(colour, l.intensity, l.range ?? 0, l.decay ?? 2);
       setLightMasks(p, masks);

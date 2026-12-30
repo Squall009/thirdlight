@@ -79,6 +79,9 @@ function originOf(v: unknown): VoxelsChangedPayload['origin'] {
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as VoxelsChangedPayload['origin']) : null;
 }
 
+/** The most bytes of looks a light bake takes: every preset's lamps and materials in one request. */
+const LIGHT_BODY_MAX = 32 * 1024 * 1024;
+
 export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
   const { worlds, requireAuth, sendJson, sendError, recordProblem, onApplied } = ctx;
   const run = ctx.run ?? ((projectId: string, envelope: Record<string, unknown>) => worlds.command(projectId, envelope));
@@ -127,6 +130,17 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
   /** A far cache file (`L<level>/<name>`), whole or one byte range (the caller checked who may read it). */
   const sendFarFile = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string, level: string, file: string): Promise<void> => {
     sendFile(req, res, await worlds.farFile(projectId, world, level, file), `${level}/${file}`);
+  };
+
+  /** The world's baked far light: its bakes and the one running (the caller checked who may read it). */
+  const sendLightInfo = async (res: ServerResponse, projectId: string, world: string): Promise<void> => {
+    const r = await worlds.light.info(projectId, world);
+    sendJson(res, r.ok ? 200 : statusFor(r.error.cls), r);
+  };
+
+  /** A tile of the world's baked light (the caller checked who may read it). */
+  const sendLightFile = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string, file: string): Promise<void> => {
+    sendFile(req, res, await worlds.light.file(projectId, world, file), file);
   };
 
   /** A world file the workspace answered for, whole or one byte range, with its tag. */
@@ -235,6 +249,32 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     sendJson(res, r.ok ? 200 : farLater(r.error) ? 202 : statusFor(r.error.cls), r);
   };
 
+  /** GET …/voxels/:world/light — the world's baked far light, and …/light/:file — one of its tiles. */
+  const lightInfo = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string, file?: string): Promise<void> => {
+    const auth = requireAuth(req, projectId, false);
+    if (auth !== null) sendError(res, auth);
+    else if (file === undefined) await sendLightInfo(res, projectId, world);
+    else await sendLightFile(req, res, projectId, world, file);
+  };
+
+  /**
+   * POST …/voxels/:world/light {looks} | {cancel: true} | {clear: true, sceneId?, presetId?} — bakes the world's far
+   * light for the looks sent (as the page's lights and sky are; voxel-light-bakes.ts), stops a bake, or takes bakes
+   * away. A background job over derived files, not the project's state; answers the light info at once.
+   */
+  const lightBake = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string): Promise<void> => {
+    const auth = requireAuth(req, projectId, false);
+    if (auth !== null) return sendError(res, auth);
+    const body = await readBody(req, LIGHT_BODY_MAX);
+    if (!body.ok) return sendError(res, body.error);
+    const strict = parseStrictJsonBytes(body.bytes);
+    const b = strict.ok ? (strict.value as { looks?: unknown; cancel?: unknown; clear?: unknown; sceneId?: unknown; presetId?: unknown } | null) : null;
+    const word = (v: unknown): v is string | undefined => v === undefined || typeof v === 'string';
+    if (b === null || [b.looks !== undefined, b.cancel === true, b.clear === true].filter(Boolean).length !== 1 || !word(b.sceneId) || !word(b.presetId)) return sendError(res, sessionError('invalid_request', 'validation', 'the body is {"looks": […]}, {"cancel": true} or {"clear": true, "sceneId"?, "presetId"?}'));
+    const r = b.cancel === true ? await worlds.light.cancel(projectId, world) : b.clear === true ? await worlds.light.clear(projectId, world, b.sceneId, b.presetId) : await worlds.light.start(projectId, world, b.looks as Parameters<typeof worlds.light.start>[2]);
+    sendJson(res, r.ok ? (b.looks !== undefined ? 202 : 200) : statusFor(r.error.cls), r);
+  };
+
   /** `queryVoxels` from the command route: a read, so no revision, history or change feed. */
   const query = async (res: ServerResponse, projectId: string, envelope: Record<string, unknown>): Promise<void> => {
     const extra = Object.keys(envelope).find((k) => !['op', 'projectId', 'args'].includes(k));
@@ -319,5 +359,5 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     sendJson(res, statusFor(r.error.cls), r);
   };
 
-  return { info, region, plants, heldIds, farInfo, farRegion, farBake, layerFocus, layerStack, layerSelect, layerBiome, command, applied, reads: { info: sendInfo, region: sendRegion, plants: sendPlants, farInfo: sendFarInfo, farFile: sendFarFile } };
+  return { info, region, plants, heldIds, farInfo, farRegion, farBake, lightInfo, lightBake, layerFocus, layerStack, layerSelect, layerBiome, command, applied, reads: { info: sendInfo, region: sendRegion, plants: sendPlants, farInfo: sendFarInfo, farFile: sendFarFile, lightInfo: sendLightInfo, lightFile: sendLightFile } };
 }

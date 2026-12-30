@@ -266,6 +266,7 @@ export async function writePropChanges(worlds: VoxelWorlds, source: PropRecordSo
     const r = await worlds.writeProps(projectId, world, plan.writes, null);
     // The plant tiles whose drawn plants the step changed go with the write: a page reads those tiles' rows again.
     const tiles = changedPlantTiles(before.plants?.get(world) ?? [], after.plants?.get(world) ?? []);
+    if (r.ok) ms += r.ms.apply;
     if (r.ok) voxels.push(tiles.length > 0 ? { ...r, plantTiles: tiles } : r);
     else if (r.error.code !== 'no_change') return { ok: false, error: r.error, world, rebuilt };
     if (held !== null) rebuilt.push(world);

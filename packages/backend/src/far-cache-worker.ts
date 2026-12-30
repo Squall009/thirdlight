@@ -14,14 +14,15 @@
  * region column each), sent by the backend's far cache jobs, and so do the
  * large-plant set's tiles (`plants` messages, a 256 m tile each), and a layered world's fold jobs (`layers`
  * messages: a chunk column compiled, answered with its changed chunks' bytes; or a region of the cache below the
- * selected layer, written to the project's cache).
+ * selected layer, written to the project's cache). A world's far light is baked by a thread of its own (`lightBake`),
+ * its squares on threads of this file (`light` messages).
  */
 import { parentPort } from 'node:worker_threads';
 
-import { bakeFarFineColumn, buildFarCacheInto, farBuildSummary, farColumnNodes, farGoOn, farSeaKey, FarWorldSource, plantTileJob, rebuildFarWorldCache, runFarBakeFromCache, runLayerTask, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarColumnResult, type FarColumnRunner, type FarFineResult, type FarFineTask, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
+import { bakeFarFineColumn, bakeFarLight, buildFarCacheInto, farBuildSummary, farColumnNodes, farGoOn, farSeaKey, FarWorldSource, plantTileJob, rebuildFarWorldCache, runFarBakeFromCache, runFarLightTask, runLayerTask, type FarBakeResult, type FarBakeRunner, type FarBakeTask, type FarColumnResult, type FarColumnRunner, type FarFineResult, type FarFineTask, type FarLightTask, type FarLightTaskResult, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
 
-import type { FarBuildTask, FarRebuildAnswer, FarRebuildTask } from './far-cache-runner';
-import { threadPoolRun, type ThreadAnswer, type ThreadJob } from './far-cache-threads';
+import type { FarBuildTask, FarLightAnswer, FarLightBakeTask, FarRebuildAnswer, FarRebuildTask } from './far-cache-runner';
+import { FAR_LIGHT_THREADS, threadPoolRun, type ThreadAnswer, type ThreadJob } from './far-cache-threads';
 
 /** A full build's bake jobs on threads of this file, answers as they land. */
 function threadedBake(): FarBakeRunner {
@@ -52,7 +53,29 @@ function answer(id: number, result: FarBakeResult | FarFineResult): void {
   parentPort!.postMessage({ id, ok: true, result } satisfies ThreadAnswer<FarBakeResult | FarFineResult>, transfer);
 }
 
-parentPort?.on('message', (t: FarBuildTask | FarRebuildTask | ThreadJob<FarColumnTask> | ThreadJob<FarBakeTask> | ThreadJob<FarFineTask> | ThreadJob<PlantTileTask> | ThreadJob<LayerTask>) => {
+parentPort?.on('message', (t: FarBuildTask | FarRebuildTask | ThreadJob<FarColumnTask> | ThreadJob<FarBakeTask> | ThreadJob<FarFineTask> | ThreadJob<PlantTileTask> | ThreadJob<LayerTask> | ThreadJob<FarLightTask> | FarLightBakeTask) => {
+  if (t.kind === 'light') {
+    const { id, task } = t as ThreadJob<FarLightTask>;
+    try {
+      const result = runFarLightTask(task);
+      parentPort!.postMessage({ id, ok: true, result } satisfies ThreadAnswer<FarLightTaskResult>, result.parts.flatMap((p) => [p.at.buffer as ArrayBuffer, p.light.buffer as ArrayBuffer]));
+    } catch (e) {
+      parentPort!.postMessage({ id, ok: false, error: e instanceof Error ? e.message : String(e) } satisfies ThreadAnswer<never>);
+    }
+    return;
+  }
+  if (t.kind === 'lightBake') {
+    const { worldDir, farDir, dir, asks, grids, sea, stop } = (t as FarLightBakeTask).job;
+    const tell = (a: FarLightAnswer): void => parentPort!.postMessage(a);
+    bakeFarLight(worldDir, farDir, dir, asks, {
+      grids,
+      sea,
+      ...(stop !== undefined ? { stop } : {}),
+      run: (tasks) => threadPoolRun<FarLightTask, FarLightTaskResult>(new URL(import.meta.url), 'light', tasks, FAR_LIGHT_THREADS),
+      progress: (done, total) => tell({ done, total }),
+    }).then((manifest) => tell({ manifest }), (e: unknown) => tell({ error: e instanceof Error ? e.message : String(e) }));
+    return;
+  }
   if (t.kind === 'layers') {
     const { id, task } = t as ThreadJob<LayerTask>;
     try {

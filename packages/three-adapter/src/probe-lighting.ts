@@ -87,6 +87,18 @@ export function markProbeHeld(light: THREE.Light, held: boolean, by: keyof typeo
   else delete light.userData[HELD_KEYS[by]];
 }
 
+const SAVED_LAMP = '__tlSavedLamp';
+
+/** Mark a point or spot light as one whose bounce a bake may hold (its mode is baked or mixed) or not. */
+export function markSavedLamp(light: THREE.Light, saved: boolean): void {
+  light.userData[SAVED_LAMP] = saved;
+}
+
+/** Whether a bake may hold a point or spot light's bounce. */
+export function isSavedLamp(light: THREE.Light): boolean {
+  return light.userData[SAVED_LAMP] === true;
+}
+
 /**
  * The probe tiles as one light (not a three.js light kind: only its node
  * knows it). Its store holds the resident tiles on the GPU (probe-atlas.ts).

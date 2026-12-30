@@ -102,9 +102,10 @@ function brickNode(nx: number): FarNodeDraw {
 
 /**
  * Atlas bytes at its first size (4³ regions of 9³ texels): the distances (1 byte), the baked samples and their glows,
- * and the two page stores (4³ pages of 4³ texels, 4 bytes); with the far glow table beside it (made with the atlas).
+ * the three page stores (4³ pages of 4³ texels, 4 bytes: the bricks', their boxes, their baked light's); the baked
+ * light's samples take none until a bake is drawn; with the far glow table beside it (made with the atlas).
  */
-const ATLAS_BYTES = (4 * DISTANCE_BRICK_SIDE) ** 3 * FAR_BRICK_SAMPLE_BYTES + 2 * (4 * 4) ** 3 * 4 + FAR_GLOW_TABLE_BYTES;
+const ATLAS_BYTES = (4 * DISTANCE_BRICK_SIDE) ** 3 * FAR_BRICK_SAMPLE_BYTES + 3 * (4 * 4) ** 3 * 4 + FAR_GLOW_TABLE_BYTES;
 
 describe('the far view', () => {
   it('draws a brick node as one instanced box over its bricks in the shared atlas, a program walking its brick table with its own depth on both backends, and swaps kinds per node', () => {
@@ -411,7 +412,8 @@ describe('the far view', () => {
     // largest axis on a slope; its ORM is the side's mean from the table, no normal or ORM array read); the two words'
     // far colours are their sets' means from the material table (no texture read: a texture with no slot has its mean
     // too); its eight words are loads.
-    expect(samples(shade) - samplesTop(shade), 'the fine hits\' reads').toBe(1 + 2 * 3);
+    // One more in a branch of its own: the baked light, read where a bake is drawn.
+    expect(samples(shade) - samplesTop(shade), 'the fine hits\' reads and the baked light\'s').toBe(1 + 2 * 3 + 1);
     // Under the temporal upscale's motion target the shade writes the hit's motion from its own fragment (the texel's
     // place), not the full-screen quad's vertices: no motion varying in its vertex stage.
     installMotionVectors();
