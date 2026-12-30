@@ -13,12 +13,14 @@
  */
 import { describe, expect, it } from 'vitest';
 import { VOXEL_ARRAY_MAX_BYTES, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, voxelArrayLayers, voxelPoolSlots, type VoxelMaterialFaces } from '@thirdlight/project-model';
+import { frameArbiter } from '@thirdlight/shared';
 
 import * as THREE from 'three';
 
 import { VOXEL_POOL_GROW_LAYERS_A_FRAME, VoxelMapPool } from './voxel-map-pool';
-import { MaterialClasses, slotBytesAt, VOXEL_LEVEL_HYSTERESIS, VOXEL_QUARTER_LEVELS, type ClassRoom, type ClassSet, type SlotClass } from './voxel-material-levels';
+import { fullClassReach, MaterialClasses, slotBytesAt, VOXEL_LEVEL_HYSTERESIS, VOXEL_POOL_NEAR_METRES, VOXEL_QUARTER_LEVELS, type ClassRoom, type ClassSet, type SlotClass } from './voxel-material-levels';
 import { VoxelMaterialPool, type VoxelMaterialPoolOptions, type VoxelMaterialPoolSource } from './voxel-material-pool';
+import { DRAWN_NO_MORE_METRES } from './voxel-material-residency';
 import { BC7_BYTES, countingRenderer, rgba, testDecode, testSource, type CountedWrite } from './voxel-pool-fixture';
 import { VOXEL_SLOT_STRIDE } from './voxel-surface-sets';
 
@@ -268,7 +270,7 @@ describe('the material pool holds two slot classes for the albedo (quarter the b
     const pool = testPool(() => 4096, { slotEdge: 4096, slotsAt: (e) => voxelPoolSlots(12 * 1024 * MIB, e, 1, 2048), budgetBytes: 12 * 1024 * MIB, maxLayers: 2048, edgeOf: () => 4096, remakeAfterWrite: false, inFlight: 16 });
     const ids = Array.from({ length: 200 }, (_, i) => i + 1);
     pool.setFaces(albedoFaces(ids));
-    const uses = ids.map((m) => ({ x: m * 2, y: 0, z: 0, radius: 0, materials: [m] }));
+    const uses = ids.map((m) => ({ x: m * 0.5, y: 0, z: 0, radius: 0, materials: [m] }));
     const { renderer } = countingRenderer();
     for (let i = 0; i < 900 && pool.stats.maps.albedo.resident < 128; i++) {
       pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, i * 33, 512 * MIB);
@@ -369,5 +371,111 @@ describe('the material pool holds two slot classes for the albedo (quarter the b
     expect(writes.length - before).toBe(9);
     expect(copies).toHaveLength(0);
     expect(most).toBeLessThanOrEqual(budget);
+  });
+});
+
+describe('the material pool asks for full slots only where they are read', () => {
+  const QUARTER = slotBytesAt(4096 >>> VOXEL_QUARTER_LEVELS);
+  const FULL = 3 * slotBytesAt(4096);
+  const room = (o: Partial<ClassRoom> = {}): ClassRoom => ({ budgetBytes: 64 * 1024 * MIB, quarterBytes: QUARTER, fullBytes: FULL, maxLayers: 2048, quarterLayers: 0, fullLayers: 0, reachMetres: 100, ...o });
+
+  it('whatever the memory: past the reach a set has its quarter slot alone, a slot asked for before it left is let go, one that is filled stays', () => {
+    const c = new MaterialClasses();
+    const at = (near: number, far: number, filled = false): ClassSet[] => [{ key: 1, distance: near, filled }, { key: 2, distance: far, filled }];
+    c.plan(at(99, 101), room());
+    expect([c.classOf(1), c.classOf(2)]).toEqual(['full', 'quarter']);
+    // A little farther it still comes in; past the hysteresis nobody will read it soon.
+    c.plan(at(100 * VOXEL_LEVEL_HYSTERESIS - 1, 101), room());
+    expect(c.classOf(1)).toBe('full');
+    c.plan(at(100 * VOXEL_LEVEL_HYSTERESIS + 1, 101), room());
+    expect(c.classOf(1)).toBe('quarter');
+    c.plan(at(50, 60), room());
+    c.plan(at(900, 901, true), room());
+    expect([c.classOf(1), c.classOf(2)]).toEqual(['full', 'full']);
+    // Not where one within reach needs the room.
+    c.plan([{ key: 1, distance: 900, filled: true }, { key: 2, distance: 901, filled: true }, { key: 3, distance: 10 }], room({ budgetBytes: 3 * QUARTER + 2 * FULL }));
+    expect([c.classOf(1), c.classOf(2), c.classOf(3)]).toEqual(['full', 'quarter', 'full']);
+  });
+
+  it('every set its quarter slot before the ones within reach a full one', () => {
+    const c = new MaterialClasses();
+    c.plan([1, 2, 3, 4].map((key) => ({ key, distance: key * 60 })), room({ budgetBytes: 4 * QUARTER + FULL }));
+    expect([1, 2, 3, 4].map((k) => c.classOf(k))).toEqual(['full', 'quarter', 'quarter', 'quarter']);
+  });
+
+  it('what nothing drawn holds any more keeps what it has while there is room, and asks for nothing', () => {
+    const c = new MaterialClasses();
+    c.plan([{ key: 1, distance: 10 }, { key: 2, distance: 300 }], room());
+    const gone = [{ key: 1, distance: DRAWN_NO_MORE_METRES + 1, filled: true }, { key: 2, distance: DRAWN_NO_MORE_METRES + 2 }];
+    c.plan([...gone, { key: 3, distance: DRAWN_NO_MORE_METRES + 3 }], room());
+    expect([1, 2, 3].map((k) => c.classOf(k))).toEqual(['full', 'quarter', 'mean']);
+    // The longest gone goes first.
+    c.plan([{ key: 4, distance: 5 }, ...gone], room({ budgetBytes: 2 * QUARTER + FULL }));
+    expect([4, 1, 2].map((k) => c.classOf(k))).toEqual(['full', 'quarter', 'mean']);
+  });
+
+  it('the faster the eye goes the farther ahead, and one put somewhere else no farther than the fastest', () => {
+    expect(fullClassReach(0)).toBeGreaterThan(VOXEL_POOL_NEAR_METRES * VOXEL_LEVEL_HYSTERESIS);
+    expect(fullClassReach(50) - fullClassReach(40)).toBeGreaterThan(20);
+    expect(fullClassReach(90_000)).toBe(fullClassReach(60));
+  });
+
+  /** A pool over files counted as they are opened, and `look(x, uses)`: a few frames seen from there. */
+  function counted(ids: readonly number[]): { pool: VoxelMaterialPool; opened: string[]; look(x: number, uses: readonly { x: number; m: number }[], frames?: number): Promise<void> } {
+    const opened: string[] = [];
+    const source: VoxelMaterialPoolSource = { file: (map, t) => (opened.push(`${map} ${t}`), Promise.resolve(testSource(256))), decode: testDecode, decodeRgba: rgba };
+    const pool = new VoxelMaterialPool(source, { slotEdge: 256, slotsAt: () => 64, nearMetres: 64, inFlight: 64, edgeOf: () => 256, remakeAfterWrite: false });
+    pool.setFaces(albedoFaces(ids));
+    const { renderer } = countingRenderer();
+    let t = 0;
+    return {
+      pool,
+      opened,
+      async look(x, uses, frames = 12) {
+        for (let i = 0; i < frames; i++) {
+          pool.frame(renderer, [x, 0, 0], [0, 0, 0], uses.map((u) => ({ x: u.x, y: 0, z: 0, radius: 0, materials: [u.m] })), (t += 1000), 512 * MIB);
+          await settle();
+        }
+      },
+    };
+  }
+
+  it('an eye that rises over a city and comes down again finds its textures: none is let go, none read again', async () => {
+    const p = counted([1, 2, 3]);
+    const city = [{ x: 0, m: 1 }, { x: 20, m: 2 }];
+    await p.look(0, city);
+    expect(p.pool.stats.maps.albedo.resident).toBe(2);
+    const opened = p.opened.length;
+    // From up there another material alone is drawn, far off.
+    await p.look(0, [{ x: 900, m: 3 }]);
+    expect(p.opened.slice(opened)).toHaveLength(1);
+    expect(p.pool.stats.maps.albedo).toMatchObject({ resident: 2, evictions: 0, used: 0 });
+    expect(p.pool.stats.quarter).toMatchObject({ resident: 3, used: 1 });
+    await p.look(0, city);
+    expect(p.opened).toHaveLength(opened + 1);
+    expect(tableSlot(p.pool, 1)?.limit).toBe(0);
+  });
+
+  it('behind a loading screen what lies farther comes too, once what the start waits for is in; what is still to come when it is seen is not waited for', async () => {
+    frameArbiter.cover(true);
+    try {
+      const p = counted([1, 2]);
+      const far = [{ x: 10, m: 1 }, { x: 900, m: 2 }];
+      await p.look(0, far, 1);
+      expect(p.pool.stats.fullPlanned).toBe(1);
+      await p.look(0, far);
+      expect(p.pool.ready()).toBe(true);
+      expect(p.pool.stats.maps.albedo.resident).toBe(2);
+      const q = counted([1, 2]);
+      await q.look(0, [{ x: 10, m: 1 }]);
+      await q.look(0, far, 1);
+      expect(q.pool.stats.fullPlanned).toBe(2);
+      frameArbiter.cover(false);
+      await q.look(0, far);
+      expect(q.pool.stats.fullPlanned).toBe(1);
+      expect(q.pool.stats.maps.albedo.resident).toBe(1);
+    } finally {
+      frameArbiter.cover(false);
+    }
   });
 });
