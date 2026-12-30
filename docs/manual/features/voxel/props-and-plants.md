@@ -115,12 +115,12 @@ one undo step:
 
 | Op | Arguments | What it does |
 |---|---|---|
-| [`plantsMove`](../../reference/ops-detail-a-r.md#op-plantsMove) | `{world, plant, at, yaw, scale}` | Moves a plant, turns it or sizes it; it stays on its ground. |
-| [`plantsErase`](../../reference/ops-detail-a-r.md#op-plantsErase) | `{world, plant}` | Takes the plant out: it draws nothing; picked again where it stood, it can be restored. |
-| [`plantsRestore`](../../reference/ops-detail-a-r.md#op-plantsRestore) | `{world, plant}` | A moved or erased plant back where its rules put it. |
-| [`plantsAdd`](../../reference/ops-detail-a-r.md#op-plantsAdd) | `{world, dressing, species, at, yaw, scale}` | Adds a plant of a large species there. |
-| [`plantsAdd`](../../reference/ops-detail-a-r.md#op-plantsAdd) | `{world, plants: [{dressing, species, at, yaw, scale}, …]}` | Adds many at once, for places another tool worked out: as many as one request holds (some 600), one undo step. |
-| [`plantsAdd`](../../reference/ops-detail-a-r.md#op-plantsAdd) | `{world, file}` | The same list from a JSON file of the game folder: a whole forest in one undo step. |
+| [`plantsMove`](../../reference/ops-detail-a-p.md#op-plantsMove) | `{world, plant, at, yaw, scale}` | Moves a plant, turns it or sizes it; it stays on its ground. |
+| [`plantsErase`](../../reference/ops-detail-a-p.md#op-plantsErase) | `{world, plant}` | Takes the plant out: it draws nothing; picked again where it stood, it can be restored. |
+| [`plantsRestore`](../../reference/ops-detail-a-p.md#op-plantsRestore) | `{world, plant}` | A moved or erased plant back where its rules put it. |
+| [`plantsAdd`](../../reference/ops-detail-a-p.md#op-plantsAdd) | `{world, dressing, species, at, yaw, scale}` | Adds a plant of a large species there. |
+| [`plantsAdd`](../../reference/ops-detail-a-p.md#op-plantsAdd) | `{world, plants: [{dressing, species, at, yaw, scale}, …]}` | Adds many at once, for places another tool worked out: as many as one request holds (some 600), one undo step. |
+| [`plantsAdd`](../../reference/ops-detail-a-p.md#op-plantsAdd) | `{world, file}` | The same list from a JSON file of the game folder: a whole forest in one undo step. |
 
 A forest whose places a tool of your own worked out goes in by `file`: every
 tree collides and is drawn like any other large plant, with no object or body

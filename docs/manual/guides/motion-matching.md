@@ -131,7 +131,7 @@ are set on the edge frame by frame, and the limbs bent to reach.
 
 ## Through the API
 
-A matching state in [`setAnimator`](../reference/ops-detail-r-w.md#op-setAnimator):
+A matching state in [`setAnimator`](../reference/ops-detail-p-w.md#op-setAnimator):
 
 ```json
 {"id": "move", "name": "Move", "speed": 1, "loop": true,

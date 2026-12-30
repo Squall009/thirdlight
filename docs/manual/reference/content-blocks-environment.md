@@ -10,7 +10,7 @@ The project's content blocks and their fields. Paths with `[]` are list items an
 The quality levels, the default level and the environment presets (each scene has its own look).
 
 - In every project: no
-- Written by: [`setEnvironment`](ops-detail-r-w.md#op-setEnvironment)
+- Written by: [`setEnvironment`](ops-detail-p-w.md#op-setEnvironment)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -158,7 +158,7 @@ The quality levels, the default level and the environment presets (each scene ha
 Actions and their bindings.
 
 - In every project: no
-- Written by: [`setInput`](ops-detail-r-w.md#op-setInput)
+- Written by: [`setInput`](ops-detail-p-w.md#op-setInput)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

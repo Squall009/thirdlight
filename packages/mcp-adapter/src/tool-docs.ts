@@ -863,12 +863,12 @@ export const TOOL_SUMMARIES: Readonly<Record<ToolName, string>> = {
     '"entities": a paged list; "selection": what the connected editor has selected; "engine": the engine version, commit and build the backend runs ' +
     'and the manual it serves (which manual tl_docs reads). Never mutates.',
   tl_command:
-    'Submit one undoable editing command {op, args, expectedRevision} — the same commands the editor sends (one mutation path). Returns the new ' +
+    'Submit one undoable editing command {op, args, expectedRevision} — the same commands the editor sends. Returns the new ' +
     'revision and the change, or a structured error (e.g. revision_conflict with currentRevision; refusals name the field); nextExpectedRevision is the ' +
     'expectedRevision to send next (stepRevision past commands the step ran after yours), warnings what was not kept as written. Read-only questions ' +
     'go to tl_inspect / tl_content_query. Each op\'s argument shape: tl_docs topic "op.<op>" (e.g. op.editVoxels, op.setComponent); a ' +
     'component\'s fields: "component.<name>"; how ops behave by area (scenes, voxel worlds, materials, UI, timelines …): "tool.tl_command" and its sections. ' +
-    'Script source is published with tl_script_publish, not here. Voxel worlds: createVoxelWorld {world, start?}, importHeightmap {world, image, heights, …}, importBiomeMap {world, image, colours}, importCity {world, folder}, importVoxels {world, file} (finished blocks from a file), renameVoxelWorld {world, to}, deleteVoxelWorld {world} (no expectedRevision), editVoxels / writeKitTestScene {world, …} (expectedRevision optional: the world\'s); undo / redo step the newest edit.',
+    'Publish script source with tl_script_publish, not here. Voxel worlds: createVoxelWorld {world, start?}, importHeightmap {world, image, heights, …}, importBiomeMap {world, image, colours}, importCity {world, folder}, importVoxels {world, file}, renameVoxelWorld {world, to}, deleteVoxelWorld {world} (no expectedRevision), editVoxels / writeKitTestScene {world, …} (expectedRevision optional: the world\'s); undo / redo step the newest edit.',
   tl_content_query:
     'Bounded, read-only content queries: target="assets" | "asset" | "prefabs" | "behaviors" | "integrity" (check=true syncs the catalog with the game folder) | ' +
     '"game" (the content.game block; includeDescriptors adds every field\'s type, range and default, ~120 KB — tl_docs "component.<name>" is smaller) | ' +

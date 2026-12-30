@@ -11,7 +11,7 @@ files ([Script a voxel world](scripting.md)). Part of the
 A world's files change through command ops, which the editor's pages
 and MCP (`tl_command`) send alike:
 
-- [`editVoxels`](../../reference/ops-detail-a-r.md#op-editVoxels)
+- [`editVoxels`](../../reference/ops-detail-a-p.md#op-editVoxels)
   `{world, command}` applies one **stroke**: a brush drag (`brush`: a
   sphere, box or cylinder through one or more points, to `place`, `add`,
   `dig` or `paint`, or to `smooth` or `flatten` what is there), a box
@@ -22,16 +22,16 @@ and MCP (`tl_command`) send alike:
   **Positions here are cells (0.5 m), not metres.** A command names its
   format version: `"v": 4` for everything on this page (`"v": 3` for all
   but `copy`); `"v": 2` and `"v": 3` commands are read as before.
-- [`importVoxels`](../../reference/ops-detail-a-r.md#op-importVoxels)
+- [`importVoxels`](../../reference/ops-detail-a-p.md#op-importVoxels)
   `{world, file}` writes a whole level's finished blocks from one file
-  ([below](#finished-blocks-from-a-file)).
+  ([below](#finished-blocks-from-a-file-importvoxels)).
 - `writeKitTestScene` (below) writes the kit test scene as one stroke.
 - **A layered world** ([Layers](layers.md)): a stroke lands on a layer, never
   on the compiled world grid. `"v": 8` adds `"layer"`, the id of a sculpt
   layer (absent: the world's Hand edits layer); a generated layer is refused
   `layer_not_manual`, a height or paint layer `layer_wrong_kind`. Height and
   paint layers and their masks take a column stroke,
-  [`editLayer`](../../reference/ops-detail-a-r.md#op-editLayer); the layer ops
+  [`editLayer`](../../reference/ops-detail-a-p.md#op-editLayer); the layer ops
   (`addVoxelLayer`, `setVoxelLayer`, `moveVoxelLayer`, `deleteVoxelLayer`)
   change the stack. The answer's `layers` names the layer, the chunk columns
   left to compile after it (`queued`) and the layers over it that write where
@@ -194,7 +194,7 @@ boxes against the one-stroke bound (`over_budget`), however far apart
 they are. In the editor this is the world editor's
 [Select rail](world-editor.md#select-copy-and-paste).
 
-## Finished blocks from a file
+## Finished blocks from a file: `importVoxels`
 
 A level a tool of your own makes (a city, a dungeon) is thousands of strokes
 through `editVoxels`. `importVoxels {world, file}` writes it all at once: the
