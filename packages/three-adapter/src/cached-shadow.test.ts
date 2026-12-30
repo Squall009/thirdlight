@@ -5,6 +5,7 @@ import { BATCH_KEY, createAutoBatcher } from './batching';
 import { staticShadowSize, STATIC_SHADOW_STEP } from './cached-shadow';
 import { snapToLightGrid } from './cached-shadow-schedule';
 import { RenderGraph } from './render-graph';
+import { SceneMovers } from './scene-movers';
 import { CHANGING_ALPHA_KEY, DrawnCasters, isStaticCaster, MOVING_CASTER_KEY, STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
 import { SPRITE_ROW_KEY } from './sprite-rows';
 import { STATIC_KEY } from './static-merge';
@@ -268,10 +269,11 @@ describe('the cached static shadow map', () => {
     expect(revision.drain(all)).toBe(false);
   });
 
-  it('marks an instanced batch a static caster only while every member is static', () => {
+  it.each([false, true])('marks an instanced batch a static caster only while every member is static (the map takes each by itself: %s)', (each) => {
     const scene = new THREE.Scene();
     const revision = new StaticShadowRevision();
-    const batcher = createAutoBatcher(scene, { merging: 'off', staticChanged: (where) => (where === null ? revision.bump() : revision.touched(where)) });
+    if (each) revision.standing = new SceneMovers(revision);
+    const batcher = createAutoBatcher(scene, { merging: 'off', staticChanged: (where) => (where === null ? revision.bump() : revision.touched(where)), staticApart: () => revision.staticApart() });
     const geo = new THREE.BoxGeometry();
     const mat = new THREE.MeshBasicMaterial();
     const members: THREE.Mesh[] = [];
@@ -294,12 +296,12 @@ describe('the cached static shadow map', () => {
     batcher.listed(mover);
     batcher.update(camera);
     expect(isStaticCaster(scene.children.find((o) => o.userData['tlBatch'] === true)!)).toBe(false);
-    // It leaves: the static members' shadows go back to the static map, which is drawn again.
+    // It leaves: the static members' shadows go back to the static map, which is drawn again if it was without them.
     const before = revision.value;
     batcher.unlisted(mover);
     batcher.update(camera);
     expect(isStaticCaster(scene.children.find((o) => o.userData['tlBatch'] === true)!)).toBe(true);
-    expect(revision.value).toBeGreaterThan(before);
+    expect(revision.value).toBe(each ? before : before + 1);
   });
 
   it('draws sprites whose shadow stays apart from those that change, and one that is kept again redraws where it stands only', () => {

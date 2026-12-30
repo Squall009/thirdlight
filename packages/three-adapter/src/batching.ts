@@ -467,12 +467,13 @@ export interface AutoBatcherOptions {
   /** The entity a mesh draws for (null: none): merged cells of one entity's meshes carry it (`mergedOwnerOf`). */
   readonly drawOwner?: (mesh: THREE.Mesh) => string | null;
   /**
-   * What the static shadow casters draw changed here (the cached static shadow map is drawn again): static
-   * members of a batch drawn into the dynamic map coming back to the static one, a static member touched (its
-   * material or marks: `where` is the member). Entering, leaving and moving are the host's to report; a member
-   * drawn through a batch or a merged cell instead of alone changes no shadow.
+   * What the static shadow casters draw changed here (the cached static shadow map is drawn again): a static member
+   * touched (its material or marks: `where` is the member). Entering, leaving and moving are the host's to report; a
+   * member drawn through a batch or a merged cell instead of alone changes no shadow.
    */
   readonly staticChanged?: (where: THREE.Object3D | null) => void;
+  /** Static members of a batch that others of it move are drawn by themselves, or in a batch that is static, from now on; they cast what they did. */
+  readonly staticApart?: () => void;
   /** The same of a mesh that is no static caster: it was touched where it stands. */
   readonly changedInPlace?: (mesh: THREE.Object3D) => void;
   /** Culls the batches' members and the merged cells' objects against the view (`view-cull.ts`). */
@@ -1106,11 +1107,10 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     const n = g.members.length;
     const dynamicBefore = g.inst !== null && !g.staticCaster;
     g.staticCaster = (n > 0 || g.staticCaster) && g.members.every((m) => isStaticCaster(m.mesh));
-    // Static members of a batch that cast into the dynamic map cast into the static one once it no longer does
-    // (it turned static, or went and they are drawn alone): the static map lacks them. The other way round the
-    // static map still holds their shadow where they are; members joining or leaving are reported where they stand.
+    // (It turned static, or went and they are drawn alone. The other way round the static map still holds their
+    // shadow where they are; members joining or leaving are reported where they stand.)
     const least = leastOf(g, minGroup, merger !== null);
-    if (dynamicBefore && (g.staticCaster || n < least) && g.members.some((m) => isStaticCaster(m.mesh))) options.staticChanged?.(null);
+    if (dynamicBefore && (g.staticCaster || n < least) && g.members.some((m) => isStaticCaster(m.mesh))) options.staticApart?.();
     if (n < least) {
       if (restsEmpty(g)) writtenGroups.add(g);
       else release(g);

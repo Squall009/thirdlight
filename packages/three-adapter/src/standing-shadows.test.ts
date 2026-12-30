@@ -6,6 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
+import { BATCH_KEY, createAutoBatcher } from './batching';
 import { StaticPatcher, type StaticPatchPlan } from './cached-shadow-patch';
 import { keyLightStage, looseBox, moveBox, staticBox, SUN } from './key-light-stage-fixture';
 import { LOD_OWNER_KEY } from './lod-switch';
@@ -279,6 +280,45 @@ describe('the sun\'s maps over what stands for a while', () => {
     s.movers.moved(coarse);
     expect(s.frame()).toMatchObject({ still: [{ drawn: ['static shadow wipe'] }], moving: ['coarse'] });
     expect([fine, coarse].map((o) => s.inside.staticNode.drawnWith.has(o))).toEqual([false, false]);
+  });
+
+  it.each([4, 1])('keep the shadows of what is static in a batch when the last that moves of it leaves (%s are left)', (still) => {
+    const [geometry, material] = [new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()];
+    const member = (o: THREE.Mesh): THREE.Mesh => {
+      o.geometry = geometry;
+      o.material = material;
+      o.userData[BATCH_KEY] = true;
+      return o;
+    };
+    const walls = Array.from({ length: still }, (_, i) => member(staticBox(`wall ${i}`, -8 + 3 * i, 0)));
+    const carts = [6, 9].map((x) => member(looseBox(`cart ${x}`, x, 0)));
+    const s = watched(...walls, ...carts);
+    const batcher = createAutoBatcher(s.scene, { merging: 'off', staticChanged: (o) => (o === null ? s.revision.bump() : s.revision.touched(o)), staticApart: () => s.revision.staticApart() });
+    for (const o of [...walls, ...carts]) batcher.listed(o);
+    const camera = new THREE.PerspectiveCamera();
+    const frame = () => {
+      batcher.update(camera);
+      return s.frame();
+    };
+    for (let i = 0; i < 2 * FRAMES_TO_STAND; i += 1) frame();
+    const { drawnWith } = s.inside.staticNode;
+    const holds = (o: THREE.Mesh): boolean => drawnWith.has(o) || drawnWith.has(batcher.drawOf(o) ?? o);
+    expect(walls.map(holds)).toEqual(walls.map(() => true));
+    const before = s.frame().by;
+    // They drive off, and out of the scene.
+    for (const cart of carts) {
+      s.movers.unlisted(cart);
+      s.scene.remove(cart);
+      batcher.unlisted(cart);
+    }
+    for (let i = 0; i < 2 * FRAMES_TO_STAND; i += 1) {
+      const { moving } = frame();
+      // In every picture each of them is in one of the two maps.
+      for (const o of walls) expect([o.name, holds(o) || moving.includes((batcher.drawOf(o) ?? o).name)]).toEqual([o.name, true]);
+    }
+    const { by } = s.frame();
+    expect(walls.map(holds)).toEqual(walls.map(() => true));
+    expect([by.anywhere, by.other, by.missed]).toEqual([before.anywhere, before.other, before.missed]);
   });
 
   it('notice what nobody told of within a round of looks: its material was swapped, it casts no more', () => {

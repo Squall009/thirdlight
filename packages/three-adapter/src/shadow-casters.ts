@@ -717,6 +717,15 @@ export class StaticShadowRevision {
     this.changeCount += 1;
   }
 
+  /**
+   * Static members of a batch that was none, for others of it move, are drawn by themselves or in a static batch from
+   * now on. A map that takes what stands takes each member by itself and has them: what draws them now and is not in it
+   * goes over it once met. One that does not left them to the moving map with their batch: it lacks them.
+   */
+  staticApart(): void {
+    if (this.standing === null) this.bump();
+  }
+
   /** `o` entered or left the scene where it stands (its world matrix is current); without bounds it counts as anywhere. */
   touched(o: THREE.Object3D, source: StaticChangeSource = 'mesh'): void {
     for (const r of this.others) r.touched(o, source);
