@@ -98,6 +98,9 @@ effect in the project, one now and then. A title or loading screen can bind a
 bar to it (`$flow.stats.prepared.done` over `.total`), warn that going on
 early may cost a few late frames, and let the player go on all the same: the
 rest are built while the game runs. The engine draws no bar of its own.
+`shaders` `{done, total, ready}` is how far `ctx.app.compileShaders()` is, which
+compiles every shader of an exported game at once and counts them exactly
+([All shaders in the start menu](../guides/desktop-export.md#all-shaders-in-the-start-menu)).
 It is presentation like `ctx.ui.view()`: not in the digest or a save. The
 project setting **Engine → Stats overlay** (`stats_overlay`: 0 off and no
 key, 1 shown with **F3** hiding it, 2 hidden until F3) draws them top right in Play
@@ -205,11 +208,18 @@ With the simulation in its worker the
 tick for a drawn frame goes out on the animation frame just before it, so the
 worker computes one frame per drawn frame and the input it samples reaches the
 screen a display refresh later. Play diagnostics report `framePacing`
-(`frameRateCap`, `drawnFrames`, `skippedFrames`, `displayMs`, `callbackMs`
+(`frameRateCap`, `drawnFrames`, `skippedFrames`, `displayMs`, `variableRefresh`, `callbackMs`
 (the last intervals' least, median and most), `steadyEvery`, `steadyMissed`, `free`, `ahead` and `pinned`),
 the stats overlay shows the cap. The page URL flag `?frameRateCap=none|30|60|120`
 pins the pacing whatever the game sets (Play takes the editor's); the
 performance harness always runs with `none`.
+
+A display with a variable refresh rate (G-SYNC, FreeSync) shows a frame when it is ready. The browser does not say that
+a display is one; the times between the animation frames tell, within a few seconds of uneven frames, and
+`framePacing.variableRefresh` is then `true` with `displayMs` the shortest refresh seen. Frames are drawn as they come
+there at any rate, none waits for a second refresh, and dynamic resolution has a sixtieth of a second. A game that keeps
+the display's full rate looks like one on a fixed display, and is drawn the same. `?variableRefresh=on|off` in the page's
+address says it is one or is not, for a comparison.
 
 ## Ambient occlusion, render scale and dynamic resolution
 

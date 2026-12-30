@@ -1,8 +1,156 @@
-# Script API types (from `CameraBlendOptions`)
+# Script API types (from `PoseIntent`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-pose-intent"></a>
+## `PoseIntent`
+
+```ts
+/**
+ * An owned entity's rotation (degrees: yaw about +Y,
+ * pitch about +X, roll about +Z, applied yaw · pitch · roll; missing axes are
+ * 0) and/or scale (one number, or [x, y, z]) — transform phase only, visual
+ * (colliders keep their shape). Fields in the order kind, entityId,
+ * rotation, scale; at least one of rotation and scale.
+ * The rotation may instead be a `quaternion` or a `facing`
+ * direction (order kind, entityId, rotation, quaternion, facing, up, scale;
+ * exactly one of rotation, quaternion and facing when turning).
+ * @graphNode Pose object
+ * @graphPhase transform
+ */
+export interface PoseIntent {
+  kind: 'pose';
+  entityId: string;
+  rotation?: { yaw?: number; pitch?: number; roll?: number };
+  /**
+   * The rotation as a quaternion [x, y, z, w] (normalized when applied; not all zero).
+   * One rotation form per intent.
+   * @graphNode skip a quaternion is set by scripts; the node takes angles
+   */
+  quaternion?: readonly [number, number, number, number];
+  /**
+   * Turn the entity so its forward axis (+Z, the glTF forward) points along
+   * this direction [x, y, z] (not all zero), its top towards `up`. One rotation form per intent.
+   * @graphNode skip a facing is set by scripts; the node takes angles
+   */
+  facing?: readonly [number, number, number];
+  /**
+   * With `facing`, the direction the entity's top (+Y) leans towards
+   * (default [0, 1, 0]; must not be parallel to `facing`).
+   * @graphNode skip a facing is set by scripts; the node takes angles
+   */
+  up?: readonly [number, number, number];
+  scale?: number | [number, number, number];
+}
+```
+
+<a id="script-type-respawn-intent"></a>
+## `RespawnIntent`
+
+```ts
+/**
+ * Kill the player (intent phase; ignored unless the run is playing).
+ * @graphNode Respawn player
+ * @graphPhase intent
+ */
+export interface RespawnIntent {
+  kind: 'respawn';
+  /**
+   * The player controller it drives — its object's id (a game with several
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
+   */
+  entityId?: string;
+}
+```
+
+<a id="script-type-character-move-intent"></a>
+## `CharacterMoveIntent`
+
+```ts
+/**
+ * Walk the player character this step along a
+ * world direction on the ground (x, z; a length above 1 counts as 1 — its
+ * length scales the walk speed), replacing the move input; `run` uses the run
+ * speed. Intent phase.
+ * @graphNode Walk character
+ * @graphPhase intent
+ */
+export interface CharacterMoveIntent {
+  kind: 'character_move';
+  /**
+   * The player controller it drives — its object's id (a game with several
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
+   */
+  entityId?: string;
+  x: number;
+  z: number;
+  run?: boolean;
+}
+```
+
+<a id="script-type-character-place-intent"></a>
+## `CharacterPlaceIntent`
+
+```ts
+/**
+ * Teleport the player character (its origin) to a point,
+ * stopping its motion; it falls from there. Intent phase; it takes effect
+ * before the controller runs in the same step, with the placement of scene
+ * arrivals and respawns (from rest: velocity and jump reset); a character
+ * on a plane is placed on it.
+ * @graphNode Place character
+ * @graphPhase intent
+ */
+export interface CharacterPlaceIntent {
+  kind: 'character_place';
+  /**
+   * The player controller it drives — its object's id (a game with several
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
+   */
+  entityId?: string;
+  /** Where its origin goes, [x, y, z] (m; on a plane, its coordinate along the plane's normal is the plane's). */
+  position: readonly [number, number, number];
+  /**
+   * The way it faces once placed, in degrees about +Y (0 faces
+   * +Z) — what `ctx.physics.characterState().facing` reads, so a saved facing
+   * restores. Absent: it keeps facing as it was.
+   */
+  facing?: number;
+}
+```
+
+<a id="script-type-character-enable-intent"></a>
+## `CharacterEnableIntent`
+
+```ts
+/**
+ * Switch the character controller off (the
+ * character stays where it is: no input, no gravity — a cutscene or a
+ * dialogue) or back on. Lasts until changed or
+ * the run restarts. Intent phase.
+ * @graphNode Enable character
+ * @graphPhase intent
+ */
+export interface CharacterEnableIntent {
+  kind: 'character_enable';
+  /**
+   * The player controller it drives — its object's id (a game with several
+   * player controllers; absent: this script's own character, else the first,
+   * so a one-player game never names it).
+   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
+   */
+  entityId?: string;
+  enabled: boolean;
+}
+```
 
 <a id="script-type-camera-blend-options"></a>
 ## `CameraBlendOptions`
@@ -481,6 +629,21 @@ export interface BehaviorStatsPrepared {
   readonly done: number;
   /** Asked for so far; grows as scenes load. */
   readonly total: number;
+}
+```
+
+<a id="script-type-behavior-stats-shaders"></a>
+## `BehaviorStatsShaders`
+
+```ts
+/** How far `ctx.app.compileShaders()` is, as `ctx.stats.shaders` reports it. */
+export interface BehaviorStatsShaders {
+  /** Compiled so far. */
+  readonly done: number;
+  /** All there are to compile for the quality level drawn (known as soon as the list is read; it does not grow). */
+  readonly total: number;
+  /** All of them are compiled (false until a script asked). */
+  readonly ready: boolean;
 }
 ```
 
@@ -1200,146 +1363,5 @@ export interface VoxelRegionInfo {
    * it (Sabine's room estimate; 0 with no surface). A 4 × 3 × 5 m room: 2.55 m.
    */
   readonly meanFreePath: number;
-}
-```
-
-<a id="script-type-voxel-portal-info"></a>
-## `VoxelPortalInfo`
-
-```ts
-/** A door or window opening (`portalsOf`): its box and the regions it joins. */
-export interface VoxelPortalInfo {
-  /** The portal's id (its cells read as this in `regionAt`, with `portal` true). */
-  readonly id: number;
-  /** The box its opening cells fill (world metres). */
-  readonly bounds: VoxelBox;
-  /** Its opening's area across: the cells it holds × 0.125 m³ (its volume, m³). */
-  readonly volume: number;
-  /** The regions it joins (ids, ascending): a door between a room and the outdoors names both. */
-  readonly regions: readonly number[];
-  /**
-   * The prop standing in it with a `voxelPortal` (a door, a pane), its object's id, and its state: `open`, and what
-   * it `stops` while shut (light, sight, walkers). Absent: nothing stands in it (an open hole).
-   */
-  readonly prop?: string;
-  readonly open?: boolean;
-  readonly stops?: { readonly light: boolean; readonly sight: boolean; readonly walk: boolean };
-}
-```
-
-<a id="script-type-voxel-walk-options"></a>
-## `VoxelWalkOptions`
-
-```ts
-/** How a path or reach query walks (`findPath`, `reach`), in metres. */
-export interface VoxelWalkOptions {
-  /**
-   * The walker's height (default 2 m, at most 8): it goes only where that much is free over the floor (whole 0.5 m
-   * cells, rounded up).
-   */
-  readonly height?: number;
-  /**
-   * The walker's radius (default 0.3 m, the default character's capsule; more than 0 and at most 1): it stands on
-   * the square of 0.5 m cells its disc fits in (0.25 m: one cell, 0.5 m: two, 0.75 m: three, 1 m: four), every one
-   * free from a step over its floor to its head, so a 1 m door passes a radius up to 0.5 m and a 1.5 m door one up to
-   * 0.75 m. Waypoints are where its middle stands (a cell's corner for an even number of cells across).
-   */
-  readonly radius?: number;
-  /** The deepest drop it walks off a ledge (default 0: it never drops; whole cells, rounded down; with its height at most 8 m). */
-  readonly maxDrop?: number;
-  /** At most this many places searched (default: no bound): past it the answer is `partial`, the way to where it got closest. */
-  readonly maxNodes?: number;
-  /**
-   * Doors whose portal prop is shut and stops walkers (`voxelPortal`): `open-only` (default) a path goes round them or
-   * finds none; `shut-too` it goes through them, for a game whose characters open doors.
-   */
-  readonly doors?: 'open-only' | 'shut-too';
-}
-```
-
-<a id="script-type-voxel-surface-options"></a>
-## `VoxelSurfaceOptions`
-
-```ts
-/** What `surfaceAt` reads besides the fields that cost nothing more. */
-export interface VoxelSurfaceOptions {
-  /**
-   * Also the two distances (`materialEdge`, `construction`): they search every column within 8 m of the point, about a
-   * hundred times the cells the other fields read, so ask for them where a decision needs them, not every step.
-   */
-  readonly distances?: boolean;
-}
-```
-
-<a id="script-type-voxel-surface"></a>
-## `VoxelSurface`
-
-```ts
-/**
- * A surface of the world (`surfaceAt`): a voxel drawn as a body with open space over it (open ground, a cave's
- * floor, a storey's floor, a roof) and what the voxels say of it. The same fields, by the same arithmetic, a
- * material's dressing rules are decided on.
- */
-export interface VoxelSurface {
-  /** Whose cells: 0 the world's own, else the structure's grid id. */
-  readonly grid: number;
-  /** The surface voxel's centre (world metres): `get` at it reads that voxel. */
-  readonly at: readonly [number, number, number];
-  /** The surface's height (world metres): the voxel's floor plus its fill (a block: its top). */
-  readonly height: number;
-  /**
-   * Its slope in degrees, 0 (level) to 90: from the heights of the ground in the four columns beside it. A wall
-   * standing beside it is left out (ground at a wall's foot is as level as the ground), a cliff of ground is not.
-   */
-  readonly slope: number;
-  /** The surface voxel's material id, role and wetness (0 dry … 7). */
-  readonly material: number;
-  readonly role: number;
-  readonly wetness: number;
-  /** Nothing solid over it in its column, as far up as the world is loaded: under open sky. */
-  readonly sky: boolean;
-  /** The water standing on it (null: none). A point in a lake reads the lake's bed and the water over it. */
-  readonly water: VoxelSurfaceWater | null;
-  /** The lowest bank of gas over it (null: none). */
-  readonly gas: VoxelSurfaceGas | null;
-  /**
-   * The distance (metres, between column centres) to the nearest ground of another material on the same surface: not
-   * the storey under it, nor the meadow over a cave. 8 where there is none within 8 m. Null unless asked for
-   * (`distances`).
-   */
-  readonly materialEdge: number | null;
-  /**
-   * The distance (metres) to the nearest voxel of a construction role standing on the same surface (a wall, a
-   * floor, a structure), 0 on one; 8 where there is none within 8 m. Null unless asked for (`distances`).
-   */
-  readonly construction: number | null;
-}
-```
-
-<a id="script-type-voxel-material-info"></a>
-## `VoxelMaterialInfo`
-
-```ts
-/**
- * A voxel material as the game reads it at run time (`ctx.voxels.materialOf`): the record that voxel id is, with its
- * physics resolved and its game data (both as the build ships them: profile numbers and game data folded in).
- */
-export interface VoxelMaterialInfo {
-  /** The voxel material id. */
-  readonly id: number;
-  readonly materialId: string;
-  readonly name: string;
-  readonly use: VoxelMaterialUse;
-  /** The kit whose pieces its edges draw (null: none). */
-  readonly kit: string | null;
-  readonly physical: ResolvedPhysical;
-  /** The game's own data (null: none), never read by the engine. */
-  readonly gameData: MaterialGameData | null;
-  /** What a character may hold of its cells (null: not marked). */
-  readonly climb: Readonly<Required<ClimbMark>> | null;
-  /** What half a metre of it takes of a sound and how well it throws sound back, 0–1 each. */
-  readonly acoustics: Readonly<Required<Acoustics>>;
-  /** What its built cells turn into as they break, in voxel material ids (null: it says nothing). */
-  readonly damage: VoxelDamageInfo | null;
 }
 ```

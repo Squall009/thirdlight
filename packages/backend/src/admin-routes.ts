@@ -1,3 +1,4 @@
+import { SHADER_LIST_FILE } from '@thirdlight/shared';
 import { type IncomingMessage, type ServerResponse } from 'node:http';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
@@ -413,6 +414,10 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
       ...(textureSlots !== undefined ? { textureSlots } : {}),
       // Block-layer cells ship as gzip-compressed chunk data.
       gzip: nodeGzip,
+      shaderList: () => {
+        const file = join(service.gameDir(projectId) ?? '', SHADER_LIST_FILE);
+        return existsSync(file) ? readFileSync(file) : null;
+      },
       ...(voxelWorlds !== undefined ? { voxelWorlds } : {}),
       threePackageJson: join(engineRoot, 'node_modules/three/package.json'),
       typescriptPackageJson: join(engineRoot, 'node_modules/typescript/package.json'),

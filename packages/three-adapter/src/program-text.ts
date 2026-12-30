@@ -12,6 +12,9 @@
  * - A function shared by programs is asked for early by the first program ever to use it, which builds it, and where
  *   it is called by every later one: the first lists it further up. Here they are listed sorted. WGSL takes a function
  *   declared after its use; WebGL 2's GLSL does not, and keeps three's order.
+ *
+ * And a list of matrices is worded as long as the buffer that holds it, not as what is in use of it: figures whose
+ * bones are held in buffers of one size (character-skeleton.ts) are drawn by one program, however many bones each has.
  */
 
 interface ListedUniforms {
@@ -24,7 +27,10 @@ interface TextBuilder {
   readonly uniformGroups?: Readonly<Record<string, ListedUniforms>>;
   /** The functions by the stage that lists them. */
   readonly codes?: Readonly<Record<string, { readonly code: string }[] | undefined>>;
+  /** What each stage reads, by its kind. */
+  readonly uniforms?: Readonly<Record<string, readonly { readonly type: string; readonly node: { bufferType?: string; bufferCount?: number; value?: unknown } }[] | undefined>>;
   getBindings(): unknown;
+  getUniforms(stage: string): string;
   getCodes(stage: string): string;
 }
 
@@ -32,6 +38,9 @@ interface TextBackend {
   readonly isWebGPUBackend?: boolean;
   createNodeBuilder?(...a: unknown[]): TextBuilder;
 }
+
+/** Numbers in a matrix. */
+const MATRIX = 16;
 
 const worded = new WeakSet<object>();
 
@@ -59,6 +68,13 @@ export function installProgramText(renderer: unknown): boolean {
       return getBindings.call(this);
     };
     if (anyOrder) {
+      const { getUniforms } = made;
+      made.getUniforms = function getUniformsAsHeld(this: TextBuilder, stage) {
+        for (const { type, node } of this.uniforms?.[stage] ?? []) {
+          if (type === 'buffer' && node.bufferType === 'mat4' && node.value instanceof Float32Array) node.bufferCount = node.value.length / MATRIX;
+        }
+        return getUniforms.call(this, stage);
+      };
       made.getCodes = function getCodesSorted(this: TextBuilder, stage) {
         this.codes?.[stage]?.sort(byCode);
         return getCodes.call(this, stage);

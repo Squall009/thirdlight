@@ -459,9 +459,14 @@ export class PieceDraw implements CullableCopies {
     if (this.mesh.userData[CULLABLE_COPIES_KEY] === this) delete this.mesh.userData[CULLABLE_COPIES_KEY];
     delete this.mesh.userData[BEFORE_PROGRAM_KEY];
     const g = this.geometry;
-    for (const name of Object.keys(g.attributes)) if (!name.startsWith(INSTANCE_MATRIX_ATTRIBUTE) && name !== CULLED_COPIES_ATTRIBUTE) g.deleteAttribute(name);
-    g.setIndex(null);
+    const { attributes, index } = g;
+    g.attributes = Object.fromEntries(Object.entries(attributes).filter(([name]) => name.startsWith(INSTANCE_MATRIX_ATTRIBUTE) || name === CULLED_COPIES_ATTRIBUTE));
+    g.index = null;
     g.dispose();
+    // A program that is still being built ahead for this draw reads what the geometry has: with nothing in it that would
+    // be one nobody draws with, instead of the one its successor waits for.
+    g.attributes = attributes;
+    g.index = index;
   }
 }
 

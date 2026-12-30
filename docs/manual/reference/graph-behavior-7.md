@@ -377,6 +377,7 @@ Fields:
 - Stats occlusion (`api.stats.occlusion`): Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
 - Stats lighting (`api.stats.lighting`): The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes).
 - Stats prepared (`api.stats.prepared`): How far the shaders the page builds ahead have come: a loading or title screen can show a bar of `done` over `total` and let the player go on before it is full; the rest are then built while the game runs, one now and then, each perhaps a late frame.
+- Stats shaders (`api.stats.shaders`): How far the compile a script asked for is (`ctx.app.compileShaders()`): a start menu waits for `ready`.
 - Stats window ms (`api.stats.windowMs`): The window the times are measured over (ms).
 - Stats audio (`api.stats.audio`): Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key), `unlocked` once it plays, `blocked` when the browser refused it or there is no output device, `unsupported` without Web Audio. A title screen can say "press any key" while it is
 
@@ -526,6 +527,17 @@ Outputs:
 - `done` (number)
 - `total` (number)
 
+<a id="node-behavior--api-stats-shaders"></a>
+### Stats shaders (`api.stats.shaders`)
+
+How far the compile a script asked for is (`ctx.app.compileShaders()`): a start menu waits for `ready`.
+
+Outputs:
+
+- `done` (number)
+- `total` (number)
+- `ready` (boolean)
+
 <a id="node-behavior--api-stats-window-ms"></a>
 ### Stats window ms (`api.stats.windowMs`)
 
@@ -609,6 +621,7 @@ Outputs:
 ## App
 
 - Can quit (`api.app.canQuit`): True only on a desktop build outside Play.
+- Compile all shaders (`api.app.compileShaders`): Compile every shader of the game now, for the quality level drawn, instead of each when it is first seen: for a title or loading screen. The page works through the list its export ships (and what this machine met beyond it in earlier runs), on the browser's own threads; `ctx.stats.shaders` says how far it is, exactly. Asked once, it also covers a quality level chosen later. In the editor's Play th
 
 <a id="node-behavior--api-app-can-quit"></a>
 ### Can quit (`api.app.canQuit`)
@@ -618,6 +631,19 @@ True only on a desktop build outside Play.
 Outputs:
 
 - `value` (boolean)
+
+<a id="node-behavior--api-app-compile-shaders"></a>
+### Compile all shaders (`api.app.compileShaders`)
+
+Compile every shader of the game now, for the quality level drawn, instead of each when it is first seen: for a title or loading screen. The page works through the list its export ships (and what this machine met beyond it in earlier runs), on the browser's own threads; `ctx.stats.shaders` says how far it is, exactly. Asked once, it also covers a quality level chosen later. In the editor's Play th
+
+Inputs:
+
+- `in` "" (exec): takes several wires
+
+Outputs:
+
+- `then` "" (exec): one wire
 
 <a id="graph-behavior--lighting"></a>
 ## Lighting
@@ -1539,9 +1565,3 @@ Fields:
 |---|---|---|---|---|
 | `noise` | noise | string | `""` | ≤ 256 chars |
 | `easing` | easing | enum | `"linear"` | `linear`, `easeIn`, `easeOut`, `easeInOut`, `none` |
-
-<a id="graph-behavior--entity"></a>
-## Entity
-
-- Get component (`api.entity.get`): A read-only snapshot of a component's script-readable fields as they stood at the start of the step (`'object'`: the object's own fields — id, name, parentId, active, visible, static, tags). Null when the object has no such component (`'materialParams'`: when it wears no graph material with public parameters). A component scripts cannot read throws. An empty entity means this object.
-- Set component (`api.entity.set`): Write fields of a component, applied at the end of the step (in script order; a later write of the same field wins and the conflict is reported in diagnostics). Writable now: object `active` and `visible`, transform `position`/`rotation`/`scale` (not a physics body, the camera or a static object), light `color`/`intensity`/`range`, mover `speed`/`active`, `materialParams` ({ material: { parameter: An empty entity means this object.

@@ -93,6 +93,11 @@ export interface ExportContext {
   compiler: ContentClosureCompilerPort;
   /** The backend's texture-array assembly for per-layer texture slots (the export ships the assembled arrays). */
   textureSlots?: ClosureTextureSlots;
+  /**
+   * The project's recorded list of its GPU programs (`shaders.bin` in its folder; null: none was recorded). Shipped,
+   * with a warning when another engine build recorded it.
+   */
+  shaderList?: () => Uint8Array | null;
   /** The backend's gzip: block-layer cells ship as gzip-compressed chunk data (absent: uncompressed). */
   gzip?: GzipPort;
   /** The project's voxel worlds as the backend holds them (absent: a project whose scenes name a world cannot be exported). */

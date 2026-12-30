@@ -612,7 +612,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     },
     // Project saves — the worker's requests (the page owns storage), storage's answers queued there.
     takeSaveRequests: () => { const out = mirror.saveReq; mirror.saveReq = []; return out; },
-    takeQuitRequest: () => { const out = mirror.quitReq; mirror.quitReq = false; return out; },
+    takeAppRequest: () => { const out = mirror.appReq; mirror.appReq = null; return out; },
     takeProblems: () => { const out = mirror.problems; mirror.problems = []; return out; },
     queueSaveEvent: (event: SaveEvent) => {
       if (gone()) return { ok: false, error: rtError('runtime_disposed', 'runtime is disposed') };

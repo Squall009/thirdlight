@@ -367,8 +367,8 @@ export interface FrameState {
   readonly sl?: import('@thirdlight/runtime').SceneLoadingView;
   /** The save/load/delete/settings requests scripts made (the page owns storage). */
   readonly saveReq?: readonly import('@thirdlight/runtime').SaveRequest[];
-  /** True when a script requested quit in this frame's step. */
-  readonly quitReq?: true;
+  /** What scripts asked of the page in this frame's steps (`ctx.app`: to quit, to compile the game's shaders). */
+  readonly appReq?: import('@thirdlight/runtime').AppRequest;
   /** The asset loads and releases scripts asked for (the page holds the assets). */
   readonly assetReq?: readonly import('@thirdlight/runtime').AssetHandleRequest[];
   /** Problems the simulation raised for the author (one per kind). */

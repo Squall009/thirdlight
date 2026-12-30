@@ -114,5 +114,8 @@ For every asset, whatever made it:
   memory for nothing: size × texel density says what is needed.
 - **Per-object tints and parameters on common props.** Each such object
   leaves its group and draws alone. Make a few variants instead.
+- **A model in parts that never come apart.** Every part and every material
+  is a draw. Ask for wrecks, furniture and weapons in as few meshes as they
+  need ([what that brought](fast-large-games.md#objects-and-draws)).
 - **Transparent where cut-out would do.** Transparent objects are sorted,
   drawn one by one and hide nothing behind them.

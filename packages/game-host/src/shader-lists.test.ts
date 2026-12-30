@@ -1,0 +1,40 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { pageShaderLists, type KeptLists } from './shader-lists';
+
+const list = (key: string) => ({ v: 1 as const, texts: { t: 'wgsl' }, layouts: {}, programs: [{ key, name: key, levels: ['high'], of: { layout: 'auto' as const, compute: { module: 't' } } }] });
+const file = async (engine: string, of = list('shipped')): Promise<ArrayBuffer> => new Response(new Blob([JSON.stringify({ engine, ...of })]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+const machine = (): KeptLists => {
+  const all = new Map<string, unknown>();
+  return { get: async (g) => all.get(g), put: async (g, v) => void all.set(g, structuredClone(v)) };
+};
+const keysOf = (lists: readonly { programs: readonly { key: string }[] }[]): string[] => lists.flatMap((l) => l.programs.map((p) => p.key));
+
+describe('an exported page\'s shader lists', () => {
+  it('are the shipped one and what this machine met, over any number of starts, until the build or its engine is another', async () => {
+    const kept = machine();
+    const start = (build: string, engine: string) => pageShaderLists({ file: () => file(engine), game: 'a', build, kept });
+    const first = start('b1', 'e1');
+    expect(keysOf(await first.read())).toEqual(['shipped']);
+    first.keep(list('met'));
+    const second = start('b1', 'e1');
+    expect(keysOf(await second.read())).toEqual(['shipped', 'met']);
+    second.keep(list('later'));
+    expect(keysOf(await start('b1', 'e1').read()).sort()).toEqual(['later', 'met', 'shipped']);
+    expect(keysOf(await start('b1', 'e2').read())).toEqual(['shipped']);
+    expect(keysOf(await start('b2', 'e1').read())).toEqual(['shipped']);
+  });
+
+  it('are this machine\'s alone when the export has no file, and none where the browser keeps nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const gone = (kept: KeptLists | null) => pageShaderLists({ file: () => Promise.reject(new Error('404')), game: 'a', build: 'b', kept });
+    const kept = machine();
+    const first = gone(kept);
+    expect(await first.read()).toEqual([]);
+    first.keep(list('met'));
+    expect(keysOf(await gone(kept).read())).toEqual(['met']);
+    expect(await gone(null).read()).toEqual([]);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});

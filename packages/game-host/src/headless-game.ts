@@ -201,7 +201,7 @@ class Running implements HeadlessGame {
     const rt = this.runtime;
     const ran = rt.tick(now, catchUpSeconds);
     this.serve();
-    if (rt.takeQuitRequest?.() === true) this.ended = 'quit';
+    if (rt.takeAppRequest?.()?.quit === true) this.ended = 'quit';
     else if (!ran.ok || rt.diagnosticsHead?.().state === 'failed') this.ended = 'failed';
     if (this.ended !== null) return false;
     this.streaming()?.(STREAM_AFTER_MS);

@@ -281,6 +281,7 @@ export class AdapterFrame {
       return null;
     }
     renderer.adopt(handle, live);
+    if (this.p.qualityControl.settled()) renderer.programs.follow(this.p.qualityControl.level().id);
     return live;
   }
 

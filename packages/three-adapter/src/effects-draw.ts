@@ -357,7 +357,7 @@ class BillboardRenderer implements OutputRenderer {
     endEmptyPixels(material, shape.blend);
     this.geometry = particleGeometry(new THREE.PlaneGeometry(1, 1), src.attributes());
     this.object = new THREE.Mesh(this.geometry, material);
-    this.object.frustumCulled = false;
+    asEffect(this.object);
     this.object.matrixAutoUpdate = false;
     this.object.name = `effect billboard ${block.id}`;
     setDrawValues(this.object, this.values);
@@ -416,6 +416,12 @@ function dressIn(ctx: DrawContext, assetId: string, ended: () => boolean, draw: 
   });
 }
 
+/** A play's draw, from the start on (it can be built before it is placed): never culled by its geometry, and no mark lies on it. */
+function asEffect(mesh: THREE.Object3D): void {
+  mesh.frustumCulled = false;
+  mesh.userData[DECAL_LAYERS_KEY] = 0;
+}
+
 /**
  * Say that what `root` draws of a play is within `box` (the world's). Its draws stand at the origin whatever their
  * particles do, and three puts what is see-through in order by where the middle of its geometry is: a play is as far
@@ -428,7 +434,7 @@ export function placeEffectDraws(root: THREE.Object3D, box: THREE.Box3): void {
     let within = o.userData[DRAWN_WITHIN_KEY] as THREE.Box3 | undefined;
     if (within === undefined) {
       within = new THREE.Box3();
-      Object.assign(o.userData, { [DRAWN_WITHIN_KEY]: within, [DECAL_LAYERS_KEY]: 0 });
+      o.userData[DRAWN_WITHIN_KEY] = within;
     }
     box.getBoundingSphere((geometry.boundingSphere ??= new THREE.Sphere()));
     within.copy(box);
@@ -513,7 +519,7 @@ class MeshParticleRenderer implements OutputRenderer {
         const { material, shape } = this.material(ctx, own);
         const mesh = new THREE.Mesh(geometry, material);
         setDrawValues(mesh, this.values);
-        mesh.frustumCulled = false;
+        asEffect(mesh);
         mesh.matrixAutoUpdate = false;
         this.parts.push({ mesh, material, shape, geometry });
         this.object.add(mesh);
@@ -668,7 +674,7 @@ class RibbonRenderer implements OutputRenderer {
     particleRead(material);
     applyBlend(material, blend);
     this.object = new THREE.Mesh(this.geometry, material);
-    this.object.frustumCulled = false;
+    asEffect(this.object);
     this.object.matrixAutoUpdate = false;
     this.object.name = `effect ribbon ${block.id}`;
   }

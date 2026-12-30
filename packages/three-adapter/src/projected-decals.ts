@@ -64,6 +64,7 @@ import { untransformedTexture } from './texel-texture-node';
 import { decalDrawOf } from './mesh-decals';
 import { objectNumber } from './place-nodes';
 import { freshTexture as fresh } from './region-texture';
+import { pageSearch } from './renderer-factory';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
@@ -172,6 +173,12 @@ export interface DecalHitBox {
 let nextId = 1;
 
 /**
+ * The page flag that draws without projected and clipped decals (`?decals=off`: their cost, by comparison), or with the
+ * decal steps on every object that takes decals (`?decals=all`: a recording of a game's shaders meets each marked, tools/shader-list.mjs).
+ */
+export const DECALS_URL_PARAM = 'decals';
+
+/**
  * The projected decals of a scene: the data buffer (table, then index), the
  * page array (every set's pages in one: project-model `decalPageArrays`, its
  * albedo layers sRGB texels in a linear array) and the grid's placement the receiving materials read, and the
@@ -207,6 +214,8 @@ export class ProjectedDecals {
   /** The decals' world boxes and layers by table row, a coarse grid of them, the layers any decal marks. */
   private boxes: (DecalHitBox | undefined)[] = [];
   private live = 0;
+  /** `?decals=all`: every object a decal could mark is drawn as one that is marked. */
+  private readonly everywhere = new URLSearchParams(pageSearch()).get(DECALS_URL_PARAM) === 'all';
   private coarse = new Map<number, number[]>();
   private big = new Set<number>();
   private layerUnion = 0;
@@ -377,6 +386,7 @@ export class ProjectedDecals {
   hits(object: THREE.Object3D): boolean {
     if (this.live === 0) return false;
     const layers = objectDecalLayers(object);
+    if (this.everywhere) return (layers & this.layerUnion) !== 0;
     const reached = object.userData[DECALS_REACH_KEY] as boolean | undefined;
     if (reached !== undefined) return reached && (layers & this.layerUnion) !== 0;
     let known = this.seen.get(object);
@@ -980,6 +990,4 @@ export function registerProjectedDecals(renderer: { renderObject: RenderObjectFn
   };
 }
 
-/** The page flag that draws without projected and clipped decals (`?decals=off`: their cost, by comparison). */
-export const DECALS_URL_PARAM = 'decals';
 

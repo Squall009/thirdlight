@@ -166,6 +166,9 @@ export interface HostRenderAdapter {
   dispose(): unknown;
   /** Draw a frame and return it downscaled (a save slot's picture). */
   captureThumbnail?(width: number, height: number, type: 'image/jpeg' | 'image/webp', quality: number): { dataUrl: string; width: number; height: number } | null;
+  /** Compile every GPU program the game's list has for the quality level drawn (`ctx.app.compileShaders()`), and how far that is. */
+  compileShaders?(): void;
+  shadersCompiled?(): { readonly done: number; readonly total: number; readonly ready: boolean };
   /** The renderer is still starting (a capture now would draw nothing). */
   rendererStarting?(): boolean;
   /** The eye as the last frame drew it in a fluid or just over one (null: none): the listener's muffle. */

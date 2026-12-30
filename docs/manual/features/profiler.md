@@ -117,7 +117,7 @@ spikes, the budget) plus `window`:
 - `frames`, `meanIntervalMs`, `worstIntervalMs`, `intervalsOver` (over the cap's interval by more than half a
   display refresh: a refresh late), `intervalsLong` (over `longFrameMs`) and `pageOwnMeanMs` over the whole window;
   `intervalsByRefreshes` (intervals of one, two, three, and four or more display refreshes) and `pacing` (the
-  display's refresh pacing used, `displayMs`; the last callback intervals, `callbackMs`; the refreshes a frame was held for, `steadyEvery`, and
+  display's refresh pacing used, `displayMs`; `variableRefresh` where the display shows a frame when it is ready, so `displayMs` is only its shortest; the last callback intervals, `callbackMs`; the refreshes a frame was held for, `steadyEvery`, and
   `steadyMissed`, or `free` where each was drawn as it came on a fast display; animation frames `drawn` and `skipped` in the window; the cap paced by, `pacedBy`; the display estimate, `estimate`); `missedFrames` counts frames the window did not see (0
   unless the page stalled for seconds);
 - `longFrames`: every interval over `longFrameMs`, with the page frame that ended it (its spans) and the simulation and

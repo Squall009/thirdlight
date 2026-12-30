@@ -181,8 +181,10 @@ must agree). `guides/playtesting`, `features/play-tools`.
 
 ## 8. Performance habits
 
-How to plan for speed and what to do when something is slow:
-[performance.md](performance.md). In short:
+[performance.md](performance.md) says how to plan for speed, what scripts,
+models and scenes have to do for it, and what to do when something is slow.
+Read it before the first level and before any script that runs every step:
+most of it is dear to change later. In short:
 
 - Design for the floor GPU, an integrated one (`guides/performance`).
   Measure Play or the export at the display's cap (never uncapped: an
@@ -197,6 +199,10 @@ How to plan for speed and what to do when something is slow:
   painted later. Never paint patches by hand (`features/voxel/material-groups`).
 - Few materials, shared widely: texture arrays and trim sheets, planned
   before the props are made (`guides/game-assets`).
+- Scripts: a fixed amount of work a step, never a whole area at once;
+  nothing new made every step; characters far from the players think less.
+- Start in a small scene, and show one of everything behind a solid loading
+  screen before it matters.
 - Lights: give lamps a range, shadows to few; cheap fill lights per vertex
   (`guides/lighting`).
 - Big worlds stream: a voxel world streams round the camera; split a game

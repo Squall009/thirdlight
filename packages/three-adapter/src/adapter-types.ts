@@ -189,6 +189,8 @@ export interface SceneAdapterOptions {
     /** Told on every renderer state change (initialising, ready, lost, rebuilt, failed): a host showing it. */
     readonly onChange?: (info: RendererInfo) => void;
   };
+  /** The game's list of GPU programs to compile ahead, and where what it lacks is kept (absent: only what this page makes is known). */
+  programs?: import('./program-list').ProgramListPort;
   /** The project's sprite sheets and their images (absent: sprites are not drawn). */
   sprites?: import('./sprite-sheets').SpritesOption;
   /**
@@ -617,6 +619,12 @@ export interface SceneAdapter {
   qualityFrameRateCap?(): number | null;
   /** The programs asked for ahead of their first draw so far, the project's effects with them, and how many are built. */
   prepared?(): { readonly done: number; readonly total: number };
+  /** Compile every listed GPU program of the quality level drawn, and of each level chosen after it (program-list.ts). */
+  compileShaders?(): void;
+  /** How far that is. */
+  shadersCompiled?(): import('./program-list').ProgramListProgress;
+  /** What this page has made (to record a game's list), what of it no list had, and how many listed ones the device refused. */
+  shaderList?(): { readonly made: import('./program-list').ProgramListDoc; readonly missing: readonly string[]; readonly refused: number };
   /**
    * The lighting drawn: the level's tier (`low` on WebGL 2), whether the
    * static surfaces' light runs live, and whether it has settled (live:

@@ -16,6 +16,7 @@ import { createEffectsPlayer, EFFECT_CAPS, type EffectDefLike } from './effects-
 import { EFFECT_PLAY_BUILDS_PER_FRAME } from './effects-start-budget';
 import { cpuSystemReason, cpuSystemReasons, cpuSystemsOf, gpuUnsupportedReason } from './effects-gpu';
 import { batchOptionsKey, GPU_BATCH_PARTICLES, GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
+import { DECAL_LAYERS_KEY } from './projected-decals';
 import { DRAWN_WITHIN_KEY } from './vertex-reach';
 
 const BURST = fx('burst', { spawn: [{ type: 'spawn.burst', data: { count: 50 } }], initialize: [{ type: 'init.lifetime', data: { min: 0.2, max: 0.2 } }], output: [{ type: 'output.billboard' }] });
@@ -608,9 +609,10 @@ describe('new plays built within a budget a frame', () => {
     const built: unknown[] = [];
     (r as unknown as { compileComputeAsync(n: unknown): Promise<void> }).compileComputeAsync = async (n) => void built.push(n);
     const warmed: string[][] = [];
+    const marks: unknown[] = [];
     const scene = new THREE.Scene();
     const huge = fx('huge', { spawn: [{ type: 'spawn.rate', data: { rate: 1 } }], output: [{ type: 'output.billboard' }] }, { loop: true, maxParticles: GPU_BATCH_PARTICLES + 1 });
-    const p = createEffectsPlayer({ scene, defs: [BURST, huge, TRAIL, FOUNTAIN], loadTexture: async () => null, warmDraws: (d) => void warmed.push(d.map((m) => m.name)) });
+    const p = createEffectsPlayer({ scene, defs: [BURST, huge, TRAIL, FOUNTAIN], loadTexture: async () => null, warmDraws: (d) => void (warmed.push(d.map((m) => m.name)), marks.push(...d.map((m) => m.userData[DECAL_LAYERS_KEY]))) });
     expect(p.prepareNext(), 'no renderer yet').toBe(false);
     p.setRenderer(r, 'webgpu');
     expect(p.prepared()).toEqual({ done: 0, total: 4 });
@@ -625,6 +627,7 @@ describe('new plays built within a budget a frame', () => {
     expect(p.prepared()).toEqual({ done: 4, total: 4 });
     expect(warmed.map((names) => names.length > 0)).toEqual([true, true, true]);
     expect(warmed[1]![0]).toContain('ribbon');
+    expect(new Set(marks), 'no mark lies on any of them, already here').toEqual(new Set([0]));
     expect(p.diagnostics().playing, 'none of them plays').toBe(0);
     expect(scene.children.some((o) => o.visible && (o as THREE.Group).isGroup === true)).toBe(false);
     // More starts in a frame than its build budget: every prepared one is taken from the pool.

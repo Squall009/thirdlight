@@ -1,0 +1,84 @@
+/**
+ * Where an exported page's lists of GPU programs come from (three-adapter's program-list.ts compiles them): the file
+ * the export ships beside index.html, and what this player's machine met beyond it, kept in the browser for the
+ * page's next start.
+ *
+ * What the machine keeps is let go once the shipped file or the game's build is another: another engine build writes
+ * other programs, and the next start meets what is still lacking.
+ */
+import { mergeProgramLists, programListOf, type ProgramListDoc, type ProgramListPort } from '@thirdlight/three-adapter';
+
+const DATABASE = 'thirdlight-shaders';
+const STORE = 'lists';
+
+interface Kept {
+  readonly of: string;
+  readonly list: ProgramListDoc;
+}
+
+/** The machine's own store (absent parts: a browser that keeps nothing, and the list is what is shipped). */
+export interface KeptLists {
+  get(game: string): Promise<unknown>;
+  put(game: string, value: unknown): Promise<void>;
+}
+
+export function browserKeptLists(): KeptLists | null {
+  const idb = (globalThis as { indexedDB?: IDBFactory }).indexedDB;
+  if (idb === undefined || idb === null) return null;
+  const settled = <T>(r: IDBRequest<T>): Promise<T> => new Promise((ok, no) => {
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => no(r.error ?? new Error('IndexedDB refused'));
+  });
+  let db: Promise<IDBDatabase> | null = null;
+  const store = async (mode: IDBTransactionMode): Promise<IDBObjectStore> => {
+    if (db === null) {
+      const open = idb.open(DATABASE, 1);
+      open.onupgradeneeded = () => void open.result.createObjectStore(STORE);
+      db = settled(open);
+    }
+    return (await db).transaction(STORE, mode).objectStore(STORE);
+  };
+  return {
+    get: async (game) => settled((await store('readonly')).get(game)),
+    put: async (game, value) => void (await settled((await store('readwrite')).put(value, game))),
+  };
+}
+
+/** A shipped list file's list and engine (null: not one). */
+export async function readShaderListFile(bytes: ArrayBuffer): Promise<{ engine: string; list: ProgramListDoc } | null> {
+  const text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  const doc = JSON.parse(text) as { engine?: unknown };
+  const list = programListOf(doc);
+  return list === null ? null : { engine: typeof doc.engine === 'string' ? doc.engine : '', list };
+}
+
+export interface PageShaderLists {
+  /** Reads the shipped file. */
+  readonly file: () => Promise<ArrayBuffer>;
+  /** The game (its saves' name) and its build. */
+  readonly game: string;
+  readonly build: string;
+  readonly kept?: KeptLists | null;
+}
+
+export function pageShaderLists(o: PageShaderLists): ProgramListPort {
+  const kept = o.kept === undefined ? browserKeptLists() : o.kept;
+  /** What the machine has for this build, and the build it is of (known once read). */
+  let mine: ProgramListDoc | null = null;
+  let of = '';
+  return {
+    async read() {
+      const shipped = await o.file().then(readShaderListFile).catch(() => null);
+      if (shipped === null) console.warn('[thirdlight] the list of this game\'s shaders is missing or not one: only what this machine met is compiled ahead');
+      of = `${o.build}|${shipped?.engine ?? ''}`;
+      const had = (await kept?.get(o.game).catch(() => undefined)) as Kept | undefined;
+      mine = had?.of === of ? programListOf(had.list) : null;
+      return [shipped?.list ?? null, mine].filter((l) => l !== null);
+    },
+    keep(list) {
+      mine = mine === null ? list : mergeProgramLists([mine, list]);
+      // Nothing is lost that a next run would not meet again.
+      kept?.put(o.game, { of, list: mine } satisfies Kept).catch(() => undefined);
+    },
+  };
+}

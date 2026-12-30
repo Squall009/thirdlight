@@ -158,6 +158,9 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
       const fx = p.effects.player?.prepared() ?? { done: 0, total: 0 };
       return { done: w.warmed + fx.done, total: w.warmed + w.waiting + fx.total };
     },
+    compileShaders: () => p.renderer.programs.compile(),
+    shadersCompiled: () => p.renderer.programs.progress(),
+    shaderList: () => ({ made: p.renderer.programs.doc(), missing: p.renderer.programs.missing(), refused: p.renderer.programs.refused() }),
     warm: (d) => p.level.warmer.add(d),
     scenesReady: (ready) => {
       // The loading screen still covers this frame: the room a walk will ask for is made now.
