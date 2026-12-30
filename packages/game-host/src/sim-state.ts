@@ -20,7 +20,7 @@
  * (the MCP observation, bots and the determinism tests compare them).
  */
 import { SETTLE_TICK_HZ } from '@thirdlight/voxel';
-import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, drawnSecondsAt, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, PAD_REQUESTS_MAX, type TransformState } from '@thirdlight/runtime';
+import { AUDIO_MAX_QUEUED_COMMANDS, DEFAULT_FIXED_STEP_HZ, drawnSecondsAt, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, movedAlpha, PAD_REQUESTS_MAX, type TransformState } from '@thirdlight/runtime';
 import { applyUiOutput, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiStateView, type ModeView, type OnlineView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
 import { PosesSent } from './poses-sent';
 import { STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type Requests, type SceneEntities, type SceneSetWire } from './sim-protocol';
@@ -695,12 +695,13 @@ export class FrameMirror {
    * frame's by the wall time from where it stands, at its rate, and stops at
    * the last finished step (the page never draws a step the worker has not
    * finished: the alpha stays below 1, the runtime's invariant). At the
-   * frame's own time it is the worker's alpha exactly.
+   * frame's own time it is the worker's alpha exactly. A draw that comes
+   * sooner than usual after its tick falls before that time, now and then
+   * before the first of the frame's two steps: it shows that one.
    */
   present(now: number): void {
     const { alpha, rate, at } = this.clock;
-    const moved = rate > 0 ? ((now - at) * rate) / this.stepSeconds : 0;
-    this.alpha = clampAlpha(alpha + moved);
+    this.alpha = movedAlpha(alpha, rate > 0 ? ((now - at) * rate) / this.stepSeconds : 0);
   }
 
   /** `Runtime.drawnSeconds` of this draw. */

@@ -495,7 +495,7 @@ export { LIGHTING_TIER_SETTINGS, levelLighting } from '@thirdlight/project-model
 export { DEFAULT_QUALITY_LEVELS, qualityLevelOf, qualityLevelsOf, type QualityLevelConfig } from '@thirdlight/project-model';
 // The simulation's step rate when a project sets none (project-model's).
 export { DEFAULT_FIXED_STEP_HZ, fixedStepHzOf, hiddenStepHzOf, NET_LINK_DEFAULT_SEED, netLinkConditionsOf, type NetLinkConditions } from '@thirdlight/project-model';
-export { clampAlpha, drawnSecondsAt, previewFrameSeconds } from './frame-clock';
+export { clampAlpha, drawnSecondsAt, movedAlpha, previewFrameSeconds } from './frame-clock';
 export { BEHAVIOR_STATS_AUDIO, ENGINE_STATS_NONE, PROGRAMS_STATES, STATS_WINDOW_MS, engineStatsOf, engineStatsReportOf, worldBudgetsOfReport, graphicsOfReport, programsStateOfReport, type EngineStatsReport, type ProgramsState } from './engine-stats';
 export {
   MAX_FRAME_UI_EVENTS,
