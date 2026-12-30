@@ -773,7 +773,7 @@ export function transparentRunsOf(scene: THREE.Object3D): TransparentRuns | null
 /** Have `scene`'s pictures draw their see-through things in runs (null: the page says not to). */
 export function drawTransparentInRuns(scene: THREE.Object3D): TransparentRuns | null {
   if (!pageFlagOn(pageSearch(), TRANSPARENT_RUNS_URL_PARAM)) return null;
-  const runs = new TransparentRuns(new URLSearchParams(pageSearch()).get(EFFECT_RUNS_URL_PARAM) === 'on' ? new EffectRuns() : null);
+  const runs = new TransparentRuns(pageFlagOn(pageSearch(), EFFECT_RUNS_URL_PARAM) ? new EffectRuns() : null);
   drawnIn.set(scene, runs);
   return runs;
 }

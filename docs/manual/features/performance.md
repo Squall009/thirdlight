@@ -210,9 +210,9 @@ on an export's URL they apply directly):
   to hold;
 - `?transparentRuns=off` — every see-through object is a draw of its own
   (a comparison; WebGPU's pictures with the depth pyramid draw them in runs);
-- `?effectRuns=on` — the pictures of effects (flames, smoke, sparks) that
-  follow one another from far to near are one draw (off unless asked for;
-  needs `transparentRuns`);
+- `?effectRuns=off` — every system of every playing effect is a draw of its
+  own (a comparison; the pictures of effects that follow one another from far
+  to near are one draw; needs `transparentRuns`);
 - `?sharedSort=on` — the particles of all effects that blend are put in order
   by one pass of the graphics card, not some for each effect (off unless asked
   for);

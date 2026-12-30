@@ -27,7 +27,7 @@ import { drawThroughBank, textureShape } from './graph-share';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { SEE_THROUGH_KEY } from './see-through';
 
-/** The page flag that draws effects together (`?effectRuns=on`: off until it is measured). */
+/** The page flag that has each play draw each of its systems by itself (`?effectRuns=off`: a diagnostic comparison). */
 export const EFFECT_RUNS_URL_PARAM = 'effectRuns';
 
 /** A draw of pictures that may be drawn with others. */
