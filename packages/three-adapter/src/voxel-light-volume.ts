@@ -77,7 +77,7 @@
  *   windows, not lit yet) it keeps the flat term, faded by the weight found.
  */
 import * as THREE from 'three/webgpu';
-import { frameArbiter, residentBytes, threadProfiler } from '@thirdlight/shared';
+import { emptied, frameArbiter, residentBytes, threadProfiler } from '@thirdlight/shared';
 import { gpuPassBudgetMs, gpuPassIdleBudgetMs, levelFrameBudget, MEMORY_BUDGET_BY_TIER, type QualityLevelConfig } from '@thirdlight/project-model';
 import { VOXEL_SIZE_M, type LiquidPart, type WalkBlockView, type WalkBlockWire, type WalkTable } from '@thirdlight/voxel';
 
@@ -322,7 +322,7 @@ export class VoxelLightVolume {
   /** Chunks whose grid changed (by `cx,cy,cz`; the grid the volume last saw, undefined: none) and walk blocks whose cells did (`bx,by,bz`; their cells before): looked at in the volume's slice. */
   private readonly gridChanges = new VolumePendingChanges<Uint16Array | number | undefined>();
   private readonly walkChanges = new VolumePendingChanges<WalkBlockView | null>();
-  private readonly albedoDirty = new Set<Brick>();
+  private albedoDirty = new Set<Brick>();
   /** The colours and glows written, and record edits held against what each voxel id gave before. */
   private readonly looks = new VolumeLookWatch(this.chunkCells);
   private readonly sky = new SkyProbe();
@@ -335,7 +335,7 @@ export class VoxelLightVolume {
   /** The lamp table changed since the lists were built: every level-0 brick's list is built again. */
   private lampsChanged = false;
   /** Slots whose lamp list is built (a brick) or cleared (null) at the next build. */
-  private readonly listJobs = new Map<number, Brick | null>();
+  private listJobs = new Map<number, Brick | null>();
   private frames = 0;
   /** The update's settings at the page's level (a page flag's values laid over them). */
   private readonly tuning = new VolumeTuning();
@@ -589,7 +589,7 @@ export class VoxelLightVolume {
     if (this.albedoDirty.size > 0) {
       this.looks.write(this.albedoDirty, this.chunkCells, this.deps.look, this.bounceMeans, this.gpu, this.tuning.at(this.deps.level()).rayReachM);
       this.gpu.glowing = this.looks.glowing;
-      this.albedoDirty.clear();
+      this.albedoDirty = emptied(this.albedoDirty);
     }
     const near = this.deps.baked?.() ?? null;
     if (near !== null) near.frame(this.windows.eyes, [VOLUME_WINDOW_BRICKS[0] * VOLUME_BRICK_M / 2, VOLUME_WINDOW_BRICKS[1] * VOLUME_BRICK_M]);
@@ -851,7 +851,7 @@ export class VoxelLightVolume {
     if (this.listJobs.size > 0) {
       const jobs: VolumeLampListJob[] = [];
       for (const [slot, b] of this.listJobs) jobs.push({ slot, level: b?.level ?? 0, brick: b === null ? null : [b.bx, b.by, b.bz] });
-      this.listJobs.clear();
+      this.listJobs = emptied(this.listJobs);
       lists.build(jobs, full);
     }
     lists.count();

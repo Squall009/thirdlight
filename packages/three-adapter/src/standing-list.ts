@@ -6,6 +6,7 @@
  * the sphere says of nearly each that it does not. One that goes leaves its place empty until the looks at them
  * ({@link StandingList.lookAt}) have come round: they go on where they were, and miss none.
  */
+import { emptied } from '@thirdlight/shared';
 import * as THREE from 'three';
 
 const SPHERE = 4;
@@ -16,7 +17,7 @@ export class StandingList {
   private readonly worn: unknown[] = [];
   private readonly looks: number[] = [];
   private spheres = new Float64Array(FIRST_PLACES * SPHERE);
-  private readonly places = new Map<THREE.Object3D, number>();
+  private places = new Map<THREE.Object3D, number>();
   private next = 0;
   private readonly sphere = new THREE.Sphere();
 
@@ -29,7 +30,7 @@ export class StandingList {
   }
 
   clear(): void {
-    this.places.clear();
+    this.places = emptied(this.places);
     this.of.length = this.worn.length = this.looks.length = this.next = 0;
   }
 

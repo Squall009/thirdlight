@@ -77,7 +77,7 @@
 import * as THREE from 'three';
 
 import { LIGHT_LAYERS_ALL, type LocalLightMode } from '@thirdlight/project-model';
-import { grownCapacity } from '@thirdlight/shared';
+import { emptied, grownCapacity } from '@thirdlight/shared';
 
 import { createAttributeInstancedMesh, type AttributeInstancedMesh, type AttributeInstancingOptions } from './attribute-instancing';
 import { morphsInBatch, morphTableOf } from './batch-morphs';
@@ -916,10 +916,10 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
   const byRoot = new Map<THREE.Object3D, Listing>();
   const groups = new Groups();
   /** Members to group again, groups whose members changed. */
-  const dirty = new Set<Member>();
-  const changedGroups = new Set<Group>();
+  let dirty = new Set<Member>();
+  let changedGroups = new Set<Group>();
   /** Groups whose instance matrices changed this frame (uploaded once). */
-  const writtenGroups = new Set<Group>();
+  let writtenGroups = new Set<Group>();
   const moves = new MovedMembers();
   let enabled = true;
   let disposed = false;
@@ -935,7 +935,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
   const now = options.now ?? (() => performance.now());
   const mergeMode = options.merging ?? 'load';
   /** Members to check against their merged cell after this frame's regroups, and moved ones waiting to rejoin. */
-  const mergeCheck = new Set<Member>();
+  let mergeCheck = new Set<Member>();
   const waiting = new Set<Member>();
   let mergedCount = 0;
   const makeMerger = (): StaticMerger | null =>
@@ -1292,8 +1292,8 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       };
       if (!enabled) {
         moves.take(() => undefined);
-        dirty.clear();
-        mergeCheck.clear();
+        dirty = emptied(dirty);
+        mergeCheck = emptied(mergeCheck);
         finish();
         return;
       }
@@ -1325,13 +1325,13 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
         if (moved) moves.note(g, m);
       });
       for (const m of dirty) regroup(m);
-      dirty.clear();
+      dirty = emptied(dirty);
       for (const g of changedGroups) settle(g);
       if (changedGroups.size > 0) {
         endOwnBatches(groups, (mesh) => members.has(mesh), release);
         counts = countGroups(groups.values());
       }
-      changedGroups.clear();
+      changedGroups = emptied(changedGroups);
       if (merger !== null) {
         for (const m of waiting) {
           if (t - m.movedAt < MERGE_QUIET_MS) continue;
@@ -1344,10 +1344,10 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
         }
         merger.update();
       }
-      mergeCheck.clear();
+      mergeCheck = emptied(mergeCheck);
       moves.settle(writtenGroups);
       for (const g of writtenGroups) moves.sendWhole(g);
-      writtenGroups.clear();
+      writtenGroups = emptied(writtenGroups);
       finish();
     },
     upload: (renderer) => moves.upload(renderer),

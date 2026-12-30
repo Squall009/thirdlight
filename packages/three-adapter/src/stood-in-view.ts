@@ -5,6 +5,7 @@
  * view that keeps the shadows of what stands takes each of them in. It holds a street of others that are as they were,
  * so what is new is drawn over it, and where one stands no more, only that place is drawn again (`shadow-patch.ts`).
  */
+import { emptied } from '@thirdlight/shared';
 import * as THREE from 'three';
 
 import { planesOf, sphereOutside } from './pass-casters';
@@ -24,14 +25,14 @@ interface Stood {
 
 /** What came to stand in a view since it was drawn. */
 export class CameToStand {
-  readonly things = new Set<THREE.Object3D>();
+  things = new Set<THREE.Object3D>();
   /** What three is handed for them: a batch for its members. */
   readonly draws: THREE.Object3D[] = [];
   /** Whether the view sees any of them. */
   seen = false;
 
   clear(): void {
-    this.things.clear();
+    this.things = emptied(this.things);
     this.draws.length = 0;
     this.seen = false;
   }
@@ -55,12 +56,12 @@ function reachTo(at: THREE.Sphere, o: THREE.Object3D): void {
 }
 
 export class StoodInView {
-  private readonly things = new Map<THREE.Object3D, Stood>();
+  private things = new Map<THREE.Object3D, Stood>();
   private turn = 0;
 
   /** The view is drawn with all that `list` has standing within `reach`. */
   take(list: PassDrawList, reach: THREE.Sphere): void {
-    this.things.clear();
+    this.clear();
     list.eachUnmarked(reach, (thing, as, o) => {
       const known = this.things.get(thing);
       if (known !== undefined) reachTo(known.at, o);
@@ -97,7 +98,7 @@ export class StoodInView {
   }
 
   clear(): void {
-    this.things.clear();
+    this.things = emptied(this.things);
   }
 
   private add(thing: THREE.Object3D, as: number, o: THREE.Object3D): void {

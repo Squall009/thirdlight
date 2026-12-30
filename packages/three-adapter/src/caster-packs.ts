@@ -17,7 +17,7 @@ import { alike, CASTER_PACKS_URL_PARAM, CasterDraws, isAsKnown, type AlikeCaster
 import { keptDrawsOf, type Kept, type KeptDraws, type RenderContext, type RendererParts } from './kept-draws';
 import { drawsFirstInstance } from './occlusion-instances-rule';
 import { passCastersOf } from './pass-casters';
-import { ARGS, ARGS_BYTES, executeRecorded, groupsHold, namesOf, nothingSet, recordDraw, unname, watchEnd, type BoundGroup, type GpuBuffer, type GpuObject, type Named, type Recording } from './recorded-draw';
+import { ARGS, ARGS_BYTES, type BoundGroup, executeRecorded, type GpuBuffer, type GpuObject, groupsHold, type Named, nameOnly, namesOf, nothingSet, recordDraw, type Recording, unname, watchEnd } from './recorded-draw';
 import { pageSearch } from './renderer-factory';
 
 /** How often a draw is handed on as it was before it joins a pack; one that was in a pack before. */
@@ -177,7 +177,7 @@ export class CasterPacks extends CasterDraws<Pack> {
     }
     pack.members.length = pack.waiting.length = 0;
     pack.gone = 0;
-    unname(pack);
+    nameOnly(pack, now);
     if (now.length === 0) {
       this.dissolve(pack);
       return;
@@ -187,7 +187,6 @@ export class CasterPacks extends CasterDraws<Pack> {
     for (const m of now) {
       m.slot = pack.members.length;
       m.among = pack;
-      for (const n of m.names) watchEnd(n, pack);
       recordDraw(e, sets, m.set, m.bound, this.numbersBuffer, [(pack.at + m.slot) * ARGS_BYTES], m.column, this.copiesBuffer);
       pack.members.push(m);
       this.members.set(m.object, m);

@@ -33,6 +33,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { DECAL_CELL_BUDGET, DECAL_DEFAULTS, DECAL_FADE, DECAL_LAYERS_ALL, DECAL_TRANSIENT_BUDGET, DECAL_TRANSIENT_FADE_SECONDS, decalEdgeFade, decalLayersOf, decalNormalFade } from '@thirdlight/project-model';
+import { emptied } from '@thirdlight/shared';
 
 import { decalReach, type DecalReach, type DecalReachSummary } from './decal-reach';
 import { DecalGrid, DECAL_ROW_TEXELS, DECAL_TEXTURE_WIDTH, packDecalRow, type DecalRow } from './decal-index';
@@ -245,9 +246,8 @@ export function createDecalProjectors(o: {
   let overlapReported = false;
   /** What each decal's sources looked like at the last build (an image arriving changes it). */
   let sourcesSeen = '';
-  const materialsNow = new Set<THREE.Material>();
   /** Entries whose row is to be written again this frame (moved, fading, new); a row let go since the last upload. */
-  const touched = new Set<Entry>();
+  let touched = new Set<Entry>();
   let pending = false;
   const holder = (id: string): string => `projected:${id}`;
   const m4 = new THREE.Matrix4();
@@ -452,7 +452,7 @@ export function createDecalProjectors(o: {
       decals.invCell.set(1 / grid.cell[0], 1 / grid.cell[1], 1 / grid.cell[2], grid.probes);
       decals.layout.set(tableLines * DECAL_TEXTURE_WIDTH, side, 0, 0);
     }
-    touched.clear();
+    touched = emptied(touched);
     pending = false;
     builds += 1;
     buildMs = performance.now() - t0;
@@ -642,7 +642,7 @@ export function createDecalProjectors(o: {
       if (spawns.size > 0) age(dt, objectOf);
       if (entries.size === 0 && decals === null) return;
       // A moved decal, or a source whose images arrived or changed.
-      materialsNow.clear();
+      const materialsNow = new Set<THREE.Material>();
       for (const e of entries.values()) {
         // Before the draw updates the scene's matrices: a decal moved this frame is indexed where it is drawn.
         if (e.spawn === null) e.node.updateWorldMatrix(true, false);
@@ -667,7 +667,7 @@ export function createDecalProjectors(o: {
       if (!dirty && applyTouched()) {
         flush();
         attach(drawn > 0);
-        touched.clear();
+        touched = emptied(touched);
         pending = false;
         updates += 1;
         updateMs = performance.now() - t0;

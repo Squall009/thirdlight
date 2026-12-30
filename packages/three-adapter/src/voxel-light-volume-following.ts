@@ -40,7 +40,6 @@ export const VOLUME_OVERDUE_SHARE = 1 / 2;
 
 const MAX_REACH = Math.max(...VOLUME_WINDOW_BRICKS);
 const lateScratch: StaleBrick[] = [];
-const takenScratch = new Set<StaleBrick>();
 const coarseBucketsScratch: StaleBrick[][] = Array.from({ length: MAX_REACH + 1 }, () => []);
 const fineBucketsScratch: StaleBrick[][] = Array.from({ length: MAX_REACH + 1 }, () => []);
 
@@ -139,14 +138,12 @@ export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eyes:
       out.push(lateScratch[i] as B);
     }
     if (out.length < n) {
-      if (out.length > 0) {
-        for (let i = 0; i < out.length; i++) takenScratch.add(out[i]!);
-      }
+      const taken = out.length > 0 ? new Set<StaleBrick>(out) : null;
       for (let d = 0; d <= maxDist && out.length < n; d++) {
         const cBucket = coarseBucketsScratch[d]!;
         for (let i = 0; i < cBucket.length; i++) {
           const b = cBucket[i] as B;
-          if (takenScratch.size > 0 && takenScratch.has(b)) continue;
+          if (taken?.has(b) === true) continue;
           out.push(b);
           if (out.length >= n) break;
         }
@@ -154,7 +151,7 @@ export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eyes:
         const fBucket = fineBucketsScratch[d]!;
         for (let i = 0; i < fBucket.length; i++) {
           const b = fBucket[i] as B;
-          if (takenScratch.size > 0 && takenScratch.has(b)) continue;
+          if (taken?.has(b) === true) continue;
           out.push(b);
           if (out.length >= n) break;
         }
@@ -163,7 +160,6 @@ export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eyes:
     return out;
   } finally {
     lateScratch.length = 0;
-    if (takenScratch.size > 0) takenScratch.clear();
     for (let d = 0; d <= maxDist; d++) {
       coarseBucketsScratch[d]!.length = 0;
       fineBucketsScratch[d]!.length = 0;

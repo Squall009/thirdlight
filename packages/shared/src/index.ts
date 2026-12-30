@@ -48,6 +48,7 @@ export { nextTask } from './next-task';
 export { FRAME_SHADOW_RESERVE_MS, FRAME_SLICE_DEFAULTS, FRAME_SLICE_IDS, FRAME_WORK_RESERVE_MS, FrameArbiter, FrameSpending, frameArbiter, frameSliceMs, type FrameSlice, type FrameSliceId, type FrameSliceReading } from './frame-arbiter';
 export { CPU_SCALAR_OPS, F32_SCALAR_OPS, type ScalarOps, wgslFloat, wgslScalarWriter, type WgslScalarWriter } from './scalar-ops';
 export { lodLevelOf, lodLevelStep, lodSwitchMargin, type LodLevelAcc } from './lod-level';
+export { emptied } from './emptied';
 export { endBandGone } from './end-band';
 export { grownArray, grownCapacity, type GrowableArray } from './grow';
 export { MEMORY_BUDGET_IDS, ResidentBytes, residentBytes, type MemoryBudgetId, type ResidentReader, type ResidentReading } from './resident-bytes';

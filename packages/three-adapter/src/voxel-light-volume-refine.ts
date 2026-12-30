@@ -89,7 +89,6 @@ export class VolumeRefiner<B extends RefineBrick> {
   private first = 0;
   /** Frames' worth of the idle share saved toward a dispatch of its own. */
   private saved = 0;
-  private readonly taken = new Set<B>();
   private readonly buckets: B[][] = [];
 
   /** A brick was made stale (nothing is refined while it waits; the refining starts again after). */
@@ -141,15 +140,14 @@ export class VolumeRefiner<B extends RefineBrick> {
    */
   take(bricks: () => Iterable<B>, idle: (b: B) => boolean, eyes: readonly number[], forwards: readonly number[], count: number, list: B[], history: number): void {
     if (this.refined) return;
+    const from = list.length;
     // A brick once a call: the order gone through again, or made again, may hold one that this call has already.
-    const { taken } = this;
-    taken.clear();
+    let taken: ReadonlySet<B> | null = null;
     let left = count;
     const next = (): void => {
       while (this.at < this.queue.length && left > 0) {
         const b = this.queue[this.at++]!;
-        if (!idle(b) || taken.has(b)) continue;
-        taken.add(b);
+        if (!idle(b) || taken?.has(b) === true) continue;
         list.push(b);
         left--;
       }
@@ -166,9 +164,9 @@ export class VolumeRefiner<B extends RefineBrick> {
         this.again = found > 0 && found < want ? REFINE_LOOKAHEAD - 1 : 0;
       }
       this.at = 0;
+      if (list.length > from) taken = new Set(list.slice(from));
       next();
     }
-    taken.clear();
   }
 
   /** Up to `want` bricks in order: by their updates, plus {@link REFINE_UPDATES_A_BRICK} for every level-0 brick from the eye, plus {@link REFINE_BEHIND_UPDATES} behind the camera. */

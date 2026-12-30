@@ -59,6 +59,7 @@
  * (an instance set drawn through its model's shared draws): parked by its
  * owner while it is, and listed parked when it comes back into the scene.
  */
+import { emptied } from '@thirdlight/shared';
 import * as THREE from 'three';
 import { WorldMatrices } from '@thirdlight/runtime';
 
@@ -439,7 +440,7 @@ export class RenderGraph {
   /** The project's LOD bias and hysteresis (the adapter's; the instance sets read the same). */
   lodTuning = new LodTuning();
   /** LODs new here, placed or posed since the last pick: with the camera still, only they can change level. */
-  private readonly movedSwitches = new Set<LodSwitch>();
+  private movedSwitches = new Set<LodSwitch>();
   /** Told when a static shadow caster enters or leaves the scene (with it: where it stands) or moves (null: anywhere). */
   private staticChanged: StaticChanged | null = null;
   /** Told of an entity's node: `before` one that a frame has placed is placed elsewhere, and `after` any is placed. */
@@ -751,14 +752,14 @@ export class RenderGraph {
     const { travel } = pick;
     const moved = this.movedSwitches;
     // All of them are gone through once every few metres; between, those that come due before the next time.
-    const { near } = pick;
     const sweep = all || (!still && travel >= pick.sweepAt && out >= LOD_SWEEP_M);
     if (sweep) {
-      near.clear();
+      pick.near = emptied(pick.near);
       pick.sweepAt = travel + LOD_SWEEP_M;
       pick.swept.set(_lenses);
       out = 0;
-    } else if (!still) for (const sw of near) if (travel >= sw.due && out >= sw.dueOut) moved.add(sw);
+    } else if (!still) for (const sw of pick.near) if (travel >= sw.due && out >= sw.dueOut) moved.add(sw);
+    const { near } = pick;
     const which: Iterable<LodSwitch> = sweep ? this.switches : moved;
     pick.dirty = false;
     pick.count = count;
@@ -786,7 +787,7 @@ export class RenderGraph {
       for (const p of sw.parts) this.gate(p);
     }
     pick.switching = false;
-    this.movedSwitches.clear();
+    this.movedSwitches = emptied(moved);
   }
 
   /**

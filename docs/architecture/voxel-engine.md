@@ -1515,6 +1515,13 @@ what a frame asks holds until something it reads changed:
   it: about seven a picture. It goes to the card when the picture is done, once it waited 2 ms, or before what must not
   pass it (a texture written, a buffer read). A buffer written meanwhile is a copy at its place between the passes. The
   order is the queue's, so the picture is the same.
+- *What a picture leaves behind* is cleared by the browser in one go: about once a minute it stops the page for some
+  15 ms, and for the second after it lets go of every encoder, pass, recording and binding made since, on the page and in
+  its graphics process, both of which then fall behind. So a picture makes as few of those as it can, and its lists leave
+  nothing: a `Map` or `Set` that lives long and is cleared and filled again leaves a table behind each time which only
+  such a clean-up takes, so it is replaced by a new one instead (`emptied`, `@thirdlight/shared`). What is read back from
+  the card every few frames is read where it is mapped, in one kept buffer (`voxel-far-feedback.ts`,
+  `occlusion-instances.ts`).
 - *Effects drawn together* (`effect-runs.ts`; `?effectRuns=off`: a comparison): one program (`effect-run-nodes.ts`) draws the
   pictures of every effect system, each particle by its system's row: how it stands, its texture (up to six a program),
   lit or not, its blend written as one. Which of them are one draw, and when it is drawn, is the see-through runs'

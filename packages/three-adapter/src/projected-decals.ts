@@ -225,10 +225,8 @@ export class ProjectedDecals {
     this.sceneDraws = 0;
     const n = this.draws;
     this.lastDraws = n;
-    const last = this.lastDrawnObjects;
     this.lastDrawnObjects = this.drawnObjects;
-    last.clear();
-    this.drawnObjects = last;
+    this.drawnObjects = new Map();
     this.draws = 0;
     return n;
   }

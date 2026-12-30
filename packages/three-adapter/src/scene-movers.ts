@@ -41,6 +41,7 @@
  * The key light's kept map takes in what stands as well ({@link StandingCasters}),
  * and is told at once when one of those moves, goes or is changed.
  */
+import { emptied } from '@thirdlight/shared';
 import * as THREE from 'three';
 
 import type { BatchMembership } from './batching';
@@ -237,7 +238,7 @@ export class SceneMovers implements BatchMembership, StandingCasters {
   private readonly places = new WeakMap<object, { readonly joints: Int32Array | null; readonly was: Float64Array }>();
   /** The things with levels of detail, by their LOD, and those a mesh of has left the scene since the last drawn frame. */
   private readonly levelled = new WeakMap<THREE.Object3D, Levelled>();
-  private readonly leaving = new Set<Levelled>();
+  private leaving = new Set<Levelled>();
   /** The drawn frames so far, and the eyes this one is seen from (null: not known, the wind may reach anything). */
   private frame = 1;
   private eyes: EyeList | null = null;
@@ -255,7 +256,7 @@ export class SceneMovers implements BatchMembership, StandingCasters {
   private readonly movingBy: number[] = [];
   private readonly still: number[] = [];
   /** How far a skeleton went since the last drawn frame (several meshes share one). */
-  private readonly skeletons = new Map<THREE.Skeleton, number>();
+  private skeletons = new Map<THREE.Skeleton, number>();
 
   /** `statics`: what the key light's kept maps hear (null: there are none). */
   constructor(private readonly statics: Pick<StaticShadowRevision, 'strayed' | 'relevelled'> | null = null) {}
@@ -341,7 +342,7 @@ export class SceneMovers implements BatchMembership, StandingCasters {
     this.frame += 1;
     this.eyes = eyes;
     for (const thing of this.leaving) this.noteLeft(thing);
-    this.leaving.clear();
+    this.leaving = emptied(this.leaving);
     [this.changed, this.changedFrame] = [this.changedFrame, this.changed];
     [this.changedBy, this.changedByFrame] = [this.changedByFrame, this.changedBy];
     this.changedFrame.length = this.changedByFrame.length = 0;
@@ -351,7 +352,7 @@ export class SceneMovers implements BatchMembership, StandingCasters {
     this.shownFrame.length = 0;
     this.moving.length = this.movingBy.length = 0;
     this.still.length = 0;
-    this.skeletons.clear();
+    this.skeletons = emptied(this.skeletons);
   }
 
   /**

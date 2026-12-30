@@ -13,6 +13,7 @@
  * another, and a draw is told where its own begin. Nothing is copied for it,
  * and it binds nothing of its own.
  */
+import { emptied } from '@thirdlight/shared';
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
@@ -255,9 +256,9 @@ export class GpuEffectBatch {
   private readonly tableNode: N;
   private readonly perm: N;
   /** Slots written since the last dispatch. */
-  private readonly stepped = new Set<number>();
+  private stepped = new Set<number>();
   /** The systems some slot has births for in the next dispatch. */
-  private readonly births = new Set<GpuSystem>();
+  private births = new Set<GpuSystem>();
 
   /** The options its buffers and passes were built for ({@link batchOptionsKey}): a play with others joins another batch. */
   readonly optionsKey: string;
@@ -411,8 +412,8 @@ export class GpuEffectBatch {
   stepDone(): void {
     if (this.stepped.size === 0) return;
     clearSlotSteps(this.table, this.stepped);
-    this.stepped.clear();
-    this.births.clear();
+    this.stepped = emptied(this.stepped);
+    this.births = emptied(this.births);
     for (const s of this.systems) s.stepDone();
   }
 
@@ -447,9 +448,9 @@ export class GpuEffectBatches {
   private readonly byEffect = new Map<EffectDef, GpuEffectBatch[]>();
   private readonly dispatches = new KeptDispatches();
   /** The batches with a play whose particles are to be sorted. */
-  private readonly unordered = new Set<GpuEffectBatch>();
+  private unordered = new Set<GpuEffectBatch>();
   /** The plays themselves, and what sorts them, where that is done for all together (null: each system has a sort of its own). */
-  private readonly unorderedPlays = new Set<GpuEffectExecutor>();
+  private unorderedPlays = new Set<GpuEffectExecutor>();
   readonly sort: EffectSort | null;
   /** Where what is sorted next is seen from: in a buffer the sorts share, so that nothing of their own changes from one eye to the next. */
   readonly eye: N = instancedArray(1, 'vec4');
@@ -560,8 +561,8 @@ export class GpuEffectBatches {
       const { passes, written } = this.sort.over(Array.from(this.unorderedPlays, (p) => p.sortedSystems()).flat());
       this.dispatches.run(renderer, { fixed: passes, written: [at, ...written] });
     }
-    this.unordered.clear();
-    this.unorderedPlays.clear();
+    this.unordered = emptied(this.unordered);
+    this.unorderedPlays = emptied(this.unorderedPlays);
   }
 
   get batchCount(): number {
@@ -578,8 +579,8 @@ export class GpuEffectBatches {
     this.joint = null;
     for (const of of [this.memory.state, this.memory.order, this.memory.lists, this.memory.counts]) of.dispose(renderer);
     this.byEffect.clear();
-    this.unordered.clear();
-    this.unorderedPlays.clear();
+    this.unordered = emptied(this.unordered);
+    this.unorderedPlays = emptied(this.unorderedPlays);
   }
 }
 

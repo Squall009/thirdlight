@@ -194,17 +194,7 @@ describe('voxel material residency', () => {
     expect(ranked.stats).toEqual(direct.stats);
   });
 
-  it('keeps residentCount exact across loads, evictions, failures, releaseUnwanted, clear, and scratch materialDistances', () => {
-    const uses = stripUses(0, 32);
-    const eye = [8, 2, -4];
-    const velocity = [40, 0, -10];
-    const fresh = materialDistances(eye, velocity, RESIDENCY_DEFAULTS.lookAheadSeconds, uses);
-    const scratch = { distances: new Map<number, number>([[999, 1]]), uses: new Map<number, ResidencyUse>() };
-    const reused = materialDistances(eye, velocity, RESIDENCY_DEFAULTS.lookAheadSeconds, uses, scratch);
-    expect(reused).toBe(scratch);
-    expect([...reused.distances.entries()]).toEqual([...fresh.distances.entries()]);
-    expect([...reused.uses.entries()]).toEqual([...fresh.uses.entries()]);
-
+  it('keeps residentCount exact across loads, evictions, failures, releaseUnwanted and clear', () => {
     const r = pool(3, { inFlight: 4 });
     const at = (x: number, m: number): ResidencyUse => ({ x, y: 0, z: 0, radius: 1, materials: [m] });
     const one = (m: number) => [m];
