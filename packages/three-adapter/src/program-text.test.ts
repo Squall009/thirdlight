@@ -4,6 +4,7 @@ import * as TSLTyped from 'three/tsl';
 import { MeshBasicNodeMaterial, WebGPURenderer } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 
+import { CharacterSkeleton } from './character-skeleton';
 import type { N } from './effects-tsl';
 import { installProgramText } from './program-text';
 import { wgslOf } from './test-wgsl';
@@ -97,5 +98,24 @@ describe("a program's text", () => {
     // Programs that list the same share the block.
     expect(blockOf(build(meshOf(TSL.vec4(near.mul(TSL.positionLocal.y), far, 0.5, 1))))).toBe(blockOf(one));
     expect(blockOf(build(meshOf(TSL.vec4(near.mul(TSL.positionLocal.y), 0, 0.5, 1))))).not.toBe(blockOf(one));
+  });
+
+  it('is the same for figures of a few bones and of many', async () => {
+    const figure = async (bones: number): Promise<string> => {
+      const r = await start();
+      const g = new THREE.BoxGeometry(1, 1, 1);
+      const n = g.getAttribute('position').count;
+      g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(n * 4), 4));
+      g.setAttribute('skinWeight', new THREE.BufferAttribute(new Float32Array(n * 4).fill(0.25), 4));
+      const mesh = new THREE.SkinnedMesh(g, new MeshBasicNodeMaterial());
+      const list = Array.from({ length: bones }, () => new THREE.Bone());
+      mesh.add(...list);
+      mesh.bind(new CharacterSkeleton(list, list.map(() => new THREE.Matrix4())));
+      return wgslOf(r, new THREE.Scene(), mesh);
+    };
+    const few = await figure(9);
+    expect(few).toContain('array< mat4x4<f32>, 128 >');
+    expect(await figure(121)).toBe(few);
+    expect(await figure(130)).toContain('array< mat4x4<f32>, 256 >');
   });
 });

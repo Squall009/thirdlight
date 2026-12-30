@@ -403,7 +403,8 @@ export class FrameEncoder {
     // Project save requests (the page carries them out).
     const saveReq = rt.takeSaveRequests?.() ?? [];
     if (saveReq.length > 0) out.saveReq = saveReq;
-    if (rt.takeQuitRequest?.() === true) out.quitReq = true;
+    const appReq = rt.takeAppRequest?.() ?? null;
+    if (appReq !== null) out.appReq = appReq;
     // Problems for the author (the page relays them to Play's Problems).
     const problems = rt.takeProblems?.() ?? [];
     if (problems.length > 0) out.problems = problems;
@@ -641,8 +642,8 @@ export class FrameMirror {
   env: import('@thirdlight/runtime').EnvironmentBlendView | null = null;
   /** Project save requests not carried out yet (the host takes them every frame). */
   saveReq: import('@thirdlight/runtime').SaveRequest[] = [];
-  /** Quit request waiting for the page host to drain. */
-  quitReq = false;
+  /** What scripts asked of the page through `ctx.app`, not carried out yet. */
+  appReq: import('@thirdlight/runtime').AppRequest | null = null;
   /** Asset loads and releases not carried out yet (the host takes them every frame). */
   assetReq: import('@thirdlight/runtime').AssetHandleRequest[] = [];
   /** Problems the simulation raised, not relayed yet. */
@@ -930,7 +931,7 @@ export class FrameMirror {
     if (s.online !== undefined) this.online = s.online;
     if (s.env !== undefined) this.env = s.env;
     if (s.saveReq !== undefined) for (const r of s.saveReq) this.saveReq.push(r);
-    if (s.quitReq === true) this.quitReq = true;
+    if (s.appReq !== undefined) this.appReq = { quit: s.appReq.quit || this.appReq?.quit === true, shaders: s.appReq.shaders || this.appReq?.shaders === true };
     if (s.assetReq !== undefined) for (const r of s.assetReq) this.assetReq.push(r);
     if (s.problems !== undefined) for (const p of s.problems) this.problems.push(p);
     // A terrain's collision ring and each scatter copy cell: the latest of each.

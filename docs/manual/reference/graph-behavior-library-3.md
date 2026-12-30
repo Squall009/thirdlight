@@ -136,6 +136,7 @@ The Shared script function node catalogue: port types, then each category's node
 - [Stats occlusion](graph-behavior-7.md#node-behavior--api-stats-occlusion) (`api.stats.occlusion`, as in `behavior`): Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's).
 - [Stats lighting](graph-behavior-7.md#node-behavior--api-stats-lighting) (`api.stats.lighting`, as in `behavior`): The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes).
 - [Stats prepared](graph-behavior-7.md#node-behavior--api-stats-prepared) (`api.stats.prepared`, as in `behavior`): How far the shaders the page builds ahead have come: a loading or title screen can show a bar of `done` over `total` and let the player go on before it is full; the rest are then built while the game runs, one now and then, each perhaps a late frame.
+- [Stats shaders](graph-behavior-7.md#node-behavior--api-stats-shaders) (`api.stats.shaders`, as in `behavior`): How far the compile a script asked for is (`ctx.app.compileShaders()`): a start menu waits for `ready`.
 - [Stats window ms](graph-behavior-7.md#node-behavior--api-stats-window-ms) (`api.stats.windowMs`, as in `behavior`): The window the times are measured over (ms).
 - [Stats audio](graph-behavior-7.md#node-behavior--api-stats-audio) (`api.stats.audio`, as in `behavior`): Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key), `unlocked` once it plays, `blocked` when the browser refused it or there is no output device, `unsupported` without Web Audio. A title screen can say "press any key" while it is
 
@@ -155,6 +156,7 @@ The Shared script function node catalogue: port types, then each category's node
 ## App
 
 - [Can quit](graph-behavior-7.md#node-behavior--api-app-can-quit) (`api.app.canQuit`, as in `behavior`): True only on a desktop build outside Play.
+- [Compile all shaders](graph-behavior-7.md#node-behavior--api-app-compile-shaders) (`api.app.compileShaders`, as in `behavior`): Compile every shader of the game now, for the quality level drawn, instead of each when it is first seen: for a title or loading screen. The page works through the list its export ships (and what this machine met beyond it in earlier runs), on the browser's own threads; `ctx.stats.shaders` says how far it is, exactly. Asked once, it also covers a quality level chosen later. In the editor's Play th
 
 <a id="graph-behavior-library--lighting"></a>
 ## Lighting

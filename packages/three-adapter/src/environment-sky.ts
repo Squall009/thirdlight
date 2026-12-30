@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 
 import type { SkyLike } from './environment';
+import { everyShaderWanted } from './every-shader';
 import { createSkyMesh, followCamera, gradientSkyMaterial, imageSkyMaterial, setSkyImage } from './environment-nodes';
 import { drawnAnew, STAND_INS_KEY } from './first-draws';
 import type { TurnsLike } from './light-abilities';
@@ -29,6 +30,8 @@ export interface SkyShare {
   readonly weight: number;
 }
 
+/** What lies below the sky in a recording of a game's shaders, so that the sky is drawn as one that fades in is. */
+const BELOW: SkyLike = { mode: 'color', color: '#808080' };
 /** The structure of no sky. */
 const NO_SKY = 'none';
 /** Where the domes over the base come among what is seen through: first, in their order. */
@@ -138,6 +141,7 @@ export class EnvironmentSky {
   private before: { readonly struct: string; readonly dome: Dome }[] = [];
   private stoodIn = false;
   private readonly inputs: number[] = [];
+  private readonly everyShader = everyShaderWanted();
 
   constructor(private readonly d: EnvironmentSkyDeps) {
     this.scene = d.scene;
@@ -174,7 +178,7 @@ export class EnvironmentSky {
 
   /** The look's sky, or the skies it fades between: each change of it. */
   show(look: readonly SkyShare[]): void {
-    this.look = look;
+    this.look = this.everyShader && look.length === 1 && look[0]!.sky !== null ? [{ sky: BELOW, weight: 0.4 }, { sky: look[0]!.sky, weight: 0.6 }] : look;
     this.apply();
     const weights = new Map<string, number>();
     for (const { struct, weight } of this.skies()) {

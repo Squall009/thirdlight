@@ -531,6 +531,21 @@ describe('draw packs', () => {
       expect(recorded()).toEqual([[36, 1, 0]]);
     });
 
+    it('count no triangles for copies none of which was ever in view, though their geometry has no end to its range', () => {
+      const batch = createAttributeInstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial(), 16);
+      const mesh = batch.mesh as THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>;
+      mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
+      mesh.userData[TELLS_KEY] = true;
+      new THREE.Matrix4().toArray(batch.array, 0);
+      batch.count = 1;
+      batch.markChanged();
+      mesh.onBeforeRender = choosesWhatIsDrawn(() => void (mesh.geometry.instanceCount = 0));
+      settle(mesh);
+      for (let i = 0; i < 2 * LOOK_FRAMES; i += 1) frame(mesh);
+      expect(looked).not.toContain(mesh);
+      expect((card.r as unknown as { info: { render: { triangles: number } } }).info.render.triangles).toBe(0);
+    });
+
     it('rest on while the view draws others of their copies: how many is written at once, or as they come into view', () => {
       const batch = createAttributeInstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial(), 16);
       const mesh = batch.mesh as THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>;

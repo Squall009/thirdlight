@@ -209,6 +209,16 @@ export interface BehaviorStatsPrepared {
   readonly total: number;
 }
 
+/** How far `ctx.app.compileShaders()` is, as `ctx.stats.shaders` reports it. */
+export interface BehaviorStatsShaders {
+  /** Compiled so far. */
+  readonly done: number;
+  /** All there are to compile for the quality level drawn (known as soon as the list is read; it does not grow). */
+  readonly total: number;
+  /** All of them are compiled (false until a script asked). */
+  readonly ready: boolean;
+}
+
 /**
  * `ctx.stats` (and `$flow.stats` in UI documents): how the game runs on this
  * device, measured by the page over its last stats window. Presentation, not
@@ -253,6 +263,8 @@ export interface BehaviorStats {
    * then, each perhaps a late frame.
    */
   readonly prepared: BehaviorStatsPrepared;
+  /** How far the compile a script asked for is (`ctx.app.compileShaders()`): a start menu waits for `ready`. */
+  readonly shaders: BehaviorStatsShaders;
   /** The window the times are measured over (ms). */
   readonly windowMs: number;
   /**
@@ -314,6 +326,14 @@ export interface BehaviorApp {
    * @graphNode skip returns an ok/code union that has no graph type yet
    */
   quit(): AppQuitResult;
+  /**
+   * Compile every shader of the game now, for the quality level drawn, instead of each when it is first seen: for a
+   * title or loading screen. The page works through the list its export ships (and what this machine met beyond it
+   * in earlier runs), on the browser's own threads; `ctx.stats.shaders` says how far it is, exactly. Asked once, it
+   * also covers a quality level chosen later. In the editor's Play there is no list: it is ready at once.
+   * @graphNode Compile all shaders
+   */
+  compileShaders(): void;
 }
 
 /**

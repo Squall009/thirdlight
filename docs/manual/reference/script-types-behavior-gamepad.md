@@ -1,8 +1,105 @@
-# Script API types (from `InputDeviceStatus`)
+# Script API types (from `BehaviorGamepad`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-gamepad"></a>
+## `BehaviorGamepad`
+
+```ts
+/** What a script does with the player's gamepad and reads from it past its buttons and sticks (part of `ctx.input`). */
+export interface BehaviorGamepad {
+  /**
+   * Shake the player's gamepad — the strong motor (slow and heavy) and the weak one (fast and fine), 0–1 each, for some seconds (at most 10). Rumbles that overlap do not add up: the strongest is felt. Nothing happens while the player uses the keyboard, or with a gamepad that cannot shake (`device().rumble`); how strongly it shakes at most is the player's setting.
+   * @graphNode Rumble
+   * @graphDefault strong 1
+   * @graphDefault weak 1
+   * @graphDefault seconds 0.2
+   */
+  rumble(strong: number, weak: number, seconds: number): void;
+  /**
+   * Stop shaking the player's gamepad.
+   * @graphNode Stop rumble
+   */
+  stopRumble(): void;
+  /**
+   * Have a trigger push back against the finger from a place on (0: not pulled, 1: pulled all the way), 0–1 strong. An effect stays until the next one, `clearTrigger` or a new run. Only a gamepad with adaptive triggers has them (`device().triggers`).
+   * @graphNode Trigger resistance
+   * @graphDefault side right
+   * @graphDefault from 0.3
+   * @graphDefault strength 0.5
+   */
+  setTriggerResistance(side: 'left' | 'right' | 'both', from: number, strength: number): void;
+  /**
+   * Have a trigger push back between two places and then give way, as a gun's does (0–1: how far it is pulled, how strong). Stays as `setTriggerResistance` does.
+   * @graphNode Trigger click
+   * @graphDefault side right
+   * @graphDefault from 0.4
+   * @graphDefault to 0.6
+   * @graphDefault strength 0.8
+   */
+  setTriggerClick(side: 'left' | 'right' | 'both', from: number, to: number, strength: number): void;
+  /**
+   * Have a trigger shake under the finger from a place on, so many times a second (at most 200). Stays as `setTriggerResistance` does.
+   * @graphNode Trigger vibration
+   * @graphDefault side right
+   * @graphDefault from 0.2
+   * @graphDefault strength 0.5
+   * @graphDefault frequency 20
+   */
+  setTriggerVibration(side: 'left' | 'right' | 'both', from: number, strength: number, frequency: number): void;
+  /**
+   * Let a trigger move freely again.
+   * @graphNode Clear trigger
+   * @graphDefault side both
+   */
+  clearTrigger(side: 'left' | 'right' | 'both'): void;
+  /**
+   * The fingers on the touchpad of the player's gamepad (at most two), in the order they were put down; none for a gamepad without one (`device().touchpad`), and for a player at another machine.
+   * @graphNode skip a list of records; a graph reads Touchpad finger
+   */
+  touches(): readonly BehaviorTouch[];
+  /**
+   * One finger on the touchpad of the player's gamepad — where it is (x, y 0–1 from the top left) and how far it moved since the last step; null while it is not there. 0 (or nothing) is the finger put down first, 1 the second.
+   * @graphPure
+   * @graphNode Touchpad finger
+   * @graphDefault finger 0
+   */
+  touch(finger?: number): BehaviorTouch | null;
+}
+```
+
+<a id="script-type-behavior-pointer"></a>
+## `BehaviorPointer`
+
+```ts
+/** The pointer as a script reads it (`ctx.input.pointer()`). */
+export interface BehaviorPointer {
+  /** 0 (left) – 1 (right) of the view; the centre while the cursor is locked. */
+  readonly x: number;
+  /** 0 (top) – 1 (bottom) of the view. */
+  readonly y: number;
+  /** Movement since the last step as fractions of the view's width / height (y down). */
+  readonly dx: number;
+  readonly dy: number;
+  /** Wheel notches since the last step (positive towards the user). */
+  readonly wheel: number;
+  /** Over the game view. */
+  readonly over: boolean;
+  /** It came over the view / left it this step. */
+  readonly entered: boolean;
+  readonly left: boolean;
+  /** The cursor is locked (hidden, held in the view). */
+  readonly locked: boolean;
+  /**
+   * Over a UI element that takes the pointer (a project UI
+   * button, input or modal backdrop, the engine pause panel) — a click there
+   * went to the UI, so a game ignores world clicks while it is true.
+   */
+  readonly overUi: boolean;
+}
+```
 
 <a id="script-type-input-device-status"></a>
 ## `InputDeviceStatus`
@@ -1048,153 +1145,5 @@ export interface TransformIntent {
    * @graphNode skip a facing is set by scripts; the node takes angles
    */
   up?: readonly [number, number, number];
-}
-```
-
-<a id="script-type-pose-intent"></a>
-## `PoseIntent`
-
-```ts
-/**
- * An owned entity's rotation (degrees: yaw about +Y,
- * pitch about +X, roll about +Z, applied yaw · pitch · roll; missing axes are
- * 0) and/or scale (one number, or [x, y, z]) — transform phase only, visual
- * (colliders keep their shape). Fields in the order kind, entityId,
- * rotation, scale; at least one of rotation and scale.
- * The rotation may instead be a `quaternion` or a `facing`
- * direction (order kind, entityId, rotation, quaternion, facing, up, scale;
- * exactly one of rotation, quaternion and facing when turning).
- * @graphNode Pose object
- * @graphPhase transform
- */
-export interface PoseIntent {
-  kind: 'pose';
-  entityId: string;
-  rotation?: { yaw?: number; pitch?: number; roll?: number };
-  /**
-   * The rotation as a quaternion [x, y, z, w] (normalized when applied; not all zero).
-   * One rotation form per intent.
-   * @graphNode skip a quaternion is set by scripts; the node takes angles
-   */
-  quaternion?: readonly [number, number, number, number];
-  /**
-   * Turn the entity so its forward axis (+Z, the glTF forward) points along
-   * this direction [x, y, z] (not all zero), its top towards `up`. One rotation form per intent.
-   * @graphNode skip a facing is set by scripts; the node takes angles
-   */
-  facing?: readonly [number, number, number];
-  /**
-   * With `facing`, the direction the entity's top (+Y) leans towards
-   * (default [0, 1, 0]; must not be parallel to `facing`).
-   * @graphNode skip a facing is set by scripts; the node takes angles
-   */
-  up?: readonly [number, number, number];
-  scale?: number | [number, number, number];
-}
-```
-
-<a id="script-type-respawn-intent"></a>
-## `RespawnIntent`
-
-```ts
-/**
- * Kill the player (intent phase; ignored unless the run is playing).
- * @graphNode Respawn player
- * @graphPhase intent
- */
-export interface RespawnIntent {
-  kind: 'respawn';
-  /**
-   * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: this script's own character, else the first,
-   * so a one-player game never names it).
-   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
-   */
-  entityId?: string;
-}
-```
-
-<a id="script-type-character-move-intent"></a>
-## `CharacterMoveIntent`
-
-```ts
-/**
- * Walk the player character this step along a
- * world direction on the ground (x, z; a length above 1 counts as 1 — its
- * length scales the walk speed), replacing the move input; `run` uses the run
- * speed. Intent phase.
- * @graphNode Walk character
- * @graphPhase intent
- */
-export interface CharacterMoveIntent {
-  kind: 'character_move';
-  /**
-   * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: this script's own character, else the first,
-   * so a one-player game never names it).
-   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
-   */
-  entityId?: string;
-  x: number;
-  z: number;
-  run?: boolean;
-}
-```
-
-<a id="script-type-character-place-intent"></a>
-## `CharacterPlaceIntent`
-
-```ts
-/**
- * Teleport the player character (its origin) to a point,
- * stopping its motion; it falls from there. Intent phase; it takes effect
- * before the controller runs in the same step, with the placement of scene
- * arrivals and respawns (from rest: velocity and jump reset); a character
- * on a plane is placed on it.
- * @graphNode Place character
- * @graphPhase intent
- */
-export interface CharacterPlaceIntent {
-  kind: 'character_place';
-  /**
-   * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: this script's own character, else the first,
-   * so a one-player game never names it).
-   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
-   */
-  entityId?: string;
-  /** Where its origin goes, [x, y, z] (m; on a plane, its coordinate along the plane's normal is the plane's). */
-  position: readonly [number, number, number];
-  /**
-   * The way it faces once placed, in degrees about +Y (0 faces
-   * +Z) — what `ctx.physics.characterState().facing` reads, so a saved facing
-   * restores. Absent: it keeps facing as it was.
-   */
-  facing?: number;
-}
-```
-
-<a id="script-type-character-enable-intent"></a>
-## `CharacterEnableIntent`
-
-```ts
-/**
- * Switch the character controller off (the
- * character stays where it is: no input, no gravity — a cutscene or a
- * dialogue) or back on. Lasts until changed or
- * the run restarts. Intent phase.
- * @graphNode Enable character
- * @graphPhase intent
- */
-export interface CharacterEnableIntent {
-  kind: 'character_enable';
-  /**
-   * The player controller it drives — its object's id (a game with several
-   * player controllers; absent: this script's own character, else the first,
-   * so a one-player game never names it).
-   * @graphNode skip the node drives its script's own character, else the first player controller (scripts may name another)
-   */
-  entityId?: string;
-  enabled: boolean;
 }
 ```

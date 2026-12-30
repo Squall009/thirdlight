@@ -228,6 +228,59 @@ process, which takes no name with a space in it. Renamed to one (or on a system
 where that command starts nothing), the game runs as before and compiles most
 of its shaders at every start.
 
+## All shaders in the start menu
+
+A game can have every shader it has compiled before its first menu, so that
+a match meets none it has to wait for. Three things make that up:
+
+1. **The game asks for it**, in a script of its start scene:
+
+   ```ts
+   if (first) ctx.app.compileShaders();
+   const { done, total, ready } = ctx.stats!.shaders;
+   if (!ready) return; // a screen that says `${done} of ${total}`
+   ```
+
+   It compiles what the quality level drawn needs, on the browser's own
+   threads, and again by itself when the player chooses another level. `total`
+   is known as soon as the list is read and does not grow. In the editor's Play
+   there is no list, and it is ready at once.
+2. **The export has the list of them**, `shaders.bin` beside `index.html`. A
+   tool works it out from the finished export, on any machine (no graphics card
+   is needed), in some minutes:
+
+   ```sh
+   node tools/shader-list.mjs EXPORT --keep PROJECT
+   ```
+
+   `EXPORT` is the exported folder, or `resources/app/game` of an unpacked
+   desktop build. The tool goes through every material, model, prefab and effect
+   the export has, puts one of each kind into a room of its own in each way the
+   engine draws such a thing (alone or with others alike, with marks or without,
+   near and far, at each quality level), and writes down the shaders the engine
+   makes of them. No level is played. `--keep` puts the list into the project's
+   folder too, from where the next exports take it.
+3. **The player's machine remembers the rest.** A shader that comes up in play
+   and is not on the list is kept in the browser's storage and compiled in the
+   start menu from the next start on.
+
+The list belongs to one build of the engine, as another writes some shaders
+differently. An export still ships an older list, which has most of them, and
+says so (`export_shader_list_stale`): run the tool again to have all. Run it
+again too when the game has new materials, models or effects.
+
+What no file of the game says, the tool cannot know: a material or a look that
+a script puts together while the game runs. Make it a material, a prefab or an
+environment preset of the project, and the list has it. To check a game, let the
+tool play it: `--play PLAY.mjs --check` writes nothing and names every shader a
+match needs that the list lacks. `PLAY.mjs` is the game's own file and says what
+to press (the head of `tools/shader-list.mjs` has the form).
+
+A small scene with
+one of everything (every model, material, effect and weapon), loaded behind the
+same first screen, makes sure of what a match shows only by chance; it also does the
+page's own work for each material, which no list can.
+
 ## Taking a capture
 
 A capture is the [frame profiler](../features/profiler.md)'s file: what

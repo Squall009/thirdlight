@@ -26,7 +26,7 @@
  * temp directory is removed and the previous output tree is byte-untouched. Source-bearing behaviors ship as separate
  * `behaviors/<outputDigest>.js` modules the bootstrap imports.
  */
-import { canonicalJsonText } from '@thirdlight/shared';
+import { canonicalJsonText, SHADER_LIST_FILE } from '@thirdlight/shared';
 import { DECODER_LICENSES, decoderFiles, decodersNeeded } from './decoders';
 import { build, version as esbuildVersion } from 'esbuild';
 import {
@@ -54,6 +54,7 @@ import type { ContentClosureCompilerPort } from './content-closure';
 import { ASSET_CONTENT_TYPE, buildContentClosureM3, type ContentClosureM3 } from './content-closure';
 import { buildM3Bundle, buildSimWorkerBundle, EXPORT_BUILD_OPTIONS, THREE_WEBGPU_ONLY_PLUGIN, type M2BundleResult } from './export-bundle';
 import { assertRelativeClosure, scanAssetContainer, scanWasmContainer, socketNameProblem, textPatternCounts, type ScanPatterns } from './export-content-scan';
+import { shippedShaderList } from './shader-list-file';
 import { openStaging, resolveExportTarget, type ExportStaging } from './export-io';
 import type { ExportContext } from './export-types';
 import { clip, type ExportError, type ExportResult } from './errors';
@@ -74,10 +75,11 @@ const SCENE_NAME = 'scene.json';
 const MANIFEST_NAME = 'manifest.json';
 const META_NAME = 'meta.json';
 /**
- * The files of an export folder its `outputDigest` does not cover: the record itself, and the network deploy file
- * a server's copy may edit. A reader that checks a folder against its digest hashes every other file.
+ * The files of an export folder its `outputDigest` does not cover: the record itself, the network deploy file
+ * a server's copy may edit, and the list of shaders, which is recorded from the finished export. A reader that checks
+ * a folder against its digest hashes every other file.
  */
-export const EXPORT_FILES_OUTSIDE_DIGEST: readonly string[] = [META_NAME, NET_DEPLOY_FILE];
+export const EXPORT_FILES_OUTSIDE_DIGEST: readonly string[] = [META_NAME, NET_DEPLOY_FILE, SHADER_LIST_FILE];
 
 /** One script of the export: its path, entry, the module ids its graph may name, and what its build gave. */
 interface ExportScript {
@@ -446,6 +448,7 @@ export async function exportProjectM3(
     if (!published.ok) return { ok: false, error: published.error };
     // What the export left out of the project (retired formats it keeps as stored) is listed with its warnings.
     const retired = retiredSystemsProblemLines(captured.scenes ?? [], captured.content).map((message) => ({ code: RETIRED_SYSTEMS_PROBLEM, message }));
+    const warnings = [...closure.checks.map((c) => ({ code: c.code, message: c.message })), ...voxels.notes, ...retired, ...(written.warnings ?? [])];
     return {
       ok: true,
       outputDir: dirName,
@@ -458,7 +461,7 @@ export async function exportProjectM3(
       contentDigest: parsedManifest.contentDigest,
       outputDigest: written.outputDigest,
       ...onlineOf(ctx, captured),
-      ...(closure.checks.length + voxels.notes.length + retired.length > 0 ? { warnings: [...closure.checks.map((c) => ({ code: c.code, message: c.message })), ...voxels.notes, ...retired] } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
     };
   } catch (e) {
     staging.abort();
@@ -503,7 +506,7 @@ async function writeOutput(
     /** The voxel worlds' region files, copied whole from where the backend has them. */
     voxelFiles: readonly ShippedVoxelFileCopy[];
   },
-): Promise<ExportResult | { ok: true; outputDigest: string }> {
+): Promise<ExportResult | { ok: true; outputDigest: string; warnings: readonly { code: string; message: string }[] }> {
   const entries: { path: string; digest: string; byteLength: number }[] = [];
   const put = (name: string, bytes: Uint8Array, digest?: string): void => {
     staging.write(name, bytes);
@@ -678,7 +681,11 @@ async function writeOutput(
   // one (no endpoints: an empty map and list), so the page always reads it and a missing file is a deploy mistake.
   const endpoints = (parts.captured.content as { netEndpoints?: NetEndpoint[] } | null)?.netEndpoints ?? [];
   staging.write(NET_DEPLOY_FILE, new TextEncoder().encode(netDeployFileText(endpoints)));
-  return { ok: true, outputDigest };
+  // The list of the game's GPU programs, beside index.html and outside the digest as well: it is recorded by playing
+  // the finished export (tools/shader-list.mjs writes it there), so the build cannot depend on it.
+  const shaders = shippedShaderList(ctx, digestBytes(parts.scripts[0]!.built.bytes));
+  if (shaders.file !== null) staging.write(SHADER_LIST_FILE, shaders.file);
+  return { ok: true, outputDigest, warnings: shaders.warnings };
 }
 
 function concat(parts: readonly Uint8Array[], n: number): Uint8Array {

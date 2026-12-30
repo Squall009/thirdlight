@@ -173,7 +173,12 @@ before you rebuild models.
    each as it is drawn later: alone and as many, with and without a decal on it. Load it
    behind the first loading screen, and keep it until the level is there. Make its
    list with a script, so that new models are not forgotten.
-7. **A desktop game keeps its compiled shaders** for the next start; what the
+7. **Compile every shader in the start menu.** The scene of samples shows most of
+   them, the engine's list has the rest: `ctx.app.compileShaders()` compiles it while
+   the first screen counts, and a tool makes the list from the finished export. See
+   [All shaders in the start menu](desktop-export.md#all-shaders-in-the-start-menu).
+   Make the list again after new materials, models, effects or an engine update.
+8. **A desktop game keeps its compiled shaders** for the next start; what the
    game has to do for that is in
    [The first start and later ones](desktop-export.md#the-first-start-and-later-ones).
 

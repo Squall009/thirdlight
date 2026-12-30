@@ -8,7 +8,7 @@
 import { frameRateCapOf, graphicsChoicesOf, LIGHTING_TIERS, NO_GRAPHICS_CHOICES, QUALITY_LEVEL_ID_RE, type GraphicsChoices, type VoxelWorldBudgets } from '@thirdlight/project-model';
 
 import { occlusionPathFrom } from './occlusion';
-import type { BehaviorLighting, BehaviorStats, BehaviorStatsAudio, BehaviorStatsLighting, BehaviorStatsOcclusion, BehaviorStatsPrepared, BehaviorStatsTime } from './types-behavior-world';
+import type { BehaviorLighting, BehaviorStats, BehaviorStatsAudio, BehaviorStatsLighting, BehaviorStatsOcclusion, BehaviorStatsPrepared, BehaviorStatsShaders, BehaviorStatsTime } from './types-behavior-world';
 
 /**
  * The window the page measures frame times over (ms): the average and the
@@ -38,6 +38,7 @@ export const ENGINE_STATS_NONE: BehaviorStats = Object.freeze({
   occlusion: Object.freeze({ path: 'off' as const, tested: 0, culled: 0 }),
   lighting: Object.freeze({ tier: 'medium' as const, live: false, settled: false, nearSettled: false }),
   prepared: Object.freeze({ done: 0, total: 0 }),
+  shaders: Object.freeze({ done: 0, total: 0, ready: false }),
   windowMs: 0,
   audio: 'locked',
   net: Object.freeze([]),
@@ -165,6 +166,14 @@ const preparedOf = (v: unknown): BehaviorStatsPrepared | null => {
   return count(o['done']) && count(o['total']) && o['done'] <= o['total'] ? Object.freeze({ done: o['done'], total: o['total'] }) : null;
 };
 
+/** The shaders part of reported stats; absent reads as not asked for (a host that compiles none ahead). */
+const shadersOf = (v: unknown): BehaviorStatsShaders | null => {
+  if (v === undefined) return ENGINE_STATS_NONE.shaders;
+  const counts = preparedOf(v);
+  const ready = (v as { ready?: unknown } | null)?.ready;
+  return counts !== null && typeof ready === 'boolean' ? Object.freeze({ ...counts, ready }) : null;
+};
+
 /** Reported stats, checked (null: not stats — a field missing, negative or not a number). */
 export function engineStatsOf(v: unknown): BehaviorStats | null {
   if (typeof v !== 'object' || v === null) return null;
@@ -186,6 +195,8 @@ export function engineStatsOf(v: unknown): BehaviorStats | null {
   if (lighting === null) return null;
   const prepared = preparedOf(s['prepared']);
   if (prepared === null) return null;
+  const shaders = shadersOf(s['shaders']);
+  if (shaders === null) return null;
   // The sound's state; absent: nothing said yet (locked).
   const audio = s['audio'] === undefined ? ENGINE_STATS_NONE.audio : BEHAVIOR_STATS_AUDIO.find((a) => a === s['audio']);
   if (audio === undefined) return null;
@@ -205,6 +216,7 @@ export function engineStatsOf(v: unknown): BehaviorStats | null {
     occlusion,
     lighting,
     prepared,
+    shaders,
     windowMs: s['windowMs'] as number,
     audio,
     // The connections' counters are the simulation's, joined where scripts read them.

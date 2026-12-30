@@ -242,7 +242,7 @@ describe('game host quit ordering', () => {
     }
   });
 
-  it('carries quitReq alongside saveReq from FrameEncoder to FrameMirror', () => {
+  it('carries what scripts ask of the page alongside saveReq from FrameEncoder to FrameMirror', () => {
     const q = quitterRuntime(true);
     let now = 0;
     const res = instantiateRuntime({
@@ -265,12 +265,14 @@ describe('game host quit ordering', () => {
     const enc = new FrameEncoder({ shared: false });
     const { state } = enc.encode(res.runtime, 1, {});
     expect(state.saveReq?.length).toBe(1);
-    expect(state.quitReq).toBe(true);
+    expect(state.appReq).toEqual({ quit: true, shaders: false });
 
     const mirror = new FrameMirror();
     mirror.apply(state);
     expect(mirror.saveReq.length).toBe(1);
-    expect(mirror.quitReq).toBe(true);
+    // Frames the page has not looked at yet add up.
+    mirror.apply({ ...state, appReq: { quit: false, shaders: true } });
+    expect(mirror.appReq).toEqual({ quit: true, shaders: true });
     res.runtime.dispose();
   });
 });

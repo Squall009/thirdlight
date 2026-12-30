@@ -340,6 +340,8 @@ export interface CreateRendererOptions {
   depthBuffer?: 'standard' | 'logarithmic' | 'reversed';
   /** Each uncaptured error of the WebGPU device (`uncapturederror`: work the GPU refused and did not draw). */
   onGpuError?: (type: string, message: string) => void;
+  /** Each WebGPU device before anything is made on it (a rebuilt renderer has another). */
+  onDevice?: (device: GpuDeviceLike) => void;
   /** Tests inject stubs; the browser uses three and `navigator.gpu`. */
   deps?: Partial<RendererFactoryDeps>;
 }
@@ -542,6 +544,7 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
         loseExt = null;
       }
     }
+    if (device !== null) o.onDevice?.(device);
     let r: NodeRendererLike;
     try {
       r = deps.createNode({ canvas: o.canvas, antialias, alpha, powerPreference, forceWebGL: device === null, ...(device !== null ? { device } : {}), ...(context !== undefined ? { context } : {}), ...(o.trackTimestamp === true ? { trackTimestamp: true } : {}), ...(o.depthBuffer === 'logarithmic' || o.depthBuffer === 'reversed' ? { depthBuffer: o.depthBuffer } : {}) });

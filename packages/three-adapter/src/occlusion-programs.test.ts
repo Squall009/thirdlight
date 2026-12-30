@@ -3,7 +3,7 @@
  * until they are there, and what is read with those there are when the frame, its depth or its rows change.
  */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { buildsBeside, computeTestRenderer, settled } from './compute-device-fixture';
 import type { InstanceOcclusion, WholeRow } from './occlusion-instances';
@@ -152,6 +152,24 @@ describe('a two-pass frame', () => {
     expect(programs.ran.map((passes) => passes.length)).toEqual([1, 3]);
     frame.dispose();
     occ.dispose();
+  });
+
+  it('asks for every test there is while a game\'s shaders are recorded, whatever is in view', async () => {
+    vi.stubGlobal('location', { search: '?everyShader=on' });
+    try {
+      const { occ, frame, programs, draw } = stage();
+      draw();
+      await settled();
+      // The pyramid's two; three first lists; the test by spheres, by boxes, by the far draws' depth, and this one leaving other pictures' copies out.
+      expect(programs.building).toHaveLength(2 + 3 + 4);
+      await programs.built();
+      draw();
+      expect(occ.secondListed).toBe(true);
+      frame.dispose();
+      occ.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('of a split screen draws its pictures one after another, each with its own first lists, pyramid and test, by one set of programs; the frame counts once', async () => {

@@ -37,11 +37,11 @@ What the engine offers, generated from its source: the objects, components and c
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |
-| [Script API types (from `BehaviorNav`)](script-types-behavior-nav.md) | 17 sections |
-| [Script API types (from `BehaviorDisplay`)](script-types-behavior-display.md) | 53 sections |
-| [Script API types (from `InputDeviceStatus`)](script-types-input-device-status.md) | 49 sections |
-| [Script API types (from `CameraBlendOptions`)](script-types-camera-blend-options.md) | 80 sections |
-| [Script API types (from `VoxelRegion`)](script-types-voxel-region.md) | 61 sections |
+| [Script API types (from `BehaviorNav`)](script-types-behavior-nav.md) | 16 sections |
+| [Script API types (from `BehaviorStats`)](script-types-behavior-stats.md) | 52 sections |
+| [Script API types (from `BehaviorGamepad`)](script-types-behavior-gamepad.md) | 46 sections |
+| [Script API types (from `PoseIntent`)](script-types-pose-intent.md) | 81 sections |
+| [Script API types (from `VoxelPortalInfo`)](script-types-voxel-portal-info.md) | 66 sections |
 | [Graphics settings](graphics-settings.md) | Display, Light and shadows, Effects, World |
 | [Node graphs](graphs.md) | Graph kinds |
 | [Graph: Animator layer](graph-animator.md) | Animator layer, States |
@@ -54,8 +54,8 @@ What the engine offers, generated from its source: the objects, components and c
 | [Graph: Visual script (part 4, from Animator)](graph-behavior-4.md) | Animator, Sprite, Timers, Signals, Messages, Game, Health, Patrol, Hitbox, Collectible, Body, Character |
 | [Graph: Visual script (part 5, from Character impulse (`api.character.impulse`))](graph-behavior-5.md) | Look, Audio, Effects, Decals, Save, Splines, Voxels, Navigation, Walker, Senses |
 | [Graph: Visual script (part 6, from Forget somebody (`api.senses.forget`))](graph-behavior-6.md) | Camera, Sockets, Materials, Parts, Saves, Assets, Players, Online |
-| [Graph: Visual script (part 7, from Host game (`api.online.host`))](graph-behavior-7.md) | UI, Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment, Entity |
-| [Graph: Visual script (part 8, from Get component (`api.entity.get`))](graph-behavior-8.md) | Shell |
+| [Graph: Visual script (part 7, from Host game (`api.online.host`))](graph-behavior-7.md) | UI, Stats, Display, System, App, Lighting, Dialogue, Modes, Lifecycle, Timeline, Environment |
+| [Graph: Visual script (part 8, from Entity)](graph-behavior-8.md) | Entity, Shell |
 | [Graph: Script function (part 1, from Script function)](graph-behavior-function-1.md) | 31 sections |
 | [Graph: Script function (part 2, from Scenes)](graph-behavior-function-2.md) | 23 sections |
 | [Graph: Script function (part 3, from Senses)](graph-behavior-function-3.md) | 22 sections |

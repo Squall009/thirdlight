@@ -429,7 +429,7 @@ export function recordingContext(calls: string[], phase: 'intent' | 'transform',
     display: { frameRateCap: 60, setFrameRateCap: rec('display.setFrameRateCap', true) },
     // The player's browser and system families.
     system: { browser: 'Chrome', os: 'Windows' },
-    app: { canQuit: true, quit: rec('app.quit', { ok: true }) },
+    app: { canQuit: true, compileShaders: rec('app.compileShaders'), quit: rec('app.quit', { ok: true }) },
   };
 }
 

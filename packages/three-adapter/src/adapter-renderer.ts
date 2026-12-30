@@ -11,6 +11,7 @@ import { CanvasFit, type CanvasFitHost, type CanvasLike } from './canvas-fit';
 import { setDecalDepthMode } from './mesh-decals';
 import { adapterError, type AdapterError } from './errors';
 import { GpuErrorLog } from './gpu-errors';
+import { ProgramList } from './program-list';
 import { createRenderer, DEFAULT_RENDERER_PREFERENCE, type AnyRenderer, type RendererHandle, type RendererInfo } from './renderer-factory';
 import type { SceneAdapterOptions } from './adapter-types';
 
@@ -39,16 +40,19 @@ export class AdapterRenderer {
   private generation = 0;
   /** The GPU's uncaptured errors (counted, the newest kept, each new message a Problem; captures read it). */
   readonly gpuErrors: GpuErrorLog;
+  /** What the page has the GPU compile, and the game's whole list of it to compile ahead. */
+  readonly programs: ProgramList;
   /** Releases of the WebGL context listeners this adapter owns. */
   private readonly releases: Array<() => void> = [];
 
   constructor(
     readonly canvas: CanvasLike | null,
-    private readonly opts: Pick<SceneAdapterOptions, 'renderer' | 'antialias' | 'gpuErrorProblem'>,
+    private readonly opts: Pick<SceneAdapterOptions, 'renderer' | 'antialias' | 'gpuErrorProblem' | 'programs'>,
     private readonly host: AdapterRendererHost,
   ) {
     this.gpuErrors = new GpuErrorLog(opts.gpuErrorProblem);
     this.fit = new CanvasFit(canvas, host);
+    this.programs = new ProgramList(opts.programs ?? null);
     // Loss is reported as a structured `render_context_lost` (no render into a dead context); three.js
     // re-initializes its own GL state on restoration and this clears the flag. Exactly these two listeners are
     // owned, released in dispose().
@@ -106,6 +110,7 @@ export class AdapterRenderer {
         loseContextOnDispose: true,
         ...(opts.renderer?.depthBuffer !== undefined ? { depthBuffer: opts.renderer.depthBuffer } : {}),
         ...(opts.renderer?.trackTimestamp === true ? { trackTimestamp: true } : {}),
+        onDevice: (device) => this.programs.attach(device),
         onGpuError: (type, message) => this.gpuErrors.record(type, message),
         ...(opts.renderer?.deps !== undefined ? { deps: opts.renderer.deps } : {}),
       });
@@ -133,6 +138,7 @@ export class AdapterRenderer {
     this.backend = inf.api;
     const api = inf.api === 'webgpu' ? 'webgpu' : 'webgl2';
     this.info = `WebGPURenderer (${inf.api === 'webgpu' ? 'WebGPU' : 'WebGL 2'})`;
+    if (api !== 'webgpu') this.programs.none();
     this.host.adopted(r, api);
     // The depth buffer the renderer draws with (reversed Z falls back to standard without support).
     const depth = r as { reversedDepthBuffer?: boolean; logarithmicDepthBuffer?: boolean };
@@ -186,5 +192,6 @@ export class AdapterRenderer {
       } catch { /* best effort */ }
     }
     this.handle = null;
+    this.programs.dispose();
   }
 }

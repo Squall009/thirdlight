@@ -1,8 +1,67 @@
-# Script API types (from `BehaviorDisplay`)
+# Script API types (from `BehaviorStats`)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Every declaration the script API reaches, as the runtime declares it (doc comments included), in the order the API reaches them.
+
+<a id="script-type-behavior-stats"></a>
+## `BehaviorStats`
+
+```ts
+export interface BehaviorStats {
+  /** Frames drawn per second over the window. */
+  readonly fps: number;
+  /** The time from one frame to the next (ms). */
+  readonly frameMs: BehaviorStatsTime;
+  /** The page thread's work per frame (ms): the simulation's steps when it runs on the page, the frame's host work and the draw calls' submission. */
+  readonly cpuMs: BehaviorStatsTime;
+  /** The GPU's time per frame (ms) from timestamp queries; null where the browser or GPU has none (not measured). */
+  readonly gpuMs: BehaviorStatsTime | null;
+  /** Draw calls of the last frame. */
+  readonly drawCalls: number;
+  /** Triangles of the last frame. */
+  readonly triangles: number;
+  /** Texture bytes resident on the GPU (streamed and fixed, images inside models included). */
+  readonly textureBytes: number;
+  /** The texture budget (bytes): the machine's, under the setting texture_budget_mb where set (an upper bound). */
+  readonly textureBudgetBytes: number;
+  /** Geometry bytes of the loaded models. */
+  readonly geometryBytes: number;
+  /** Objects in the simulation. */
+  readonly entities: number;
+  /** The quality level drawn: its id ("low", "medium", "high", or one of the project's own levels). */
+  readonly quality: string;
+  /** The frame-rate cap the page draws under (30, 60 or 120 fps), or null for none (the display's rate). */
+  readonly frameRateCap: number | null;
+  /** Occlusion culling in the last frame (the project's occlusion_culling setting, its quality level's). */
+  readonly occlusion: BehaviorStatsOcclusion;
+  /** The lighting drawn: its tier, live or saved, settled (reported again as soon as it changes). */
+  readonly lighting: BehaviorStatsLighting;
+  /**
+   * How far the shaders the page builds ahead have come: a loading or title screen can show a bar of `done` over
+   * `total` and let the player go on before it is full; the rest are then built while the game runs, one now and
+   * then, each perhaps a late frame.
+   */
+  readonly prepared: BehaviorStatsPrepared;
+  /** How far the compile a script asked for is (`ctx.app.compileShaders()`): a start menu waits for `ready`. */
+  readonly shaders: BehaviorStatsShaders;
+  /** The window the times are measured over (ms). */
+  readonly windowMs: number;
+  /**
+   * Whether the page's sound is on (reported again as soon as it changes): `locked` until the browser lets it start
+   * (an editor's Play starts it at once; an exported page opened cold needs the player's first click, tap or key),
+   * `unlocked` once it plays, `blocked` when the browser refused it or there is no output device, `unsupported`
+   * without Web Audio. A title screen can say "press any key" while it is `locked`.
+   */
+  readonly audio: BehaviorStatsAudio;
+  /**
+   * Each network endpoint's latest connection: state, round trip, messages and bytes each way, events waiting
+   * (counted by the simulation, not the page; empty before a connection opens).
+   * @graphNode skip connections are read from code
+   */
+  readonly net: readonly NetLinkStats[];
+}
+```
 
 <a id="script-type-behavior-display"></a>
 ## `BehaviorDisplay`
@@ -73,6 +132,14 @@ export interface BehaviorApp {
    * @graphNode skip returns an ok/code union that has no graph type yet
    */
   quit(): AppQuitResult;
+  /**
+   * Compile every shader of the game now, for the quality level drawn, instead of each when it is first seen: for a
+   * title or loading screen. The page works through the list its export ships (and what this machine met beyond it
+   * in earlier runs), on the browser's own threads; `ctx.stats.shaders` says how far it is, exactly. Asked once, it
+   * also covers a quality level chosen later. In the editor's Play there is no list: it is ready at once.
+   * @graphNode Compile all shaders
+   */
+  compileShaders(): void;
 }
 ```
 
@@ -1210,102 +1277,5 @@ export interface SceneTransitionView {
 export interface SceneActivateOptions {
   blend?: number;
   easing?: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';
-}
-```
-
-<a id="script-type-behavior-gamepad"></a>
-## `BehaviorGamepad`
-
-```ts
-/** What a script does with the player's gamepad and reads from it past its buttons and sticks (part of `ctx.input`). */
-export interface BehaviorGamepad {
-  /**
-   * Shake the player's gamepad — the strong motor (slow and heavy) and the weak one (fast and fine), 0–1 each, for some seconds (at most 10). Rumbles that overlap do not add up: the strongest is felt. Nothing happens while the player uses the keyboard, or with a gamepad that cannot shake (`device().rumble`); how strongly it shakes at most is the player's setting.
-   * @graphNode Rumble
-   * @graphDefault strong 1
-   * @graphDefault weak 1
-   * @graphDefault seconds 0.2
-   */
-  rumble(strong: number, weak: number, seconds: number): void;
-  /**
-   * Stop shaking the player's gamepad.
-   * @graphNode Stop rumble
-   */
-  stopRumble(): void;
-  /**
-   * Have a trigger push back against the finger from a place on (0: not pulled, 1: pulled all the way), 0–1 strong. An effect stays until the next one, `clearTrigger` or a new run. Only a gamepad with adaptive triggers has them (`device().triggers`).
-   * @graphNode Trigger resistance
-   * @graphDefault side right
-   * @graphDefault from 0.3
-   * @graphDefault strength 0.5
-   */
-  setTriggerResistance(side: 'left' | 'right' | 'both', from: number, strength: number): void;
-  /**
-   * Have a trigger push back between two places and then give way, as a gun's does (0–1: how far it is pulled, how strong). Stays as `setTriggerResistance` does.
-   * @graphNode Trigger click
-   * @graphDefault side right
-   * @graphDefault from 0.4
-   * @graphDefault to 0.6
-   * @graphDefault strength 0.8
-   */
-  setTriggerClick(side: 'left' | 'right' | 'both', from: number, to: number, strength: number): void;
-  /**
-   * Have a trigger shake under the finger from a place on, so many times a second (at most 200). Stays as `setTriggerResistance` does.
-   * @graphNode Trigger vibration
-   * @graphDefault side right
-   * @graphDefault from 0.2
-   * @graphDefault strength 0.5
-   * @graphDefault frequency 20
-   */
-  setTriggerVibration(side: 'left' | 'right' | 'both', from: number, strength: number, frequency: number): void;
-  /**
-   * Let a trigger move freely again.
-   * @graphNode Clear trigger
-   * @graphDefault side both
-   */
-  clearTrigger(side: 'left' | 'right' | 'both'): void;
-  /**
-   * The fingers on the touchpad of the player's gamepad (at most two), in the order they were put down; none for a gamepad without one (`device().touchpad`), and for a player at another machine.
-   * @graphNode skip a list of records; a graph reads Touchpad finger
-   */
-  touches(): readonly BehaviorTouch[];
-  /**
-   * One finger on the touchpad of the player's gamepad — where it is (x, y 0–1 from the top left) and how far it moved since the last step; null while it is not there. 0 (or nothing) is the finger put down first, 1 the second.
-   * @graphPure
-   * @graphNode Touchpad finger
-   * @graphDefault finger 0
-   */
-  touch(finger?: number): BehaviorTouch | null;
-}
-```
-
-<a id="script-type-behavior-pointer"></a>
-## `BehaviorPointer`
-
-```ts
-/** The pointer as a script reads it (`ctx.input.pointer()`). */
-export interface BehaviorPointer {
-  /** 0 (left) – 1 (right) of the view; the centre while the cursor is locked. */
-  readonly x: number;
-  /** 0 (top) – 1 (bottom) of the view. */
-  readonly y: number;
-  /** Movement since the last step as fractions of the view's width / height (y down). */
-  readonly dx: number;
-  readonly dy: number;
-  /** Wheel notches since the last step (positive towards the user). */
-  readonly wheel: number;
-  /** Over the game view. */
-  readonly over: boolean;
-  /** It came over the view / left it this step. */
-  readonly entered: boolean;
-  readonly left: boolean;
-  /** The cursor is locked (hidden, held in the view). */
-  readonly locked: boolean;
-  /**
-   * Over a UI element that takes the pointer (a project UI
-   * button, input or modal backdrop, the engine pause panel) — a click there
-   * went to the UI, so a game ignores world clicks while it is true.
-   */
-  readonly overUi: boolean;
 }
 ```

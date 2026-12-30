@@ -25,7 +25,7 @@ function makeSnapshot(withSaves: boolean) {
 function makeRuntime(canQuit: boolean | undefined, stepFn: (ctx: {
   phase: string;
   stepIndex: number;
-  app: { readonly canQuit: boolean; quit(): { readonly ok: true } | { readonly ok: false; readonly code: 'cannot_quit' } };
+  app: { readonly canQuit: boolean; compileShaders(): void; quit(): { readonly ok: true } | { readonly ok: false; readonly code: 'cannot_quit' } };
   saves?: { save(slot: number, meta?: { title?: string }): unknown };
 }) => void, withSaves = true) {
   const artifact = {
@@ -87,8 +87,8 @@ describe('ctx.app', () => {
     const saves = rt.takeSaveRequests?.() ?? [];
     expect(saves.length).toBe(1);
     expect(saves[0]?.op).toBe('save');
-    expect(rt.takeQuitRequest?.()).toBe(true);
-    expect(rt.takeQuitRequest?.()).toBe(false);
+    expect(rt.takeAppRequest?.()).toEqual({ quit: true, shaders: false });
+    expect(rt.takeAppRequest?.()).toBeNull();
     // The step that asked finished; no later step ran in that frame or on later ticks.
     const d1 = rt.getDiagnostics();
     const latchedStep = d1.ok ? d1.diagnostics.stepIndex : -1;
@@ -116,8 +116,20 @@ describe('ctx.app', () => {
     expect(advance(0).ok).toBe(true);
     expect(advance(0.05).ok).toBe(true);
     expect(results).toEqual([{ ok: false, code: 'cannot_quit' }]);
-    expect(rt.takeQuitRequest?.()).toBe(false);
+    expect(rt.takeAppRequest?.()).toBeNull();
     expect(steps.length).toBeGreaterThan(1);
+    rt.dispose();
+  });
+
+  it('asks the page for the game\'s shaders, once for all calls since the last', () => {
+    const { rt, advance } = makeRuntime(false, (ctx) => {
+      if (ctx.phase === 'intent' && ctx.stepIndex <= 2) ctx.app.compileShaders();
+    });
+    expect(rt.start().ok).toBe(true);
+    expect(advance(0).ok).toBe(true);
+    expect(advance(0.1).ok).toBe(true);
+    expect(rt.takeAppRequest?.()).toEqual({ quit: false, shaders: true });
+    expect(rt.takeAppRequest?.()).toBeNull();
     rt.dispose();
   });
 
