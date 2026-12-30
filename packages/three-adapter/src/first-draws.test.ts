@@ -449,6 +449,14 @@ describe('the textures of what a live frame draws for the first time', () => {
     for (let i = 2; i <= street.length; i += 1) expect(frame(street, NONE)).toEqual({ drawn: street.slice(0, i), mib: 16 });
   });
 
+  it('take no room where nothing of theirs is sent: a streamed one that joins others is filled on the GPU', () => {
+    const joining = Array.from({ length: 4 }, () => wearing(2048));
+    for (const m of joining) (m.material as THREE.MeshBasicMaterial).map!.source.dataReady = false;
+    const street = [...joining, wearing(512)];
+    built(wearing(2048));
+    expect(frame(street, NONE).drawn).toEqual(street);
+  });
+
   it('all go in the frame that first draws them where no game\'s frames are shown', () => {
     frame([], NONE, false);
     const boards = Array.from({ length: 4 }, () => wearing(2048));

@@ -1814,7 +1814,9 @@ occlusion pools hold copies and places apart (`pool-places.ts`), and a pool that
 again (`storage-growth.ts`); the page's own copy of a large one lies in memory that grows where it is
 (`growing-array.ts`), so nothing of it is copied at all. A streamed texture changes levels the same way where that sends more than a frame's share
 (`texture-stages.ts`: an array, a large picture): the larger one is filled beside the drawn one over frames, then exchanged
-for it; of an array only the mip tail stays on the CPU. Fog's march and the underwater view are built into the post stack while their gas or liquid
+for it. Once its levels are on the GPU only the mip tail stays on the CPU: one that joins is filled from another there, and
+the last to leave keeps its GPU texture for who comes next (a plain texture drawn by more than the scene's materials, or in
+plain pixels, keeps its data). Fog's march and the underwater view are built into the post stack while their gas or liquid
 is in the world and rest, drawing nothing, until a view is in it. The stack (`environment-post.ts`) is built for what it
 holds, never for a number or a colour table: bloom, the grading, the depth of field, the ambient occlusion (which every
 lit program reads: a menu without it and a level with it are drawn with the same ones) and the fog volumes rest in it too,

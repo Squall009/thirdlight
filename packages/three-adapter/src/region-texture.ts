@@ -230,10 +230,9 @@ export interface RegionMove {
   readonly to: THREE.Vector3;
 }
 
-type GpuCopyDevice = {
-  createCommandEncoder(): { copyTextureToTexture(src: { texture: unknown; origin: { x: number; y: number; z: number } }, dst: { texture: unknown; origin: { x: number; y: number; z: number } }, size: { width: number; height: number; depthOrArrayLayers: number }): void; finish(): unknown };
-  queue: { submit(buffers: unknown[]): void };
-};
+type GpuCopyPlace = { texture: unknown; mipLevel?: number; origin: { x: number; y: number; z: number } };
+type GpuCopyEncoder = { copyTextureToTexture(src: GpuCopyPlace, dst: GpuCopyPlace, size: { width: number; height: number; depthOrArrayLayers: number }): void; finish(): unknown };
+type GpuCopyDevice = { createCommandEncoder(): GpuCopyEncoder; queue: { submit(buffers: unknown[]): void } };
 
 /**
  * Copies cubes of `side` texels from `from` into `next` (both on the GPU already): on WebGPU in one command
@@ -254,6 +253,29 @@ export function copyTextureCubes(renderer: RegionTextureRenderer, from: THREE.Te
   const size = { width: side, height: side, depthOrArrayLayers: side };
   for (const c of cubes) encoder.copyTextureToTexture({ texture: src, origin: { x: c.from.x, y: c.from.y, z: c.from.z } }, { texture: dst, origin: { x: c.to.x, y: c.to.y, z: c.to.z } }, size);
   device.queue.submit([encoder.finish()]);
+}
+
+/**
+ * Copies of mip levels between GPU textures, gathered and sent in one encoder. WebGPU only; three hears nothing of it,
+ * which may be in the middle of making one of them (`THREE.Texture.onUpdate`).
+ */
+export class LevelCopies {
+  private encoder: GpuCopyEncoder | null = null;
+
+  /** `layers` layers from `layer` on of level `level` of `from` into the same layers of level `into` of `to`: `width` by `height` texels, a compressed level's in whole blocks. */
+  add(renderer: RegionUploadRenderer, from: object, level: number, to: object, into: number, width: number, height: number, layer: number, layers: number): void {
+    const origin = { x: 0, y: 0, z: layer };
+    this.encoder ??= (renderer.backend.device as GpuCopyDevice).createCommandEncoder();
+    this.encoder.copyTextureToTexture({ texture: from, mipLevel: level, origin }, { texture: to, mipLevel: into, origin }, { width, height, depthOrArrayLayers: layers });
+  }
+
+  /** What was gathered goes to the GPU: before any texture named in it is let go. */
+  send(renderer: RegionUploadRenderer): void {
+    const { encoder } = this;
+    if (encoder === null) return;
+    this.encoder = null;
+    (renderer.backend.device as GpuCopyDevice).queue.submit([encoder.finish()]);
+  }
 }
 
 /** What {@link takeGpuTexture} reads and writes of three's WebGPU backend: the record it keeps for a texture. */
