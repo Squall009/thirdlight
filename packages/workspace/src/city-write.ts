@@ -12,11 +12,12 @@
  * outside is one cell of wall wherever a neighbouring column's part of it is
  * lower, with a window every bay, centred on the straight stretch; its top
  * cell is the roof, with a parapet along the edges; inside it is solid wall,
- * or floors and air in an open one, which gets a door.
+ * or floors and air in an open one, which gets a door and stairs from floor to
+ * floor (city-stairs.ts) where its tallest part has the room.
  */
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { chunkGrid, chunksPerRegionSide, fillShapeAt, HEIGHTMAP_STEP_M, packRegionChunk, recordValue, regionFileName, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WORLD_CELL_MAX_XZ, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_XZ, WORLD_CELL_MIN_Y, WORLD_GRID_ID, writeRegion, type CellBox, type RegionEntry } from '@thirdlight/voxel';
+import { chunkGrid, chunksPerRegionSide, cityStairs, fillShapeAt, HEIGHTMAP_STEP_M, packRegionChunk, recordValue, regionFileName, SHAPE_FULL, VOXEL_ROLE, VOXEL_SIZE_M, WORLD_CELL_MAX_XZ, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_XZ, WORLD_CELL_MIN_Y, WORLD_GRID_ID, writeRegion, type CellBox, type CityStairColumn, type RegionEntry } from '@thirdlight/voxel';
 import { CITY_IMAGES, CITY_TABLE_FILE, type CityImage, type CityPlan, type CityStyle } from './city-maps';
 import { fileSha256 } from './heightmap-layer';
 import { HEIGHTMAP_MATERIALS_FORMATS, HEIGHTMAP_PASS_ROWS, HeightmapUnreadable, type HeightmapOpen, type HeightSource } from './heightmap-source';
@@ -48,7 +49,7 @@ const LEVEL_STEPS = VOXEL_SIZE_M / HEIGHTMAP_STEP_M;
 
 /** Something the maps hold that was written all the same, but likely not as meant. */
 export interface CityWarning {
-  readonly code: 'building_listed_absent' | 'building_without_roof' | 'roof_without_building' | 'building_in_pieces' | 'roof_not_whole_storeys' | 'ground_uneven' | 'footprint_off_metres' | 'door_not_on_wall';
+  readonly code: 'building_listed_absent' | 'building_without_roof' | 'roof_without_building' | 'building_in_pieces' | 'roof_not_whole_storeys' | 'ground_uneven' | 'footprint_off_metres' | 'door_not_on_wall' | 'no_room_for_stairs';
   readonly message: string;
   readonly count: number;
   /** The first buildings it is about (none: it is about pixels of no building). */
@@ -278,7 +279,14 @@ class CityColumns {
   private readonly open: ReadonlySet<number>;
   /** The pixels of outside wall a door opens, by index. */
   private readonly doors = new Set<number>();
+  /** Each open building's door, its pixels as [column, row]. */
+  private readonly doorOf = new Map<number, readonly (readonly [number, number])[]>();
   readonly doorFaults = new Faults();
+  /** The ground floor's window pixels a door cuts or touches: wall. */
+  private readonly blind = new Set<number>();
+  /** The stairs' columns, by pixel. */
+  private readonly stairs = new Map<number, CityStairColumn>();
+  readonly stairFaults = new Faults();
 
   constructor(
     private readonly plan: CityPlan,
@@ -289,6 +297,7 @@ class CityColumns {
     this.styles = new Map(plan.buildings.map((b) => [b.id, plan.styles.get(b.style)!]));
     this.open = new Set(plan.buildings.filter((b) => b.open).map((b) => b.id));
     this.placeDoors();
+    this.placeStairs();
   }
 
   /** The roof (cells over the ground floor) building `id` has at a pixel: 0 outside it. */
@@ -364,7 +373,43 @@ class CityColumns {
   private cutDoor(x: number, z: number, side: number, s: Stretch): void {
     const [, , tx, tz] = SIDES[side]!;
     const first = Math.min(s.length - 1 - DOOR_WIDTH_CELLS, Math.max(1, s.at - (DOOR_WIDTH_CELLS >> 1)));
-    for (let k = first; k < first + DOOR_WIDTH_CELLS; k++) this.doors.add((z + tz * (k - s.at)) * this.m.width + x + tx * (k - s.at));
+    const id = this.m.ids[z * this.m.width + x]!;
+    const style = this.styles.get(id)!;
+    const pixel = (k: number): number => (z + tz * (k - s.at)) * this.m.width + x + tx * (k - s.at);
+    const sill = Math.min(1, style.window.sill);
+    const glass = (k: number): boolean => k >= 0 && k < s.length && this.isWindow(style, { ...s, at: k }, sill);
+    const door: [number, number][] = [];
+    for (let k = first; k < first + DOOR_WIDTH_CELLS; k++) {
+      this.doors.add(pixel(k));
+      door.push([pixel(k) % this.m.width, Math.floor(pixel(k) / this.m.width)]);
+      if (glass(k)) this.blind.add(pixel(k));
+    }
+    this.doorOf.set(id, door);
+    // What is left of a window the door cuts is wall too, at most a window's width to each side: a wall all of glass keeps the rest.
+    for (const [from, step] of [[first - 1, -1], [first + DOOR_WIDTH_CELLS, 1]] as const) {
+      for (let n = 0, k = from; n < style.window.width && glass(k); n++, k += step) this.blind.add(pixel(k));
+    }
+  }
+
+  /** Lays each open building's stairs, clear of its door. */
+  private placeStairs(): void {
+    if (this.open.size === 0) return;
+    const { width, ids } = this.m;
+    const boxes = new Map<number, { x0: number; z0: number; x1: number; z1: number }>();
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i]!;
+      if (id === 0 || !this.open.has(id)) continue;
+      const [x, z] = [i % width, Math.floor(i / width)];
+      const b = boxes.get(id);
+      if (b === undefined) boxes.set(id, { x0: x, z0: z, x1: x, z1: z });
+      else [b.x0, b.x1, b.z1] = [Math.min(b.x0, x), Math.max(b.x1, x), z];
+    }
+    for (const [id, box] of boxes) {
+      const { groundFloor, storey } = this.styles.get(id)!;
+      const columns = cityStairs({ ...box, groundFloor, storey, door: this.doorOf.get(id) ?? [], roof: (x, z) => this.roofAt(x, z, id) });
+      if (columns === null) this.stairFaults.add(id);
+      else for (const c of columns) this.stairs.set(c.z * width + c.x, c);
+    }
   }
 
   /** Pixels from a wall outward to a road, with no building between (Infinity: none near). */
@@ -426,6 +471,11 @@ class CityColumns {
     if (open) {
       put(base - 1, base, floor);
       for (let v = s.groundFloor; v < h - 1; v += s.storey) put(base + v, base + v + 1, floor);
+      const stair = this.stairs.get(i);
+      if (stair !== undefined) {
+        for (const v of stair.open) put(base + v, base + v + 1, 0);
+        for (const v of stair.steps) put(base + v, base + v + 1, recordValue(s.wall, VOXEL_ROLE.stair, SHAPE_FULL, 0));
+      }
     } else put(base, base + h - 1, wall);
     put(base + h - 1, base + h, recordValue(s.roof, VOXEL_ROLE.roof, SHAPE_FULL, 0));
     const near = SIDES.map(([nx, nz]) => this.roofAt(x + nx, z + nz, id));
@@ -441,7 +491,7 @@ class CityColumns {
         // A corner faces two ways and stays wall.
         if (near.some((r, k) => k !== side && r <= v)) break;
         if (along === null || v >= along.until) along = this.stretch(x, z, id, side, v);
-        if (this.isWindow(s, along, v) && !this.hidden(x + SIDES[side]![0], z + SIDES[side]![1], id, base + v)) put(base + v, base + v + 1, glass);
+        if (this.isWindow(s, along, v) && !(v < s.groundFloor && this.blind.has(i)) && !this.hidden(x + SIDES[side]![0], z + SIDES[side]![1], id, base + v)) put(base + v, base + v + 1, glass);
       }
     }
     if (this.doors.has(i)) put(base, base + DOOR_HEIGHT_CELLS, 0);
@@ -511,6 +561,7 @@ export async function writeCity(w: CityWrite, open: HeightmapOpen, put: (name: s
   }
   const columns = new CityColumns(plan, maps, standing, level);
   if (columns.doorFaults.count > 0) warnings.push({ code: 'door_not_on_wall', message: 'doors that are not on a straight outside wall of 3 m or more: the door was placed beside the nearest road', count: columns.doorFaults.count, buildings: columns.doorFaults.buildings });
+  if (columns.stairFaults.count > 0) warnings.push({ code: 'no_room_for_stairs', message: 'open buildings whose tallest part is too narrow for stairs: their floors have none', count: columns.stairFaults.count, buildings: columns.stairFaults.buildings });
   const digest = cityDigest(w.gameDir, plan.folder);
   const names: string[] = [];
   let cells = 0;

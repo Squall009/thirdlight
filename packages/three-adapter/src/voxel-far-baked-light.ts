@@ -17,10 +17,12 @@ import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE, FAR_FINE_TOP_LEVEL, FAR_LIGHT_BYTES, farLightCode, farLightFileName, farLightKey, farLightOf, farLightTile, mipNodeKey, readFarLightTile, type FarBricks, type FarGlowPalette, type FarLightBake, type FarLightEntry, type FarLightManifest, type FarLightSource, type FarPalette, type MipNode } from '@thirdlight/voxel';
 
+import { DEFAULT_VOXEL_BAKED_LIGHT, type VoxelBakedLightMode } from '@thirdlight/project-model';
 import type { EnvironmentBlendView } from '@thirdlight/runtime';
 import type { N } from './effects-tsl';
 import type { FarBrickAtlas } from './voxel-far-bricks';
 import type { VoxelGridRenderer } from './voxel-grid-store';
+import { NearBakedLight } from './voxel-near-baked-light';
 
 const TSL: N = TSLTyped;
 const { uniform } = TSL;
@@ -128,6 +130,8 @@ async function inflated(b: Uint8Array): Promise<Uint8Array> {
 
 export class FarBakedLight {
   private source: FarLightSource | null = null;
+  /** The near field's light of the same bake, for the light volume. */
+  readonly near: NearBakedLight;
   private manifest: FarLightManifest | null = null;
   /** The bake whose light is held, and the one to be shown. */
   private bake: FarLightBake | null = null;
@@ -150,7 +154,9 @@ export class FarBakedLight {
     private readonly host: FarBakedLightHost,
     readonly uniforms: FarLightUniforms,
     private readonly inflate: (b: Uint8Array) => Promise<Uint8Array> = inflated,
-  ) {}
+  ) {
+    this.near = new NearBakedLight(inflate);
+  }
 
   /** The far colours a bake of it is told (`FarBakedLightHost.colours`). */
   colours(): ReturnType<FarBakedLightHost['colours']> {
@@ -237,13 +243,14 @@ export class FarBakedLight {
     this.dirty.clear();
   }
 
-  /** Once a frame: the bake of the look shown followed, its light read and put on the GPU. True: another frame is wanted (a view drawing on demand). */
-  frame(look: ShownLook | null, sun: { readonly dir: readonly number[]; readonly colour: readonly number[]; readonly casts: boolean } | null, nowMs = performance.now()): boolean {
+  /** Once a frame (`mode`: how much of it the quality level draws): the bake of the look shown followed, its light read and put on the GPU. True: another frame is wanted (a view drawing on demand). */
+  frame(look: ShownLook | null, sun: { readonly dir: readonly number[]; readonly colour: readonly number[]; readonly casts: boolean } | null, nowMs = performance.now(), mode: VoxelBakedLightMode = DEFAULT_VOXEL_BAKED_LIGHT): boolean {
     const dt = Math.min(100, Math.max(0, nowMs - this.lastMs));
     this.lastMs = nowMs;
     if (this.source === null && this.bake === null) return false;
     const u = this.uniforms;
-    this.wanted = bakeFor(this.manifest, look, sun?.dir ?? null);
+    this.wanted = mode === 'off' ? null : bakeFor(this.manifest, look, sun?.dir ?? null);
+    this.near.take(this.source, mode === 'near' ? this.wanted : null);
     let strength = u.strength.value as number;
     const step = dt / LIGHT_FADE_MS;
     if (this.wanted?.id !== this.bake?.id) {
@@ -409,6 +416,7 @@ export class FarBakedLight {
     this.tiles.clear();
     this.tileBytes = 0;
     this.bake = null;
+    this.near.clear();
     this.uniforms.strength.value = 0;
     this.stats.nodes = this.stats.bricks = 0;
   }

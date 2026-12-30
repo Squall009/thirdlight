@@ -192,6 +192,9 @@ describe('a city imported from its maps', () => {
     const doorway = (v: number): number[] => Array.from({ length: 20 }, (_, k) => 32 + k).filter((x) => at(x, G + v, 16)[0] === 0);
     expect([0, 4, 5].map(doorway)).toEqual([[40, 41, 42, 43], [40, 41, 42, 43], []]);
     expect(Array.from({ length: 20 }, (_, k) => 32 + k).filter((x) => at(x, G, 35)[0] === 0)).toEqual([]);
+    // Its stairs beside the west wall: a step a row up to the floor above, which is open over them.
+    const S = full(BRICK, VOXEL_ROLE.stair);
+    for (const x of [33, 34]) expect([18, 19, 21, 24, 25].map((z) => up(x, z, 0, 7))).toEqual([[], [0], [2], [5], []].map((step) => Array.from({ length: 7 }, (_, v) => (step.includes(v) ? S : v === 6 && step.length === 0 ? F : AIR))));
   }, 120_000);
 
   it('imported again from its folder keeps its materials and what was dug by hand; undo and redo give the cells back', async () => {
@@ -260,7 +263,7 @@ describe('a city imported from its maps', () => {
     for (const i of [60 * N + 60, 60 * N + 61, 61 * N + 60, 61 * N + 61]) (odd.buildings[i] = 1), (odd.roofs[i] = 300);
     odd.roofs[50 * N + 10] = 300;
     odd.buildings[50 * N + 21] = 2;
-    writeMaps('maps/odd', odd, { ...TABLE, buildings: [...TABLE.buildings, { id: 3, style: 'brick' }] });
+    writeMaps('maps/odd', odd, { ...TABLE, buildings: [TABLE.buildings[0], { ...TABLE.buildings[1], door: [38, 16] }, { id: 3, style: 'brick' }] });
     const r = await voxel('importCity', { world: 'plot', folder: 'maps/odd' });
     expect(r.status, JSON.stringify(r.json).slice(0, 400)).toBe(200);
     const warnings = (r.json['city'] as { warnings: Array<{ code: string; buildings: number[] }> }).warnings;
@@ -268,5 +271,9 @@ describe('a city imported from its maps', () => {
     const at = await cellsOf('plot');
     // The foundation fills down to the lower ground, brick all the way.
     expect(at(33, G - 1, 16)[0]).toBe(BRICK);
+    // The door the table names cuts half a window: the other half is wall, the next window stays.
+    const front = (v: number): number[] => Array.from({ length: 20 }, (_, k) => at(32 + k, G + v, 16)[0]);
+    expect(front(2)).toEqual([...Array<number>(4).fill(BRICK), 0, 0, 0, 0, BRICK, GLASS, GLASS, ...Array<number>(4).fill(BRICK), GLASS, GLASS, ...Array<number>(3).fill(BRICK)]);
+    expect(front(8).slice(3, 5)).toEqual([GLASS, GLASS]);
   }, 120_000);
 });

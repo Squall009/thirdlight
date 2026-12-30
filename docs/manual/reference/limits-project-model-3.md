@@ -17,6 +17,7 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-default-static-shadow-turn-deg"></a>`DEFAULT_STATIC_SHADOW_TURN_DEG` | `0.25` |  |
 | <a id="limit-default-surface-cache-mib"></a>`DEFAULT_SURFACE_CACHE_MIB` | `64` | The settings of a level that names neither a tier nor the setting (the default tier's). |
 | <a id="limit-default-surface-light-ms"></a>`DEFAULT_SURFACE_LIGHT_MS` | `1.5` |  |
+| <a id="limit-default-voxel-baked-light"></a>`DEFAULT_VOXEL_BAKED_LIGHT` | `"near"` |  |
 | <a id="limit-fluid-ripple-budget-bytes-by-tier"></a>`FLUID_RIPPLE_BUDGET_BYTES_BY_TIER` | `{"low":851968,"medium":1638400,"high":4784128}` | The GPU memory of what stirs the fluids by tier (bytes): the ripple field's targets at the tier's size, the rings' room and the moving water's table. |
 | <a id="limit-fog-presence-budget-bytes-by-tier"></a>`FOG_PRESENCE_BUDGET_BYTES_BY_TIER` | `{"low":0,"medium":1048576,"high":1048576}` | Fog's presence field's GPU memory by tier (bytes): its targets where the tier runs interactive fog, else none. |
 | <a id="limit-fog-window-budget-bytes-by-tier"></a>`FOG_WINDOW_BUDGET_BYTES_BY_TIER` | `{"low":262144,"medium":2097152,"high":8388608}` | The fog's density window's GPU memory by tier (bytes): its cells at the tier's size, two bytes a texel. |

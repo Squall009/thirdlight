@@ -13,10 +13,12 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MaterialDef } from '@thirdlight/project-model';
+import type { CellBox } from '@thirdlight/voxel';
 import { sha256HexNative } from './digest';
 import { writeBiomeMapGrids, type BiomeMapReport, type BiomeMapSpec } from './biome-map';
 import type { CityPlan } from './city-maps';
 import { writeCity, type CityWritten } from './city-write';
+import { readVoxelBoxes, writeVoxelBoxes, type VoxelBoxesWritten } from './voxel-boxes';
 import { writeHeightmapGround, type HeightmapWritten, type LandscapeMeans } from './heightmap-ground';
 import { fileSha256, imagePath } from './heightmap-layer';
 import { heightRange, HeightmapUnreadable, RowCount, type HeightmapOpen, type HeightmapSpec, type HeightSource } from './heightmap-source';
@@ -141,6 +143,26 @@ async function importCityFiles(job: CityImportJob, means: LandscapeMeans): Promi
   return { ok: true, written: r.written, files: to.files };
 }
 
+/** A file of finished blocks written over a world's grid, or into a sculpt layer (`sculpt`). */
+export interface VoxelBoxesImportJob {
+  readonly gameDir: string;
+  readonly file: string;
+  readonly target: ImportTarget;
+  readonly sculpt: boolean;
+  readonly materials: readonly MaterialDef[];
+}
+
+/** The region files the boxes change written; nothing is, and the import refused, when they change no cell. */
+async function importVoxelBoxesFiles(job: VoxelBoxesImportJob): Promise<{ readonly ok: true; readonly written: VoxelBoxesWritten & { readonly box: CellBox; readonly boxes: number }; readonly files: readonly ImportedFile[] } | Refused> {
+  const read = readVoxelBoxes(job.gameDir, job.file, job.materials, '/args/file');
+  if (!read.ok) return read;
+  const { target: t } = job;
+  const to = targetWriter(t);
+  const written = writeVoxelBoxes(read.boxes, { grid: t.grid, dir: t.dir, listed: t.listed, sculpt: job.sculpt }, to.put);
+  if (to.files.length === 0) return refuse('no_change', 'validation', `the world holds every block of ${job.file} already: nothing to write`, '/args/file');
+  return { ok: true, written: { ...written, box: read.boxes.box, boxes: read.boxes.count }, files: to.files };
+}
+
 /** An image read as an import reads it (`at`: where it sits in the arguments; `heights`: its height range is asked too). */
 export interface HeightmapReadJob {
   readonly gameDir: string;
@@ -166,7 +188,7 @@ async function readHeightmap(job: HeightmapReadJob, means: LandscapeMeans): Prom
   }
 }
 
-const JOBS = { create: writeHeightmapWorld, heightmap: importHeightmapFiles, biomes: importBiomeMapFiles, city: importCityFiles, read: readHeightmap } as const;
+const JOBS = { create: writeHeightmapWorld, heightmap: importHeightmapFiles, biomes: importBiomeMapFiles, city: importCityFiles, boxes: importVoxelBoxesFiles, read: readHeightmap } as const;
 
 export type LandscapeJobName = keyof typeof JOBS;
 export type LandscapeJobInput<K extends LandscapeJobName> = Parameters<(typeof JOBS)[K]>[0];

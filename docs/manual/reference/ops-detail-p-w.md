@@ -1,8 +1,76 @@
-# Command op arguments (renameScene to writeKitTestScene)
+# Command op arguments (publishBehavior to writeKitTestScene)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
 Each op's arguments as the validator types them. The full validation rules for a document value are its descriptor's (components and content pages).
+
+<a id="op-publishBehavior"></a>
+## publishBehavior
+
+Writes: [`content.behaviors`](content-blocks-prefabs.md#content-behaviors).
+
+Arguments (`args`):
+
+```ts
+/** `publishBehavior` args. */
+interface PublishBehaviorArgs {
+  behaviorId: string;
+  displayName: string;
+  mode: 'declaration-create' | 'declaration-update' | 'source';
+  declaration: PropertyDeclaration;
+  /** Only with `mode: "source"`. */
+  source?: { sourceDigest: string; sourceByteLength: number };
+  /** Only with `mode: "declaration-create"` — the new behavior is a visual script with this graph. */
+  graph?: GraphData;
+}
+```
+
+<a id="op-redo"></a>
+## redo
+
+Arguments (`args`):
+
+```ts
+/** undo/redo args: exactly the empty object (strictly enforced at runtime). */
+interface EmptyArgs {
+  // intentionally empty — any field is rejected (field_unexpected)
+}
+```
+
+<a id="op-regenerateStructures"></a>
+## regenerateStructures
+
+A structure op: it rides the same command route and envelope (`expectedRevision` the project's) and the backend runs it as a project command on structure objects (`voxelStructure`), writing their voxels with it: the scene edit and the voxel strokes are one undo step. It answers the project result with `voxels` (each world's stroke: cells, kept and absorbed overrides, misfits). Nothing to regenerate is refused with `no_change`.
+
+Arguments (`args`):
+
+```ts
+Record<string, never>
+```
+
+<a id="op-renameEffect"></a>
+## renameEffect
+
+Writes: [`content.effects`](content-blocks-animators.md#content-effects).
+
+Arguments (`args`):
+
+```ts
+{ effectId: string; name: string }
+```
+
+<a id="op-renameFolder"></a>
+## renameFolder
+
+Arguments (`args`):
+
+```ts
+/** `renameFolder` args: a folder and its new name (one path segment). */
+interface RenameFolderArgs {
+  folder: string;
+  name: string;
+}
+```
 
 <a id="op-renameScene"></a>
 ## renameScene

@@ -113,8 +113,8 @@ the file shows at once.
 with its pages, and `editSpriteSheet` with a `grid` cuts a page into even
 frames in one go, `<name>-<row>-<column>`. Every later change is an
 `editSpriteSheet` with only what it changes, and undo gives back only that.
-The reference has every argument: [`setSpriteSheet`](../reference/ops-detail-r-w.md#op-setSpriteSheet),
-[`editSpriteSheet`](../reference/ops-detail-a-r.md#op-editSpriteSheet).
+The reference has every argument: [`setSpriteSheet`](../reference/ops-detail-p-w.md#op-setSpriteSheet),
+[`editSpriteSheet`](../reference/ops-detail-a-p.md#op-editSpriteSheet).
 
 **As a file**, as a drawing program's export script writes it:
 `<name>.spritesheet.json` anywhere in the game folder. The project takes it in

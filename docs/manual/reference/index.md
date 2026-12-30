@@ -27,13 +27,13 @@ What the engine offers, generated from its source: the objects, components and c
 | [Scene environment](scene-environment.md) | sky — Sky, fog — Fog, heightFog — Height fog, post — Post-processing, wind — Wind, wetness — Wetness |
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
-| [Command op arguments (acknowledgeBehaviorTrust to renameFolder)](ops-detail-a-r.md) | 67 sections |
-| [Command op arguments (renameScene to writeKitTestScene)](ops-detail-r-w.md) | 55 sections |
+| [Command op arguments (acknowledgeBehaviorTrust to publishAsset)](ops-detail-a-p.md) | 63 sections |
+| [Command op arguments (publishBehavior to writeKitTestScene)](ops-detail-p-w.md) | 60 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FloodEdit)](types-a-f.md) | 100 sections |
 | [Types (FloodValue to OwnedComponent)](types-f-o.md) | 95 sections |
 | [Types (PackedChannel to SPRITE_TURNS)](types-p-s.md) | 95 sections |
-| [Types (SpriteAnimation to VoxelFluid)](types-s-v.md) | 75 sections |
-| [Types (VoxelGasLook to WindOctave)](types-v-w.md) | 17 sections |
+| [Types (SpriteAnimation to VoxelEditCommand)](types-s-v.md) | 76 sections |
+| [Types (VoxelFluid to WindOctave)](types-v-w.md) | 18 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |
@@ -79,7 +79,7 @@ What the engine offers, generated from its source: the objects, components and c
 | [MCP tools (part 1, from tl_bake_lighting)](mcp-tools-1.md) | `tl_bake_lighting`, `tl_command` |
 | [MCP tools (part 2, from tl_command: Models, bulk creation, deleting, asset options, imports, labels, addresses, files)](mcp-tools-2.md) | 12 sections |
 | [MCP tools (part 3, from tl_command: People and animals that can be bumped into (characterBody))](mcp-tools-3.md) | 17 sections |
-| [MCP tools (part 4, from tl_command: Voxel worlds: createVoxelWorld, importHeightmap, importCity, renameVoxelWorld, deleteVoxelWorld, editVoxels, writeKitTestScene, one undo)](mcp-tools-4.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload`, `tl_diagnostics`, `tl_docs`, `tl_game_control` |
+| [MCP tools (part 4, from tl_command: Voxel worlds: createVoxelWorld, importHeightmap, importCity, importVoxels, renameVoxelWorld, deleteVoxelWorld, editVoxels, writeKitTestScene, one undo)](mcp-tools-4.md) | `tl_content_job`, `tl_content_query`, `tl_content_upload`, `tl_diagnostics`, `tl_docs`, `tl_game_control` |
 | [MCP tools (part 5, from tl_game_observe)](mcp-tools-5.md) | `tl_game_observe`, `tl_input_exercise`, `tl_inspect`, `tl_instance_buffer`, `tl_play_start`, `tl_play_stop`, `tl_playtest`, `tl_screenshot`, `tl_script_publish`, `tl_sessions`, `tl_studio` |
 
 The topic kinds: `component`, `components`, `content`, `ctx`, `entity`, `graph`, `graphics`, `graphs`, `handles`, `limit`, `limits`, `node`, `op`, `ops`, `scene-environment`, `script-type`, `script`, `tool`, `type`, `ui`.

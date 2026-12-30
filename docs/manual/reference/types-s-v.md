@@ -1,4 +1,4 @@
-# Types (SpriteAnimation to VoxelFluid)
+# Types (SpriteAnimation to VoxelEditCommand)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -1394,6 +1394,20 @@ interface VertexPaintStroke {
 }
 ```
 
+<a id="type-voxel-baked-light-modes"></a>
+### VOXEL_BAKED_LIGHT_MODES
+
+Declared in `packages/project-model/src/quality-levels.ts`.
+
+```ts
+/**
+ * How much of a world's baked light a level draws (its `voxelBakedLight`; where a bake for the look shown exists):
+ * `near` the near field's too (the light volume holds it and traces only what changed since), `far` the far field's
+ * alone, `off` none.
+ */
+const VOXEL_BAKED_LIGHT_MODES: readonly ["near", "far", "off"];
+```
+
 <a id="type-voxel-light-modes"></a>
 ### VOXEL_LIGHT_MODES
 
@@ -1442,6 +1456,15 @@ Declared in `packages/project-model/src/voxel-materials.ts`.
 const VOXEL_TEXTURE_MAPS: readonly ["albedo", "normal", "orm"];
 ```
 
+<a id="type-voxel-baked-light-mode"></a>
+### VoxelBakedLightMode
+
+Declared in `packages/project-model/src/quality-levels.ts`.
+
+```ts
+type VoxelBakedLightMode = (typeof VOXEL_BAKED_LIGHT_MODES)[number];
+```
+
 <a id="type-voxel-damage"></a>
 ### VoxelDamage
 
@@ -1486,14 +1509,4 @@ Declared in `packages/voxel/src/edit-command.ts`.
 
 ```ts
 type VoxelEditCommand = BrushEdit | FillEdit | StampEdit | SetEdit | DigEdit | FloodEdit | CopyEdit;
-```
-
-<a id="type-voxel-fluid"></a>
-### VoxelFluid
-
-Declared in `packages/project-model/src/voxel-fluid.ts`.
-
-```ts
-/** A liquid material's fluid block as stored: every group and field optional. */
-type VoxelFluid = { -readonly [G in FluidGroup]?: GroupValue<G> } & { preset?: string };
 ```

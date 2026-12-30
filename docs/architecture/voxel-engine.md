@@ -263,7 +263,7 @@ page in the same commit.
   region tile column at a time from a window of rows (the region writer, the fill rule `fillShapeAt`, the far cache's
   build after); an import closes the world, keeps the files it replaces aside and swaps them for its undo
   (`heightmap-import.ts`). The image work is a job of plain data (`landscape-jobs.ts`: a new world's folder, a
-  heightmap or a biome map over a world's files, a look at an image) and runs on a thread of its own
+  heightmap, a biome map or a file of finished blocks (`importVoxels`, `voxel-boxes.ts`) over a world's files, a look at an image) and runs on a thread of its own
   (`backend/landscape-worker.ts`), which spreads the tiles over more threads of the same script
   (`landscapeTileThreads`: by the cores and by the memory a tile holds) and writes them in the tiles' order, so the
   files are the same however many there are. The command holds the world closed meanwhile (`VoxelWorlds.release`,

@@ -386,6 +386,52 @@ describe('the large-plant set through the commands', () => {
     expect(folderState()).toEqual(s0);
   }, 120_000);
 
+  it('adds a list of plants at their exact places in one step, or none of them', async () => {
+    const s0 = folderState();
+    const plants = [
+      { dressing: 'woods', species: 0, at: [330, SURFACE_M, 20], yaw: 90, scale: 1 },
+      { dressing: 'woods', species: 0, at: [337.3, SURFACE_M, 26.1], yaw: 12.5, scale: 1.1 },
+      { dressing: 'woods', species: 0, at: [330, SURFACE_M, 34], yaw: 0, scale: 0.9 },
+    ];
+    const bad = async (args: Record<string, unknown>, path: string): Promise<void> => {
+      expect((await voxel('plantsAdd', args)).json).toMatchObject({ ok: false, error: { code: 'invalid_args', path } });
+      expect(folderState()).toEqual(s0);
+    };
+    await bad({ plants: [] }, '/args/plants');
+    await bad({ plants, yaw: 3 }, '/args/yaw');
+    await bad({ plants: [plants[0], { ...plants[1], scale: 0 }] }, '/args/plants/1/scale');
+    await bad({ plants: [plants[0], { ...plants[1], radius: 4 }] }, '/args/plants/1');
+    await bad({ plants: [{ ...plants[0], species: -1 }] }, '/args/plants/0/species');
+    // A species no ground material grows has no stamp to collide with: refused, not drawn without one.
+    await bad({ plants: [plants[0], { ...plants[1], dressing: 'nowhere' }] }, '/args/plants/1/species');
+    await bad({ plants, file: 'maps/trees.json' }, '/args/plants');
+    // The same list from a file of the game folder.
+    const maps = join(backend._test.service.gameDir(PROJECT)!, 'maps');
+    mkdirSync(maps, { recursive: true });
+    writeFileSync(join(maps, 'bad.json'), JSON.stringify([plants[0], { ...plants[1], yaw: 'north' }]));
+    writeFileSync(join(maps, 'torn.json'), '[{');
+    writeFileSync(join(maps, 'trees.json'), JSON.stringify(plants));
+    await bad({ file: 'maps/bad.json' }, '/args/file/1/yaw');
+    await bad({ file: 'maps/trees.json', scale: 1 }, '/args/scale');
+    for (const file of ['maps/none.json', 'maps/torn.json']) expect((await voxel('plantsAdd', { file })).json).toMatchObject({ ok: false, error: { code: 'plants_unreadable', path: '/args/file' } });
+    await voxelOk('plantsAdd', { file: 'maps/trees.json' });
+    const read = folderState();
+    await lineStep('undo');
+    expect(folderState()).toEqual(s0);
+    await voxelOk('plantsAdd', { plants });
+    const s1 = folderState();
+    expect(s1).toEqual(read);
+    expect(overrides()).toMatchObject({ added: plants });
+    const cells = await overlayCells();
+    for (const p of plants) expect(isWhole(cells.get(trunkCell(p.at as [number, number, number])))).toBe(true);
+    await lineStep('undo');
+    expect(folderState()).toEqual(s0);
+    await lineStep('redo');
+    expect(folderState()).toEqual(s1);
+    await lineStep('undo');
+    expect(folderState()).toEqual(s0);
+  }, 120_000);
+
   it('reports a plant whose candidate is gone as a misfit and keeps its override', async () => {
     const s0 = folderState();
     const p = lists().get('tile_0_0.json')!.find((q) => q.at[0] > 240 && q.at[0] < 252)!;

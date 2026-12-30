@@ -1,7 +1,7 @@
 # Baked light for voxel worlds
 
 Owner decision 2026-12-29 (`decisions/owner-decisions.md`): shadows and indirect light baked per voxel, one bake a
-fixed time of day, live light kept for what changes. Two steps; the second starts after the owner has seen the first.
+fixed time of day, live light kept for what changes. Two steps, both built.
 
 ## Step 1: the far light (built)
 
@@ -27,9 +27,25 @@ What it does for a game: `manual/features/lighting.md`, "The far light of voxel 
 - **Not covered:** WebGL 2 and far meshes; placed models as casters; a fine node whose changed ancestor is not drawn
   keeps the light from before the edit.
 
-## Step 2: near light (waits for the owner)
+## Step 2: near light (built)
 
-The same data within the near field, chosen by a project a quality level at a time: the baked sun and indirect light
-as the base, the live light volume and the sun's maps only for what moves or was changed (a broken wall, a torch). To be
-agreed first with the frame rate work, which changes the light volume. Open: finer samples than the far bricks' 2 m
-near walls, and what an edited room falls back to.
+What it does for a game: `manual/features/lighting.md`, "The near light of voxel worlds". The owner agreed on 2026-12-29
+after seeing the first. It fills the light volume's 0.5 m bricks instead of the volume tracing them, so everything
+that reads the volume stays as it is.
+
+- **Stored** with the far light's bake (`near` in its entry of `light.json`): a file a square of 128 m, a chunk deflated
+  alone (`@thirdlight/voxel` `near-light.ts`). A byte of luminance for each face of an open cell with a solid cell
+  behind it, a colour a direction for each brick, the fourth root of the share of the bake's `max`.
+- **Traced** by the far light's jobs (`near-light-bake.ts`): 32 rays a value, three bounces, smoothed over the
+  neighbours on the same surface.
+- **Which chunk still fits**: a key over the cells its shader grid has an entry for. The bake makes it from the stored
+  cells, the page's worker with each chunk's draw (`ChunkDrawWire.solidKey`), so both say the same without deriving. A
+  chunk's light is whole where its key and those of the chunks round it match and none was edited; elsewhere a new
+  brick starts from it and is traced. A chunk a structure grid stands in never matches: structures move.
+- **Which lamp still fits**: the entry's `nearLamps` against the page's lamps by place, reach, colour and direction.
+- **On the page**: `voxel-near-baked-light.ts` reads and holds the chunks round the eye,
+  `voxel-light-volume-baked.ts` gives them to the volume's bricks (uploaded to the pool, their history full, so neither
+  the update nor the refining lists them). The volume's diagnostics carry `baked`.
+- **To compare:** a level's `voxelBakedLight`, or `?farLight=off` for both.
+- **Not covered:** the coarse levels; WebGL 2; the low level, which has no volume (it could read the bake directly);
+  placed models as casters.

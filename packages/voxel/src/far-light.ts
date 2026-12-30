@@ -13,6 +13,7 @@
  *   built again since has another, and is drawn without the bake until it is baked again.
  */
 import { DISTANCE_BRICK_SAMPLES, DISTANCE_BRICK_SIDE } from './distance-brick-format';
+import { NEAR_LAMP_WORDS, NEAR_LIGHT_FILE_RE } from './near-light';
 import type { FarBricks } from './far-bricks';
 import type { MipNode } from './voxel-mips';
 
@@ -49,6 +50,15 @@ export interface FarLightBake {
   readonly revision: number;
   readonly millis: number;
   readonly files: ReadonlyArray<{ readonly name: string; readonly nodes: number; readonly bytes: number }>;
+  /** The near field's light (near-light.ts), a file a square of the world (absent: the bake holds the far field's alone). */
+  readonly near?: ReadonlyArray<{ readonly name: string; readonly nodes: number; readonly bytes: number }>;
+  /** The lamps whose bounce the near light holds ({@link nearLightLamps}): one that is off, or shines otherwise, is lit live. */
+  readonly nearLamps?: readonly number[];
+}
+
+/** The names of every file a bake is of. */
+export function farLightFiles(b: Pick<FarLightBake, 'files' | 'near'>): string[] {
+  return [...b.files, ...(b.near ?? [])].map((f) => f.name);
 }
 
 /** A world's light bakes. */
@@ -88,6 +98,8 @@ export function farLightManifestProblem(v: unknown): string | null {
     if (typeof x.sceneId !== 'string' || typeof x.presetId !== 'string' || typeof x.max !== 'number' || !(x.max > 0)) return `bake ${x.id}: no look or range`;
     if (x.sun !== null && !(Array.isArray(x.sun) && x.sun.length === 3 && x.sun.every((c) => Number.isFinite(c)))) return `bake ${x.id}: no sun`;
     if (!Array.isArray(x.files) || !x.files.every((f: unknown) => FAR_LIGHT_FILE_RE.exec((f as { name?: string } | null)?.name ?? '')?.[1] === x.id)) return `bake ${x.id}: a file not its own`;
+    if (x.near !== undefined && !(Array.isArray(x.near) && x.near.every((f: unknown) => NEAR_LIGHT_FILE_RE.exec((f as { name?: string } | null)?.name ?? '')?.[1] === x.id))) return `bake ${x.id}: a near file not its own`;
+    if (x.nearLamps !== undefined && !(Array.isArray(x.nearLamps) && x.nearLamps.length % NEAR_LAMP_WORDS === 0 && x.nearLamps.every((v) => Number.isFinite(v)))) return `bake ${x.id}: its near light's lamps`;
   }
   return null;
 }

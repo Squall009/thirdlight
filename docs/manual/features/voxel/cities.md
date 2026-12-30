@@ -34,7 +34,7 @@ city.
 `{"op": "importCity", "args": {"world": "town", "folder":
 "maps/town"}}`, with `materials {name: voxel id}`, `under`, `origin [x, z]`
 and `layer` where needed
-([`importCity`](../../reference/ops-detail-a-r.md#op-importCity)).
+([`importCity`](../../reference/ops-detail-a-p.md#op-importCity)).
 `queryVoxels {city: {folder}}` reads the table first and names the material
 each name would take. Set the `voxelWorld`'s `bakeLevel` to `0.5` for distant
 windows.
@@ -89,7 +89,7 @@ number with two roof heights; a courtyard is a patch of 0 inside a building.
 | `bay` | a window repeats every so many metres along a straight wall, the row of them centred on it |
 | `window` | its width, height and the height of its foot over the floor |
 | `wall`, `glass`, `roof` | material names |
-| `interior` | `closed` (the default): solid behind its walls. `open`: floors and air, and a door |
+| `interior` | `closed` (the default): solid behind its walls. `open`: floors, stairs and air, and a door |
 | `door` | the pixel of the outside wall the door of an open building stands at; left out, the middle of the wall nearest a surface named a road or a street |
 
 Metres are multiples of 0.5.
@@ -104,8 +104,11 @@ Metres are multiples of 0.5.
   next floor. No window where another building stands against the wall.
 - **Roofs** with a parapet of a metre.
 - **An open building's** floors at each storey and a door 2 m wide and 2.5 m
-  high. Stairs and rooms are not made: dig and build them by hand, or place a
-  [structure](structures.md).
+  high; a ground floor window the door would cut is left out. **Stairs** lead
+  from floor to floor in its tallest part, two lanes side by side. They take
+  2 m by the height of the highest storey and 2 m more, inside the walls; a
+  building without that room keeps its floors, and the import names it. Rooms
+  are not made: build walls by hand, or place a [structure](structures.md).
 
 The cells are a layer of the world itself, not structures, so a city of
 hundreds of buildings streams as ground does, and a building breaks where its
