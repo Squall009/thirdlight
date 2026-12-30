@@ -22,6 +22,7 @@ interface Builder {
   camera: THREE.Camera;
   material: THREE.Material;
   lightsNode: unknown;
+  fogNode: unknown;
   build(): void;
   getBindings(): ReturnType<Parameters<typeof stageTexturesOf>[0]['getBindings']>;
   readonly vertexShader: string;
@@ -59,7 +60,7 @@ export function buildOnly<T extends { readonly lighting: { createNode(lights?: T
   return renderer;
 }
 
-/** The vertex and fragment WGSL three builds for a mesh in a scene (its lights included). */
+/** The vertex and fragment WGSL three builds for a mesh in a scene (its lights and its fog node included). */
 export function wgslOf(renderer: WebGPURenderer, scene: THREE.Scene, mesh: THREE.Mesh): string {
   const b = builtFor(renderer, scene, mesh);
   return `${b.vertexShader}\n${b.fragmentShader}`;
@@ -157,6 +158,7 @@ function builtFor(renderer: WebGPURenderer, scene: THREE.Scene, mesh: THREE.Mesh
   const lightsNode = renderer.lighting.getNode(scene) as unknown as { setLights(l: THREE.Light[]): void };
   lightsNode.setLights(lights);
   b.lightsNode = lightsNode;
+  b.fogNode = (scene as { fogNode?: unknown }).fogNode ?? null;
   b.build();
   return b;
 }
