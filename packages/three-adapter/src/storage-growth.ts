@@ -104,7 +104,7 @@ export function makeRoomEmpty(renderer: unknown, geometry: THREE.BufferGeometry)
   const device = backend?.device;
   if (attributes == null || typeof attributes.update !== 'function' || backend?.isWebGPUBackend !== true || device == null) return;
   const make = (a: THREE.BufferAttribute, index: boolean): void => {
-    if (attributes.has(a) || backend.get(a).buffer !== undefined || a.updateRanges.length === 0 || !sentAsItIs(a, index)) return;
+    if (backend.get(a).buffer !== undefined || a.updateRanges.length === 0 || !sentAsItIs(a, index)) return;
     const size = Math.ceil(a.array.byteLength / 4) * 4;
     // Found there, three takes it as the attribute's and fills nothing.
     backend.get(a).buffer = device.createBuffer({ label: a.name, size, usage: index ? INDEX_USAGE : VERTEX_USAGE });

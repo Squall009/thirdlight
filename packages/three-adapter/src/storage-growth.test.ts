@@ -176,6 +176,8 @@ describe('a storage buffer that grows by a copy on the GPU', () => {
       return Array.from(new Kind(bytes.buffer, 0, a.array.length));
     };
     const all = (g: THREE.BufferGeometry): THREE.BufferAttribute[] => [...(Object.values(g.attributes) as THREE.BufferAttribute[]), g.index!];
+    /** The buffer `a` has before three was asked for it. */
+    const madeFor = (a: THREE.BufferAttribute): unknown => (renderer as unknown as { backend: { get(a: object): { buffer?: unknown } } }).backend.get(a).buffer;
 
     it('sends what was written into it and not its room', () => {
       const g = room(4000, 100);
@@ -207,7 +209,7 @@ describe('a storage buffer that grows by a copy on the GPU', () => {
       for (const odd of [new THREE.BufferAttribute(new Uint8Array(64), 4, false), new THREE.BufferAttribute(new Uint8Array(48), 3, true)]) {
         const g = room(16, 4, odd);
         makeRoomEmpty(renderer, g);
-        expect((renderer as unknown as { backend: { get(a: object): { buffer?: unknown } } }).backend.get(odd).buffer).toBeUndefined();
+        expect(madeFor(odd)).toBeUndefined();
         draw(g);
         expect(bufferOf(odd as StorageBufferAttribute).size).toBe(odd.array.length === 64 ? 256 : 64);
       }
@@ -216,6 +218,7 @@ describe('a storage buffer that grows by a copy on the GPU', () => {
       (position as THREE.BufferAttribute).clearUpdateRanges();
       (position as THREE.BufferAttribute).array.fill(3);
       makeRoomEmpty(renderer, whole);
+      expect(madeFor(position as THREE.BufferAttribute)).toBeUndefined();
       draw(whole);
       expect(held(position as THREE.BufferAttribute)).toEqual(Array.from({ length: 48 }, () => 3));
     });
