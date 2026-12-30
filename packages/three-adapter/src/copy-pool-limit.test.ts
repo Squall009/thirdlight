@@ -83,6 +83,7 @@ describe('the instance pools within the device binding limit', () => {
     alloc.limit = 20_000;
     const copies = new RangeAllocator(4096);
     copies.limit = 20_000;
+    const table_ = new RangeAllocator(64);
     const told: string[] = [];
     const u32 = (n: number): StorageBufferAttribute => new StorageBufferAttribute(new Uint32Array(n), 1);
     const host: CopyRowsHost = {
@@ -91,6 +92,8 @@ describe('the instance pools within the device binding limit', () => {
       release: (b, n) => alloc.release(b, n),
       allocCopies: (n) => copies.alloc(n),
       releaseCopies: (b, n) => copies.release(b, n),
+      takeRows: (n) => table_.alloc(n),
+      giveRows: (at, n) => table_.release(at, n),
       matrices: new StorageBufferAttribute(new Float32Array(16), 4),
       spheres: new StorageBufferAttribute(new Float32Array(4), 4),
       visible: u32(1),

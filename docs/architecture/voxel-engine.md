@@ -1515,6 +1515,12 @@ what a frame asks holds until something it reads changed:
   it: about seven a picture. It goes to the card when the picture is done, once it waited 2 ms, or before what must not
   pass it (a texture written, a buffer read). A buffer written meanwhile is a copy at its place between the passes. The
   order is the queue's, so the picture is the same.
+- *Rows that keep their places* (`table-rows.ts`, `occlusion-instances.ts`, `copy-merged-draws.ts`): the GPU writes the
+  arguments of each draw it culls into a row of a table, and a recording names the row. A row has its place from the first
+  frame that lists it until its draw is gone, so a draw that comes into view or leaves it moves none of the others: with
+  rows numbered frame by frame, every recording that named one behind it had to be made again. A place this frame does not
+  list is emptied and draws nothing, so the one draw made for many rows may go on naming those that left the view. Its list
+  is made anew for a row in view that it lacks, and when most of what it names is out of view.
 - *What a picture leaves behind* is cleared by the browser in one go: about once a minute it stops the page for some
   15 ms, and for the second after it lets go of every encoder, pass, recording and binding made since, on the page and in
   its graphics process, both of which then fall behind. So a picture makes as few of those as it can, and its lists leave

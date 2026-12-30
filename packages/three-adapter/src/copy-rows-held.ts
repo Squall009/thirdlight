@@ -24,16 +24,17 @@ interface AskedSet {
 }
 
 export class HeldListing<S extends AskedSet> {
-  /** The rows listed, from table row `at` on, and those listed for a static shadow map alone. */
+  /** The rows listed, and those listed for a static shadow map alone. */
   readonly rows: CopyRow[] = [];
   readonly statics: CopyRow[] = [];
+  /** Those of sets in the scene that no pass wants now: they keep their places in the culler's table, and draw nothing. */
+  readonly resting: CopyRow[] = [];
   /** The sets placed for that map only (not listed: their copies written, no selection). */
   readonly staticSets: S[] = [];
   /** The last frame's listing was the one before it, row for row (their values in the table hold). */
   still = false;
   /** Listings made anew (a share's lists are listed once in each, with the first of its sets). */
   listings = 0;
-  private at = -1;
   private stale = true;
   /** What the rows' passes were last asked under, and whose turn it is to be asked all the same. */
   private passes = Number.NaN;
@@ -45,12 +46,12 @@ export class HeldListing<S extends AskedSet> {
   }
 
   /**
-   * Ask every set what it wants this frame; {@link still}: the rows from table row `at` on would be the last ones.
+   * Ask every set what it wants this frame; {@link still}: the rows would be the last ones.
    * `passes` moves whenever `firstPass` may answer otherwise (absent: every row is asked every frame): while it stands
    * the rows are asked in turns (their owners {@link drop} the listing when `moved` would say so).
    */
-  look(sets: Iterable<S>, at: number, firstPass: (o: THREE.Object3D) => boolean, moved: (r: CopyRow) => boolean, passes = Number.NaN): boolean {
-    let still = !this.stale && at === this.at;
+  look(sets: Iterable<S>, firstPass: (o: THREE.Object3D) => boolean, moved: (r: CopyRow) => boolean, passes = Number.NaN): boolean {
+    let still = !this.stale;
     // Every set is asked, whatever the others said: asking is what hears that it left the scene.
     for (const set of sets) {
       const asked = ask(set.src);
@@ -67,12 +68,12 @@ export class HeldListing<S extends AskedSet> {
     return (this.still = still);
   }
 
-  /** The listing is made anew, from table row `at` on. */
-  begin(at: number): void {
-    this.at = at;
+  /** The listing is made anew. */
+  begin(): void {
     this.stale = false;
     this.rows.length = 0;
     this.statics.length = 0;
+    this.resting.length = 0;
     this.staticSets.length = 0;
     this.listings += 1;
   }
