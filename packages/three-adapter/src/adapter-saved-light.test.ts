@@ -358,8 +358,8 @@ function reader(textures: SurfaceCacheTextures) {
 describe('what materials read until others take its place', () => {
   it('saved light stays while something is drawn with it after the live light took over, and goes then', async () => {
     const p = await livePage('a');
-    // The live light's passes are not built yet.
-    for (let i = 0; i < 20 && p.textures() === undefined; i += 1) await p.frame();
+    // The live light's passes are not built yet, however long the file takes to be unpacked beside the frames.
+    while (p.textures() === undefined) await p.frame();
     const textures = p.textures()!;
     expect(textures.saved).toBe(true);
     const { draw, gone } = reader(textures);

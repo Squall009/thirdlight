@@ -145,11 +145,15 @@ describe('what a live frame draws for the first time', () => {
     expect(s.draw(background)).toEqual({ drawn: [background], builds: 0 });
   });
 
-  it('never leaves out what was on the screen: given another material it keeps the one it had until that has a program', () => {
+  it.each([
+    ['never leaves out what was on the screen: given another material it keeps the one it had until that has a program', false],
+    ['nor where a mark on its geometry that keys its programs comes with it', true],
+  ])('%s', (_name, marked) => {
     const m = s.mesh();
     s.draw(m, false);
     expect(s.draw(m).drawn).toEqual([m]);
     m.material = new THREE.MeshNormalMaterial();
+    if (marked) m.geometry.setAttribute('mark', m.geometry.getAttribute('position'));
     for (let i = 0; i < 3; i += 1) expect(s.draw(m)).toEqual({ drawn: [m], builds: 0 });
     expect(asked.map((a) => a.object)).toEqual([m]);
     expect(s.draw(m, false).builds).toBe(1);
