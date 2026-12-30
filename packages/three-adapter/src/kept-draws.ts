@@ -37,6 +37,7 @@
 import * as THREE from 'three';
 import { RenderObjectRefreshType } from 'three/webgpu';
 
+import { goneSince, goneSoFar, marksGone } from './buffers-gone';
 import { directDrawOf, drawDirect, type DirectDraw, type DirectRecord, type PassData } from './direct-draw';
 import { drawsAsChosen, NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { casterDrawn } from './graph-share';
@@ -226,9 +227,9 @@ export interface Kept {
   width: number;
   height: number;
   target: object | null;
-  /** The buffers it draws from, and three's count of buffers disposed when they were last seen to be there. */
+  /** The buffers it draws from, and how many of all had been let go when they were last seen to be there (`buffers-gone.ts`). */
   drawnFrom: readonly Buffer[];
-  disposed: number;
+  gone: number;
   /** The object's draw in the same target with another material, or its back faces' pass. */
   next: Kept | null;
 }
@@ -241,7 +242,7 @@ function newKept(d: Pick<Kept, 'object' | 'material' | 'over' | 'passId'>): Kept
     object, material, over, passId, caster: null, geometry: later, scene: later, lightsNode: null, before: later, after: later, stale: false, redrawn: 0, unpacked: null, parts: [],
     skinned: (object as { isSkinnedMesh?: boolean }).isSkinnedMesh === true, world: new Float64Array(16), moved: false, movedIn: null, receives: false, side: material.side, look: later, lookStamp: 0, buffers: later, buffersStamp: 0, writes: Number.NaN,
     columns: null, columnsVersion: 0, indirect: null, indirectVersion: 0, start: 0, count: 0, around: later, aroundStamp: 0, clipping: null, clippingKey: '', width: 0, height: 0,
-    target: null, drawnFrom: [], disposed: 0, next: null,
+    target: null, drawnFrom: [], gone: 0, next: null,
   };
 }
 
@@ -491,15 +492,10 @@ export class KeptDraws {
     if (k.buffers.buffers !== k.buffersStamp) return false;
     if (this.aroundStamp(k.around, r, k.scene, k.over === null ? k.lightsNode : null, renderId) !== k.aroundStamp) return false;
     const { parts } = k;
-    const { attributes } = parts[0]!.record._geometries;
-    if (k.disposed !== attributes.disposeVersion) {
-      for (let i = 0; i < k.drawnFrom.length; i += 1) if (!attributes.has(k.drawnFrom[i] as never)) return false;
-      for (let i = 0; i < parts.length; i += 1) {
-        if (!this.boundStill(parts[i]!, attributes)) return false;
-        // (A buffer that is there may have been made anew.)
-        parts[i]!.direct = undefined;
-      }
-      k.disposed = attributes.disposeVersion;
+    const gone = goneSoFar();
+    if (k.gone !== gone) {
+      if (this.lostOne(k) && !this.madeAnew(k)) return false;
+      k.gone = gone;
     }
     const at = pollMark(r, renderId);
     const other = this.drawsOther(k);
@@ -532,6 +528,27 @@ export class KeptDraws {
       for (let n = 0; n < updateNodes.length; n += 1) frame.updateNode(updateNodes[n]!);
       sendOwnUniforms(uniforms, r);
     }
+  }
+
+  /** Whether a buffer `k` is drawn from or bound to was let go since it was last looked for. */
+  private lostOne(k: Kept): boolean {
+    for (let i = 0; i < k.drawnFrom.length; i += 1) if (goneSince(k.drawnFrom[i]!, k.gone)) return true;
+    for (let i = 0; i < k.parts.length; i += 1) {
+      const { storage } = k.parts[i]!;
+      for (let j = 0; j < storage.length; j += 1) if (goneSince(storage[j]!.buffer, k.gone)) return true;
+    }
+    return false;
+  }
+
+  /** Whether all of them are there again: what is held of them is taken up anew. */
+  private madeAnew({ drawnFrom, parts }: Kept): boolean {
+    const { attributes } = parts[0]!.record._geometries;
+    for (let i = 0; i < drawnFrom.length; i += 1) if (!attributes.has(drawnFrom[i] as never)) return false;
+    for (let i = 0; i < parts.length; i += 1) {
+      if (!this.boundStill(parts[i]!, attributes)) return false;
+      parts[i]!.direct = undefined;
+    }
+    return true;
   }
 
   /** Whether every buffer `p` is bound to is there, and not one made anew in its place. */
@@ -685,6 +702,7 @@ export class KeptDraws {
       if (part === null) return null;
       parts.push(part);
     }
+    marksGone(records[0]!._geometries.attributes);
     const look = materialLookOf(d.material);
     const buffers = geometryLookOf(d.geometry);
     const around = this.surroundingsOf(d.scene, d.over === null ? d.lightsNode : null);
@@ -719,7 +737,7 @@ export class KeptDraws {
       height: d.context.height,
       target: targetOf(r),
       drawnFrom: records.flatMap((record) => [...record.getVertexBuffers(), ...(record.getIndex() === null ? [] : [record.getIndex()!])]),
-      disposed: records[0]!._geometries.attributes.disposeVersion,
+      gone: goneSoFar(),
     });
     // (three sent what the draw read in this very draw or before it; what it does not say it did is sent once more.)
     kept.writes = Number.NaN;

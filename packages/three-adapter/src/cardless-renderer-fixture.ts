@@ -32,3 +32,60 @@ export async function rendererWithoutCard(): Promise<{ r: WebGPURenderer; drawn:
   await r.init();
   return out;
 }
+
+/** A buffer of the card's that a recording names: what was written into it. */
+export interface NotedBuffer {
+  readonly label: string;
+  readonly data: Uint32Array;
+  gone: boolean;
+  destroy(): void;
+}
+
+/** A recording: each of its draws, where its numbers are and the vertex buffers that were set for it. */
+export interface RecordedBundle {
+  readonly draws: readonly { readonly numbers: NotedBuffer; readonly at: number; readonly indexed: boolean; readonly vertices: readonly NotedBuffer[] }[];
+}
+
+/** A recording that was executed, and what three had drawn by then. */
+export interface ExecutedBundle extends RecordedBundle {
+  readonly after: readonly THREE.Object3D[];
+}
+
+/** Have the card of a {@link rendererWithoutCard} take recordings, and draw from a first copy on. Returns those executed, in their order (the caller empties the list). */
+export function recordsBundles({ r, drawn }: { readonly r: WebGPURenderer; readonly drawn: readonly Record3[] }): ExecutedBundle[] {
+  const executed: ExecutedBundle[] = [];
+  const nothing = (): void => undefined;
+  const backend = r.backend as unknown as { get(o: object): Record<string, unknown> };
+  const bufferOf = (label: string, bytes: number): NotedBuffer => {
+    const b: NotedBuffer = { label, data: new Uint32Array(bytes / 4), gone: false, destroy: () => void (b.gone = true) };
+    return b;
+  };
+  const attribute = (a: object): void => void Object.assign(backend.get(a), { buffer: bufferOf('attribute', 4) });
+  // (Its frames are the test's: no loop of its own.)
+  (r as unknown as { _animation: { _requestId: number } })._animation._requestId = 0;
+  Object.assign(r.backend, {
+    isWebGPUBackend: true,
+    createAttribute: attribute, createIndexAttribute: attribute, createStorageAttribute: attribute,
+    destroyAttribute: (a: object) => (backend.get(a)['buffer'] as NotedBuffer).destroy(),
+    createBindings: (g: object) => void (backend.get(g)['group'] = {}),
+    beginRender: (context: object) => void (backend.get(context)['currentPass'] = { executeBundles: (b: readonly RecordedBundle[]) => void executed.push(...b.map((one) => ({ ...one, after: drawn.map((d) => d.object) }))) }),
+    finishRender: nothing, updateTimeStampUID: nothing, getTimestampUID: () => '', updateViewport: nothing, clear: nothing,
+    device: {
+      limits: { maxUniformBufferBindingSize: 65536 },
+      features: new Set(['indirect-first-instance']),
+      createBuffer: ({ label, size }: { label: string; size: number }) => bufferOf(label, size),
+      queue: {
+        writeBuffer: (b: NotedBuffer, at: number, from: Uint32Array | Float32Array, first: number, n: number) => b.data.set(new Uint32Array(from.buffer, from.byteOffset + first * 4, n), at / 4),
+      },
+    },
+    pipelineUtils: {
+      createBundleEncoder: () => {
+        const draws: RecordedBundle['draws'][number][] = [];
+        const vertices: NotedBuffer[] = [];
+        const draw = (indexed: boolean) => (numbers: NotedBuffer, at: number): void => void draws.push({ numbers, at, indexed, vertices: [...vertices] });
+        return { setPipeline: nothing, setBindGroup: nothing, setIndexBuffer: nothing, setVertexBuffer: (i: number, b: NotedBuffer) => void (vertices[i] = b), drawIndexedIndirect: draw(true), drawIndirect: draw(false), finish: () => ({ draws }) };
+      },
+    },
+  });
+  return executed;
+}

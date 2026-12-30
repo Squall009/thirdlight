@@ -11,7 +11,8 @@
  * is given one sets the group with them.
  *
  * What a shared group binds can be exchanged for all who hold it ({@link SharedBindGroups.exchange}): a texture that
- * comes in another size is another texture to WebGPU, and nothing else to its thousand draws.
+ * comes in another size is another texture to WebGPU, and nothing else to its thousand draws. Which groups bind a thing
+ * is kept with that thing: while a player walks, some texture comes sharper in most frames, and a town has thousands of groups.
  */
 import { pageSearch } from './renderer-factory';
 
@@ -20,8 +21,9 @@ export const SHARED_GROUPS_URL_PARAM = 'sharedGroups';
 
 /** So many of a group's uniform blocks are found by an offset: a pipeline has four groups, and WebGPU promises it eight such blocks. */
 const OFFSETS_A_GROUP = 2;
-/** So many groups are made before those nobody holds are forgotten. */
+/** So many groups are made before those nobody holds are forgotten; of those that bind one thing. */
 const SWEEP = 1024;
+const SWEEP_BINDERS = 16;
 
 export interface BindEntry {
   readonly binding: number;
@@ -59,6 +61,8 @@ export interface Piece {
 /** A group as it is now, and what it binds. */
 interface Shared {
   group: object;
+  /** What it is found by. */
+  key: string;
   readonly label: string;
   readonly layout: object;
   readonly entries: BindEntry[];
@@ -92,6 +96,12 @@ export function teachEncoder(encoder: Encoder): void {
   };
 }
 
+/** The groups that bind one thing, and those of them nobody holds any more until so many are here. */
+interface Binders {
+  readonly groups: Set<WeakRef<Shared>>;
+  sweepAt: number;
+}
+
 /** How many groups there are for how many asked for (diagnostics, tests). */
 export interface SharedGroupCounts {
   readonly asked: number;
@@ -104,6 +114,8 @@ export class SharedBindGroups {
   private readonly layouts = new WeakMap<object, readonly number[]>();
   private readonly ids = new WeakMap<object, number>();
   private readonly groups = new Map<string, WeakRef<Shared>>();
+  /** By what is bound (a texture's view, a sampler; not a buffer): who binds it. */
+  private readonly binders = new WeakMap<object, Binders>();
   private nextId = 1;
   private asked = 0;
   private made = 0;
@@ -151,9 +163,11 @@ export class SharedBindGroups {
     const key = this.keyOf(d.layout!, d.entries);
     let shared = this.groups.get(key)?.deref();
     if (shared === undefined) {
-      shared = { group: make(), label: d.label ?? '', layout: d.layout!, entries: [...d.entries].map(({ binding, resource }) => ({ binding, resource })), plain: moved.length === 0 ? new PlacedGroup(NOWHERE) : null };
+      shared = { group: make(), key, label: d.label ?? '', layout: d.layout!, entries: [...d.entries].map(({ binding, resource }) => ({ binding, resource })), plain: moved.length === 0 ? new PlacedGroup(NOWHERE) : null };
       if (shared.plain !== null) shared.plain.shared = shared;
-      this.groups.set(key, new WeakRef(shared));
+      const ref = new WeakRef(shared);
+      this.groups.set(key, ref);
+      for (const { resource } of shared.entries) this.binds(resource, ref);
       this.made += 1;
       if (this.groups.size >= this.sweepAt) this.sweep();
     }
@@ -165,19 +179,35 @@ export class SharedBindGroups {
 
   /** Every group that binds one of `was` binds `now` in its place, for all who hold it (`make` makes one). A recording that was made with it has the one of before. */
   exchange(was: ReadonlySet<unknown>, now: object, make: (d: BindGroupDescriptor) => object): void {
-    for (const [key, ref] of [...this.groups]) {
+    const binding = new Set<WeakRef<Shared>>();
+    for (const r of was) for (const ref of this.binders.get(r as object)?.groups ?? []) binding.add(ref);
+    for (const ref of binding) {
       const shared = ref.deref();
-      if (shared === undefined || !shared.entries.some((e) => was.has(e.resource))) continue;
+      if (shared === undefined) continue;
       for (const e of shared.entries) if (was.has(e.resource)) e.resource = now;
+      this.binds(now, ref);
       shared.group = make({ label: shared.label, layout: shared.layout, entries: shared.entries });
       this.made += 1;
-      this.groups.delete(key);
-      this.groups.set(this.keyOf(shared.layout, shared.entries), ref);
+      if (this.groups.get(shared.key) === ref) this.groups.delete(shared.key);
+      shared.key = this.keyOf(shared.layout, shared.entries);
+      this.groups.set(shared.key, ref);
     }
+    for (const r of was) this.binders.delete(r as object);
   }
 
   counts(): SharedGroupCounts {
     return { asked: this.asked, made: this.made };
+  }
+
+  /** `ref`'s group binds `resource`. */
+  private binds(resource: unknown, ref: WeakRef<Shared>): void {
+    if ((resource as Partial<Piece>).buffer !== undefined) return;
+    let b = this.binders.get(resource as object);
+    if (b === undefined) this.binders.set(resource as object, (b = { groups: new Set(), sweepAt: SWEEP_BINDERS }));
+    b.groups.add(ref);
+    if (b.groups.size < b.sweepAt) return;
+    for (const other of b.groups) if (other.deref() === undefined) b.groups.delete(other);
+    b.sweepAt = Math.max(SWEEP_BINDERS, b.groups.size * 2);
   }
 
   /** What a group of `entries` is found by, those in a page at its beginning. */

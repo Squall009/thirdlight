@@ -111,4 +111,18 @@ describe('bind groups that hold the same', () => {
     expect(told(g.group(at(256), texture))[1]).toEqual({ made: 3 });
     expect(plain.group(sharper, other)).toBe(p);
   });
+
+  it('bind the next texture too where an exchange made two of them alike', () => {
+    const [texture, sharper, sharpest] = [{}, {}, {}];
+    const g = groups('object', [uniform, {}]);
+    const [a, b] = [g.group(at(0), texture), g.group(at(512), sharper)];
+    let again = 0;
+    const make = (): object => ({ again: (again += 1) });
+    g.shared.exchange(new Set([texture]), sharper, make);
+    g.shared.exchange(new Set([sharper]), sharpest, make);
+    expect([a, b].map((x) => told(x)[1])).toEqual(expect.arrayContaining([{ again: 2 }, { again: 3 }]));
+    // What is bound no more is exchanged for nobody.
+    g.shared.exchange(new Set([sharper]), {}, make);
+    expect(again).toBe(3);
+  });
 });
