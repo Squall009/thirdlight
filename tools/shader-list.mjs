@@ -3,7 +3,7 @@
  * Writes the list of an exported game's shaders (its GPU programs), so that the game can compile every one of them in
  * its start menu (`ctx.app.compileShaders()`), and puts it into the export (`shaders.bin`, docs/manual/guides/desktop-export.md).
  *
- *   node tools/shader-list.mjs EXPORT [--keep FOLDER]... [--level NAME]... [--at-once N] [--browser FILE]
+ *   node tools/shader-list.mjs EXPORT [--anew] [--keep FOLDER]... [--level NAME]... [--at-once N] [--browser FILE]
  *   node tools/shader-list.mjs EXPORT --play PLAY.mjs [--check] [...]
  *
  * It goes through all materials, models, prefabs and effects the export has, and lets the engine draw one of each kind in
@@ -11,8 +11,10 @@
  * no level is played, and what the engine asks the card to compile there is the list.
  *
  * EXPORT: a folder an export made, or the `resources/app/game` of an unpacked desktop build. A list that is there from
- * the same engine is added to. `--keep`: also into this folder (the project's own: its next exports ship the list;
- * another export of the same build). `--level`: this quality level alone.
+ * the same engine is added to: it says what it has the shaders of, so only what is new since then is shown, and nothing
+ * is where there is nothing new. `--anew`: starts it afresh, without what the game no longer
+ * has. `--keep`: also into this folder (the project's own: its next exports ship the list; another export of the same
+ * build). `--level`: this quality level alone.
  * `--browser`: this Chromium instead of Playwright's own.
  *
  * `--play`: plays the game instead, and adds what it meets. With `--check` it writes nothing, and fails when anything is
@@ -43,7 +45,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 /** The list's file (packages/shared/src/shader-list-file.ts) and the page script whose build it belongs to. */
 const [FILE, SCRIPT] = ['shaders.bin', 'js/main.js'];
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm' };
-const USAGE = 'usage: shader-list.mjs EXPORT [--play PLAY.mjs [--check]] [--keep FOLDER]... [--level NAME]... [--at-once N] [--browser FILE]';
+const USAGE = 'usage: shader-list.mjs EXPORT [--anew] [--play PLAY.mjs [--check]] [--keep FOLDER]... [--level NAME]... [--at-once N] [--browser FILE]';
 
 export const EMPTY = Object.freeze({ v: 1, texts: {}, layouts: {}, programs: [] });
 
@@ -51,7 +53,8 @@ export const EMPTY = Object.freeze({ v: 1, texts: {}, layouts: {}, programs: [] 
 export function merged(a, b) {
   const programs = new Map(a.programs.map((p) => [p.key, p]));
   for (const p of b.programs) programs.set(p.key, { ...p, levels: [...new Set([...(programs.get(p.key)?.levels ?? []), ...p.levels])].sort() });
-  return { v: 1, texts: { ...a.texts, ...b.texts }, layouts: { ...a.layouts, ...b.layouts }, programs: [...programs.values()].sort((x, y) => (x.key < y.key ? -1 : 1)) };
+  const seen = { ...a.seen, ...b.seen };
+  return { v: 1, ...(Object.keys(seen).length > 0 ? { seen } : {}), texts: { ...a.texts, ...b.texts }, layouts: { ...a.layouts, ...b.layouts }, programs: [...programs.values()].sort((x, y) => (x.key < y.key ? -1 : 1)) };
 }
 
 /** What `made` has that `list` lacks, as `level: name`. */
@@ -147,24 +150,33 @@ async function settled({ page, note }) {
   throw new Error(`still more shaders after ${MOST_SECONDS} s`);
 }
 
-/** What to play when nobody says: the rooms with everything the export has, at each of its quality levels. */
-function surveyed(folder) {
-  const { rooms, levels, said } = survey(folder);
-  console.log(said);
-  return { levels, query: 'renderer=webgpu&dynamicResolution=off', runs: Object.fromEntries(rooms.map(({ name, query, files }) => [name, { play: settled, query, files }])) };
+/** What to play when nobody says: at each quality level the rooms with what `list` has not seen of the export yet. */
+function surveyed(folder, list) {
+  const at = (level) => {
+    const { rooms, light, kinds, said, levels } = survey(folder, list.seen?.[level]);
+    return { levels, said, seen: { light, kinds }, runs: rooms.map(({ name, query, files }) => ({ name, play: settled, query: `renderer=webgpu&dynamicResolution=off&${query}`, files })) };
+  };
+  return { levels: at().levels, at };
 }
+
+/** What a game's own file says to play, at each quality level. */
+const played = ({ levels, runs, query = 'renderer=webgpu', commands = false }) => ({
+  levels, commands,
+  at: () => ({ runs: Object.entries(runs).map(([name, run]) => (typeof run === 'function' ? { name, play: run, query } : { name, play: run.play, query: `${query}&${run.query}`, files: run.files })) }),
+});
 
 async function main(args) {
   const [plays, keeps, only, check, atOnce, browsers, folders] = [[], [], [], args.includes('--check'), [], [], []];
+  const anew = args.includes('--anew');
   const into = { '--play': plays, '--keep': keeps, '--level': only, '--at-once': atOnce, '--browser': browsers };
   for (let i = 0; i < args.length; i += 1) if (into[args[i]] !== undefined) into[args[i]].push(args[(i += 1)]);
-    else if (args[i] !== '--check') folders.push(args[i]);
+    else if (args[i] !== '--check' && args[i] !== '--anew') folders.push(args[i]);
   if (folders.length !== 1 || plays.length > 1 || (check && plays.length === 0) || [...plays, ...keeps].includes(undefined)) throw new Error(USAGE);
   const folder = resolve(folders[0]);
   if (!existsSync(join(folder, SCRIPT))) throw new Error(`${folder} is no exported game: it has no ${SCRIPT}`);
-  const { levels, runs, query = 'renderer=webgpu', commands = false } = plays.length === 0 ? surveyed(folder) : await import(pathToFileURL(resolve(plays[0])).href);
   const engine = engineOf(folder);
-  const had = readList(join(folder, FILE), engine);
+  const had = anew ? EMPTY : readList(join(folder, FILE), engine);
+  const { levels, at, commands = false } = plays.length === 0 ? surveyed(folder, had) : played(await import(pathToFileURL(resolve(plays[0])).href));
   let list = had;
   const missed = new Set();
   const failed = [];
@@ -174,7 +186,18 @@ async function main(args) {
     for (const to of [folder, ...keeps.map((k) => resolve(k))]) writeFileSync(join(to, FILE), bytes);
     return bytes.length;
   };
-  const waiting = levels.filter((l) => only.length === 0 || only.includes(l)).flatMap((level) => Object.entries(runs).map(([name, run]) => ({ level, name, ...(typeof run === 'function' ? { play: run, query } : { play: run.play, query: `${query}&${run.query}`, files: run.files }) })));
+  const toDo = new Map();
+  const waiting = levels.filter((l) => only.length === 0 || only.includes(l)).flatMap((level) => {
+    const { runs, seen, said } = at(level);
+    if (said !== undefined) console.log(`${level}: ${said}`);
+    if (seen !== undefined && runs.length > 0) toDo.set(level, { seen, left: runs.length });
+    return runs.map((run) => ({ level, ...run }));
+  });
+  if (waiting.length === 0) {
+    console.log(`the list has all of them (${had.programs.length})`);
+    if (keeps.length > 0) write();
+    return;
+  }
   // A page a few cores: the game's simulation, its workers and its own thread.
   const lanes = Number(atOnce[0]) || Math.max(1, Math.floor(availableParallelism() / 4));
   const lane = async () => {
@@ -188,6 +211,9 @@ async function main(args) {
         for (const m of lacking(had, made)) missed.add(m);
         const more = lacking(list, made);
         list = merged(list, made);
+        // Said only once all of a level's rooms were seen: one that failed is shown again the next time.
+        const level = toDo.get(run.level);
+        if (level !== undefined && --level.left === 0) list = { ...list, seen: { ...list.seen, [run.level]: level.seen } };
         if (!check) write();
         console.log(`${run.level}, ${run.name}: ${made.programs.length} shaders, ${more.length} of them new here${more.length > 0 && more.length <= 30 ? `\n  ${more.join('\n  ')}` : ''}`);
       } catch (e) {

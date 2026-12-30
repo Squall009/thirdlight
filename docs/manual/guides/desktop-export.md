@@ -267,7 +267,11 @@ a match meets none it has to wait for. Three things make that up:
 The list belongs to one build of the engine, as another writes some shaders
 differently. An export still ships an older list, which has most of them, and
 says so (`export_shader_list_stale`): run the tool again to have all. Run it
-again too when the game has new materials, models or effects.
+again too when the game has new materials, models or effects: the list says what
+it has the shaders of, so only what is new is shown, in about a minute, and
+with nothing new the tool is done in a second. Another kind of lamp, sky, fog,
+water or block world changes every shader, and all of it is shown again. `--anew`
+makes the list afresh, without the shaders of what the game no longer has.
 
 What no file of the game says, the tool cannot know: a material or a look that
 a script puts together while the game runs. Make it a material, a prefab or an
