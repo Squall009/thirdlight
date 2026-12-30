@@ -32,6 +32,7 @@ import type { CachedShadowCounts } from './cached-shadow';
 import type { EffectDefLike, EffectsDiagnostics, EffectsPlayerOptions } from './effects-player';
 import type { AutoBatcherDiagnostics } from './batching';
 import type { SceneGraphCounts } from './render-graph';
+import type { SharedEncoderCounts } from './shared-encoder';
 import type { TextureStreamer, TextureStreamingObservation } from './texture-streaming';
 import type { AnyRenderer, RendererFactoryDeps, RendererInfo, RendererMemoryCounts, RendererPreference, RendererPreferenceSource } from './renderer-factory';
 
@@ -503,6 +504,8 @@ export interface SceneAdapterDiagnostics {
    * counts the rest) and the entity nodes kept outside it; ABSENT after dispose.
    */
   sceneGraph?: SceneGraphCounts;
+  /** What was submitted to the graphics card since the start, and with how many encoders (absent: each pass has its own). */
+  submits?: SharedEncoderCounts;
   /**
    * The stamped objects' models at the last frame (stamped-draw-cut.ts): those drawn (where the mask of the levels
    * drawn leaves their cells open, inside their end) and those cut (their cells drawn, or past their end; without a

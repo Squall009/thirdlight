@@ -1509,6 +1509,12 @@ what a frame asks holds until something it reads changed:
   both sides, first the triangles turned away and then the others. Here each pane's triangles are sorted that way as seen
   from the eye, on the page and only when one turned, so a run, and a pane by itself, is one draw. Materials that move
   their vertices on the card, and copy sets, are still drawn twice.
+- *One encoder for many passes* (`shared-encoder.ts`; `?sharedEncoder=off`: a comparison): three gives every pass, group
+  of compute steps and copy an encoder and a submit of its own, some forty a picture. What is asked of them is written
+  down, a few words a call, and played into one real encoder when it is submitted, which takes on what is submitted after
+  it: about seven a picture. It goes to the card when the picture is done, once it waited 2 ms, or before what must not
+  pass it (a texture written, a buffer read). A buffer written meanwhile is a copy at its place between the passes. The
+  order is the queue's, so the picture is the same.
 - *Effects drawn together* (`effect-runs.ts`; `?effectRuns=off`: a comparison): one program (`effect-run-nodes.ts`) draws the
   pictures of every effect system, each particle by its system's row: how it stands, its texture (up to six a program),
   lit or not, its blend written as one. Which of them are one draw, and when it is drawn, is the see-through runs'

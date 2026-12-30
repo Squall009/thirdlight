@@ -18,6 +18,7 @@ import { GPU_COPIES_KEY } from './copies-gpu';
 import type { CopyRowsDiagnostics } from './copy-rows';
 import { rendererMemory } from './renderer-factory';
 import { buildReuseOf } from './node-builds';
+import { sharedEncoderCounts } from './shared-encoder';
 import { vertexPaintDiagnostics } from './vertex-paint-draw';
 
 type RenderObjects = Iterable<{ object?: THREE.Object3D; geometry?: THREE.BufferGeometry; _nodeBuilderState?: unknown }>;
@@ -114,6 +115,8 @@ export function adapterDiagnostics(p: AdapterParts, frame: AdapterFrame): SceneA
   if (interaction !== undefined) d.interaction = interaction;
   if (liveRenderer !== null && frame.drawn) d.frame = { drawCalls: frame.counts.drawCalls, triangles: frame.counts.triangles };
   if (!disposed) d.sceneGraph = p.graph.counts();
+  const submits = liveRenderer === null ? null : sharedEncoderCounts(liveRenderer);
+  if (submits !== null) d.submits = submits;
   const stamped = p.entities.stampCut.counts;
   if (!disposed && stamped.drawn + stamped.cut > 0) d.stampedModels = { ...stamped };
   return d;
