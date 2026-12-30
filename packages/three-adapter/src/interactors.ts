@@ -12,10 +12,13 @@
  * frame ago to where it stands now; its strength eases in over its recovery
  * time when it starts pressing, so nothing springs. One that stops pressing
  * leaves the field to stand up again over its recovery time; one that jumped
- * (a teleport) starts again where it lands, leaving no streak.
+ * (a teleport) starts again where it lands, leaving no streak. One away from
+ * every field presses into none: a crowd across the map costs neither its
+ * measuring nor its stamps, which each texel of a field asks one by one.
  *
  * Particles that keep away from characters (an effect's Flee characters block)
- * read the same objects (`movers`), as they stood when the last frame was drawn.
+ * read the same objects (`movers`), wherever they are, as they stood when the
+ * last frame was drawn.
  *
  * On WebGL 2 (no compute, no field) the view's subjects alone bend the
  * foliage through the analytic push it drew before the field
@@ -25,7 +28,7 @@ import * as THREE from 'three';
 import type { EffectMover } from '@thirdlight/effects';
 import { interactorOf, type InteractorOverride } from '@thirdlight/project-model';
 
-import { STAMP_FLOATS, type InteractionField, type InteractionStamps } from './interaction-field';
+import { INTERACTION_CELL_M, INTERACTION_TEXELS, STAMP_FLOATS, type InteractionField, type InteractionStamps } from './interaction-field';
 import type { PerGroup } from './picture-groups';
 import { subjectExtent, viewSubjects, type SeeThroughEntities, type SubjectExtent, type ViewTargets } from './see-through';
 import { SubjectBendView } from './subject-bend';
@@ -48,6 +51,9 @@ export interface InteractorDeps extends SeeThroughEntities, ViewTargets {
   onChange?(): void;
 }
 
+/** How far to each side of its middle a field reaches (m; it stands on whole cells). */
+const FIELD_HALF_M = (INTERACTION_TEXELS * INTERACTION_CELL_M) / 2 + INTERACTION_CELL_M;
+
 interface Pressing {
   ease: number;
   x: number;
@@ -56,6 +62,12 @@ interface Pressing {
   strength: number;
   /** The frame it was last gathered in. */
   frame: number;
+  /** Whether it was away from every field then: not measured, no stamp. */
+  away: boolean;
+  /** How far from its own place what it presses reached when it was last measured (m, along x or z; NaN: never), and its values then. */
+  reach: number;
+  radius: number;
+  recovery: number;
   readonly ext: SubjectExtent;
 }
 
@@ -72,8 +84,14 @@ export class InteractorView {
   private longest = 0;
   private frame = 0;
   private at: number | null = null;
-  /** What `movers` hands out (written over at each call). */
-  private readonly bodies: { position: [number, number, number]; radius: number }[] = [];
+  /** The middle of each field now. */
+  private readonly middles: THREE.Vector3[] = [];
+  /** Those away from every field, counted in this frame; the one of them measured in it all the same. */
+  private away = 0;
+  private turn = 0;
+  /** What `movers` hands out, and the frame it was put together after. */
+  private bodies: EffectMover[] = [];
+  private bodiesAt = -1;
   /** WebGL 2's subjects (updated only there). */
   private readonly subjectBend: SubjectBendView;
   /** A GPU measurement hides the field: its pass is not run (foliage reads the field as it last was). */
@@ -109,16 +127,17 @@ export class InteractorView {
 
   /**
    * What presses now, as particles that keep away from it see it: the middle of each body, and how far it reaches from
-   * there. Valid until the next call.
+   * there. (Those away from the fields are measured for it, once a frame at most.)
    */
   movers(): readonly EffectMover[] {
-    while (this.bodies.length < this.count) this.bodies.push({ position: [0, 0, 0], radius: 0 });
-    this.bodies.length = this.count;
-    this.bodies.forEach((b, i) => {
-      const [, , x, z, foot, top, radius] = this.packed.subarray(i * STAMP_FLOATS, (i + 1) * STAMP_FLOATS) as unknown as [number, number, number, number, number, number, number];
-      b.position = [x, (foot + top) / 2, z];
-      b.radius = Math.max(radius, (top - foot) / 2);
-    });
+    if (this.bodiesAt === this.frame) return this.bodies;
+    this.bodiesAt = this.frame;
+    this.bodies = [];
+    for (const [id, p] of this.pressing) {
+      if (p.away && (!this.deps.matrix(id, _m) || (p.strength = this.measure(id, p) * p.ease) <= 0)) continue;
+      const { centre, feet, height } = p.ext;
+      if (p.strength > 0) this.bodies.push({ position: [centre.x, feet + height / 2, centre.z], radius: Math.max(p.radius, height / 2) });
+    }
     return this.bodies;
   }
 
@@ -130,10 +149,12 @@ export class InteractorView {
       this.subjectBend.update(cameras[0]!, now);
       return;
     }
-    this.gather(dt);
-    const { fields } = this;
-    if (fields === null || this.gpuHidden) return;
+    const { fields, middles } = this;
+    if (fields === null || this.gpuHidden) return this.gather(dt);
     fields.follow(cameras, fields.first.window.side / 2, 0, (field, from) => field.startFrom(renderer, from));
+    middles.length = 0;
+    fields.each((_field, { middle }) => void middles.push(middle));
+    this.gather(dt, middles);
     let changing = false;
     fields.each((field, { middle }) => {
       if (field.update(renderer, this.stamps(), [middle.x, middle.y, middle.z], now / 1000, dt)) changing = true;
@@ -141,33 +162,68 @@ export class InteractorView {
     if (changing) this.deps.onChange?.();
   }
 
-  /** Every pressing object's stamp into `packed`. */
-  gather(dt: number): void {
+  /** The stamp of every object that presses into one of the fields round `middles` into `packed` (null: of every one, wherever it is). */
+  gather(dt: number, middles: readonly THREE.Vector3[] | null = null): void {
     this.frame += 1;
     this.count = 0;
     this.longest = 0;
+    this.turn = this.away === 0 ? 0 : this.frame % this.away;
+    this.away = 0;
     const seen = new Set<string>();
-    for (const id of this.subjects()) this.stamp(id, dt, seen);
-    for (const id of this.deps.interactors()) this.stamp(id, dt, seen);
+    for (const id of this.subjects()) this.stamp(id, dt, seen, middles);
+    for (const id of this.deps.interactors()) this.stamp(id, dt, seen, middles);
     // One that stopped pressing leaves its press to the field; it eases in again if it comes back.
     for (const [id, p] of this.pressing) if (p.frame !== this.frame) this.pressing.delete(id);
   }
 
-  private stamp(id: string, dt: number, seen: Set<string>): void {
-    if (seen.has(id) || !this.deps.matrix(id, _m)) return;
-    seen.add(id);
+  /** Whether what stands at `_m` presses into none of the fields round `middles`, by how far it reached when last measured. */
+  private isAway(p: Pressing, middles: readonly THREE.Vector3[]): boolean {
+    const far = FIELD_HALF_M + p.reach;
+    const { elements: e } = _m;
+    for (const m of middles) if (!(Math.abs(e[12]! - m.x) > far || Math.abs(e[14]! - m.z) > far)) return false;
+    return true;
+  }
+
+  /** One of those away from the fields is measured in each frame all the same, in turns: a body may have grown. */
+  private isItsTurn(): boolean {
+    this.away += 1;
+    return this.away - 1 === this.turn;
+  }
+
+  /** Its extent, how far it presses and for how long, as it stands at `_m`; returns its strength. */
+  private measure(id: string, p: Pressing): number {
     const comps = this.deps.components(id);
-    let p = this.pressing.get(id);
-    if (p === undefined) {
-      p = { ease: 0, x: NaN, z: NaN, strength: 0, frame: 0, ext: { centre: new THREE.Vector3(), feet: 0, height: 0, radius: 0 } };
-      this.pressing.set(id, p);
-    }
-    p.frame = this.frame;
     subjectExtent(_m, this.deps.drawn(id), comps, p.ext);
     const authored = (comps as { interactor?: object } | undefined)?.interactor;
     const written = this.deps.written?.(id);
     const v = interactorOf(written === undefined ? authored : { ...authored, ...written }, p.ext.radius);
-    p.ease = v.recovery > 0 ? Math.min(1, p.ease + dt / v.recovery) : 1;
+    p.radius = v.radius;
+    p.recovery = v.recovery;
+    p.reach = Math.max(Math.abs(p.ext.centre.x - _m.elements[12]!), Math.abs(p.ext.centre.z - _m.elements[14]!)) + v.radius;
+    return v.strength;
+  }
+
+  private stamp(id: string, dt: number, seen: Set<string>, middles: readonly THREE.Vector3[] | null): void {
+    if (seen.has(id) || !this.deps.matrix(id, _m)) return;
+    seen.add(id);
+    let p = this.pressing.get(id);
+    if (p === undefined) {
+      p = { ease: 0, x: NaN, z: NaN, strength: 0, frame: 0, away: false, reach: NaN, radius: 0, recovery: 0, ext: { centre: new THREE.Vector3(), feet: 0, height: 0, radius: 0 } };
+      this.pressing.set(id, p);
+    }
+    p.frame = this.frame;
+    p.away = middles !== null && this.isAway(p, middles);
+    let most = 0;
+    if (!p.away || this.isItsTurn()) {
+      most = this.measure(id, p);
+      p.away = middles !== null && this.isAway(p, middles);
+    }
+    p.ease = p.recovery > 0 ? Math.min(1, p.ease + dt / p.recovery) : 1;
+    if (p.away) {
+      // Where it comes near a field it presses at once as hard as it would have here, and swept over nothing on its way.
+      p.x = p.z = NaN;
+      return;
+    }
     const x = p.ext.centre.x;
     const z = p.ext.centre.z;
     const jumped = Number.isNaN(p.x) || Math.hypot(x - p.x, z - p.z) > INTERACTOR_JUMP_M;
@@ -177,7 +233,7 @@ export class InteractorView {
     const vz = jumped || dt <= 0 ? 0 : (z - p.z) / dt;
     p.x = x;
     p.z = z;
-    const strength = v.strength * p.ease;
+    const strength = most * p.ease;
     // Where it lands after a jump it pressed nothing before.
     const before = jumped ? 0 : p.strength;
     p.strength = strength;
@@ -188,9 +244,9 @@ export class InteractorView {
       this.packed = grown;
     }
     const at = this.count * STAMP_FLOATS;
-    const rate = v.recovery > 0 ? 1 / v.recovery : 1e4;
-    this.packed.set([fromX, fromZ, x, z, p.ext.feet, p.ext.feet + p.ext.height, v.radius, strength, vx, vz, rate, before], at);
+    const rate = p.recovery > 0 ? 1 / p.recovery : 1e4;
+    this.packed.set([fromX, fromZ, x, z, p.ext.feet, p.ext.feet + p.ext.height, p.radius, strength, vx, vz, rate, before], at);
     this.count += 1;
-    this.longest = Math.max(this.longest, v.recovery);
+    this.longest = Math.max(this.longest, p.recovery);
   }
 }
