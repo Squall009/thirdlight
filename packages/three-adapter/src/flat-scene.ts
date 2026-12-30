@@ -174,7 +174,11 @@ export class FlatScene {
         }
         rests.at = i;
       }
-      if (roots[i] !== o) this.take(i, o);
+      if (roots[i] !== o) {
+        this.take(i, o);
+        rests?.came(i);
+      }
+      if (rests !== null && kinds[i] === FLAT.draw && rests.awake(i, o)) continue;
       if (membersApart && kinds[i] === FLAT.sideBySide) continue;
       if (!o.visible) continue;
       let b = branches[i]!;

@@ -50,7 +50,7 @@ import type * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import { threadProfiler as P } from '@thirdlight/shared';
 
-import { DrawPacks } from './draw-packs';
+import { DrawPacks, isRecorded } from './draw-packs';
 import { drawnAsTransparent, PassDrawList } from './pass-draw-list';
 import { RestingChildren, type PassedBy } from './resting-draws';
 import type { N } from './effects-tsl';
@@ -176,6 +176,8 @@ export class TwoPassFrame implements ScenePasses {
   private recorded: DrawPacks | null | undefined;
   /** The second pass's, of what does not fill the depth. */
   private recordedSecond: DrawPacks | null = null;
+  /** The children of the scene the walk for both passes need not come to. */
+  private children: RestingChildren | null = null;
   /** Each render's draws, handed to three in place of the whole scene. */
   private readonly list = new PassDrawList();
   /** The first pass's draws, hidden while the second render looks for its draws (and shown before it draws anything). */
@@ -329,9 +331,9 @@ export class TwoPassFrame implements ScenePasses {
     try {
       P.begin(FIRST_RENDER_SPAN);
       if (this.recorded === undefined) {
-        const children = new RestingChildren();
-        this.recorded = DrawPacks.for(this.r, children);
-        this.recordedSecond = DrawPacks.for(this.r, children);
+        this.children = new RestingChildren(isRecorded);
+        this.recorded = DrawPacks.for(this.r, this.children);
+        this.recordedSecond = DrawPacks.for(this.r, this.children);
       }
       const depth: PyramidSource | null = target.depthTexture === null ? null : { depth: target.depthTexture, width: target.width, height: target.height, samples: target.samples };
       const pyramid = depth !== null && this.pyramid.ready(depth);
@@ -453,6 +455,7 @@ export class TwoPassFrame implements ScenePasses {
   dispose(): void {
     this.recorded?.dispose();
     this.recordedSecond?.dispose();
+    this.children?.quiet.clear();
     this.wholes.clear();
     if (this.ownsInstances) this.instances.dispose();
     this.pyramid.dispose();

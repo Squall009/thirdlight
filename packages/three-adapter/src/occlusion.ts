@@ -164,6 +164,8 @@ export interface OcclusionCullerDeps {
   readonly lateCopies?: LateCopies;
   /** Whether copy rows merge on devices with `indirect-first-instance` (`?rowMerge=off`: false; default true). */
   readonly rowMerge?: boolean;
+  /** The graphics memory a game may take on this machine (bytes; absent or null: not known). */
+  readonly gameBytes?: () => number | null;
 }
 
 /** Frames between two walks of the whole scene (what comes and goes is followed in its own frame). */
@@ -499,7 +501,7 @@ export class OcclusionCuller implements OcclusionSwitch {
       get stamp() {
         return self.frame === null ? -1 : self.registry.revision;
       },
-    }, () => this.deps.changed?.(), this.deps.onProblem, undefined, this.deps.rowMerge ?? true);
+    }, () => this.deps.changed?.(), this.deps.onProblem, undefined, this.deps.rowMerge ?? true, () => this.deps.gameBytes?.() ?? null);
     this.table.lateCopies.mode = this.deps.lateCopies ?? 'next';
     this.tableRenderer = gpu;
     return this.table;

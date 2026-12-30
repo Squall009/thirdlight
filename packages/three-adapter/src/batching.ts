@@ -83,6 +83,7 @@ import { createAttributeInstancedMesh, type AttributeInstancedMesh, type Attribu
 import { morphsInBatch, morphTableOf } from './batch-morphs';
 import { LAST_PLACES_KEY, LastPlaces } from './last-places';
 import { motionVectorsInstalled } from './motion-vectors';
+import type { MoveHearer } from './object-news';
 import type { RegionBufferRenderer, RegionUploadRenderer } from './region-texture';
 import { updateSceneMatrices } from './scene-matrices';
 import { CUTAWAY_MESH_KEY } from './cutaway-layer';
@@ -524,6 +525,11 @@ export interface BatchMembership {
   unlisted(o: THREE.Object3D, byLevel?: boolean): void;
   /** `o`'s world matrix (and those below it) was written this frame. */
   moved(o: THREE.Object3D): void;
+  /**
+   * What is kept of `o`, which is listed, goes into `into`: whoever places it in every frame tells those, for as long as it is
+   * listed, and nobody has to look for them each time. (Absent: {@link moved} is told.)
+   */
+  hears?(o: THREE.Object3D, into: MoveHearer[]): void;
   /** `o` (listed or not now: a LOD level not drawn) is gone for good: what was copied of it goes. */
   dropped(o: THREE.Object3D): void;
 }
@@ -592,8 +598,20 @@ interface Member {
   paint: Uint8Array | null;
   /** The number of its row among the last places (0: it has not moved since the last drawn frame). */
   lastPlace: number;
-  /** Its copy is to be written this frame. */
+  /** It was placed since the last frame was prepared, and its copy is to be written this frame. */
+  placed: boolean;
   noted: boolean;
+}
+
+/** The members of a listed object. */
+class Listing implements MoveHearer {
+  readonly members: Member[] = [];
+
+  constructor(private readonly moves: MovedMembers) {}
+
+  moved(): void {
+    for (const m of this.members) this.moves.placed(m);
+  }
 }
 
 interface Group {
@@ -766,6 +784,8 @@ const MOST_SHIFTED = 8;
  */
 class MovedMembers {
   readonly places = new LastPlaces();
+  /** The members placed since the last frame was prepared, each once. */
+  private readonly now: Member[] = [];
   private readonly listed: Member[] = [];
   /** The groups with a member whose copy is written. */
   private readonly groups: Group[] = [];
@@ -782,6 +802,21 @@ class MovedMembers {
       if (m.group !== null) this.note(m.group, m);
     }
     this.listed.length = 0;
+  }
+
+  placed(m: Member): void {
+    if (m.placed || m.group === null) return;
+    m.placed = true;
+    this.now.push(m);
+  }
+
+  /** All that were placed go to `see` (one that left meanwhile is in no group any more): they are none from then on. */
+  take(see: (m: Member) => void): void {
+    for (const m of this.now) {
+      m.placed = false;
+      see(m);
+    }
+    this.now.length = 0;
   }
 
   /** The copy of `m`, one of `g`'s, is to be written. */
@@ -878,11 +913,10 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
   const cellSize = options.cellSize ?? BATCH_CELL_SIZE_M;
   const detailedTriangles = splitFrom(options);
   const members = new Map<THREE.Mesh, Member>();
-  const byRoot = new Map<THREE.Object3D, Member[]>();
+  const byRoot = new Map<THREE.Object3D, Listing>();
   const groups = new Groups();
-  /** Members to group again, members whose matrix was written, groups whose members changed. */
+  /** Members to group again, groups whose members changed. */
   const dirty = new Set<Member>();
-  const movedNow = new Set<Member>();
   const changedGroups = new Set<Group>();
   /** Groups whose instance matrices changed this frame (uploaded once). */
   const writtenGroups = new Set<Group>();
@@ -1184,7 +1218,6 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     if (m.marked) marked -= 1;
     members.delete(m.mesh);
     dirty.delete(m);
-    movedNow.delete(m);
     mergeCheck.delete(m);
     waiting.delete(m);
   };
@@ -1192,35 +1225,35 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
   const api: AutoBatcher = {
     listed(o) {
       if (disposed || byRoot.has(o)) return;
-      const list: Member[] = [];
+      const listing = new Listing(moves);
       o.traverse((x) => {
         const mesh = x as THREE.Mesh;
         if (mesh.isMesh !== true || mesh.userData['tlBatch'] === true) return;
         let m = members.get(mesh);
         if (m === undefined) {
-          m = { mesh, root: o, group: null, slot: -1, scale: null, cx: 0, cy: 0, cz: 0, marked: false, batched: false, scope: null, parts: null, wanting: false, merged: false, layered: false, movedAt: -Infinity, fresh: true, paint: null, lastPlace: 0, noted: false };
+          m = { mesh, root: o, group: null, slot: -1, scale: null, cx: 0, cy: 0, cz: 0, marked: false, batched: false, scope: null, parts: null, wanting: false, merged: false, layered: false, movedAt: -Infinity, fresh: true, paint: null, lastPlace: 0, placed: false, noted: false };
           members.set(mesh, m);
         } else {
           // Listed again on its own (a node moved out from below a mesh): it belongs to the nearer listing.
-          const before = byRoot.get(m.root);
+          const before = byRoot.get(m.root)?.members;
           if (before !== undefined) before.splice(before.indexOf(m), 1);
           m.root = o;
         }
-        list.push(m);
+        listing.members.push(m);
         dirty.add(m);
       });
-      byRoot.set(o, list);
+      byRoot.set(o, listing);
     },
     unlisted(o) {
-      const list = byRoot.get(o);
-      if (list === undefined) return;
+      const listing = byRoot.get(o);
+      if (listing === undefined) return;
       byRoot.delete(o);
-      for (const m of list) forget(m);
+      for (const m of listing.members) forget(m);
     },
-    moved(o) {
-      const list = byRoot.get(o);
-      if (list === undefined) return;
-      for (const m of list) if (m.group !== null) movedNow.add(m);
+    moved: (o) => byRoot.get(o)?.moved(),
+    hears(o, into) {
+      const listing = byRoot.get(o);
+      if (listing !== undefined && listing.members.length > 0) into.push(listing);
     },
     dropped(o) {
       o.traverse((x) => {
@@ -1258,7 +1291,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
         copies = 0;
       };
       if (!enabled) {
-        movedNow.clear();
+        moves.take(() => undefined);
         dirty.clear();
         mergeCheck.clear();
         finish();
@@ -1269,9 +1302,9 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       // Those whose material was changed in place are grouped again.
       groups.eachChanged((m) => dirty.add(m));
       // Moved members: their matrix, or (detailed geometry leaving its cell) a new group.
-      for (const m of movedNow) {
+      moves.take((m) => {
         const g = m.group;
-        if (g === null) continue;
+        if (g === null) return;
         // A static member that moves leaves its merged cell until it stays put (its first placing is no move).
         if (m.scope !== null && !m.fresh) {
           m.movedAt = t;
@@ -1285,13 +1318,12 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
           cellOf(m);
           if (m.cx !== cx || m.cy !== cy || m.cz !== cz) {
             dirty.add(m);
-            continue;
+            return;
           }
         }
         if (inst !== null) copies += 1;
         if (moved) moves.note(g, m);
-      }
-      movedNow.clear();
+      });
       for (const m of dirty) regroup(m);
       dirty.clear();
       for (const g of changedGroups) settle(g);
@@ -1373,7 +1405,6 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       members.clear();
       byRoot.clear();
       dirty.clear();
-      movedNow.clear();
       moves.places.dispose();
       disposed = true;
     },

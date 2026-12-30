@@ -84,26 +84,37 @@ interface NearCasters {
   unmarked: number | null;
 }
 
-/** Which of a list of casters a kept map was found to hold, by their place in it: which was there, and what the map had lost then. */
+/**
+ * Which of a list of casters a kept map was found to hold, and which it was found to lack, by their place in it: which
+ * was there, and what the map had lost, or what had come to it, then (0: nothing was found).
+ */
 class KnownHeld {
   private readonly of: THREE.Object3D[] = [];
-  private readonly at: number[] = [];
+  private readonly heldAt: number[] = [];
+  private readonly lackedAt: number[] = [];
 
   /** `see` hears of those of `casters` from `from` to `to` that `over` draws. */
   look(over: CastersOver, casters: readonly THREE.Object3D[], from: number, to: number, see: (o: THREE.Object3D) => void): void {
-    const { of, at } = this;
-    const { losses } = over.holding!;
+    const { of, heldAt, lackedAt } = this;
+    const { losses, gains } = over.holding!;
     for (let i = from; i < to; i += 1) {
       const k = i - from;
       const o = casters[i]!;
-      if (of[k] === o && at[k] === losses) continue;
-      if (!over.holdsWhole(o)) {
-        if (over.walked(o)) see(o);
-      } else if (passCastersOf(o)?.eachMember === undefined) {
-        // (What a batch draws can change while the map stays.)
+      const same = of[k] === o;
+      if (same && heldAt[k] === losses) continue;
+      let lacked = same && lackedAt[k] === gains;
+      if (!lacked) {
         of[k] = o;
-        at[k] = losses;
+        heldAt[k] = lackedAt[k] = 0;
+        const holds = over.holdsWhole(o);
+        // (What a batch draws can change while the map stays.)
+        if (passCastersOf(o)?.eachMember === undefined) {
+          (holds ? heldAt : lackedAt)[k] = holds ? losses : gains;
+          lacked = !holds;
+        }
+        if (holds) continue;
       }
+      if (over.walked(o, lacked)) see(o);
     }
   }
 }
@@ -173,6 +184,7 @@ export class PassDrawList {
   private culls = true;
   private viewMask = 0;
   private otherwise: DrawnOtherwise | null = null;
+  private rests: PassedBy | null = null;
 
   /** Walk `scene` for a frame seen by `camera` (its world matrices are up to date); `drawn`: the draws in view it takes are drawn otherwise, and not listed. */
   collect(scene: THREE.Object3D, camera: THREE.Camera, drawn: DrawnOtherwise | null = null): void {
@@ -197,6 +209,10 @@ export class PassDrawList {
     const rests = drawn?.passedBy?.() ?? null;
     if (rests !== null) flat.rests = rests;
     flat.look(scene, this.visit, this.handWhole, rests);
+    if (rests !== null) {
+      this.rests = rests;
+      rests.quiet.look(this.planes, this.see, this.visitAgain);
+    }
     this.restFrom = this.casters.length;
     rests?.castersTo(this.casters);
     drawn?.walked?.(this.inView);
@@ -484,6 +500,18 @@ export class PassDrawList {
     }
     if (seen) (onlyTransparent(o) ? this.transparent : this.inView).push(o);
     if ((casts || seen) && o.children.length > 0) this.parents.push(o);
+  };
+
+  /** `o`, no batch, is in view, and what of it casts is listed elsewhere. */
+  private readonly see = (o: THREE.Object3D): void => {
+    if ((o.layers.mask & this.viewMask) !== 0 && this.otherwise?.take(o) !== true) (onlyTransparent(o) ? this.transparent : this.inView).push(o);
+  };
+
+  /** The child `o` of the scene, at `place`, was passed by and is not any more. */
+  private readonly visitAgain = (o: THREE.Object3D, place: number): void => {
+    this.rests!.at = place;
+    this.visit(o, false);
+    this.rests!.at = -1;
   };
 
   private place(o: THREE.Object3D): void {

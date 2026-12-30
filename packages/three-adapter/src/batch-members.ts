@@ -18,7 +18,7 @@ import * as THREE from 'three';
 
 import { INSTANCE_MATRIX_FLOATS, type AttributeInstancedMesh } from './attribute-instancing';
 import { lookOf, NONE_STANDS, thingLook, thingOf, type StandsSince } from './caster-looks';
-import { sphereAt, type CastersOver } from './pass-casters';
+import { sphereAt, type CastersOver, type KnownSlots } from './pass-casters';
 import { isStaticCaster, shadowMovesWithin, type CasterRegionTest } from './shadow-casters';
 import type { MemberSpheres, SideBySide } from './texture-needs';
 import type { CullView, ViewCullable } from './view-cull';
@@ -86,8 +86,10 @@ export class BatchMembers implements ViewCullable, SideBySide {
   private thingLooks = new Int32Array(FIRST_ROWS);
   /** What a kept map had lost when it was found to hold it, or in its first row all of its batch ({@link eachOver}; 0: none was). */
   private heldAt = new Int32Array(FIRST_ROWS);
-  /** What had come to a kept map and gone from it when it was found not to hold it (0: it was not). */
+  /** What had come to a kept map when it was found not to hold it (0: it was not). */
   private lackedAt = new Int32Array(FIRST_ROWS);
+  /** What {@link eachOver} found of the batch it hands on. */
+  private readonly slots: KnownSlots = { heldAt: this.heldAt, lackedAt: this.lackedAt, first: 0, losses: 0, gains: 0 };
   private end = 0;
   private frame = 0;
   private standsSince: StandsSince = NONE_STANDS;
@@ -222,8 +224,10 @@ export class BatchMembers implements ViewCullable, SideBySide {
 
   /** Each batch of which a map that goes over a kept one draws something: a member, where it is read, that the kept one has not got. */
   eachOver(over: CastersOver, see: (mesh: THREE.Object3D) => void): void {
-    const { meshes, casts, statics, from, counts, members, heldAt, lackedAt } = this;
-    const { losses, changes } = over.holding!;
+    const { meshes, casts, statics, from, counts, heldAt } = this;
+    const { losses, gains } = over.holding!;
+    const { slots } = this;
+    Object.assign(slots, { heldAt, lackedAt: this.lackedAt, losses, gains });
     for (let b = 0; b < meshes.length; b += 1) {
       if (!casts[b]! || counts[b] === 0) continue;
       const mesh = meshes[b]!;
@@ -235,21 +239,32 @@ export class BatchMembers implements ViewCullable, SideBySide {
         else if (over.walked(mesh)) see(mesh);
         continue;
       }
-      for (let i = first, to = first + counts[b]!; i < to; i += 1) {
-        if (heldAt[i] === losses || !over.meetsView(this.sphereOf(i))) continue;
-        const o = members[i];
-        if (o === undefined) continue;
-        if (lackedAt[i] !== changes) {
-          if (over.holdsMember(o)) {
-            heldAt[i] = losses;
-            continue;
-          }
-          lackedAt[i] = changes;
-        }
-        see(mesh);
-        break;
-      }
+      if (!this.lacksSome(over, first, first + counts[b]!, losses, gains)) continue;
+      slots.first = first;
+      over.known = slots;
+      see(mesh);
+      over.known = null;
     }
+  }
+
+  /** Whether the kept map lacks a member in one of the rows `from` to `to` that lies where the map over it is read. All of them are looked at: who draws the batch asks no more of those it holds. */
+  private lacksSome(over: CastersOver, from: number, to: number, losses: number, gains: number): boolean {
+    const { members, heldAt, lackedAt } = this;
+    let some = false;
+    for (let i = from; i < to; i += 1) {
+      if (heldAt[i] === losses || !over.meetsView(this.sphereOf(i))) continue;
+      const o = members[i];
+      if (o === undefined) continue;
+      if (lackedAt[i] !== gains) {
+        if (over.holdsMember(o)) {
+          heldAt[i] = losses;
+          continue;
+        }
+        lackedAt[i] = gains;
+      }
+      some = true;
+    }
+    return some;
   }
 
   private sphereOf(i: number): THREE.Sphere {

@@ -21,6 +21,7 @@ import * as THREE from 'three';
 import { SIDE_BY_SIDE_KEY } from './batch-members';
 import { listNews, listNoNews, type GeometryReader } from './geometry-news';
 import { hearObject, type ObjectReader } from './object-news';
+import { QuietChildren } from './quiet-children';
 
 /** The frames in which every resting draw is looked at once. */
 export const LOOK_FRAMES = 32;
@@ -63,11 +64,20 @@ export interface PassedBy {
   at: number;
   /** The child at `i` is `o` and not the one passed by there. True: it is another one that rests, and is passed by here from now on. */
   elsewhere(i: number, o: THREE.Object3D): boolean;
+  /** The child at `i` was not there at the last walk. */
+  came(i: number): void;
+  /** The child `o` at `i`, which draws, is not passed by. True: it is kept from now on where no walk need find it ({@link quiet}). */
+  awake(i: number, o: THREE.Object3D): boolean;
   /** All `count` children were gone through. */
   looked(count: number): void;
   /** Those passed by that cast a shadow go to `casters`, and where each is to `places` (x, y, z, r): all but the batches whose members are asked elsewhere ({@link SIDE_BY_SIDE_KEY}). */
   castersTo(casters: THREE.Object3D[], places?: number[] | null): void;
+  /** Those that are in no recording and passed by all the same. */
+  readonly quiet: QuietChildren;
 }
+
+/** A child is passed by for good, in a recording or not, after so many walks in which it was where it is and nothing woke it. */
+export const QUIET_AFTER_WALKS = 32;
 
 /** Whether a draw is a caster of its own: it casts, and is no batch whose members are asked elsewhere. */
 const castsItself = (o: THREE.Object3D): boolean => o.castShadow && o.userData[SIDE_BY_SIDE_KEY] !== true;
@@ -86,7 +96,7 @@ interface Shared<M> {
 }
 
 /** A child of a scene that rests: its place among the children (-1: it is looked for), and who wakes it. */
-interface RestingChild {
+export interface RestingChild {
   readonly object: THREE.Object3D;
   place: number;
   wake(): void;
@@ -99,8 +109,18 @@ export class RestingChildren implements PassedBy {
   private readonly byObject = new Map<THREE.Object3D, RestingChild>();
   /** Those that are not where they were among the children, while those are gone through. */
   private readonly astray: RestingChild[] = [];
-  /** The passes some rest for. */
+  /** The passes some rest for, and those kept in none. */
   readonly of = new Set<Pick<PassedBy, 'castersTo'>>();
+  readonly quiet: QuietChildren;
+  /** In which walk each of the others, by its place, came there or was woken. */
+  private readonly since: number[] = [];
+  private walks = 0;
+
+  /** `recorded`: whether a pass draws an object out of a recording. */
+  constructor(recorded: (o: THREE.Object3D) => boolean = () => false) {
+    this.quiet = new QuietChildren(this, recorded);
+    this.of.add(this.quiet);
+  }
 
   add(c: RestingChild): void {
     this.byObject.set(c.object, c);
@@ -110,6 +130,20 @@ export class RestingChildren implements PassedBy {
   remove(c: RestingChild): void {
     this.byObject.delete(c.object);
     if (this.passed[c.place] === c.object) this.passed[c.place] = undefined;
+    if (c.place >= 0) this.since[c.place] = this.walks;
+  }
+
+  came(i: number): void {
+    this.since[i] = this.walks;
+  }
+
+  awake(i: number, o: THREE.Object3D): boolean {
+    const since = (this.since[i] ??= this.walks);
+    if (this.walks - since < QUIET_AFTER_WALKS) return false;
+    if (this.quiet.take(i, o)) return true;
+    // (One that cannot be kept is asked again after as long.)
+    this.since[i] = this.walks;
+    return false;
   }
 
   elsewhere(i: number, o: THREE.Object3D): boolean {
@@ -138,6 +172,7 @@ export class RestingChildren implements PassedBy {
     if (passed.length > count) passed.length = count;
     for (const c of astray) if (c.place === -1) c.wake();
     astray.length = 0;
+    this.walks += 1;
   }
 
   castersTo(casters: THREE.Object3D[], places: number[] | null = null): void {

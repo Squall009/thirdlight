@@ -19,7 +19,7 @@
  * The figure never leaves the page: not to the simulation, a save, a net message or `ctx`.
  */
 import type { DeviceGpuClass, LightingTier, MachineMemory } from '@thirdlight/project-model';
-import { deviceGpuClassOf, graphicsCardMemory, graphicsCardVendor, memoryScale } from '@thirdlight/project-model';
+import { deviceGpuClassOf, gpuTarget, graphicsCardMemory, graphicsCardVendor, memoryScale } from '@thirdlight/project-model';
 import { pageCardName } from './page-gpu';
 import { bucketMemoryGiB, machineMemoryFromQuery } from '@thirdlight/shared';
 
@@ -105,6 +105,12 @@ export class PageMemory {
   machine(): MachineMemory | null {
     if (this.gpuClass === null || this.stoppedBy !== null) return null;
     return { systemGiB: this.systemGiB, ...(this.gpuGiB !== undefined ? { gpuGiB: this.gpuGiB } : {}), ...(this.gpuByName ? { gpuByName: true } : {}), gpuClass: this.gpuClass, ...(this.systemReported ? { systemReported: true } : {}), ...(this.player !== undefined ? { player: this.player } : {}) };
+  }
+
+  /** The graphics memory a game may take on it (bytes; null as {@link machine}). */
+  gameBytes(): number | null {
+    const machine = this.machine();
+    return machine === null ? null : gpuTarget(machine);
   }
 
   /** The scale at a tier now (1: the floor). */

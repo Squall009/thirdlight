@@ -29,6 +29,7 @@ import * as THREE from 'three';
 
 import { aimOf, seenFrustum, seenOf } from './aimed-camera';
 import { FAR_DEPTH_SPLIT } from './far-depth';
+import { hearersOf, type MoveHearer } from './object-news';
 
 import type { BatchMembership } from './batching';
 
@@ -583,8 +584,12 @@ export class ViewCuller implements BatchMembership {
   }
 
   moved(o: THREE.Object3D): void {
-    // Each draw compares its own world matrix when it is culled: one at rest is not left to its turn.
-    for (const c of this.byRoot.get(o) ?? NONE) if (c.rest !== undefined) c.rest.still = false;
+    stirAll(this.byRoot.get(o) ?? NONE);
+  }
+
+  hears(o: THREE.Object3D, into: MoveHearer[]): void {
+    const list = this.byRoot.get(o);
+    if (list !== undefined) into.push({ moved: () => stirAll(list) });
   }
 
   dropped(): void {
@@ -629,6 +634,11 @@ export class ViewCuller implements BatchMembership {
   }
 }
 
+/** Each draw compares its own world matrix when it is culled: one at rest is not left to its turn. */
+function stirAll(list: readonly ViewCullable[]): void {
+  for (const c of list) if (c.rest !== undefined) c.rest.still = false;
+}
+
 /** Tell both `a` and `b` what enters and leaves the scene (either may be absent). */
 export function bothMemberships(a: BatchMembership | null, b: BatchMembership | null): BatchMembership | null {
   if (a === null) return b;
@@ -645,6 +655,10 @@ export function bothMemberships(a: BatchMembership | null, b: BatchMembership | 
     moved: (o) => {
       a.moved(o);
       b.moved(o);
+    },
+    hears: (o, into) => {
+      hearersOf(a, o, into);
+      hearersOf(b, o, into);
     },
     dropped: (o) => {
       a.dropped(o);

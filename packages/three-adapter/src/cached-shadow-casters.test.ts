@@ -24,7 +24,7 @@ describe('the casters three looks at for the dynamic map', () => {
   it('are without those that may move and are in the static map for now, which are not asked where they are', () => {
     const [stands, moves] = [box(), box()];
     const { casters, asked } = dynamic(new Set([stands]), true);
-    expect([stands, moves].map(casters.walked)).toEqual([false, true]);
+    expect([stands, moves].map((o) => casters.walked(o))).toEqual([false, true]);
     expect(asked.times).toBe(1);
     // As it is judged when three comes to draw it.
     expect([stands, moves].map((o) => casters.of(o, false, null))).toEqual(['nothing', null]);
@@ -47,9 +47,9 @@ describe('the casters three looks at for the dynamic map', () => {
     casters.reach = () => true;
     // (Whether it holds a batch is asked of what it says of itself.)
     expect(all.map(casters.holdsWhole)).toEqual([true, false, true, false, false, false]);
-    casters.holding = { losses: 1, changes: 1 };
+    casters.holding = { losses: 1, gains: 2 };
     expect(all.map(casters.holdsWhole)).toEqual([true, false, true, false, true, false]);
-    expect(all.map(casters.walked)).toEqual([false, true, false, true, false, true]);
+    expect(all.map((o) => casters.walked(o))).toEqual([false, true, false, true, false, true]);
     // Nothing is known to stand for now: only what is marked static is in it.
     casters.stands = null;
     expect(all.map(casters.holdsWhole)).toEqual([false, false, true, false, false, false]);

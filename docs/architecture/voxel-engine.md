@@ -1534,24 +1534,44 @@ what a frame asks holds until something it reads changed:
   written once it is in view. What a recording reads and ends takes the draws that read it out as the next frame begins;
   the others of that recording rest on. One whose copies the GPU may cull rests for as long as it is drawn whole
   (nearly all of small groups are: too few triangles in view to be worth the test); the culler says so when it lists it.
-  The sun's moving map asks once whether the kept one holds a caster: that stands until something left the kept map
-  (`pass-draw-list.ts` `KnownHeld`).
+  The sun's moving map asks once whether the kept one holds a caster or a batch's copy: that it does stands until
+  something left the kept map, that it does not until something came to it (`shadow-casters.ts` `HeldState`,
+  `pass-draw-list.ts` `KnownHeld`, `batch-members.ts` `eachOver`), and who then draws the batch asks for no copy again
+  (`pass-casters.ts` `KnownSlots`). What only stands for now in the kept map, thousands of things in a town, lies side
+  by side with its spheres (`standing-list.ts`): a part of that map which is drawn again rules nearly all of them out by
+  those.
   The kept map takes the static members of a batch that is not static as a whole as well (`cached-shadow-casters.ts`):
   what changes of them is reported as of any static caster. So something moving may join a batch or leave it, and no
   part of that map is drawn for it. A number of a draw's own that changed (`place-nodes.ts`
   `objectNumber`), or a value a node works out for it, is written as its new place is; the draw stays kept, and
   recorded, as long as its nodes bind the same textures and buffers: a batch binds the list of last places
   (`last-places.ts`) whether any of its copies moves or not.
+- *Children no walk need come to* (`quiet-children.ts`): of what is in no recording most stands where it is and shows
+  nothing in most pictures: panes behind the viewer, hidden levels of detail, plants of the ground that cull themselves,
+  things no view has come to yet. One that kept its place among the scene's children for 32 walks (moving or not) is
+  passed by like one that rests (`resting-draws.ts` `RestingChildren`). Where it is, is kept beside the others and
+  worked out anew when the render graph says it placed it (`object-news.ts` `tellsMoves`); one of whose moves nobody
+  tells is kept as long as no view culls it. Its own values (shown, casts, culled, geometry) are read once a look, and
+  what is in view goes on as from the walk. What comes below one, or other bounds of its geometry, is noticed within 16
+  frames. One a pass records is given to the walk again, where it may come to rest.
 - *Asked where something changed*: what many draws wear is looked at once a frame, the material itself
   (`material-looks.ts`). A variant of it (`material-variant.ts`: decals, held things, local lights) is given its values
   again only where one is another, and once in 32 frames besides; until then the variant is not looked at. A pane in a
   see-through run is asked for what marks it (decals) when it was written into the run and where a decal came or went
   near it (`transparent-runs.ts` `lookAtOwn`). The sun's list looks at the casters nobody moves in rounds of 8 frames
-  (`shadow-casters.ts` `STATIC_LOOKS_ROUND`): what is another of one is reported as it is found. Which draws of copies are
+  (`shadow-casters.ts` `STATIC_LOOKS_ROUND`): what is another of one is reported as it is found. A thing that stands where
+  the graph put it is looked at once in 4 frames for what it wears and draws, however many maps ask whether it stands
+  (`scene-movers.ts` `LOOKS_APART`): who changes either says so. Which draws of copies are
   worth the card's tests is asked of each that came (`occlusion.ts`), and of all once a walk of the scene finds that
   something changed in place; a draw that holds too few triangles to be tested whole is asked nothing more
   (`occlusion-whole.ts` `SMALL_FRAMES`). A draw that is taken out of the scene has the last child put in its place
   (`take-out.ts`): every other one is still where the walks know it.
+- *What is kept of a thing that moves* (`object-news.ts` `MoveHearer`): its batch, the list of what moves near the lamps
+  and the view's culling each keep something of it. The render graph asks for that once, as it first places the thing
+  after it came into the scene (`batching.ts` `BatchMembership.hears`), and tells it at each placing; nothing is looked
+  for by the thing itself, some ten times a frame for each. One of its levels of detail that is not in the scene is
+  placed, and nobody is told until it comes in. The kept shadow maps hear that a thing sets off, not of every frame it
+  is under way (`scene-movers.ts`).
 - *A copy that moves* (`batching.ts` `MovedMembers`): in a scene of many moving things most of them are one of a batch,
   and what is another of that batch is this copy's matrix and its number in the list of last places. The copy is
   written where it lies in the drawn buffer and those 64 bytes are sent by themselves (`attribute-instancing.ts` `shift`,
@@ -1592,6 +1612,11 @@ what a frame asks holds until something it reads changed:
 - *The copy sets' rows* (`copy-rows-held.ts` `HeldListing`): each set is asked every frame whether it is in the scene
   and wanted; its lists, places and table rows are gone through again only when an answer changed, and its selection
   data only when what it is made from did (`CopyRowsSource.changes`, its world, the tuning, the zoom, its vertices' reach).
+- *Room for a large scene* (`occlusion-instances.ts`, `largeScenePools`): the copies of all culled draws lie in a few
+  buffers they share, and a buffer that grows is another one, which each of those draws is bound to anew: 600 to 700 in a
+  city, a tenth of a second in one picture. Buffers that double as the city streams in did that twice more after its
+  loading screen had gone. A scene past 65,536 copies therefore gets its room in one step while it loads, a 48th of the
+  graphics memory a game may take (`gpuTarget`) and at most 256 MiB; so do its rows' tables.
 - *Documents* (`game-host` `ui-reads.ts`): a widget knows the view model's paths it and all below it read, so an
   output visits only the widgets it reaches. Anything else that changes a document (an asset, a glyph, `$flow`)
   visits them all.

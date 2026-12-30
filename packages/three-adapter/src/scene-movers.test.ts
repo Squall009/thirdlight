@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { CharacterSkeleton, PLACE_FLOATS, placeOf } from './character-skeleton';
 import { INTERACTION_REACH_M } from './interaction-field';
 import { LOD_OWNER_KEY } from './lod-switch';
+import type { MoveHearer } from './object-news';
 import { SceneMovers } from './scene-movers';
 import { HANGING_CASTER_KEY, MOVING_CASTER_KEY, reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
 import type { EyeList } from './view-eyes';
@@ -275,9 +276,18 @@ describe('what moves near the lamps', () => {
     wait(60);
     const second = m.standsSince(crate);
     expect(second).toBeGreaterThan(first);
-    // Its vertices are written again in place, or it is another shape now.
+    // Its vertices are written again in place, or it is another shape now: nobody says so, and it is found within four frames.
+    const found = (): number => {
+      let at = 0;
+      for (let n = 1; n <= 8 && at === 0; n += 1) {
+        m.update();
+        if (m.standsSince(crate) === 0) at = n;
+      }
+      return at;
+    };
     crate.geometry.getAttribute('position').needsUpdate = true;
-    expect(m.standsSince(crate)).toBe(0);
+    const at1 = found();
+    expect([at1 > 0, at1 <= 4]).toEqual([true, true]);
     wait(90);
     expect(m.standsSince(crate)).toBe(0);
     wait(300);
@@ -294,7 +304,8 @@ describe('what moves near the lamps', () => {
     }
     expect(stood).toBe(2);
     crate.geometry = new THREE.SphereGeometry();
-    expect(m.standsSince(crate)).toBe(0);
+    const at2 = found();
+    expect([at2 > 0, at2 <= 4]).toEqual([true, true]);
     m.unlisted(crate);
     wait(30);
     expect(m.standsSince(crate)).toBe(0);
@@ -319,8 +330,14 @@ describe('what moves near the lamps', () => {
       m.update();
     }
     for (let i = 0; i < 100 && asked()[1] === 0; i += 1) m.update();
-    const [since, seen] = asked();
-    expect([since > 0, seen]).toEqual([true, 1]);
+    // It is looked at every fourth frame from then on, however often it is asked for.
+    const seen = Array.from({ length: 12 }, () => {
+      m.update();
+      const [since, looked] = asked();
+      expect([since > 0, asked()[1]]).toEqual([true, 0]);
+      return looked;
+    });
+    expect(seen.reduce((n, x) => n + x, 0)).toBe(3);
     // Moved, and written over while it does: it stood long enough, and has to stand as it is now for as long again.
     m.moved(crate);
     m.update();
@@ -383,6 +400,33 @@ describe('what moves near the lamps', () => {
       return m.stands(o);
     };
     expect([at_(100 - INTERACTION_REACH_M - 4), at_(100 - INTERACTION_REACH_M)]).toEqual([true, false]);
+  });
+
+  it('whoever places it in every frame tells what is kept of it; the kept maps hear of it when it sets off, not again while it is under way', () => {
+    const strayed: THREE.Object3D[] = [];
+    const m = new SceneMovers({ strayed: (o) => void strayed.push(o), relevelled: () => undefined });
+    const crate = box(4);
+    m.listed(crate);
+    const kept: MoveHearer[] = [];
+    m.hears(crate, kept);
+    m.hears(box(4), kept);
+    expect(kept.length, 'nothing is kept of what is not listed').toBe(1);
+    /** A frame in which the crate is placed at `x` (null: nothing places it): how often the kept maps hear of it. */
+    const heardIn = (x: number | null): number => {
+      strayed.length = 0;
+      if (x !== null) {
+        at(crate, x);
+        kept[0]!.moved();
+      }
+      m.update();
+      return strayed.length;
+    };
+    expect([null, null, 4.1, 4.2, 4.3, null, 4.4, 4.5].map(heardIn)).toEqual([0, 0, 1, 0, 0, 0, 1, 0]);
+    // The lamps hear of each step: where it was, and where it is.
+    at(crate, 4.6);
+    kept[0]!.moved();
+    expect(steps(m)).toEqual({ changed: [100, 100], moved: [] });
+    expect(m.standsSince(crate)).toBe(0);
   });
 
   it('what hangs is posed as it swings alone: it stands once it has hung still for a while, and moved by as much as its joints did; played on, it is posed every frame', () => {

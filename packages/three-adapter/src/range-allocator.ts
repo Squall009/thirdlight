@@ -47,20 +47,20 @@ export class RangeAllocator {
    */
   reserve(n: number): void {
     const free = this.freeCopies();
-    if (free < n) this.growTo((this.size - free + n) * 2);
+    if (free < n) this.reach((this.size - free + n) * 2);
   }
 
   /** Room for as much again as is in use, where a growth costs nothing (behind a loading screen): what a walk then brings fits. */
   spare(): void {
-    this.growTo((this.size - this.freeCopies()) * 2);
+    this.reach((this.size - this.freeCopies()) * 2);
   }
 
   /**
-   * The pool as large as `size` (never smaller, nor past `limit`), the new room at its end. Both callers ask for twice
-   * what is in use, counted wherever it lies: measured to the end of the last range, a range left at the pool's end
-   * would double the pool with every scene that comes in, up to the device's limit.
+   * The pool as large as `size` (never smaller, nor past `limit`), the new room at its end. Both callers above ask for
+   * twice what is in use, counted wherever it lies: measured to the end of the last range, a range left at the pool's
+   * end would double the pool with every scene that comes in, up to the device's limit.
    */
-  private growTo(size: number): void {
+  reach(size: number): void {
     const from = this.size;
     this.size = Math.max(from, Math.min(this.limit, size));
     if (this.size > from) this.release(from, this.size - from);

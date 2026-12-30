@@ -110,6 +110,32 @@ export function poolPlacesLimit(limits: PoolDeviceLimits | null | undefined): nu
   return Math.floor((poolCopiesLimit(limits) * COPY_FLOATS - 1) / LIST_WORDS);
 }
 
+/** From this many copies in the pools on, a scene counts as large ({@link largeScenePools}). */
+export const LARGE_SCENE_COPIES = 65_536;
+/** The share of the graphics memory a game may take that a large scene's pools get at once, and the most they get so (bytes). */
+const LARGE_SCENE_SHARE = 1 / 48;
+const LARGE_SCENE_MOST_BYTES = 256 * 1024 * 1024;
+/** Rows a large scene's tables hold from the start (each some 400 bytes in all; a city lists about a thousand). */
+export const LARGE_SCENE_ROWS = 4096;
+/** Places in lists a stored copy takes, about: each draw that may list it has one for it. */
+const PLACES_A_COPY = 2;
+/** What a copy (its matrix, its sphere) and a place (its slot, its state, its lists) take in the pools' buffers (bytes). */
+export const COPY_BYTES = COPY_FLOATS * 4 + 16;
+export const PLACE_BYTES = 4 + 4 + LIST_WORDS * 4;
+
+/**
+ * The copies and places a large scene's pools hold from the start where a game may take `bytes` of graphics memory.
+ *
+ * Every draw that reads a pool is bound anew once the pool is another buffer: hundreds of draws at once, in a scene
+ * large enough to fill one, which is one late picture. Pools that double as a city streams in do that again and again,
+ * the last times while it is already being walked through. A scene past {@link LARGE_SCENE_COPIES} is one that goes on
+ * growing: its pools take a small share of what the graphics card has in one step, behind its loading screen.
+ */
+export function largeScenePools(bytes: number): { copies: number; places: number } {
+  const copies = Math.floor(Math.min(LARGE_SCENE_MOST_BYTES, bytes * LARGE_SCENE_SHARE) / (COPY_BYTES + PLACES_A_COPY * PLACE_BYTES));
+  return { copies, places: copies * PLACES_A_COPY };
+}
+
 /**
  * A copy is hidden only when its nearest depth is past the pyramid's
  * farthest by more than this (in depth units): a 24-bit depth buffer

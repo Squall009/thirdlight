@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { BATCH_KEY, createAutoBatcher } from './batching';
+import { BATCH_KEY, createAutoBatcher, type BatchMembership } from './batching';
 import { LOD_CULL_LEVEL_KEY } from './lod-switch';
+import { hearObject, movesAreTold } from './object-news';
 import { applyLodGroups } from './pieces';
 import { movedAnything, RenderGraph } from './render-graph';
 import { STATIC_KEY } from './static-merge';
@@ -114,6 +115,102 @@ describe('RenderGraph', () => {
     scene.updateMatrixWorld();
     expect(scene.children).toEqual([mesh]);
     near(new THREE.Vector3().setFromMatrixPosition(mesh.matrixWorld), [0, 1, 4]);
+  });
+});
+
+describe('RenderGraph: who keeps something of what it places', () => {
+  /** Keeps something of every object, a new one each time it is asked: who was told is noted in `heard` ("by name": it was looked for). */
+  const keeper = (name: string, heard: string[]): BatchMembership => {
+    let asked = 0;
+    return {
+      listed: () => undefined,
+      unlisted: () => undefined,
+      dropped: () => undefined,
+      moved: (o) => void heard.push(`${name}: ${o.name} by name`),
+      hears: (o, into) => {
+        asked += 1;
+        const kept = `${name}: ${o.name} ${asked}`;
+        into.push({ moved: () => void heard.push(kept) });
+      },
+    };
+  };
+  const crate = (name: string): THREE.Mesh => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    m.name = name;
+    return m;
+  };
+
+  it('is told directly at each placing while the object is in the scene, and is asked for anew once it was out of it or somebody else is told', () => {
+    const graph = new RenderGraph(new THREE.Scene(), () => false);
+    const heard: string[] = [];
+    graph.setMembership(keeper('a', heard));
+    graph.addEntity('crate', null);
+    graph.nodeFor('crate')!.add(crate('crate'));
+    let x = 0;
+    const place = (): string[] => {
+      heard.length = 0;
+      x += 1;
+      graph.world.setLocal('crate', [x, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
+      graph.update();
+      return [...heard];
+    };
+    expect([place(), place()]).toEqual([['a: crate 1'], ['a: crate 1']]);
+    graph.setHidden(new Set(['crate']));
+    expect(place()).toEqual([]);
+    graph.setHidden(new Set());
+    expect([place(), place()]).toEqual([['a: crate 2'], ['a: crate 2']]);
+    graph.setMembership(keeper('b', heard));
+    expect([place(), place()]).toEqual([['b: crate 1'], ['b: crate 1']]);
+    // One that hands nothing out is told by name.
+    const { hears: _, ...plain } = keeper('c', heard);
+    graph.setMembership(plain);
+    expect(place()).toEqual(['c: crate by name']);
+    graph.setMembership(null);
+    expect(place()).toEqual([]);
+  });
+
+  it('is told of what is posed, each time it is', () => {
+    const graph = new RenderGraph(new THREE.Scene(), () => true);
+    const heard: string[] = [];
+    graph.setMembership(keeper('a', heard));
+    graph.addEntity('walker', null);
+    graph.nodeFor('walker')!.add(crate('head'), crate('hat'));
+    graph.update();
+    expect(heard).toEqual([]);
+    graph.poseAnimated();
+    graph.poseAnimated();
+    expect(heard).toEqual(['a: head 1', 'a: hat 2', 'a: head 1', 'a: hat 2']);
+  });
+
+  it('says of what it places that its moves are told, for as long as it does, and of what places itself that they are not', () => {
+    const graph = new RenderGraph(new THREE.Scene(), () => false);
+    graph.addEntity('crate', null);
+    const [placed, loose] = [crate('placed'), crate('loose')];
+    graph.nodeFor('crate')!.add(placed);
+    graph.listStatic(loose);
+    expect([placed, loose].map(movesAreTold)).toEqual([true, false]);
+    placed.removeFromParent();
+    expect(movesAreTold(placed)).toBe(false);
+  });
+
+  it('hears that an object comes back into the scene, which may have moved while it was out of it', () => {
+    const graph = new RenderGraph(new THREE.Scene(), () => false);
+    graph.addEntity('crate', null);
+    const mesh = crate('crate');
+    graph.nodeFor('crate')!.add(mesh);
+    graph.update();
+    let told = 0;
+    hearObject(mesh, { stirred: () => void (told += 1), recounted: () => undefined, shifted: () => undefined });
+    const place = (x: number): number => {
+      graph.world.setLocal('crate', [x, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
+      graph.update();
+      return told;
+    };
+    expect(place(1)).toBe(1);
+    graph.setHidden(new Set(['crate']));
+    expect(place(2)).toBe(1);
+    graph.setHidden(new Set());
+    expect(told).toBe(2);
   });
 });
 
