@@ -3,97 +3,36 @@
  * where things are in that frame. The real atlas over three's own renderer; the graphics card only notes.
  */
 import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
-import { positionLocal, vec3 } from 'three/tsl';
+import { instanceIndex, positionLocal, vec3 } from 'three/tsl';
 import * as THREE from 'three/webgpu';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createAttributeInstancedMesh, INSTANCE_MATRIX_FLOATS } from './attribute-instancing';
-import { recordsBundles, rendererWithoutCard, type NotedBuffer, type PassedDraw } from './cardless-renderer-fixture';
+import { rendererWithoutCard } from './cardless-renderer-fixture';
 import { CastersAtOnce } from './casters-at-once';
 import { ClusterLights } from './cluster-build';
-import { installKeptDraws, keptDrawsOf } from './kept-draws';
 import { staticDrawsFrame } from './material-looks';
 import { setInputRefresh } from './node-inputs';
-import { castByPass } from './pass-casters';
+import { byThree, held, notedViews, type View } from './noted-views-fixture';
 import { AdapterShadowAtlas, type AtlasLight } from './shadow-atlas-draw';
 import { STATIC_CASTER_KEY } from './shadow-casters';
 import { installInputRefresh } from './static-draws';
 
 const NO_ONE = { changed: [], changedBy: [], shown: [], moved: [], movedBy: [], still: [], relevelled: [] };
 
-/** A view as the card was given it: where it lies, what three drew into it and what was drawn past three, each with where it stands. */
-interface View {
-  readonly tile: string;
-  readonly three: string[];
-  readonly past: string[];
-}
-
-const at = (x: number, y: number, z: number): string => [x, y, z].map((v) => v.toFixed(2)).join(' ');
+/** What is drawn by programs that count its copies. */
+const COUNTED = ['numbered', 'wall'];
 
 /** A room with a lamp at each end, seen from between them; `flags`: the page's address. */
 async function room(flags: string) {
   vi.stubGlobal('location', { search: flags });
   let now = 0;
-  vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000 / 60));
-  const card = await rendererWithoutCard();
-  const passed: PassedDraw[] = [];
-  recordsBundles(card, passed);
-  installKeptDraws(card.r as never);
-  // (What three draws is noted where it makes its draws.)
-  keptDrawsOf(card.r)!.direct = false;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
   const scene = new THREE.Scene();
   scene.matrixWorldAutoUpdate = false;
-  const views: View[] = [];
-  const backend = card.r.backend as unknown as Record<string, (...args: never[]) => unknown> & { get(o: object): { buffer?: NotedBuffer } };
-  /** The names of the objects drawn from a buffer of positions. */
-  const owners = new Map<unknown, string>();
-  /** The numbers last sent of each group of a draw's own. */
-  const sent = new Map<object, string>();
-  const updateBinding = backend['updateBinding']!.bind(backend) as (b: object) => void;
-  Object.assign(backend, {
-    updateBinding: (b: { buffer?: Float32Array }) => {
-      if (b.buffer !== undefined) sent.set(b, String([...b.buffer]));
-      updateBinding(b);
-    },
-  });
-  const begin = backend['beginRender']!.bind(backend) as (c: object) => void;
-  const singles = new Map<string, THREE.Mesh>();
-  /** Whether what was sent for some draw says that `o` stands where it is. */
-  const isSent = (o: THREE.Object3D): boolean => [...sent.values()].some((values) => values.includes(String([...new Float32Array(o.matrixWorld.elements)])));
-  const single = (o: THREE.Mesh): string => `${o.name} ${isSent(o) ? at(...o.getWorldPosition(new THREE.Vector3()).toArray()) : 'elsewhere'}`;
-  const copies = (name: string, from: Float32Array, first: number, n: number): string => `${name} ${Array.from({ length: n }, (_, i) => at(...(from.slice((first + i) * INSTANCE_MATRIX_FLOATS + 12).slice(0, 3) as unknown as [number, number, number]))).sort().join(', ')}`;
-  /** What was drawn past three since the last look goes to the view at hand. */
-  const takePassed = (): void => {
-    for (const { numbers, vertices, indexed } of passed.splice(0)) {
-      const name = vertices.map((v) => owners.get(v)).find((n) => n !== undefined)!;
-      const shared = vertices.find((v) => v.label === 'casters');
-      expect(vertices.some((v) => v.gone)).toBe(false);
-      const [, n, , from] = indexed ? [numbers[0]!, numbers[1]!, numbers[2]!, numbers[4]!] : [numbers[0]!, numbers[1]!, numbers[2]!, numbers[3]!];
-      views.at(-1)!.past.push(shared === undefined ? single(singles.get(name)!) : copies(name, new Float32Array(shared.data.buffer), from, n));
-    }
-  };
-  Object.assign(backend, {
-    beginRender: (c: { scissorValue: THREE.Vector4; viewportValue: THREE.Vector4; activeCubeFace: number }) => {
-      takePassed();
-      views.push({ tile: `${c.activeCubeFace}: ${c.viewportValue.toArray().join(' ')}`, three: [], past: [] });
-      begin(c);
-    },
-    draw: (o: { object: THREE.Mesh; geometry: THREE.InstancedBufferGeometry }) => {
-      const name = o.object.name.replace(':casters', '');
-      if (name.startsWith('shadow atlas')) return void views.at(-1)!.three.push('quad');
-      const column = Object.values(o.geometry.attributes).find((a) => (a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) as THREE.InterleavedBufferAttribute | undefined;
-      views.at(-1)!.three.push(column === undefined ? single(o.object) : copies(name, column.data.array as Float32Array, 0, o.geometry.instanceCount));
-    },
-  });
-  /** Which buffer holds the positions of what is called so, once the card has it. */
-  const learn = (): void => {
-    scene.traverse((o) => {
-      const position = (o as THREE.Mesh).isMesh === true ? backend.get((o as THREE.Mesh).geometry.attributes['position']!).buffer : undefined;
-      if (position !== undefined) owners.set(position, o.name);
-    });
-  };
-  const changes = { movers: NO_ONE as { [K in keyof typeof NO_ONE]: number[] }, spheres: [] as number[] };
-  const atlas = new AdapterShadowAtlas({ movers: () => changes.movers, staticRevision: () => 0, staticChanges: () => ({ spheres: changes.spheres, levels: [], all: false }) }, 1024);
+  const stage = await notedViews(scene, /^shadow atlas/, COUNTED);
+  const { card } = stage;
+  const changes = { movers: NO_ONE as { [K in keyof typeof NO_ONE]: number[] }, spheres: [] as number[], revision: 0 };
+  const atlas = new AdapterShadowAtlas({ movers: () => changes.movers, staticRevision: () => changes.revision, staticChanges: () => ({ spheres: changes.spheres, levels: [], all: false }) }, 1024);
   const input = new ClusterLights();
   const camera = new THREE.PerspectiveCamera(90, 1, 0.1, 200);
   camera.position.set(0, 2, 12);
@@ -108,54 +47,22 @@ async function room(flags: string) {
     scene,
     changes,
     atOnce: (): CastersAtOnce | null | undefined => (atlas as unknown as { gpu: { known?: CastersAtOnce | null } }).gpu.known,
-    /** One object of its own. */
-    one(name: string, geometry: THREE.BufferGeometry, material: THREE.Material, x: number, z: number): THREE.Mesh {
-      const m = new THREE.Mesh(geometry, material);
-      m.name = name;
-      m.castShadow = true;
-      m.position.set(x, 1, z);
-      m.updateMatrixWorld(true);
-      singles.set(name, m);
-      scene.add(m);
-      return m;
-    },
-    /** A batch of `places`. */
-    batch(name: string, geometry: THREE.BufferGeometry, material: THREE.Material, places: readonly (readonly [number, number])[]) {
-      const batch = createAttributeInstancedMesh(geometry, material, places.length);
-      batch.mesh.name = name;
-      const members = places.map(() => new THREE.Object3D());
-      const put = (i: number, x: number, z: number): void => {
-        new THREE.Matrix4().makeTranslation(x, 1, z).toArray(batch.array, i * INSTANCE_MATRIX_FLOATS);
-        batch.markChanged();
-      };
-      places.forEach(([x, z], i) => put(i, x, z));
-      batch.count = places.length;
-      batch.markChanged();
-      batch.mesh.castShadow = true;
-      batch.mesh.updateMatrixWorld(true);
-      castByPass(batch, geometry, (i) => members[i]);
-      scene.add(batch.mesh);
-      return { batch, put, members };
-    },
+    ...stage.things,
     /** One frame: the views it drew. */
     frame(): View[] {
+      now += 1000 / 60;
       staticDrawsFrame(card.r);
       (card.r as unknown as { _nodes: { nodeFrame: { frameId: number } } })._nodes.nodeFrame.frameId += 1;
-      views.length = 0;
-      learn();
-      atlas.prepare(card.r as never, { setAtlas: () => undefined } as never, [camera], lights, input);
-      atlas.draw(card.r as never, scene, camera);
-      takePassed();
-      return [...views];
+      return stage.frame(() => {
+        atlas.prepare(card.r as never, { setAtlas: () => undefined } as never, [camera], lights, input);
+        atlas.draw(card.r as never, scene, camera);
+      });
     },
     dispose: () => atlas.dispose(),
   };
 }
 
 type Room = Awaited<ReturnType<typeof room>>;
-
-/** What each view holds, whoever drew it. */
-const held = (views: readonly View[]): string[] => views.map(({ tile, three, past }) => `${tile} | ${[...three, ...past].sort().join(' | ')}`);
 
 const cutOut = (alphaTest: number): THREE.MeshStandardMaterial => {
   const map = new THREE.DataTexture(new Uint8Array(4).fill(255), 1, 1);
@@ -172,6 +79,11 @@ function furnish(r: Room) {
   const leaves = r.batch('leaves', new THREE.PlaneGeometry(1, 1), cutOut(0.5), [[-5, -2], [4, 3], [2, -2]]);
   const twigs = r.batch('twigs', new THREE.PlaneGeometry(1, 2), cutOut(0.2), [[-2, 2], [6, 1]]);
   const balls = r.batch('balls', new THREE.SphereGeometry(0.5, 6, 4).toNonIndexed(), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }), [[0, 0], [-4, 3], [4, -1]]);
+  const counting = new THREE.MeshStandardNodeMaterial();
+  counting.positionNode = positionLocal.add(vec3(0, instanceIndex.toFloat().mul(0.01), 0));
+  const numbered = r.batch('numbered', new THREE.ConeGeometry(0.4, 1, 5), counting, [[1, -1], [-5, 1], [3, 0]]);
+  // (Drawn after those, from the start of the copies all share.)
+  const pegs = r.batch('pegs', new THREE.CylinderGeometry(0.1, 0.1, 1, 5), new THREE.MeshStandardMaterial(), [[-2, -1], [4, 1]]);
   const post = r.one('post', new THREE.CylinderGeometry(0.2, 0.2, 2), wood, -1, 1);
   post.userData[STATIC_CASTER_KEY] = true;
   const walker = r.one('walker', new THREE.BoxGeometry(0.5, 1.8, 0.5), new THREE.MeshStandardMaterial(), 0, 2);
@@ -179,7 +91,7 @@ function furnish(r: Room) {
   waving.positionNode = positionLocal.add(vec3(0.1, 0, 0));
   const flag = r.one('flag', new THREE.PlaneGeometry(1, 3, 1, 4), waving, 2, 1);
   return {
-    crates, leaves, twigs, balls, post, walker, flag, scene,
+    crates, leaves, twigs, balls, numbered, pegs, post, walker, flag, scene,
     /** Things go round: in every frame some of them are elsewhere. */
     go(f: number): void {
       const x = 6 * Math.cos(f / 9), z = 3 * Math.sin(f / 9);
@@ -187,9 +99,11 @@ function furnish(r: Room) {
       walker.updateMatrixWorld(true);
       balls.put(0, -x, z);
       leaves.put(1, 4 + Math.sin(f / 5), 3);
+      numbered.put(1, x, -z);
+      pegs.put(1, 4, 1 + Math.sin(f / 6));
       flag.position.x = 2 + Math.cos(f / 7);
       flag.updateMatrixWorld(true);
-      r.changes.movers = { ...NO_ONE, moved: [x, 1, z, 1.2, -x, 1, z, 0.6, 4, 1, 3, 1.8, 2, 1, 1, 2.8] };
+      r.changes.movers = { ...NO_ONE, moved: [x, 1, z, 1.2, x, 1, -z, 0.7, -x, 1, z, 0.6, 4, 1, 3, 1.8, 2, 1, 1, 2.8, 4, 1, 1, 1.6] };
     },
   };
 }
@@ -214,7 +128,7 @@ describe('the casters of lamps’ views, drawn past three', () => {
         act(t, f, r);
         const views = r.frame();
         out.push(held(views));
-        counts.push({ three: views.flatMap((v) => v.three).filter((n) => n !== 'quad').length, past: views.flatMap((v) => v.past).length });
+        counts.push({ three: byThree(views), past: views.flatMap((v) => v.past).length });
       }
       return { out, counts, r };
     };
@@ -233,7 +147,7 @@ describe('the casters of lamps’ views, drawn past three', () => {
     expect(late.reduce((n, c) => n + c.past, 0)).toBeGreaterThan(200);
     expect(late.every((c) => c.three === 0)).toBe(true);
     // Every kind of them is among those.
-    for (const name of ['leaves', 'balls', 'walker', 'flag']) expect(three.out.slice(40).flat().some((v) => v.includes(name)), name).toBe(true);
+    for (const name of ['leaves', 'balls', 'walker', 'flag', 'numbered', 'pegs']) expect(three.out.slice(40).flat().some((v) => v.includes(name)), name).toBe(true);
   });
 
   it('go to three again, once, when they wear something else, have another shape or are turned inside out', async () => {
@@ -255,6 +169,43 @@ describe('the casters of lamps’ views, drawn past three', () => {
       expect(past.counts[f + 7]!.three, `long after frame ${f}`).toBe(0);
     }
     expect(three.out.slice(84).flat().some((v) => v.includes('walker'))).toBe(false);
+  });
+
+  it('are the pieces of a wall that a view takes, as they are now, also once the wall is another draw', async () => {
+    const run = async (flags: string) => {
+      const r = await room(flags);
+      const wood = new THREE.MeshStandardMaterial();
+      const wall = r.wall('wall', new THREE.BoxGeometry(0.5, 2, 0.5), wood, [[-6, -1], [-3, 1], [2, 3], [6, -1], [4.5, 1], [-4, -2]]);
+      const out: string[][] = [];
+      const three: number[] = [];
+      for (let f = 0; f < 60; f += 1) {
+        // (It is built on and shot at: in each frame what stands is drawn again round where it changed.)
+        const at = 3 + 2 * Math.sin(f);
+        wall.put(2, at, 3);
+        if (f >= 30) wall.draw.mesh.position.set(0, 0.5, 0);
+        if (f === 40) wall.draw.mesh.userData = { ...wall.draw.mesh.userData };
+        wall.draw.mesh.updateMatrix();
+        wall.draw.mesh.updateMatrixWorld(true);
+        r.changes.revision += 1;
+        r.changes.spheres = [at, 1, 3, 2.5, -at, 1, -1, 2.5];
+        const views = r.frame();
+        out.push(held(views));
+        three.push(byThree(views));
+      }
+      return { out, three };
+    };
+    const three = await run('?casterPacks=off');
+    vi.restoreAllMocks();
+    const past = await run('');
+    for (const [f, views] of three.out.entries()) expect(past.out[f], `frame ${f}`).toEqual(views);
+    const drawnIn = (views: readonly string[][], from: number, to: number): number => views.slice(from, to).filter((v) => v.some((view) => view.includes('wall'))).length;
+    const ofThree = (from: number, to: number): number => past.three.slice(from, to).reduce((n, k) => n + k, 0);
+    // (Its first draws are three's, and as many when it is marked otherwise.)
+    for (const [from, to] of [[10, 40], [50, 60]] as const) {
+      expect(drawnIn(three.out, from, to), `from frame ${from} on`).toBeGreaterThan(4);
+      expect(ofThree(from, to), `from frame ${from} on`).toBe(0);
+    }
+    expect(ofThree(40, 50)).toBeGreaterThan(0);
   });
 
   it('are drawn whole where there is no room for all their copies, from then on past three with more room', async () => {

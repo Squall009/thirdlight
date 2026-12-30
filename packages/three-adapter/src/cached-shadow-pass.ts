@@ -8,10 +8,11 @@ import * as TSLTyped from 'three/tsl';
 import { threadProfiler } from '@thirdlight/shared';
 
 import { INSTANCE_CULLER_KEY, withEmptyInstanceDraws } from './attribute-instancing';
-import { isAdded, MapCasters, type AddedCasters } from './cached-shadow-casters';
+import { MapCasters } from './cached-shadow-casters';
 import type { StaticPatchPlan } from './cached-shadow-patch';
 import { casterReaches, targetDepthBytes, type StaticShiftPlan, type StaticWholeSlicePlan, type TexelRect } from './cached-shadow-shift';
 import { CasterPacks } from './caster-packs';
+import { CastersAtOnce } from './casters-at-once';
 import type { CopyMergedDraws, CopyMergedPass } from './copy-merged-draws';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { depthOnlyTarget, sizeDepthOnly } from './depth-only-target';
@@ -21,7 +22,6 @@ import { frameParts } from './frame-parts';
 import { LeftOutDraws, notingLeftOut } from './left-out-draws';
 import type { InstanceOcclusion } from './occlusion-instances';
 import { buildingAhead } from './node-builds';
-import { LOD_OWNER_KEY } from './lod-switch';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { passCastersOf } from './pass-casters';
 import { passDrawListOf, type PassDrawList } from './pass-draw-list';
@@ -46,7 +46,7 @@ export type StaticSliceJob =
   | { readonly kind: 'whole'; readonly plan: StaticWholeSlicePlan; readonly sliceIndex: number; readonly clear: boolean }
   | { readonly kind: 'shift'; readonly plan: StaticShiftPlan; readonly underlay: ShadowUnderlay; readonly stripIndex: number; readonly drawOverlap: boolean }
   | { readonly kind: 'patch'; readonly plan: StaticPatchPlan; readonly wipe: DepthQuad }
-  | { readonly kind: 'added'; readonly casters: AddedCasters };
+  | { readonly kind: 'added'; readonly casters: ReadonlySet<THREE.Object3D> };
 
 /** What a capture calls the pass that draws one. */
 const PART_NAMES: Readonly<Record<StaticSliceJob['kind'], string>> = { whole: 'Slice', shift: 'Shift', patch: 'Patch', added: 'Added' };
@@ -119,7 +119,9 @@ export class PassShadowNode extends ShadowNodeBase {
   private underlaid = false;
   /** The dynamic pass: its recordings (undefined: not asked for yet; null: there are none), and those of the drawing at hand (null: it draws each caster by itself). */
   private recordings: CasterPacks | null | undefined = undefined;
-  private packs: CasterPacks | null = null;
+  /** The static pass: who draws past three what of a part of its map it was drawn with before (undefined: not asked for yet; null: nobody). */
+  private atOnce: CastersAtOnce | null | undefined = undefined;
+  private packs: CasterPacks | CastersAtOnce | null = null;
   /** The static pass: what each caster was drawn with (a change made in place draws the map again). */
   drawnWith = new DrawnCasters();
   /** The dynamic pass: the casters drawn into the static map. */
@@ -206,12 +208,12 @@ export class PassShadowNode extends ShadowNodeBase {
         if (takes === 'nothing') return;
         // A draw cast part by part draws what this map takes of it (none of it now: the map is not without it).
         if (cast?.pick(rest[1] as THREE.Camera, this.meetsPart, takes) === 0) {
-          if (want && takes === null && !this.checkPass) this.recordDrawn(object);
+          if (takes === null) this.holds(object, isStatic);
           return;
         }
         const merged = this.mergedDraws;
         if (merged !== null && merged.mergedPath === 'first-instance' && (isStatic || !want)) {
-          if (want && !this.checkPass) this.recordDrawn(object);
+          this.holds(object, isStatic);
           const pass: CopyMergedPass = want ? 'static' : 'other';
           const taken = merged.takeForPass(object, pass);
           if (taken === 'suppress') return;
@@ -221,10 +223,7 @@ export class PassShadowNode extends ShadowNodeBase {
             return;
           }
         }
-        if (want && !this.checkPass) {
-          if (isStatic) this.recordDrawn(object);
-          else for (let i = 0; i < casters.standing.length; i += 1) this.recordDrawn(casters.standing[i]!);
-        }
+        this.holds(object, isStatic);
         if (!this.checkPass) this.drawn += 1;
         packs?.drawing();
         base(object, ...rest);
@@ -233,6 +232,14 @@ export class PassShadowNode extends ShadowNodeBase {
     }
     return this.filtered!;
   }
+
+  /** The static map holds what it was drawn with of `object`: all of it, or what of it stands where it is not marked static. */
+  private readonly holds = (object: THREE.Object3D, isStatic: boolean): void => {
+    if (!this.staticPass || this.checkPass) return;
+    if (isStatic) this.recordDrawn(object);
+    else for (const o of this.casters.standing) this.recordDrawn(o);
+  };
+
   private recordDrawn(object: THREE.Object3D): void {
     if (this.partCasters !== null) this.partCasters.push(object);
     else (this.activeDrawnWith ?? this.drawnWith).add(object);
@@ -387,7 +394,7 @@ export class PassShadowNode extends ShadowNodeBase {
         f.renderer.autoClear = false;
         this.casters.adding = job.casters;
         try {
-          this.drawCasters(f, { x: 0, y: 0, width, height }, (o) => isAdded(job.casters, o), null);
+          this.drawCasters(f, { x: 0, y: 0, width, height }, (o) => job.casters.has(o), null);
         } finally {
           this.casters.adding = null;
         }
@@ -468,8 +475,14 @@ export class PassShadowNode extends ShadowNodeBase {
     const merged = host?.mergedPath === 'first-instance' && host.mergedDraws !== undefined ? host.mergedDraws : null;
     const { casters } = this;
     const baseReach = casters.reach;
-    // (What is drawn is mostly a small part of what the map reaches.)
-    const reach = (o: THREE.Object3D): boolean => takes(o) && (baseReach === null || baseReach(o));
+    let asked: THREE.Object3D | null = null;
+    let reached = false;
+    // (What is drawn is mostly a small part of what the map reaches. One that is handed on is asked about twice in a row.)
+    const reach = (o: THREE.Object3D): boolean => {
+      if (o !== asked) reached = takes(o) && (baseReach === null || baseReach(o));
+      asked = o;
+      return reached;
+    };
     this.shadowMap!.scissor.set(rect.x, rect.y, rect.width, rect.height);
     casters.reach = reach;
     this.meetsPart = meets;
@@ -487,17 +500,27 @@ export class PassShadowNode extends ShadowNodeBase {
           );
           this.mergedDraws = merged;
         }
-        const { adding } = casters;
-        list?.beginCasters((o) => casters.mayStand(o, reach), shown, meets, adding === null ? null : (o) => isAdded(adding, o));
+        const stands = (o: THREE.Object3D): boolean => casters.mayStand(o, reach);
+        if (casters.adding !== null) list?.beginAdded(casters.adding, stands, shown);
+        else list?.beginCasters(stands, shown, meets, (this.packs = this.pastThree(renderer, meets)));
         this.list = list;
         renderer.render(scene, this.shadow.camera);
       }, reach);
     } finally {
       list?.end();
-      this.list = this.mergedDraws = null;
+      this.packs?.end();
+      this.packs = this.list = this.mergedDraws = null;
       casters.reach = baseReach;
       this.meetsPart = null;
     }
+  }
+
+  /** Who draws casters of the part of the map at hand past three, over what is drawn before the first of them (null: nobody, or nothing is). */
+  private pastThree(renderer: object, meets: CasterRegionTest | null): CastersAtOnce | null {
+    if (this.underlay === null || !this.staticPass || this.checkPass) return null;
+    if (this.atOnce === undefined) this.atOnce = CastersAtOnce.forKept(renderer);
+    const { atOnce } = this;
+    return atOnce?.begin(this.shadow.camera, this.casters, meets, this.underlay, this.holds) === true ? atOnce : null;
   }
 
   /**
@@ -520,11 +543,15 @@ export class PassShadowNode extends ShadowNodeBase {
     return this.drawnWith.drawnAgain(casters, (o) => this.meetsRegion(o, region), region.sphere);
   }
 
-  /** Draw `casters`, which the map lacks, over what is in it: it holds them from now on, unless one of them cannot be drawn yet. What of them does not stand any more is left out. */
+  /**
+   * Draw `casters`, which the map lacks, over what is in it: it holds them from now on, unless one of them cannot be drawn
+   * yet. What of them does not stand any more is left out. Of what only stands for now a map holds a thing with levels of
+   * detail or it does not: all meshes it is drawn with now go in together.
+   */
   drawAdded(frame: unknown, casters: ReadonlySet<THREE.Object3D>): void {
-    const things = new Set<unknown>();
-    if (this.casters.stands !== null) for (const o of casters) if (!isStaticCaster(o) && o.userData[LOD_OWNER_KEY] !== undefined) things.add(o.userData[LOD_OWNER_KEY]);
-    const drawn = this.drawPart(frame, { kind: 'added', casters: { casters, things } });
+    const added = new Set(casters);
+    for (const o of casters) if (!isStaticCaster(o)) for (const level of this.casters.levelsOf(o)) added.add(level);
+    const drawn = this.drawPart(frame, { kind: 'added', casters: added });
     if (this.spareLeftOut.any()) this.spareLeftOut.clear();
     else for (const o of drawn) this.drawnWith.add(o);
   }
@@ -820,7 +847,8 @@ export class PassShadowNode extends ShadowNodeBase {
     this.spareTarget = null;
     this.shiftScene = null;
     this.recordings?.dispose();
-    this.recordings = null;
+    this.atOnce?.dispose();
+    this.recordings = this.atOnce = null;
     super.dispose();
   }
 

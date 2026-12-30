@@ -258,6 +258,35 @@ describe('copy geometry pools', () => {
     pools.dispose();
   });
 
+  it('has the GPU make a chunk\'s room and sends the meshes in it; a chunk that is one mesh is sent whole', () => {
+    /** The bytes of each buffer the GPU makes empty. */
+    const made: number[] = [];
+    const known = new Map<object, { version?: number; buffer?: object }>();
+    const get = (a: object): { version?: number; buffer?: object } => known.get(a) ?? (known.set(a, {}), known.get(a)!);
+    const renderer = {
+      _attributes: { has: (a: object) => known.has(a), get, update: (a: { version: number }) => void (get(a).version ??= a.version) },
+      backend: { isWebGPUBackend: true, has: (a: object) => known.has(a), get, device: { createBuffer: (d: { size: number }) => (made.push(d.size), {}) } },
+    };
+    const pools = new CopyGeometryPools({ chunkVertices: 100, chunkIndices: 300 });
+    const first = pools.acquire(makeIndexedGeo(60, 90, { seed: 1 }));
+    pools.sendBy(renderer);
+    // Positions, normals and indices, a hundred vertices and three hundred small indices.
+    expect(made).toEqual([1200, 1200, 600]);
+    const waiting = (l: typeof first): number[][] => Object.values(l.chunk.geometry.attributes).map((a) => (a as THREE.BufferAttribute).updateRanges.map((u) => u.count));
+    expect(waiting(first)).toEqual([[180], [180]]);
+    // One more in it makes no buffer, one that finds no room in it does; what is written waits in the ranges, for the draws.
+    pools.acquire(makeIndexedGeo(20, 30, { seed: 2 }));
+    pools.sendBy(renderer);
+    expect([made.length, waiting(first)]).toEqual([3, [[180, 60], [180, 60]]]);
+    pools.acquire(makeIndexedGeo(50, 60, { seed: 3 }));
+    pools.sendBy(renderer);
+    expect(made.length).toBe(6);
+    const whole = pools.acquire(makeIndexedGeo(400, 600, { seed: 4 }));
+    pools.sendBy(renderer);
+    expect([whole.chunk.dedicated, made.length]).toEqual([true, 6]);
+    pools.dispose();
+  });
+
   it('keeps one empty chunk where it is asked for a spare: a large mesh made again finds the last one\'s place', () => {
     const pools = new CopyGeometryPools({ chunkVertices: 8, chunkIndices: 12, spare: true });
     let lease = pools.acquire(makeIndexedGeo(8, 12, { seed: 1 }));

@@ -65,7 +65,7 @@ function setup() {
   const frame = (): void => {
     camera.updateMatrixWorld();
     culler.update(camera);
-    pool.update(culler.view, owns);
+    pool.update(culler.view, owns, null);
   };
   const draws = (): Drawn[] => root.children.filter((o) => o.name === 'voxel ground') as Drawn[];
   /** The slots of the surfaces drawn for `c`, in order. */
@@ -98,6 +98,27 @@ describe('the voxel ground pool', () => {
     const floats = new Float32Array(rows.buffer);
     expect([0, 1, 2].map((row) => [rows[row * ROW_WORDS + 8], floats[row * ROW_WORDS + 14]])).toEqual([[1, -40], [2, -10], [3, 60]]);
     expect(s.pool.stats()).toMatchObject({ draws: 1, surfaces: 3, inView: 2 });
+  });
+
+  it('has the GPU make its room, tens of megabytes of it nearly empty: the page sends the surfaces in it', () => {
+    const s = setup();
+    const made: number[] = [];
+    const known = new Map<object, object>();
+    const get = (a: object): object => known.get(a) ?? (known.set(a, {}), known.get(a)!);
+    const renderer = {
+      _attributes: { has: (a: object) => known.has(a), get, update: get },
+      backend: { isWebGPUBackend: true, has: (a: object) => known.has(a), get, device: { createBuffer: (d: { size: number }) => (made.push(d.size), {}) } },
+    };
+    const m = s.add(0, -10, 1);
+    s.culler.update(s.camera);
+    s.pool.update(s.culler.view, null, renderer);
+    expect(made.reduce((a, b) => a + b, 0)).toBe(s.pool.stats().bytes);
+    // A surface written again in place makes none.
+    s.pool.wrote(m, [{ vertex: 0, vertices: 4, index: 0, indices: 6 }]);
+    s.add(0, -20, 2);
+    s.pool.update(s.culler.view, null, renderer);
+    expect(made.length).toBe(3);
+    s.pool.dispose();
   });
 
   it('a surface something reads as its own draws alone, one hidden for another reason not at all; both come back', () => {
@@ -147,7 +168,7 @@ describe('the voxel ground pool', () => {
     const frame = (own: OwnDraws | null = null): void => {
       for (const c of [s.camera, other]) c.updateMatrixWorld();
       s.culler.update([s.camera, other]);
-      s.pool.update(s.culler.view, own);
+      s.pool.update(s.culler.view, own, null);
     };
     frame();
     expect([s.slots(s.camera), s.slots(other), s.slots(new THREE.OrthographicCamera()).length]).toEqual([[1, 2], [2, 1, 3], 3]);
@@ -168,7 +189,7 @@ describe('the voxel ground pool', () => {
     const frame = (): number[][] => {
       for (const c of [s.camera, other]) c.updateMatrixWorld();
       s.culler.update([s.camera, other]);
-      s.pool.update(s.culler.view, null);
+      s.pool.update(s.culler.view, null, null);
       return [s.slots(s.camera), s.slots(other), s.slots(new THREE.OrthographicCamera()).sort()];
     };
     expect(frame()).toEqual([[1, 2, 3], [1, 2, 3], [1, 2, 3]]);
@@ -231,7 +252,7 @@ describe('the voxel ground pool', () => {
       asked = 0;
       s.camera.updateMatrixWorld();
       s.culler.update(s.camera);
-      s.pool.update(s.culler.view, owns);
+      s.pool.update(s.culler.view, owns, null);
       return asked;
     };
     expect(frame()).toBe(2);
@@ -584,7 +605,7 @@ describe('near surfaces whose bodies are drawn carved', () => {
       for (let i = 0; i < 2; i += 1) {
         for (const c of [s.camera, other]) c.updateMatrixWorld();
         s.culler.update([s.camera, other]);
-        s.pool.update(s.culler.view, null);
+        s.pool.update(s.culler.view, null, null);
         s.renderer.compute.mockClear();
         s.pool.carve(s.renderer, s.culler.view, [{ lines: 1080 }, { lines: 540 }]);
       }
@@ -975,7 +996,7 @@ describe('near surfaces whose bodies are drawn carved', () => {
       const frame = (): THREE.Object3D[] => {
         asked.length = 0;
         s.culler.update(s.camera);
-        s.pool.update(s.culler.view, { any: () => true, of: (o) => (asked.push(o), null), stamp: () => null, changedSince: () => null });
+        s.pool.update(s.culler.view, { any: () => true, of: (o) => (asked.push(o), null), stamp: () => null, changedSince: () => null }, null);
         return [...asked];
       };
       s.frames();
@@ -1208,7 +1229,7 @@ describe('ground under decals that come, move and go', () => {
         asked = 0;
         s.camera.updateMatrixWorld();
         s.culler.update(s.camera);
-        s.pool.update(s.culler.view, owns);
+        s.pool.update(s.culler.view, owns, null);
         return asked;
       },
     };

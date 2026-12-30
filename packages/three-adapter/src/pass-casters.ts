@@ -40,11 +40,18 @@ export interface CastersOfPass {
 
 /** What {@link CastersOfPass.pick} picks, not drawn from the draw's own buffer. */
 export interface PickedCopies {
-  /** As {@link CastersOfPass.pick}, by the planes the map's camera sees between ({@link planesOf}): nothing is written. `known`: those a kept map holds are none of the pass, and are not asked. */
-  choose(planes: Float64Array, meets: CasterRegionTest | null, takes: MemberTest | null, known?: KnownSlots | null): number;
+  /**
+   * As {@link CastersOfPass.pick}, by the `planes` the map's `camera` sees between ({@link planesOf}): nothing is
+   * written. `known`: those a kept map holds are none of the pass, and are not asked. {@link NOT_CHOSEN}: the draw is to
+   * pick them itself.
+   */
+  choose(camera: THREE.Camera, planes: Float64Array, meets: CasterRegionTest | null, takes: MemberTest | null, known?: KnownSlots | null): number;
   /** Write the copies chosen last to `target`, from copy `at` on. */
   copyTo(target: Float32Array, at: number): void;
 }
+
+/** What {@link PickedCopies.choose} answers where the copies are not for others' buffer. */
+export const NOT_CHOSEN = -1;
 
 /** Whether a pass is for a batch's member, the copy `slot` of it. */
 export type MemberTest = (member: THREE.Object3D, slot: number) => boolean;
@@ -181,7 +188,7 @@ export class PassCasters implements CastersOfPass, PickedCopies {
    * about to draw. Returns how many.
    */
   pick(camera: THREE.Camera, meets: CasterRegionTest | null, takes: MemberTest | null = null): number {
-    const n = this.choose(planesOf(camera), meets, takes);
+    const n = this.choose(camera, planesOf(camera), meets, takes);
     this.own.geometry.instanceCount = n;
     this.mesh.material = this.batch.mesh.material as THREE.Material;
     // The same members as the last pass drew, or fewer of them from the first on: the buffer holds them already.
@@ -189,7 +196,7 @@ export class PassCasters implements CastersOfPass, PickedCopies {
     return n;
   }
 
-  choose(planes: Float64Array, meets: CasterRegionTest | null, takes: MemberTest | null, known: KnownSlots | null = null): number {
+  choose(_camera: THREE.Camera, planes: Float64Array, meets: CasterRegionTest | null, takes: MemberTest | null, known: KnownSlots | null = null): number {
     const { batch, picked } = this;
     const spheres = batch.slotSpheres();
     let n = 0;

@@ -409,6 +409,125 @@ describe('the objects that press', () => {
     expect([ball!.position[0], ball!.position[2], ball!.radius]).toEqual([5, -2, 3]);
   });
 
+  it('who stands away from every field is not measured and leaves no stamp; near one it presses at once as hard as ever, from where it comes in', () => {
+    const w = world();
+    const crowd = Array.from({ length: 20 }, (_, k) => `far${k}`);
+    for (const [k, id] of crowd.entries()) {
+      w.at.set(id, new THREE.Vector3(200 + k, 0, 0));
+      w.comps.set(id, { interactor: { radius: 0.5, recovery: 1 } });
+      w.ids.push(id);
+    }
+    let measured: string[] = [];
+    const view = new InteractorView({ ...w.deps, drawn: (id) => (measured.push(id), []) }, null);
+    const round = [new THREE.Vector3(-400, 0, 0), new THREE.Vector3()];
+    view.gather(0, round);
+    // Each once: how far it reaches is not known yet.
+    expect(measured.sort()).toEqual([...crowd, 'walker'].sort());
+    measured = [];
+    for (let i = 0; i < 40; i++) view.gather(1 / 20, round);
+    // Then whoever is near in every frame, and one of the others, each in its turn.
+    expect(measured.filter((id) => id === 'walker')).toHaveLength(40);
+    expect(measured).toHaveLength(80);
+    expect(new Set(measured).size).toBe(21);
+    expect(view.stamps().count).toBe(1);
+    const come = w.at.get('far3')!;
+    come.x = 31;
+    view.gather(1 / 20, round);
+    expect(view.stamps().count).toBe(2);
+    const s = view.stamps().packed.slice(STAMP_FLOATS, 2 * STAMP_FLOATS);
+    expect([s[0], s[2], s[7], s[8], s[11]]).toEqual([31, 31, 1, 0, 0]);
+    come.x = 30;
+    view.gather(1 / 20, round);
+    expect(view.stamps().packed.slice(STAMP_FLOATS, STAMP_FLOATS + 3)).toEqual(new Float32Array([31, 0, 30]));
+    // Off along the other axis: none of its stamps stays behind.
+    come.z = 60;
+    view.gather(1 / 20, round);
+    expect(view.stamps().count).toBe(1);
+    // Back a little beside where it went: no streak from there.
+    come.set(29, 0, 1);
+    view.gather(1 / 20, round);
+    expect(view.stamps().packed.slice(STAMP_FLOATS, STAMP_FLOATS + 4)).toEqual(new Float32Array([29, 1, 29, 1]));
+    come.z = 60;
+    view.gather(1 / 20, round);
+    // With no field to be away from, all of them.
+    view.gather(1 / 20);
+    expect(view.stamps().count).toBe(21);
+  });
+
+  it('a body presses into a field it reaches from outside; one that grew while away is found out in its turn', () => {
+    const w = world();
+    const train = new THREE.Mesh(new THREE.BoxGeometry(40, 2, 2));
+    w.at.set('train', new THREE.Vector3(45, 0, 0));
+    w.at.set('other', new THREE.Vector3(300, 0, 0));
+    for (const id of ['train', 'other']) w.comps.set(id, { interactor: { recovery: 0 } });
+    w.ids.push('train', 'other');
+    const view = new InteractorView({ ...w.deps, cameraTarget: () => null, drawn: (id) => (id === 'train' ? [train] : []) }, null);
+    const stands = (scale: number): void => {
+      train.position.set(45, 0, 0);
+      train.scale.x = scale;
+      train.updateMatrixWorld(true);
+    };
+    const round = [new THREE.Vector3()];
+    const presses = (): number => (view.gather(1 / 60, round), view.stamps().count);
+    stands(1);
+    expect(presses()).toBe(1);
+    stands(0.1);
+    expect([presses(), presses(), presses()]).toEqual([0, 0, 0]);
+    stands(1);
+    expect(Math.max(presses(), presses())).toBe(1);
+    expect([presses(), presses()]).toEqual([1, 1]);
+  });
+
+  it('particles are told of those away from the fields too, measured for them once a frame', () => {
+    const w = world();
+    w.at.set('far', new THREE.Vector3(200, 1, 7));
+    w.comps.set('far', { interactor: { radius: 3, recovery: 0 } });
+    w.at.set('ghost', new THREE.Vector3(210, 0, 0));
+    w.comps.set('ghost', { interactor: { strength: 0 } });
+    w.ids.push('far', 'ghost');
+    let measured = 0;
+    const view = new InteractorView({ ...w.deps, cameraTarget: () => null, drawn: () => ((measured += 1), []) }, null);
+    const round = [new THREE.Vector3()];
+    view.gather(1 / 60, round);
+    view.gather(1 / 60, round);
+    measured = 0;
+    expect(view.movers()).toEqual([{ position: [200, 1, 7], radius: 3 }]);
+    expect(view.movers()).toHaveLength(1);
+    expect(measured).toBe(2);
+    expect(view.stamps().count).toBe(0);
+    w.at.get('far')!.x = 220;
+    view.gather(1 / 60, round);
+    expect(view.movers()[0]!.position[0]).toBe(220);
+  });
+
+  it('a crowd that walks about away from it leaves a field at rest', () => {
+    const w = world();
+    for (let k = 0; k < 10; k++) {
+      w.at.set(`far${k}`, new THREE.Vector3(100, 0, k));
+      w.comps.set(`far${k}`, { interactor: { radius: 0.5, recovery: 1 } });
+      w.ids.push(`far${k}`);
+    }
+    const library = createMaterialLibrary({ loadTexture: async () => null });
+    const view = new InteractorView(w.deps, library.interactions);
+    const r = fakeRenderer();
+    const passes = (seconds: number, from: number): number => {
+      const before = r.computes;
+      for (let i = 0; i < seconds * 60; i++) {
+        for (const id of w.ids) w.at.get(id)!.x += 0.05;
+        view.update(r, [camera], from + (i * 1000) / 60);
+      }
+      return r.computes - before;
+    };
+    expect(passes(8, 0)).toBeGreaterThan(0);
+    expect(library.interactions.first.state().stamps).toBe(1);
+    expect(passes(2, 8000)).toBe(0);
+    // One of them walks up to whoever the picture is about.
+    w.at.get('far4')!.set(20, 0, 20);
+    expect(passes(1, 10_000)).toBeGreaterThan(50);
+    expect(library.interactions.first.state().stamps).toBe(2);
+    library.dispose();
+  });
+
   it("presses with the strength a running game's script wrote over the component's, the rest as authored", () => {
     const w = world();
     w.at.set('presser', new THREE.Vector3(3, 0, 0));

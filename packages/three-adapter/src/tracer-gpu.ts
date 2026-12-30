@@ -19,7 +19,7 @@ import { TRACER_WGSL, TRACER_WORKGROUP } from './tracer-wgsl';
  * (the globals exist only where WebGPU does; the cache's passes and their
  * tests build descriptors without them). Every GPU pass takes them from here.
  */
-export const GPU_BUFFER_USAGE = { MAP_READ: 0x1, COPY_SRC: 0x4, COPY_DST: 0x8, UNIFORM: 0x40, STORAGE: 0x80, QUERY_RESOLVE: 0x200 } as const;
+export const GPU_BUFFER_USAGE = { MAP_READ: 0x1, COPY_SRC: 0x4, COPY_DST: 0x8, INDEX: 0x10, VERTEX: 0x20, UNIFORM: 0x40, STORAGE: 0x80, QUERY_RESOLVE: 0x200 } as const;
 export const GPU_TEXTURE_USAGE = { COPY_SRC: 0x1, COPY_DST: 0x2, TEXTURE_BINDING: 0x4, STORAGE_BINDING: 0x8, RENDER_ATTACHMENT: 0x10 } as const;
 export const GPU_MAP_READ = 0x1;
 /** The weight a new run's cost per ray gets in a pass's running average (the light and reflection passes' budgets). */

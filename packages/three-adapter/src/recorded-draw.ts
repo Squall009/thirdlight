@@ -18,7 +18,7 @@ export interface PassEncoder {
   setPipeline(p: GpuObject): void;
   setBindGroup(i: number, g: GpuObject): void;
   setIndexBuffer(b: GpuObject, format: string): void;
-  setVertexBuffer(i: number, b: GpuObject): void;
+  setVertexBuffer(i: number, b: GpuObject, from?: number): void;
   drawIndexedIndirect(b: GpuObject, offset: number): void;
   drawIndirect(b: GpuObject, offset: number): void;
   drawIndexed(indices: number, copies: number, first: number, base: number, firstCopy: number): void;
@@ -95,12 +95,13 @@ export interface PassSets {
   pipeline: GpuObject | null;
   index: GpuObject | null;
   readonly groups: GpuObject[];
-  readonly vertices: GpuObject[];
+  /** (null: one read from a place of its own.) */
+  readonly vertices: (GpuObject | null)[];
 }
 export const nothingSet = (): PassSets => ({ pipeline: null, index: null, groups: [], vertices: [] });
 
-/** What a draw is made with, as three's backend sets it (`WebGPUBackend._draw`): what is not set yet. `copies`: what it reads as its vertex buffer `column` in place of its own (none: -1). */
-export function setDraw(e: PassEncoder, sets: PassSets, { pipeline, index, vertices }: DrawnWith, bound: readonly BoundGroup[], column = -1, copies: GpuObject | null = null): void {
+/** What a draw is made with, as three's backend sets it (`WebGPUBackend._draw`): what is not set yet. `copies`: what it reads as its vertex buffer `column` in place of its own (none: -1), from byte `from` on. */
+export function setDraw(e: PassEncoder, sets: PassSets, { pipeline, index, vertices }: DrawnWith, bound: readonly BoundGroup[], column = -1, copies: GpuObject | null = null, from = 0): void {
   if (sets.pipeline !== pipeline) e.setPipeline((sets.pipeline = pipeline));
   for (let i = 0; i < bound.length; i += 1) {
     const group = bound[i]!.data.group!;
@@ -109,7 +110,11 @@ export function setDraw(e: PassEncoder, sets: PassSets, { pipeline, index, verti
   if (index !== null && sets.index !== index.buffer) e.setIndexBuffer((sets.index = index.buffer), index.format);
   for (let i = 0; i < vertices.length; i += 1) {
     const buffer = i === column ? copies! : vertices[i]!;
-    if (sets.vertices[i] !== buffer) e.setVertexBuffer(i, (sets.vertices[i] = buffer));
+    if (i === column && from > 0) {
+      e.setVertexBuffer(i, buffer, from);
+      // (The next one reads it from elsewhere.)
+      sets.vertices[i] = null;
+    } else if (sets.vertices[i] !== buffer) e.setVertexBuffer(i, (sets.vertices[i] = buffer));
   }
 }
 

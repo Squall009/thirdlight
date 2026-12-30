@@ -93,6 +93,8 @@ export class BatchMembers implements ViewCullable, SideBySide {
   private end = 0;
   private frame = 0;
   private standsSince: StandsSince = NONE_STANDS;
+  /** What draws an object now, asked of who puts the batches together (null: nobody says, their members are gone through). */
+  drawOf: ((o: THREE.Object3D) => THREE.Object3D | null) | null = null;
 
   /** The batches in the list. */
   get size(): number {
@@ -207,18 +209,40 @@ export class BatchMembers implements ViewCullable, SideBySide {
     for (let b = 0; b < meshes.length; b += 1) casts[b] = meshes[b]!.visible && meshes[b]!.castShadow;
   }
 
-  /** Each batch that casts with a member that `meets` accepts and `takes` takes (null: any; one caster to both maps can be taken as that as well). */
-  eachCasting(meets: CasterRegionTest | null, takes: ((caster: THREE.Object3D) => boolean) | null, see: (mesh: THREE.Object3D) => void): void {
-    const { meshes, casts, statics, from, counts, members } = this;
+  /** Each batch that casts with a member that `meets` accepts (null: any). */
+  eachCasting(meets: CasterRegionTest | null, see: (mesh: THREE.Object3D) => void): void {
+    const { meshes, casts, from, counts, members } = this;
     for (let b = 0; b < meshes.length; b += 1) {
       if (!casts[b]!) continue;
-      const any = takes === null || (statics[b]! && takes(meshes[b]!));
       for (let i = from[b]!, to = i + counts[b]!; i < to; i += 1) {
-        const o = members[i];
-        if (o === undefined || (meets !== null && !meets(this.sphereOf(i))) || (!any && !takes(o))) continue;
+        if (members[i] === undefined || (meets !== null && !meets(this.sphereOf(i)))) continue;
         see(meshes[b]!);
         break;
       }
+    }
+  }
+
+  /** Each batch that casts and has one of `these` among its members, or is one of them, static as a whole (one caster to both maps can be taken as that as well). */
+  eachCastingOf(these: ReadonlySet<THREE.Object3D>, see: (mesh: THREE.Object3D) => void): void {
+    const { meshes, casts, statics, from, counts, members, byMesh, drawOf } = this;
+    if (drawOf === null) {
+      for (let b = 0; b < meshes.length; b += 1) {
+        if (!casts[b]!) continue;
+        let has = statics[b]! && these.has(meshes[b]!);
+        for (let i = from[b]!, to = i + counts[b]!; i < to && !has; i += 1) has = members[i] !== undefined && these.has(members[i]!);
+        if (has) see(meshes[b]!);
+      }
+      return;
+    }
+    // (A few of thousands are asked for: each is found by who draws it.)
+    const seen = new Set<THREE.Object3D>();
+    for (const o of these) {
+      const own = byMesh.get(o);
+      const mesh = own === undefined ? drawOf(o) : statics[own.at]! ? o : null;
+      const entry = mesh === null ? undefined : byMesh.get(mesh);
+      if (entry === undefined || !casts[entry.at]! || seen.has(mesh!)) continue;
+      seen.add(mesh!);
+      see(mesh!);
     }
   }
 

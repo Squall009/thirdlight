@@ -135,6 +135,8 @@ export interface StandingCasters {
   stands(o: THREE.Object3D): boolean;
   /** `o` was found to cast otherwise than it did: it stands once it has stayed as it is for a while. */
   stirs(o: THREE.Object3D): void;
+  /** The meshes in the scene now of the thing `o` is a level of detail of (none: it is of no such thing). */
+  levelsOf(o: THREE.Object3D): Iterable<THREE.Object3D>;
 }
 
 /** Whether a material `o` wears moves or cuts its own shadow (wind, a vertex offset, a clock-driven alpha): it casts every frame. */
