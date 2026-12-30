@@ -40,7 +40,7 @@ function litKey(r: WebGPURenderer, scene: THREE.Scene): unknown {
 }
 
 /** What a start is told of its scene, beside the scene itself. */
-interface Start extends Partial<Pick<SceneAdapterOptions, 'models' | 'modelsLoader' | 'onFrameDrawn' | 'slicedScenes'>> {
+interface Start extends Partial<Pick<SceneAdapterOptions, 'models' | 'modelsLoader' | 'onFrameDrawn' | 'slicedScenes' | 'voxelLevels'>> {
   readonly value: EnvironmentLike;
   /** An entity beside the sun. */
   readonly entity?: unknown;
@@ -241,5 +241,46 @@ describe('a scene that joins while frames are drawn', () => {
     // What is built for it is built for the light and the look it has at the end.
     expect(unseen.built.length).toBeGreaterThan(0);
     for (const at of unseen.built) expect(at).toEqual(unseen.end);
+  });
+});
+
+describe('the pictures nobody sees', () => {
+  it('are few while what stands round them is on its way, and all of them are drawn once it is there', async () => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 0.2));
+    let arriving = true;
+    let drawn = 0;
+    const { adapter, dispose } = page({
+      value: { sky: { mode: 'color', color: '#4080ff' } },
+      slicedScenes: true,
+      voxelLevels: { at: () => null, version: () => undefined, arriving: () => arriving },
+      onFrameDrawn: () => void (drawn += 1),
+    });
+    const frames = async (n: number): Promise<number> => {
+      const before = drawn;
+      for (let i = 0; i < n; i += 1) {
+        now += 8;
+        expect(adapter.renderFrame()).toEqual({ ok: true });
+        await later();
+        await later();
+      }
+      return drawn - before;
+    };
+    for (let i = 0; i < 40 && drawn < 2; i += 1) await frames(1);
+    // In view every one is drawn, whatever is still to come.
+    expect(await frames(20)).toBe(20);
+    adapter.pictureCovered!(true);
+    adapter.scenesReady!(false);
+    const few = await frames(100);
+    expect(few).toBeGreaterThan(5);
+    expect(few).toBeLessThan(50);
+    arriving = false;
+    expect(await frames(20)).toBe(20);
+    arriving = true;
+    await frames(20);
+    adapter.pictureCovered!(false);
+    expect(await frames(20)).toBe(20);
+    dispose();
+    vi.restoreAllMocks();
   });
 });

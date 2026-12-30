@@ -1793,6 +1793,11 @@ take turns, so the one program a game's first picture lacks does not wait behind
 it); while no frame is drawn nothing waits,
 and a compute pass's text is written in one piece (`compilePass`), a few ms of such pieces a task (`BuildPacer.unseen`):
 a town's start asks for hundreds in one frame, and the page has its menu to show and its files to take in meanwhile.
+A frame behind a loading screen is seen by nobody and costs what one in view does, so while programs, or the light and the
+textures round the pictures' eyes (`VoxelDrawnLevels.arriving`), are still on their way it is drawn now and then only (a
+quarter of the time, `ARRIVAL_SHARE`, `ARRIVAL_REST_MS`), with the shares of several frames for what is spread over them
+(`STAGE_UNSEEN_SHARES`). Once they are there every frame is drawn again: what only drawing finds is made before the first
+one in view.
 Before the first picture every effect that plays starts
 in one frame and has all its passes' programs asked for side by side, and the picture waits for them
 (`EffectsPlayer.opening`); a play a forced capture steps first makes them at once (one made ahead never does).

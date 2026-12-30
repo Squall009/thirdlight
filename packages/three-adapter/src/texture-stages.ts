@@ -14,6 +14,7 @@
  * Every user that samples a texture its own way has a GPU texture of its own (three's copies share only the image), so
  * a change fills one for each that is on the GPU; an array's that joins later is filled from another on the GPU.
  */
+import { frameArbiter } from '@thirdlight/shared';
 import * as THREE from 'three';
 
 import { initTextureGuarded, isOnGpu, takeGpuTexture, uploadTextureRegion, type TakeTextureRenderer, type TexelBlock } from './region-texture';
@@ -24,6 +25,8 @@ import { formatBlock } from './voxel-slot-files';
 export const STAGE_WRITE_BYTES_A_FRAME = 4 * 1024 * 1024;
 /** Bytes of held levels copied on the GPU a frame. */
 export const STAGE_COPY_BYTES_A_FRAME = 32 * 1024 * 1024;
+/** Frames' shares that go in one while nobody sees them (`FrameArbiter.unseen`): one is drawn now and then only, and what loads then is waited for. */
+const STAGE_UNSEEN_SHARES = 8;
 
 /** One level: every layer's data in a row (null: on the GPU only), its size in texels. */
 export interface StageLevel {
@@ -179,7 +182,8 @@ export class TextureStages {
 
   /** A frame of the changes under way, oldest first, and the textures that joined an array with no data to send. */
   step(renderer: TakeTextureRenderer): void {
-    const budget = { write: STAGE_WRITE_BYTES_A_FRAME, copy: STAGE_COPY_BYTES_A_FRAME };
+    const shares = frameArbiter.unseen ? STAGE_UNSEEN_SHARES : 1;
+    const budget = { write: STAGE_WRITE_BYTES_A_FRAME * shares, copy: STAGE_COPY_BYTES_A_FRAME * shares };
     for (const [s, job] of [...this.jobs]) {
       if (budget.write <= 0 || budget.copy <= 0) break;
       let whole = true;

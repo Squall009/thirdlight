@@ -68,6 +68,11 @@ export class WorldPictures {
     for (const w of this.worlds.values()) if (!w.shared) w.view.far.media.gas?.outside(w.view.gases.windowBox(camera));
   }
 
+  /** Whether there is a world to show in them. */
+  get any(): boolean {
+    return this.worlds.size > 0;
+  }
+
   /** Whether each has the ground round its own view: one just added has none at first. A picture alone waits for nothing. */
   get grounded(): boolean {
     if (this.now.length < 2) return true;
