@@ -54,6 +54,7 @@ import { installTextureUnitGuard } from './texture-unit-guard';
 import { installAttributeRelease, installBindingRelease, installUnbuiltRelease, trackRenderer } from './dispose';
 import { listenGpuErrors, type GpuErrorSource } from './gpu-errors';
 import { installProgramText } from './program-text';
+import { installFittingVaryings } from './program-varyings';
 import { buildKeepFromUrl, installBuildMarks, installBuildReuse, installPrecompileTargets, installProgramKeys, type BuildReuse } from './node-builds';
 import { installUniformPages } from './uniform-pages';
 import { installPrecompileTurns } from './precompile-turns';
@@ -66,7 +67,7 @@ import { setPaintStreamDevice } from './vertex-paint-draw';
 import { installFrameParts } from './frame-parts';
 import { shareEncoder } from './shared-encoder';
 import { installValuesOnKeys } from './values-on-keys';
-import { drawsWithWebGl2, pageGpu, requestPageAdapter, WEBGPU_PROBE_TIMEOUT_MS, withTimeout, type GpuDeviceLike, type GpuLike } from './page-gpu';
+import { drawsWithWebGl2, pageGpu, requestPageAdapter, requestPageDevice, WEBGPU_PROBE_TIMEOUT_MS, withTimeout, type GpuDeviceLike, type GpuLike } from './page-gpu';
 import { PROFILE_CAPTURE_QUERY } from '@thirdlight/shared';
 
 export type RendererPreference = 'auto' | 'webgpu' | 'webgl2';
@@ -167,8 +168,7 @@ export async function probeWebGpu(gpu: GpuLike | undefined, secureContext: boole
   try {
     const adapter = await requestPageAdapter(gpu, timeoutMs);
     if (adapter === null) return { ok: false, reason: 'no WebGPU adapter (requestAdapter returned null)' };
-    const features = adapter.features !== undefined ? [...adapter.features] : [];
-    const device = await withTimeout(adapter.requestDevice({ requiredFeatures: features }), timeoutMs, 'requestDevice');
+    const device = await withTimeout(requestPageDevice(adapter), timeoutMs, 'requestDevice');
     if (typeof device.pushErrorScope === 'function' && typeof device.popErrorScope === 'function' && typeof device.createBuffer === 'function') {
       device.pushErrorScope('validation');
       // 8 = GPUBufferUsage.COPY_DST: the smallest valid buffer.
@@ -571,6 +571,7 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
         // Node programs and pipelines made from now on, as marks (what a changing scene still builds).
         installProgramKeys(r);
         installProgramText(r);
+        installFittingVaryings(r);
         installBuildMarks(r);
         // A precompile's draws are built for their target as it is when they are built (see node-builds.ts).
         installPrecompileTargets(r);

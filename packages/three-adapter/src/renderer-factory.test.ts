@@ -110,6 +110,23 @@ describe('probeWebGpu', () => {
     const hung: GpuLike = { requestAdapter: () => new Promise(() => undefined) };
     expect(await probeWebGpu(hung, true, 20)).toEqual({ ok: false, reason: expect.stringContaining('timed out') });
   });
+  it('asks for the device with all its card has of what the engine can do with more of', async () => {
+    const asked: unknown[] = [];
+    const adapter = (limits: Record<string, number> | undefined): GpuAdapterLike => ({
+      ...adapterWith(device()),
+      ...(limits === undefined ? {} : { limits }),
+      requestDevice: (d) => {
+        asked.push(d);
+        return Promise.resolve(device());
+      },
+    });
+    await probeWebGpu(gpu(adapter({ maxInterStageShaderVariables: 28, maxBindGroups: 8 })), true);
+    await probeWebGpu(gpu(adapter(undefined)), true);
+    expect(asked).toEqual([
+      { requiredFeatures: ['float32-filterable'], requiredLimits: { maxInterStageShaderVariables: 28 } },
+      { requiredFeatures: ['float32-filterable'], requiredLimits: {} },
+    ]);
+  });
   it('accepts a working device and names the adapter', async () => {
     const r = await probeWebGpu(gpu(adapterWith(device())), true);
     expect(r.ok).toBe(true);

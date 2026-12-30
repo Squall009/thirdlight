@@ -13,8 +13,9 @@ export interface GpuDeviceLike {
 }
 export interface GpuAdapterLike {
   readonly features?: Iterable<string>;
+  readonly limits?: Readonly<Record<string, number | undefined>>;
   readonly info?: { vendor?: string; architecture?: string; description?: string; isFallbackAdapter?: boolean };
-  requestDevice(descriptor?: { requiredFeatures?: string[] }): Promise<GpuDeviceLike>;
+  requestDevice(descriptor?: { requiredFeatures?: string[]; requiredLimits?: Record<string, number> }): Promise<GpuDeviceLike>;
 }
 export interface GpuLike {
   requestAdapter(options?: Record<string, unknown>): Promise<GpuAdapterLike | null>;
@@ -45,6 +46,19 @@ export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise
 /** The adapter the page draws on (null: none). Rejects when the browser gives no answer within `timeoutMs`. */
 export const requestPageAdapter = (gpu: GpuLike, timeoutMs: number): Promise<GpuAdapterLike | null> =>
   withTimeout(gpu.requestAdapter({ powerPreference: 'high-performance', featureLevel: 'compatibility' }), timeoutMs, 'requestAdapter');
+
+/** The limits a device is asked for as high as its card has them: unasked it has what every card has. */
+const RAISED_LIMITS = ['maxInterStageShaderVariables'] as const;
+
+/** The device of `adapter` that the page draws with: all its features, and more than every card has where the engine can do with more. */
+export function requestPageDevice(adapter: GpuAdapterLike): Promise<GpuDeviceLike> {
+  const requiredLimits: Record<string, number> = {};
+  for (const name of RAISED_LIMITS) {
+    const most = adapter.limits?.[name];
+    if (typeof most === 'number') requiredLimits[name] = most;
+  }
+  return adapter.requestDevice({ requiredFeatures: adapter.features !== undefined ? [...adapter.features] : [], requiredLimits });
+}
 
 /** The WebGPU feature of a device that takes compressed textures of any size. */
 const UNALIGNED_COMPRESSION = 'texture-compression-unaligned';

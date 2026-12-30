@@ -1813,7 +1813,10 @@ its arithmetic in `dof-gather.ts`) takes no such pixel into its blur. A draw tha
 (`addLight`). A stack that goes is freed once the one in its place has drawn, so
 passes of the same code share their programs. A program's text hangs on what it draws alone, not on what a start made
 first (`program-text.ts`): browsers keep what a text was compiled to for the next start, and find it by the text; an
-exported desktop game keeps enough of them for a large town (`desktop-shell`'s `SHADER_STORE_KIB`). A precompile draws no shadow pass, so held draws' shadow programs (a
+exported desktop game keeps enough of them for a large town (`desktop-shell`'s `SHADER_STORE_KIB`). Nor does a program
+hand more values from its vertices to its pixels than the card takes, or it would be refused and what wears it not drawn:
+the device is asked for all its card has (`page-gpu.ts` `requestPageDevice`: 28 on a desktop, 16 at least), and one that
+still hands on more has its small values travel together, four numbers in one (`program-varyings.ts`). A precompile draws no shadow pass, so held draws' shadow programs (a
 world's shadow stand-ins; an arriving instance set's casting draws, one a shadow key: `shadowKeyOf`) are built by a real
 pass of the key light's two shadow maps, and of the lamps' atlas where a light has tiles in it, over them alone into a
 one-texel stand-in of each target (`CachedShadowNode.warmCasters`, `AdapterShadowAtlas.warmCasters`; a pipeline is made
