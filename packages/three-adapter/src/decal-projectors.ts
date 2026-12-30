@@ -33,10 +33,11 @@
  */
 import * as THREE from 'three/webgpu';
 import { DECAL_CELL_BUDGET, DECAL_DEFAULTS, DECAL_FADE, DECAL_LAYERS_ALL, DECAL_TRANSIENT_BUDGET, DECAL_TRANSIENT_FADE_SECONDS, decalEdgeFade, decalLayersOf, decalNormalFade } from '@thirdlight/project-model';
-import { emptied } from '@thirdlight/shared';
+import { emptied, RESTLESS_FRAMES } from '@thirdlight/shared';
 
 import { decalReach, type DecalReach, type DecalReachSummary } from './decal-reach';
 import { DecalGrid, DECAL_ROW_TEXELS, DECAL_TEXTURE_WIDTH, decalIndexTexelsMost, packDecalRow, type DecalRow } from './decal-index';
+import { lookWhoMoved, type LookedAtDecal, WornMaterials } from './decal-looks';
 import { createDecalViewPages, DECAL_VIEW_PAGE_SIZE, type DecalViewPages } from './decal-view-pages';
 import { decalSourceOf, type DecalSource } from './material-library';
 import { attachProjectedDecals, DECAL_LAYER_TEST_BIT, DECAL_PAGE_BITS, decalDataBuffer, ProjectedDecals } from './projected-decals';
@@ -104,6 +105,8 @@ export interface DecalProjectors {
   set(entityId: string, node: THREE.Object3D, decal: ProjectedDecalLike | null): void;
   /** An entity gone: its decal, and the decals spawned on it. */
   remove(entityId: string): void;
+  /** An entity is somewhere else: its decal is looked at in the next frame (what moves without a word is seen in its turn, `frame-turns.ts`). */
+  moved(entityId: string): void;
   /** The materials changed: every decal takes its material again. */
   refresh(): void;
   /**
@@ -130,13 +133,11 @@ interface Spawn {
   fadeLength: number;
 }
 
-interface Entry {
+interface Entry extends LookedAtDecal {
   readonly id: string;
   node: THREE.Object3D;
   decal: ProjectedDecalLike;
   material: THREE.Material | null;
-  /** The world matrix the table holds. */
-  readonly seen: Float64Array;
   /** Its table row (−1: not in the table) and the opacity the row was written with. */
   row: number;
   alpha: number;
@@ -186,14 +187,6 @@ const AGE_STEP_MAX = 0.25;
 const rgb = (c: unknown): [number, number, number] => {
   const col = c as THREE.Color | undefined;
   return col?.isColor === true ? [col.r, col.g, col.b] : [1, 1, 1];
-};
-
-/** What a decal's source looks like now (its images arriving or changing change it). */
-const sourceKey = (s: DecalSource | null): string => {
-  if (s === null) return '-';
-  const i = s.images;
-  const img = (x: { texture: THREE.Texture; layer: number | null } | null): string => (x === null ? '0' : `${x.texture.uuid}/${x.layer ?? 'v'}`);
-  return `${img(i.albedo)},${img(i.normal)},${img(i.orm)},${img(i.emissive)},${i.albedoComing ? 1 : 0},${s.place.rect.join(':')},${s.place.mip ?? 'n'},${s.place.size[0]}`;
 };
 
 /** The channels and page sets a row reads, and its layer test (decal programs build only what some decal uses). */
@@ -246,8 +239,7 @@ export function createDecalProjectors(o: {
   let seq = 0;
   let lastNow: number | null = null;
   let overlapReported = false;
-  /** What each decal's sources looked like at the last build (an image arriving changes it). */
-  let sourcesSeen = '';
+  const worn = new WornMaterials();
   /** Entries whose row is to be written again this frame (moved, fading, new); a row let go since the last upload. */
   let touched = new Set<Entry>();
   let pending = false;
@@ -491,6 +483,7 @@ export function createDecalProjectors(o: {
   /** Take a spawned or entity decal out at once (no fade). */
   const drop = (e: Entry): void => {
     if (!entries.delete(e.id)) return;
+    worn.drop();
     if (e.row >= 0) drawn -= 1;
     releaseRow(e);
     touched.delete(e);
@@ -534,11 +527,13 @@ export function createDecalProjectors(o: {
       alpha: 1,
       seq: seq++,
       spawn: { handle: req.handle, parent, parentId: req.entityId, local, age: 0, lifetime: Math.max(0, num(req.lifetime, 0)), fading: null, fadeLength: DECAL_TRANSIENT_FADE_SECONDS },
+      restless: 0,
     };
     // In world space it stays where it was left: placed once (one on an object follows it as the frames age it).
     if (parent === null) node.matrixWorld.copy(local);
     o.holdPages?.(holder(id), req.decal.material);
     entries.set(id, e);
+    worn.drop();
     spawns.add(e);
     spawnOrder.push(e);
     touched.add(e);
@@ -612,13 +607,19 @@ export function createDecalProjectors(o: {
         known.decal = decal;
         known.material = material;
         known.seen.fill(NaN);
+        known.restless = RESTLESS_FRAMES;
         touched.add(known);
       } else {
-        const e: Entry = { id: entityId, node, decal, material, seen: new Float64Array(16).fill(NaN), row: -1, alpha: 1, seq: seq++, spawn: null };
+        const e: Entry = { id: entityId, node, decal, material, seen: new Float64Array(16).fill(NaN), row: -1, alpha: 1, seq: seq++, spawn: null, restless: RESTLESS_FRAMES };
         entries.set(entityId, e);
         touched.add(e);
       }
+      worn.drop();
       o.onChange?.();
+    },
+    moved(entityId) {
+      const e = entries.get(entityId);
+      if (e !== undefined) e.restless = RESTLESS_FRAMES;
     },
     remove(entityId) {
       const e = entries.get(entityId);
@@ -630,6 +631,7 @@ export function createDecalProjectors(o: {
     },
     refresh() {
       for (const [id, e] of entries) e.material = o.materialOf(holder(id), e.decal.material);
+      worn.drop();
       dirty = true;
     },
     beforeFrame(renderer, requests, objectOf, paused) {
@@ -643,28 +645,10 @@ export function createDecalProjectors(o: {
       lastNow = clock;
       if (spawns.size > 0) age(dt, objectOf);
       if (entries.size === 0 && decals === null) return;
-      // A moved decal, or a source whose images arrived or changed.
-      const materialsNow = new Set<THREE.Material>();
-      for (const e of entries.values()) {
-        // Before the draw updates the scene's matrices: a decal moved this frame is indexed where it is drawn.
-        if (e.spawn === null) e.node.updateWorldMatrix(true, false);
-        const w = e.node.matrixWorld.elements;
-        for (let k = 0; k < 16; k++) {
-          if (e.seen[k] !== w[k]) {
-            e.seen.set(w);
-            touched.add(e);
-            break;
-          }
-        }
-        if (e.material !== null) materialsNow.add(e.material);
-      }
-      // The few materials in use, not each decal: their images arrive or change, or this view's pages went with a lost device.
-      let sources = '';
-      for (const m of materialsNow) sources += sourceKey(decalSourceOf(m));
-      if (sources !== sourcesSeen || view?.drawnOn(renderer) === false) {
-        sourcesSeen = sources;
-        dirty = true;
-      }
+      lookWhoMoved(entries.values(), touched);
+      // An image of theirs arrived or changed, or this view's pages went with a lost device.
+      if (worn.changed(entries.values())) dirty = true;
+      if (view?.drawnOn(renderer) === false) dirty = true;
       if (!dirty && touched.size === 0 && !pending) return;
       if (!dirty && applyTouched()) {
         flush();

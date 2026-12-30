@@ -583,8 +583,9 @@ otherwise, and it blows indoors too: lay a wind zone with `strength` 0 and
 `gust` 0 over a house, or set `wind` 0 under an object's Swinging parts.
 Where the air is still and nobody is near, cloth that has come to rest sleeps
 and costs nothing until somebody comes into it, the wind reaches it or its
-object moves. What nobody sees waits. It gives way from about 2.5 % of the
-view's height on, and blows from 5 %.
+object moves. What nobody sees waits, and so does cloth that sways too slowly
+for a picture to show it, until it has moved by half a pixel. It gives way from
+about 2.5 % of the view's height on, and blows from 5 %.
 
 **Making one.** Chains of joints side by side from the rail down, each with
 the cloth's skin on it. A ring over them (`closed: false`) makes one sheet of
@@ -622,7 +623,8 @@ strip hangs alone and they part (a strip door).
 a curtain of 10 strips of 6 joints about 0.6 ms while somebody goes through
 it, 0.3 ms while it swings on alone. While everything sleeps a house with 20
 of them takes 0.03 ms, the same as one with a single curtain: that is the
-look at who might walk into one. All 20 are drawn in one call.
+look at who might walk into one (somebody too far off for the largest of them
+to give way in the picture is not looked at). All 20 are drawn in one call.
 `?springs=off` leaves everything hanging as it was made. `tl_diagnostics`
 `renderer.cloth` counts the `objects`, those `swinging` now with their
 `joints`, and those `touched`.

@@ -1607,6 +1607,23 @@ what a frame asks holds until something it reads changed:
   something changed in place; a draw that holds too few triangles to be tested whole is asked nothing more
   (`occlusion-whole.ts` `SMALL_FRAMES`). A draw that is taken out of the scene has the last child put in its place
   (`take-out.ts`): every other one is still where the walks know it.
+- *In turns on a fast display* (`frame-turns.ts` in `shared`): whether something is as it was is asked in as many
+  frames as go into 27 ms (every one up to 74 a second, every second from there, every third from 111; each adapter by
+  the frames it draws itself), one thing after the other so that no frame has more of it than the next. A material's own
+  values have turns (`material-looks.ts`), a decal's place and its materials' images (`decal-projectors.ts`), the draws
+  the view's culling and the rows leave to rest (`view-cull.ts` `restTurns`) and how sharp textures have to be. What was
+  seen to change is asked in every frame for the next 60, and who knows that something changed says so and is heard at
+  once (an object that was placed, a texture that was disposed: a draw that names one that is gone loses the frame's
+  whole command buffer). **What has none**: places, poses, and every number or binding a program reads
+  (`node-inputs.ts`): such a number may go with what a buffer holds or with the camera, and a frame late is another
+  picture then. `?turns=off` asks everything in every frame, `?turns=3` in three whatever the rate.
+- *What a figure's sphere is measured from* (`pose-seen.ts`): its own node says that something came or went below it
+  (`EntityNode.changes`). Somebody comes, goes or fires in most frames of a crowded level, and the graph's own revision
+  had all others measured anew each time.
+- *Cloth nobody could tell from the frame before* (`hanging-cloth.ts`): one that nobody touches goes on once what moved
+  on it since comes to half a pixel (`pace`), at the latest after 50 ms, and in the steps it always takes: a spring that
+  takes longer ones swings differently. Who might walk into one is looked for only where the largest of those that give
+  way would still do so in the picture.
 - *What is kept of a thing that moves* (`object-news.ts` `MoveHearer`): its batch, the list of what moves near the lamps
   and the view's culling each keep something of it. The render graph asks for that once, as it first places the thing
   after it came into the scene (`batching.ts` `BatchMembership.hears`), and tells it at each placing; nothing is looked
@@ -1630,7 +1647,8 @@ what a frame asks holds until something it reads changed:
   copies the GPU culls exactly) asks a copy of the view held while the camera stays within 0.75 m and 0.06 rad of it,
   its tests grown by that much; the far plane, which follows the near field's reach with every step, has its own part
   of the band and does not end the hold. A draw whose own list is what the view sees asks the exact view. A set with nothing
-  to do rests (one waiting for the shared table too): it is looked at one frame in four, at once when it moved, changed
+  to do rests (one waiting for the shared table too): it is looked at one frame in four
+  (on a fast display in four times as many as things have turns in), at once when it moved, changed
   or the guard was taken again.
 - *An answer that stands while the view goes on* (`view-slack.ts`): a draw whose own list is what the view sees (a set's
   copies, a merged draw's parts, the wall pieces' chunks, a batch's copies) is culled by the exact view, but its members are not asked on
@@ -1650,9 +1668,12 @@ what a frame asks holds until something it reads changed:
 - *Levels of detail* are picked again only once the camera has come far enough to reach an object's nearest switch
   (`lodSwitchGap`): exact, nothing changes level later than it did. All of them are gone through once every 2 m of
   travel; between, only those that come due before the next time.
-- *The copy sets' rows* (`copy-rows-held.ts` `HeldListing`): each set is asked every frame whether it is in the scene
-  and wanted; its lists, places and table rows are gone through again only when an answer changed, and its selection
-  data only when what it is made from did (`CopyRowsSource.changes`, its world, the tuning, the zoom, its vertices' reach).
+- *The copy sets' rows* (`copy-rows-held.ts` `HeldListing`): each set is asked whether it is in the scene and wanted, one
+  that tells of its news (`CopyRowsSource.told`: it was culled anew, written, came or left) only when it has some; its
+  lists, places and table rows are gone through again only when an answer changed, and its selection data only when what
+  it is made from did (`CopyRowsSource.changes`, its world, the tuning, the zoom, its vertices' reach). How far plants
+  bend is asked of all only when the wind or what pushes through them starts, ends or is another (`vertex-reach.ts`
+  `reachNews`).
 - *Room for a large scene* (`occlusion-instances.ts`, `largeScenePools`): the copies of all culled draws lie in a few
   buffers they share, and a buffer that grows is another one, which each of those draws is bound to anew: 600 to 700 in a
   city, a tenth of a second in one picture. Buffers that double as the city streams in did that twice more after its

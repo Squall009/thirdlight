@@ -11,8 +11,8 @@
  * - Somebody's hands and feet reach past that: hands to the sides, and ahead and behind as far as they swing and step at
  *   the pace they go. That is a second body, as high as hands are.
  * - A figure is where it is drawn, not where its object is: a matching motion takes it up to a step from there.
- * - They are looked at once a page frame, where their objects stand in it. One that stands where it stood costs a look at
- *   its matrix.
+ * - They are looked at once a page frame, where their objects stand in it. One that stands where it stood, or too far off
+ *   for any cloth there to give way, costs a look at its matrix.
  *
  * What a body disturbs is told as boxes (`stirred`): where one went since the last frame, came to be, or was before it left.
  */
@@ -27,6 +27,8 @@ import type { TouchBody } from './spring-touch';
 export type ClothBodyDeps = Pick<InteractorDeps, 'matrix' | 'drawn' | 'components' | 'interactors' | 'written'>;
 /** How far over the ground a figure is drawn from where its object stands (m, in the world), into `out`. */
 export type Astray = (id: string, out: THREE.Vector3) => void;
+/** Whether nothing gives way to anybody at a place; `was`: who stands there was looked at in the last frame. */
+export type TooFar = (at: THREE.Vector3, was: boolean) => boolean;
 
 /** How wide somebody is for their height at least: of a figure at rest with its arms out to its sides only the depth says it, and a flat one's not even that. */
 const FIGURE_WIDTH = 1 / 3;
@@ -187,13 +189,13 @@ export class ClothBodies {
   private frame = 0;
   private seconds = 0;
 
-  /** Where the bodies of this page frame, `seconds` after the last, are: the objects with an interactor `d` has, and `subjects`. */
-  look(d: ClothBodyDeps, subjects: Iterable<string>, seconds: number, astray?: Astray): void {
+  /** Where the bodies of this page frame, `seconds` after the last, are: the objects with an interactor `d` has, and `subjects`, but for those `far` off. */
+  look(d: ClothBodyDeps, subjects: Iterable<string>, seconds: number, far: TooFar, astray?: Astray): void {
     this.frame += 1;
     this.seconds = seconds;
     this.stirs = 0;
-    for (const id of subjects) this.one(id, d, astray);
-    for (const id of d.interactors()) this.one(id, d, astray);
+    for (const id of subjects) this.one(id, d, far, astray);
+    for (const id of d.interactors()) this.one(id, d, far, astray);
     for (const [id, p] of this.pressers) {
       if (p.frame === this.frame) continue;
       this.stir(p.swept);
@@ -228,9 +230,9 @@ export class ClothBodies {
     this.stirs += 1;
   }
 
-  private one(id: string, d: ClothBodyDeps, astray: Astray | undefined): void {
+  private one(id: string, d: ClothBodyDeps, far: TooFar, astray: Astray | undefined): void {
     const have = this.pressers.get(id);
-    if (have?.frame === this.frame || !d.matrix(id, _m)) return;
+    if (have?.frame === this.frame || !d.matrix(id, _m) || far(_p.setFromMatrixPosition(_m), have !== undefined)) return;
     const components = d.components(id);
     const own = (components as { interactor?: InteractorComponent } | undefined)?.interactor;
     if ((d.written?.(id)?.strength ?? own?.strength ?? INTERACTOR_DEFAULTS.strength) <= 0) return;

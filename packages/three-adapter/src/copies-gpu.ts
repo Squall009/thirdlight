@@ -473,6 +473,7 @@ const scratchSphere = new THREE.Sphere();
 class SetRest implements ViewCullRest {
   still = false;
   visited = false;
+  news = 0;
   private changed = true;
 
   /** Something of the set changed: its lists are made again at the next cull. */
@@ -482,7 +483,9 @@ class SetRest implements ViewCullRest {
 
   set dirty(on: boolean) {
     this.changed = on;
-    if (on) this.still = false;
+    if (!on) return;
+    this.still = false;
+    this.news += 1;
   }
 }
 
@@ -839,6 +842,7 @@ export class GpuCopySet {
       get changes() {
         return set.culled.count;
       },
+      told: this.rest,
       tuning: this.tuning,
       vertexReach: () => {
         // The largest copy (its block's), for a draw whose vertices move by the copy's size (an impostor's quad).
@@ -1029,6 +1033,7 @@ export class GpuCopySet {
     this.exact = exact;
     const grow = view.guardM;
     this.rest.visited = true;
+    this.rest.news += 1;
     if (this.options.endOf !== undefined) {
       const stamp = this.options.endStamp?.() ?? Number.NaN;
       if (stamp !== this.drawEnd.seen || Number.isNaN(stamp)) {
@@ -1543,7 +1548,10 @@ export class GpuCopySet {
       const paintSlot = p.texels[slot * COPY_TEXEL_FLOATS + 11]!;
       writeCopyTexels(t, 0, copyRank(index), p.texels, slot, paintSlot);
     }
-    if (faded) this.presence.written += 1;
+    if (faded) {
+      this.presence.written += 1;
+      this.rest.news += 1;
+    }
     if (touched.size === 0) return;
     const { comesAndGoes = false } = this.options;
     for (const b of touched) {

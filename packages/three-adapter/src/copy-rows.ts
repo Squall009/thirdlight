@@ -44,6 +44,7 @@ import { RangeAllocator } from './range-allocator';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { PAINT_COPIES_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
 import { maxScaleOf, type CullView } from './view-cull';
+import { reachNews } from './vertex-reach';
 import { WIND_STILL_ATTRIBUTE } from './wind-reach';
 import { WrittenSpans } from './written-spans';
 
@@ -127,6 +128,11 @@ export interface CopyRowsSource {
    * selection reads (its copies, world, tuning, vertices' reach) is asked on its own.
    */
   readonly changes?: number;
+  /**
+   * Another number whenever it may answer anything here otherwise than it did (absent: it may every frame): it is asked
+   * in no other frame. How far its vertices move and its tuning are seen then too.
+   */
+  readonly told?: { readonly news: number };
   readonly tuning: LodTuning;
   /** How far the draws' vertices move past their copies' spheres now (m; null: no known bound). */
   vertexReach(): number | null;
@@ -191,8 +197,9 @@ interface CopySet {
   readonly outputs: Output[];
   readonly selections: Selections;
   listed: boolean;
-  /** What its source said when it was last asked. */
+  /** What its source said when it was last asked, and its news then. */
   asked: Asked;
+  heard: number;
   /** Its places did not fit within the pools' limit (retried each frame it is shown). */
   refused: boolean;
   /** The share it draws through (null: its own rows), its first slot in the share's lists, and what of its copies was last written there (version; NaN: nothing, or written again). */
@@ -519,7 +526,7 @@ export class CopyRowsTable {
     const own = entry === null ? this.makeOutputs(src.groups, src.meshes, src.count, src.cover !== undefined, src.world, false) : null;
     const before = after === undefined ? null : takeWritten(this.sets.get(after));
     if (after !== undefined) this.forget(after);
-    const set: CopySet = { src, copies: -1, state: -1, places: src.count * groups, copied: Number.NaN, before, outputs: own?.outputs ?? [], selections: entry?.selections ?? own!.selections, listed: false, asked: Asked.Gone, refused: false, share: entry, shareAt: -1, composed: Number.NaN, world: new Float64Array(16).fill(Number.NaN), moves: 0, composedAt: -1, chunkAt: -1, headAt: -1, headN: 0, floatAt: -1, floatN: 0, active: false, chunksWrittenHeadAt: -1, dataAt: Number.NaN, given: { changes: Number.NaN, moves: -1, tuning: -1, invZoom: Number.NaN, reach: Number.NaN } };
+    const set: CopySet = { src, copies: -1, state: -1, places: src.count * groups, copied: Number.NaN, before, outputs: own?.outputs ?? [], selections: entry?.selections ?? own!.selections, listed: false, asked: Asked.Gone, heard: Number.NaN, refused: false, share: entry, shareAt: -1, composed: Number.NaN, world: new Float64Array(16).fill(Number.NaN), moves: 0, composedAt: -1, chunkAt: -1, headAt: -1, headN: 0, floatAt: -1, floatN: 0, active: false, chunksWrittenHeadAt: -1, dataAt: Number.NaN, given: { changes: Number.NaN, moves: -1, tuning: -1, invZoom: Number.NaN, reach: Number.NaN } };
     if (entry !== null) this.join(entry, set);
     this.sets.set(src, set);
     this.held.drop();
@@ -1004,11 +1011,12 @@ export class CopyRowsTable {
     for (const e of this.shares.values()) for (const o of e.outputs) for (const r of o.rows) r.fresh = true;
   }
 
-  /** Write the listed sets' copies where they changed (after any growth of the pools this frame). */
+  /** Write the listed sets' copies where they changed (after any growth of the pools this frame), and those of the sets placed for a static map. */
   writeCopies(): void {
     const m = this.host.matrices.array as Float32Array;
-    for (let i = 0; i < this.frameSets.length; i += 1) this.writeSet(this.frameSets[i]!, m);
-    for (let i = 0; i < this.held.staticSets.length; i += 1) this.writeSet(this.held.staticSets[i]!, m);
+    const { held } = this;
+    for (const set of held.due(this.frameSets)) if (set.listed) this.writeSet(set, m);
+    for (const set of held.due(held.staticSets)) if (set.asked === Asked.Static && set.copies >= 0) this.writeSet(set, m);
   }
 
   private writeSet(set: CopySet, m: Float32Array): void {
@@ -1099,6 +1107,7 @@ export class CopyRowsTable {
     const now = performance.now();
     const chunks = this.writeData();
     this.writeFloats(view);
+    this.held.written();
     const sig = this.sig;
     if (
       sig.view !== view.stamp ||
@@ -1160,7 +1169,7 @@ export class CopyRowsTable {
     // The same sets with the same places: only the levels a set picked for its blocks can differ.
     if (laidOut.listing === this.held.listings) {
       const d = this.data.array as Uint32Array;
-      for (let i = 0; i < frameSets.length; i += 1) if (frameSets[i]!.src.changes !== frameSets[i]!.dataAt) writeSelection(frameSets[i]!, d, this.layoutAt.headers, spans);
+      for (const set of this.held.due(frameSets)) if (set.listed && set.src.changes !== set.dataAt) writeSelection(set, d, this.layoutAt.headers, spans);
     } else {
       laidOut.listing = this.held.listings;
       for (let i = 0; i < frameSets.length; i += 1) this.placeSelection(frameSets[i]!);
@@ -1280,12 +1289,11 @@ export class CopyRowsTable {
     }
     const f = this.floats.array as Float32Array;
     const spans = this.floatSpans;
-    const frameSets = this.frameSets;
     const invZoom = 1 / view.zoom;
     let at = 0;
     let x = 0;
-    for (let si = 0; si < frameSets.length; si += 1) {
-      const set = frameSets[si]!;
+    for (const set of this.held.dueFloats(this.frameSets, invZoom, reachNews.count)) {
+      if (!set.listed) continue;
       const src = set.src;
       const r = src.vertexReach() ?? UNBOUNDED_REACH_M;
       const { given } = set;

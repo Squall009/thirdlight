@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { attribute, attributeArray, float, instanceIndex, mrt, output, positionLocal, texture, uniform, vec3 } from 'three/tsl';
 import { MeshStandardNodeMaterial, NodeMaterial, NodeUpdateType, TempNode, TextureNode } from 'three/webgpu';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { frameTurns, RESTLESS_FRAMES } from '@thirdlight/shared';
 
 import { createAttributeInstancedMesh } from './attribute-instancing';
 import { rendererWithoutCard } from './cardless-renderer-fixture';
@@ -192,6 +193,34 @@ describe('kept draws', () => {
     (rows.value as THREE.BufferAttribute).needsUpdate = true;
     expect(frame(a, b)).toBe(2);
     expect(card.written).toEqual([rows.value]);
+  });
+
+  it('are given a number of their program in the frame it is set, and another texture in the frame theirs went, though a material at rest has turns', () => {
+    const shade = uniform(0.5);
+    const nodes = new MeshStandardNodeMaterial();
+    nodes.colorNode = vec3(shade, 0, 0);
+    const plain = new THREE.MeshStandardMaterial({ map: pixel() });
+    const [a, b] = [still(nodes), still(plain)];
+    const turn = (): number => {
+      frameTurns.begin(card, 0);
+      return frame(a, b);
+    };
+    frameTurns.fixed = 3;
+    try {
+      for (let of = 0; of < 3; of += 1) {
+        for (let i = 0; i <= RESTLESS_FRAMES + of; i += 1) turn();
+        shade.value = of + 0.75;
+        card.sent.length = 0;
+        expect(turn()).toBe(2);
+        expect(card.sent.some((g) => (g as { buffer?: Float32Array }).buffer?.includes(of + 0.75))).toBe(true);
+        const was = plain.map!;
+        plain.map = pixel();
+        was.dispose();
+        expect(turn()).toBe(1);
+      }
+    } finally {
+      frameTurns.fixed = null;
+    }
   });
 
   it('stand when two targets of one kind take turns, and go through three in one of another kind', () => {

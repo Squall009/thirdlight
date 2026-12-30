@@ -30,7 +30,7 @@
  *
  * Browser-only (DOM, WebGL/WebGPU, Web Audio, Web Crypto).
  */
-import { pageFlagOn, sha256HexAsync, type DesktopWindowState, type SystemFamilies } from '@thirdlight/shared';
+import { frameTurns, pageFlagOn, sha256HexAsync, turnsFromUrl, type DesktopWindowState, type SystemFamilies } from '@thirdlight/shared';
 import { audioSpatialOf, resolvePlayerScreen, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, scanDependencies, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, graphicsBaseOf, type MaterialDef, type PadStyle, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, type VoxelCoverTable, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
 import { attachBrowserInput, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
@@ -748,8 +748,9 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   // The project's render settings; the page's flags pin theirs over a quality level and a player's choices.
   const graphicsBase = graphicsBaseOf(settings);
   const pinnedRender = renderSettingsFromUrl(pageSearch());
-  // ?picturesAhead= and ?variableRefresh= (diagnostic comparisons): how far the page may get ahead of the GPU, and what the display is.
+  // Diagnostic comparisons: how far the page may get ahead of the GPU (?picturesAhead=), what the display is (?variableRefresh=), over how many frames upkeep is spread (?turns=).
   const pacingPins = pacingPinsFromUrl(pageSearch());
+  frameTurns.fixed = turnsFromUrl(pageSearch());
   const qualityLevels = voxelReliefFromUrl(qualityLevelsOf(manifest.environment), pageSearch());
   const pinnedQuality = qualityFromUrl(pageSearch());
   // KTX2 textures (and GLBs with KHR_texture_basisu) transcode with three's Basis files there.

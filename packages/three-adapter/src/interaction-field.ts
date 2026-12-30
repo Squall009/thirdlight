@@ -60,6 +60,7 @@ import type { ScalarOps } from '@thirdlight/shared';
 import { TSL_SCALAR_OPS } from './field-ops';
 import type { SubjectBend } from './subject-bend';
 import { untransformedTexture } from './texel-texture-node';
+import { reachNews } from './vertex-reach';
 
 const TSL: N = TSLTyped;
 
@@ -324,7 +325,7 @@ export class InteractionField {
     this.window.startFrom(field.window);
     this.targets.startFrom(renderer, field.targets);
     this.baseHeight = field.baseHeight;
-    this.holds = field.holds;
+    this.hold(field.holds);
     this.settleUntil = field.settleUntil;
     this.lastLongest = field.lastLongest;
     // (What the other was last given: a stamp that moved since then is seen to have moved.)
@@ -349,7 +350,7 @@ export class InteractionField {
     if (!active && !follow) {
       // Nothing presses and everything stood up again: readers skip the field.
       if (stamps.count === 0 && this.isLive()) {
-        this.holds = false;
+        this.hold(false);
         this.window.setOn(false);
         this.show(this);
       }
@@ -372,10 +373,15 @@ export class InteractionField {
     void renderer.compute(work.pass);
     this.targets.commit(renderer);
     this.passes += 1;
-    this.holds = true;
+    this.hold(true);
     this.window.setOn(true);
     this.show(this);
     return active;
+  }
+
+  private hold(on: boolean): void {
+    if (on !== this.holds) reachNews.count += 1;
+    this.holds = on;
   }
 
   /** Whether the frame's stamps differ from the last frame's (kept for the next comparison). */

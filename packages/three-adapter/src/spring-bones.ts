@@ -195,14 +195,16 @@ export interface SpringView {
   held: number;
   /** Of each view: where its eye is, and the tangent of half its height. */
   readonly lenses: number[];
+  /** How many lines the finest of their pictures has. */
+  lines: number;
   /** The wind (null: still air). */
   wind: SpringWind | null;
 }
 
-/** How high a view reaches at a point (m), in the one of `lenses` ({@link SpringView.lenses}) that shows what is there largest. */
-export function heightAt(lenses: readonly number[], x: number, y: number, z: number): number {
+/** How high a view reaches at a point (m), or `nearer` (m) in front of it, in the one of `lenses` ({@link SpringView.lenses}) that shows what is there largest. */
+export function heightAt(lenses: readonly number[], x: number, y: number, z: number, nearer = 0): number {
   let least = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < lenses.length; i += 4) least = Math.min(least, 2 * Math.hypot(x - lenses[i]!, y - lenses[i + 1]!, z - lenses[i + 2]!) * lenses[i + 3]!);
+  for (let i = 0; i < lenses.length; i += 4) least = Math.min(least, 2 * (Math.hypot(x - lenses[i]!, y - lenses[i + 1]!, z - lenses[i + 2]!) - nearer) * lenses[i + 3]!);
   return Math.max(1e-6, least);
 }
 
@@ -476,6 +478,11 @@ export class SpringBones {
   /** Whether any of it gives way to whoever walks into it. */
   get touchable(): boolean {
     return this.touched !== null;
+  }
+
+  /** How high a view may reach where a character stands for its joints to swing (m). */
+  get swingsTo(): number {
+    return (this.tall * this.root.matrixWorld.getMaxScaleOnAxis()) / SPRING_SIZE_OFF;
   }
 
   /** Whether the air moves any of it. */

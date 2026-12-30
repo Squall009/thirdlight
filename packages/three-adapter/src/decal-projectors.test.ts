@@ -5,9 +5,10 @@
  * index are read back from the host's data; no GPU.
  */
 import * as THREE from 'three';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DECAL_CELL_BUDGET, DECAL_TRANSIENT_BUDGET, DECAL_TRANSIENT_FADE_SECONDS } from '@thirdlight/project-model';
+import { frameTurns, RESTLESS_FRAMES } from '@thirdlight/shared';
 
 import { DECAL_ROW_TEXELS, decalRowsAt, type DecalIndex } from './decal-index';
 import { createDecalProjectors, type DecalRequestLike } from './decal-projectors';
@@ -108,6 +109,122 @@ describe('the decal host changing in place', () => {
     expect(listedAt(scene, 0)).toBe(0);
     expect(listedAt(scene, 30)).toBe(1);
     h.dispose();
+  });
+
+  describe('in turns of three frames', () => {
+    beforeEach(() => {
+      frameTurns.fixed = 3;
+    });
+    afterEach(() => {
+      frameTurns.fixed = null;
+    });
+    const objectAt = (scene: THREE.Scene, x: number): THREE.Object3D => {
+      const node = new THREE.Object3D();
+      node.position.set(x, 0, 0);
+      scene.add(node);
+      return node;
+    };
+    type Host = ReturnType<typeof createDecalProjectors>;
+    const frame = (h: Host, ...more: [DecalRequestLike[]?, ((id: string) => THREE.Object3D | null)?]): void => {
+      frameTurns.begin(h, 0);
+      h.beforeFrame(renderer, ...more);
+    };
+    /** Frames until all of it is at rest, and `more`, so that the next has another turn. */
+    const rest = (h: Host, more: number, ...with_: [DecalRequestLike[]?, ((id: string) => THREE.Object3D | null)?]): void => {
+      for (let i = 0; i <= RESTLESS_FRAMES + more; i += 1) frame(h, ...with_);
+    };
+    /** The frames until `seen`. */
+    const late = (h: Host, seen: () => boolean): number => {
+      let frames = 0;
+      while (!seen()) {
+        if ((frames += 1) > 9) throw new Error('never seen');
+        frame(h);
+      }
+      return frames;
+    };
+
+    it('those at rest are looked at one after the other: one is where its object says that it moved at once, else within a turn and then in every frame', async () => {
+      const { h, scene } = await host();
+      const nodes = [0, 1, 2, 3].map((i) => objectAt(scene, i * 3));
+      let looks = 0;
+      for (const [i, node] of nodes.entries()) {
+        h.set(`d${i}`, node, { size: [1, 1, 1], material: 'stain' });
+        const update = node.updateWorldMatrix;
+        node.updateWorldMatrix = (...a) => ((looks += 1), update.apply(node, a));
+      }
+      const looksIn = (): number => {
+        looks = 0;
+        frame(h);
+        return looks;
+      };
+      // New ones may still be put in their place.
+      expect(looksIn()).toBe(4);
+      rest(h, 0);
+      expect([looksIn(), looksIn(), looksIn()].sort()).toEqual([1, 1, 2]);
+      expect(h.observe().updates).toBe(0);
+      for (let turn = 0; turn < 3; turn += 1) {
+        rest(h, turn);
+        nodes[1]!.position.x = 100 + 5 * turn;
+        h.moved('d1');
+        frame(h);
+        expect(listedAt(scene, 100 + 5 * turn)).toBe(1);
+      }
+      rest(h, 0);
+      nodes[2]!.position.x = 41;
+      expect(late(h, () => listedAt(scene, 41) === 1)).toBeLessThanOrEqual(3);
+      for (let i = 0; i < 5; i += 1) {
+        nodes[2]!.position.x += 3;
+        frame(h);
+        expect(listedAt(scene, nodes[2]!.position.x)).toBe(1);
+      }
+      h.dispose();
+    });
+
+    it('one that sticks to an object is where that is in every frame', async () => {
+      const { h, scene } = await host();
+      const door = objectAt(scene, 0);
+      const objectOf = (id: string): THREE.Object3D | null => (id === 'door' ? door : null);
+      frame(h, [spawnAt(1, 1, { entityId: 'door' })], objectOf);
+      rest(h, 0, [], objectOf);
+      for (let i = 1; i <= 3; i += 1) {
+        for (let k = 0; k <= RESTLESS_FRAMES + i; k += 1) frame(h, [], objectOf);
+        door.position.x = i * 10;
+        frame(h, [], objectOf);
+        expect(listedAt(scene, i * 10 + 1)).toBe(1);
+      }
+      h.dispose();
+    });
+
+    it('an image that comes is seen within a turn, whoever wears it, and a material nobody wears any more is let go of', async () => {
+      const comes = new Map<string, () => void>();
+      const library = createMaterialLibrary({ loadTexture: (id) => new Promise((done) => comes.set(id, () => done(testTexture()))) });
+      const wearing = (image: string): void => library.setMaterials(['a', 'b', 'c'].map((id) => ({ materialId: id, name: id, shader: 'decal', params: {}, textures: { map: `${image} ${id}` } })));
+      wearing('first');
+      const scene = new THREE.Scene();
+      const h = createDecalProjectors({ scene, materialOf: (k, id) => library.projectedDecal!(k, id) });
+      const drawnOnceItComes = async (image: string, drawn: number): Promise<void> => {
+        rest(h, 0);
+        expect(h.observe().drawn).toBe(drawn - 1);
+        comes.get(image)!();
+        await settle();
+        expect(late(h, () => h.observe().drawn === drawn)).toBeLessThanOrEqual(3);
+      };
+      h.set('one', objectAt(scene, 0), { size: [1, 1, 1], material: 'a' });
+      await drawnOnceItComes('first a', 1);
+      h.set('two', objectAt(scene, 5), { size: [1, 1, 1], material: 'b' });
+      await drawnOnceItComes('first b', 2);
+      frame(h, [{ ...spawnAt(1, 10), decal: { size: [0.4, 0.4, 0.4], material: 'c' } }]);
+      await drawnOnceItComes('first c', 3);
+      // (Its images leave the pages: they are laid out anew.)
+      const { builds } = h.observe();
+      frame(h, [{ ...spawnAt(0, 0), op: 'clear' }]);
+      expect(h.observe()).toMatchObject({ drawn: 2, builds: builds + 1 });
+      h.remove('two');
+      wearing('second');
+      h.refresh();
+      await drawnOnceItComes('second a', 1);
+      h.dispose();
+    });
   });
 
   it('another renderer (the graphics device was lost) draws the view\'s pages again, once', async () => {

@@ -41,6 +41,7 @@ export const SHELL_PAGE_FLAGS: Readonly<Record<string, readonly string[]>> = Obj
   lateCopies: Object.freeze(['same']),
   rowMerge: Object.freeze(['off']),
   staticShift: Object.freeze(['off']),
+  turns: Object.freeze(['off']),
   shadowView: Object.freeze(['off']),
 });
 

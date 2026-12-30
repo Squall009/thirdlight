@@ -63,10 +63,11 @@ export interface PoseViews {
 
 /** What is asked of the render graph the characters are in. */
 export interface PosedGraph {
-  /** Changes whenever what an object draws does. */
-  readonly revision: number;
   endsBefore(id: string, cameras: readonly THREE.PerspectiveCamera[], nearer: number): boolean;
 }
+
+/** An object's node: `changes` is another number whenever what it draws is. */
+export type PosedNode = THREE.Object3D & { readonly changes: number };
 
 /** How a character is seen: not at all, by the view, or only by a shadow. */
 export const SeenBy = { None: 0, View: 1, Shadow: 2 } as const;
@@ -74,7 +75,8 @@ export type SeenBy = (typeof SeenBy)[keyof typeof SeenBy];
 
 /** A model's pose-independent sphere in its entity's frame, and its meshes. */
 interface Bound {
-  readonly revision: number;
+  /** Its node's {@link PosedNode.changes} when it was made. */
+  readonly changes: number;
   readonly root: THREE.Object3D;
   readonly center: THREE.Vector3;
   readonly radius: number;
@@ -96,7 +98,7 @@ interface Posed {
 }
 
 /** What may have moved in the picture, in pixels, before a character is posed again: too little for its outline to change. */
-const UNSEEN_PIXELS = 0.5;
+export const UNSEEN_PIXELS = 0.5;
 /** How far a part of a character moves in a second, in radii of its sphere: a hand or a foot of somebody who runs. */
 const LIMBS = 3;
 /** The meshes of one that is posed again in any case. */
@@ -195,7 +197,7 @@ export class PoseSeen {
    * Whether the character of entity `id` (its node placed for this frame, its model's root below it) is drawn this
    * frame, here or where its last pose left it. Counted either way.
    */
-  wanted(id: string, node: THREE.Object3D, root: THREE.Object3D, hidden: boolean): boolean {
+  wanted(id: string, node: PosedNode, root: THREE.Object3D, hidden: boolean): boolean {
     const views = this.views;
     if (views === null) return true;
     // In front of the camera, wherever its bones reach.
@@ -245,7 +247,7 @@ export class PoseSeen {
   }
 
   /** The character was posed this frame where its entity stands now; `whole`: with all it plays (a clip still to come in would change it). */
-  posedNow(id: string, node: THREE.Object3D, root: THREE.Object3D, whole = true): void {
+  posedNow(id: string, node: PosedNode, root: THREE.Object3D, whole = true): void {
     this.posed += 1;
     const b = this.boundOf(id, node, root);
     const w = this.placed(node, b);
@@ -278,10 +280,11 @@ export class PoseSeen {
     return w;
   }
 
-  private boundOf(id: string, node: THREE.Object3D, root: THREE.Object3D): Bound {
+  /** (Somebody comes, goes or fires in most frames of a crowded level: what the others draw is as it was.) */
+  private boundOf(id: string, node: PosedNode, root: THREE.Object3D): Bound {
     const have = this.bounds.get(id);
-    const revision = this.graph?.revision ?? -1;
-    if (have !== undefined && have.revision === revision && have.root === root) return have;
+    const { changes } = node;
+    if (have !== undefined && have.changes === changes && have.root === root) return have;
     const sphere = new THREE.Sphere();
     let any = false;
     const meshes: THREE.Mesh[] = [];
@@ -305,7 +308,7 @@ export class PoseSeen {
       any = true;
     });
     const same = have !== undefined && have.meshes.length === meshes.length && meshes.every((m, i) => m === have.meshes[i]);
-    const b: Bound = { revision, root, center: any ? sphere.center : new THREE.Vector3(), radius: any ? sphere.radius * (1 + CHARACTER_SPHERE_MARGIN) : 0, meshes: same ? have.meshes : meshes, ends };
+    const b: Bound = { changes, root, center: any ? sphere.center : new THREE.Vector3(), radius: any ? sphere.radius * (1 + CHARACTER_SPHERE_MARGIN) : 0, meshes: same ? have.meshes : meshes, ends };
     this.bounds.set(id, b);
     return b;
   }

@@ -330,6 +330,8 @@ export class EntityNode extends THREE.Object3D {
   placed = false;
   /** What the graph took in below it (undefined: nothing yet). */
   holds: Holding | undefined = undefined;
+  /** Another number whenever something came or went below it. */
+  changes = 0;
   private readonly graph: RenderGraph;
 
   constructor(entityId: string, graph: RenderGraph) {
@@ -444,7 +446,7 @@ export class RenderGraph {
   /** Told when a static shadow caster enters or leaves the scene (with it: where it stands) or moves (null: anywhere). */
   private staticChanged: StaticChanged | null = null;
   /** Told of an entity's node: `before` one that a frame has placed is placed elsewhere, and `after` any is placed. */
-  private readonly entityMoved: Record<'before' | 'after', ((entityId: string) => void) | null> = { before: null, after: null };
+  private readonly entityMoved: Record<'before' | 'after', ((entityId: string) => void)[]> = { before: [], after: [] };
   /** Told what enters and leaves the scene and whose matrix was written (the batcher regroups only on those). */
   private membership: BatchMembership | null = null;
   /** Nodes this graph moves itself (hoisting a static mesh's children and back): no watch reacts to them. */
@@ -470,10 +472,12 @@ export class RenderGraph {
   /**
    * Call `fn` whenever an entity node's world matrix is placed (`after`), or before one that a frame has placed is
    * placed elsewhere, its drawables still where they were (`before`: of a node made after its entity was first placed,
-   * from its second move on). Null: clear.
+   * from its second move on). Returns what ends it.
    */
-  onEntityMoved(when: 'before' | 'after', fn: ((entityId: string) => void) | null): void {
-    this.entityMoved[when] = fn;
+  onEntityMoved(when: 'before' | 'after', fn: (entityId: string) => void): () => void {
+    const told = this.entityMoved[when];
+    told.push(fn);
+    return () => void (told.includes(fn) && told.splice(told.indexOf(fn), 1));
   }
 
   /** Tell `fn` of each subtree taken in for an entity from now on (null: no one): what it may draw, for its programs ahead. */
@@ -608,7 +612,7 @@ export class RenderGraph {
     this.collect((node.holds ??= emptyHolding()), sub, node, animated, sub, []);
     if (animated && !this.posed.has(node)) this.posed.set(node, null);
     this.place(node);
-    this.revision += 1;
+    this.changed(node);
     this.shown?.(node.entityId, sub);
   }
 
@@ -626,7 +630,13 @@ export class RenderGraph {
     for (const sub of [...node.children]) this.collect(h, sub, node, true, sub, []);
     this.posed.set(node, null);
     this.place(node);
+    this.changed(node);
+  }
+
+  /** Something came or went below `node` (null: below what places itself). */
+  private changed(node: EntityNode | null): void {
     this.revision += 1;
+    if (node !== null) node.changes += 1;
   }
 
   /** `poser` works out where the nodes of the (animated) entity's model stand from now on (null: three does again). */
@@ -645,7 +655,7 @@ export class RenderGraph {
     if (h === undefined) return;
     this.release(h, sub);
     if (h.parts.every((p) => p.offset !== null)) this.posed.delete(node);
-    this.revision += 1;
+    this.changed(node);
   }
 
   /** List an object that places itself (its world matrices are already right and stay as they are). */
@@ -671,7 +681,7 @@ export class RenderGraph {
     for (let k = 0; k < n; k += 1) {
       const node = this.nodes.get(this.world.changedId(k));
       if (node === undefined) continue;
-      if (node.placed) this.entityMoved.before?.(node.entityId);
+      if (node.placed) for (const moves of this.entityMoved.before) moves(node.entityId);
       node.placed = true;
       this.place(node, this.world.changedRow(k));
     }
@@ -1074,7 +1084,7 @@ export class RenderGraph {
       if (this.moving > 0 || e.child.parent !== o) return;
       this.collect(h, e.child, node, animated, root, gates);
       if (node !== null) this.place(node);
-      this.revision += 1;
+      this.changed(node);
     };
     const removed = (e: { child: THREE.Object3D }): void => {
       if (this.moving > 0) return;
@@ -1084,7 +1094,7 @@ export class RenderGraph {
         return false;
       };
       this.releaseWhere(h, (x) => x.owner === gone || within('lod' in x ? x.lod : x.object));
-      this.revision += 1;
+      this.changed(node);
     };
     o.addEventListener('childadded', added as never);
     o.addEventListener('childremoved', removed as never);
@@ -1182,7 +1192,7 @@ export class RenderGraph {
     if (i === undefined) return;
     node.matrix.fromArray(this.world.world, i * 16);
     node.matrixWorld.copy(node.matrix);
-    this.entityMoved.after?.(node.entityId);
+    for (const moved of this.entityMoved.after) moved(node.entityId);
     this.surfaces?.placed(node.entityId);
     const h = node.holds;
     if (h === undefined) return;

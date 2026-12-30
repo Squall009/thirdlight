@@ -532,8 +532,10 @@ export class CommonInputs {
   }
 
   /**
-   * Whether the material is to be asked again: for its values once for each `at` (`static-draws.ts`: a frame, as every
-   * draw's material is), for the textures it chooses once a render.
+   * Whether the material is to be asked again: for its values once for each `at` (`material-looks.ts`: a frame), for the
+   * textures it chooses once a render. In every frame, unlike a material's own values, which have turns there: a number
+   * may go with what a buffer holds or with the camera (which half of the bones is this frame's, where a page begins),
+   * and one that comes a frame late is another picture.
    */
   due(renderId: number, at: number): boolean {
     return this.valuesAt !== at || (this.renderId !== renderId && this.inputs.commonTextures.length > 0);

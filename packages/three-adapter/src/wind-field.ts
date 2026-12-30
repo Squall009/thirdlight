@@ -30,6 +30,7 @@ import { CameraWindow } from './camera-window';
 import { PerGroup } from './picture-groups';
 import type { N } from './effects-tsl';
 import { untransformedTexture } from './texel-texture-node';
+import { reachNews } from './vertex-reach';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
@@ -163,7 +164,7 @@ export class WindField {
   /** The scene's wind (null: the engine's default breeze). */
   setGlobal(w: WindFieldWind | null): void {
     const v = windValues((w ?? { direction: [1, 0], strength: 0.5, gust: 0.4, gustFrequency: 0.3, turbulence: 0.3 }) as never);
-    if (!sameData(this.values, v)) this.revision += 1;
+    if (!sameData(this.values, v)) this.changed();
     this.values = v;
     this.octaveShares = { scale: w?.octave?.scale ?? WIND_DEFAULTS.octave.scale, speed: w?.octave?.speed ?? WIND_DEFAULTS.octave.speed };
     (this.globalA.value as THREE.Vector4).set(v.dirX, v.dirZ, v.strength, v.gust);
@@ -206,7 +207,12 @@ export class WindField {
     if (same) return;
     this.zones = list.map((z) => ({ key: z.key, zone: z.zone, matrix: Float64Array.from(z.matrix as ArrayLike<number>) }));
     this.placed = orderWindZones(this.zones.map((z) => placeWindZone(z.zone, z.key, z.matrix)));
+    this.changed();
+  }
+
+  private changed(): void {
     this.revision += 1;
+    reachNews.count += 1;
   }
 
   /** The frame's pictures are seen by `cameras`: a map follows each group of them in steps, and is filled again when anything it holds changed. */
