@@ -25,6 +25,7 @@ import { COPY_MERGED_GROUP_KEY, COPY_ROW_KEY, COPY_ROW_TINT_KEY, COPY_ROWS_ATTRI
 import { SHARED_ROWS_KEY } from './copy-share';
 import { COVER_DRAW_KEY } from './cover-gpu';
 import { disposeSharingGeometry } from './dispose';
+import { SET_UP_AGAIN_KEY } from './draw-hooks';
 import { STAND_INS_KEY } from './first-draws';
 import { INSTANCE_SET_KEY } from './instancing';
 import { SHARED_MATERIAL_KEY } from './node-materials';
@@ -97,6 +98,15 @@ export interface CopyMergedPassContext {
   readonly ranEarly: boolean;
   readonly ranLate: boolean;
 }
+
+/** What all groups are drawn with in a pass. */
+interface PassSetUp {
+  indirect: IndirectStorageBufferAttribute | null;
+  readonly mode: number;
+  useList: boolean;
+}
+
+const setUpWith = (mode: number): PassSetUp => ({ indirect: null, mode, useList: false });
 
 let nextObjectId = 1;
 const materialIds = new WeakMap<THREE.Material, number>();
@@ -682,6 +692,8 @@ export class CopyMergedGroup {
   private readonly world: THREE.Matrix4;
   private readonly originWorld: boolean;
   private boundsDirty = true;
+  /** How the first pass had it when a recording was asked to take it (null: none was yet). */
+  viewed: PassSetUp | null = null;
 
   constructor(
     readonly key: string,
@@ -735,6 +747,7 @@ export class CopyMergedGroup {
     this.mesh.userData[SHARED_ROWS_KEY] = true;
     this.mesh.userData[INSTANCE_SET_KEY] = true;
     this.mesh.userData[COPY_MERGED_GROUP_KEY] = this;
+    this.mesh.userData[SET_UP_AGAIN_KEY] = () => void (this.viewed !== null && this.preparePass('first', this.viewed));
     // Its rows draw themselves until its program is there.
     this.mesh.userData[STAND_INS_KEY] = () => this.memberList.map((r) => r.mesh);
     // Picking always runs against the owning copy sets or shares, never the pool buffer.
@@ -797,12 +810,7 @@ export class CopyMergedGroup {
    * Bind pass-level mode, list flag, indirect buffer, and refilled offset array.
    * Returns false when this group has no offsets for `pass` and must not be handed to three.
    */
-  preparePass(
-    pass: CopyMergedPass,
-    indirectBuffer: IndirectStorageBufferAttribute,
-    mode: number,
-    useList: boolean,
-  ): boolean {
+  preparePass(pass: CopyMergedPass, { indirect, mode, useList }: PassSetUp): boolean {
     const list = this.offsets[pass];
     if (list.length === 0) return false;
     this.binding.mode = mode;
@@ -812,7 +820,7 @@ export class CopyMergedGroup {
       indirectOffset: number | number[];
       instanceCount: number;
     };
-    g.indirect = indirectBuffer;
+    g.indirect = indirect;
     g.indirectOffset = list;
     // Never let instanceCount reach 0, or three skips the indirect draw entirely.
     if (g.instanceCount < 1) g.instanceCount = 1;
@@ -896,6 +904,7 @@ export class CopyMergedDraws {
     other: undefined,
     static: undefined,
   };
+  private readonly setUps: Record<CopyMergedPass, PassSetUp> = { first: setUpWith(0), second: setUpWith(0), other: setUpWith(2), static: setUpWith(1) };
   private syncStamp = 0;
   private issuedCount = 0;
   /** The rows last synced, with their states and what they wore, and their materials with what those said ({@link syncStill}); `wanted`: noted at the next sync. */
@@ -961,9 +970,10 @@ export class CopyMergedDraws {
    * Hide visible leaf member meshes that `pass` will suppress anyway so three skips walking them.
    * Pass `'first'` collects offsets once for eligible first-pass groups and keeps each non-empty
    * group's first visible member; pass `'second'` hides only static role/near-shadow exclusions with
-   * zero offset collection.
+   * zero offset collection. A group whose mesh `recorded` takes is drawn otherwise in the first pass:
+   * all its members are hidden, and those that cannot be are suppressed.
    */
-  hideSuppressedForPass(pass: 'first' | 'second', hiddenOut: THREE.Object3D[]): void {
+  hideSuppressedForPass(pass: 'first' | 'second', hiddenOut: THREE.Object3D[], recorded: ((mesh: THREE.Mesh) => boolean) | null = null): void {
     if (this.mergedPath !== 'first-instance') return;
     if (pass === 'second') {
       const hidden = this.secondHideGroups;
@@ -1021,6 +1031,10 @@ export class CopyMergedDraws {
           } else {
             list.length = 1;
             list[0] = row.row * argsStrideBytes + pooledBytes;
+            if (this.takenInFirst(group, recorded) && mesh.children.length === 0) {
+              mesh.visible = false;
+              hiddenOut.push(mesh);
+            }
           }
           continue;
         }
@@ -1064,7 +1078,8 @@ export class CopyMergedDraws {
         }
         continue;
       }
-      let kept = false;
+      // (The first one in view stands for all of them, unless none has to.)
+      let kept = this.takenInFirst(group, recorded);
       for (let m = 0; m < members.length; m += 1) {
         const mesh = members[m]!.mesh;
         if (!mesh.visible) continue;
@@ -1078,6 +1093,25 @@ export class CopyMergedDraws {
         }
       }
     }
+  }
+
+  /** Whether `recorded` takes `group`, which the first pass is to draw as its offsets say. */
+  private takenInFirst(group: CopyMergedGroup, recorded: ((mesh: THREE.Mesh) => boolean) | null): boolean {
+    const ctx = recorded === null ? undefined : this.getPassContext?.();
+    if (ctx === undefined) return false;
+    group.viewed = this.setUpFor('first', ctx);
+    if (!recorded!(group.mesh)) return false;
+    group.emittedGen.first = this.passGen.first;
+    this.issuedCount += group.offsets.first.length;
+    return true;
+  }
+
+  /** What `pass` draws all groups with. */
+  private setUpFor(pass: CopyMergedPass, ctx: CopyMergedPassContext): PassSetUp {
+    const set = this.setUps[pass];
+    set.indirect = pass === 'static' ? ctx.staticArgsBuffer : ctx.argsBuffer;
+    set.useList = pass === 'first' ? ctx.ranEarly : pass === 'second' && ctx.ranLate;
+    return set;
   }
 
   /** Active merged group owning `object`, or null when `object` draws individually. */
@@ -1489,25 +1523,7 @@ export class CopyMergedDraws {
       group.collectedGen[pass] = gen;
     }
 
-    let buffer = ctx.argsBuffer;
-    let mode = 0;
-    let useList = false;
-    if (pass === 'first') {
-      mode = 0;
-      useList = ctx.ranEarly;
-    } else if (pass === 'second') {
-      mode = 0;
-      useList = ctx.ranLate;
-    } else if (pass === 'other') {
-      mode = 2;
-      useList = false;
-    } else {
-      buffer = ctx.staticArgsBuffer;
-      mode = 1;
-      useList = false;
-    }
-
-    if (!group.preparePass(pass, buffer, mode, useList)) return 'suppress';
+    if (!group.preparePass(pass, this.setUpFor(pass, ctx))) return 'suppress';
     this.issuedCount += group.offsets[pass].length;
     return group;
   }

@@ -38,6 +38,13 @@ export const BEFORE_PROGRAM_KEY = '__tlBeforeProgram';
  */
 export type BeforeProgram = (scene: THREE.Object3D) => void;
 
+/**
+ * `object.userData[SET_UP_AGAIN_KEY]`: a function without arguments. An object handed on in place of others is set up for
+ * each render it is drawn in, and a shadow map may be drawn between two draws of the view: this sets it up once more as
+ * the view's pass had it when its recordings took it.
+ */
+export const SET_UP_AGAIN_KEY = '__tlSetUpAgain';
+
 /** `object` is asked for its program in `scene` before three draws it. */
 export function beforeProgram(object: THREE.Object3D, scene: THREE.Object3D): void {
   (object.userData[BEFORE_PROGRAM_KEY] as BeforeProgram | undefined)?.(scene);

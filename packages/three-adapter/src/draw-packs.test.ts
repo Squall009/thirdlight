@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { createAttributeInstancedMesh, CULLED_COPIES_KEY, INSTANCE_MATRIX_ATTRIBUTE, type CulledCopies } from './attribute-instancing';
 import { rendererWithoutCard } from './cardless-renderer-fixture';
-import { choosesWhatIsDrawn } from './draw-hooks';
+import { choosesWhatIsDrawn, SET_UP_AGAIN_KEY } from './draw-hooks';
 import { DrawPacks } from './draw-packs';
 import { flatSceneOf } from './flat-scene';
 import { installKeptDraws, keptDrawsOf } from './kept-draws';
@@ -50,6 +50,8 @@ describe('draw packs', () => {
   /** The frame's second pass, which draws `inLate` (null: it has none). */
   let late: DrawPacks | null = null;
   let inLate: readonly THREE.Object3D[] = [];
+  /** Those no walk finds: they are handed on in place of others. */
+  let beside: readonly THREE.Mesh[] = [];
   const taken = (o: THREE.Object3D): boolean => packs.take(o) || late?.take(o) === true;
 
   /** What a mesh's material is drawn as. */
@@ -88,6 +90,7 @@ describe('draw packs', () => {
     packs.begin(scene, camera);
     late?.begin(scene, camera);
     const listed = walks ? walk([sky, near, ...meshes]) : [sky, near, ...meshes].filter((m) => m.visible && !taken(m));
+    listed.push(...beside.filter((m) => !packs.takeBeside(m)));
     const alone = (...a: unknown[]): void => i.renderObject(...a);
     const render = (by: DrawPacks, draws: readonly THREE.Mesh[]): void => {
       for (const m of draws) {
@@ -160,7 +163,7 @@ describe('draw packs', () => {
     keptDrawsOf(card.r)!.direct = false;
     packs = DrawPacks.for(card.r)!;
     late = null;
-    inLate = [];
+    inLate = beside = [];
     scene = new THREE.Scene();
     camera = new THREE.PerspectiveCamera();
     sky = still(new THREE.MeshBasicMaterial({ depthTest: false, depthWrite: false }));
@@ -858,6 +861,43 @@ describe('draw packs', () => {
       backend().get(indirect!)['buffer'] = { destroy: () => undefined };
       expect(frame(mesh)).toEqual([mesh]);
       expect(from(args)).toEqual([]);
+    });
+
+    it('draw one that is handed on in place of others as this pass has it, whatever a render between has', () => {
+      const { mesh, geometry, args } = counted(40);
+      const setUp = (): void => void (geometry.indirectOffset = 40);
+      mesh.userData[SET_UP_AGAIN_KEY] = setUp;
+      const drawnFrom: unknown[] = [];
+      mesh.onBeforeRender = choosesWhatIsDrawn(() => void drawnFrom.push(geometry.indirectOffset));
+      beside = [mesh];
+      for (let i = 0; i < SETTLED; i += 1) {
+        setUp();
+        frame();
+      }
+      const own = (): unknown[] => executed.filter((b) => b.calls.some((c) => (c.buffer as object) === args));
+      const [once] = own();
+      // (A shadow map drawn within the pass draws it from elsewhere.)
+      geometry.indirectOffset = 160;
+      drawnFrom.length = 0;
+      expect(frame()).toEqual([]);
+      expect(from(args)).toEqual([40]);
+      expect(own()[0]).toBe(once);
+      // Into another target every draw goes by itself, set up as well.
+      geometry.indirectOffset = 160;
+      card.r.setRenderTarget(new THREE.RenderTarget(8, 8));
+      expect(frame()).toEqual([mesh]);
+      expect(new Set(drawnFrom)).toEqual(new Set([40]));
+    });
+
+    it('take one that is handed on in place of others only where a draw of the pass is listed', () => {
+      const { mesh } = counted(40);
+      beside = [mesh];
+      for (let i = 0; i < SETTLED; i += 1) frame();
+      expect(frame()).toEqual([]);
+      packs.begin(scene, camera);
+      expect(packs.takeBeside(mesh)).toBe(false);
+      expect(packs.take(near)).toBe(false);
+      expect(packs.takeBeside(mesh)).toBe(true);
     });
 
     it('draw it as before in a frame in which another pass draws it too', () => {

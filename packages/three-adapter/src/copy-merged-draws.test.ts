@@ -20,6 +20,7 @@ import {
 } from './copy-merged-draws';
 import { CopyRowsTable, pooledBaseVertexOf, pooledFirstOf, type CopyRow, type CopyRowsHost, type CopyRowsShare, type CopyRowsSource } from './copy-rows';
 import { COPY_ROW_KEY, type CopyRowDraw } from './copy-rows-draw';
+import { SET_UP_AGAIN_KEY } from './draw-hooks';
 import { LodTuning } from './lod-switch';
 import { ROOT_COLOUR_KEY } from './node-materials';
 import { OccludeeRegistry } from './occludees';
@@ -273,6 +274,47 @@ describe('merged render objects', () => {
 
     frame.dispose();
     occ.dispose();
+  });
+
+  it('draws no group in pass 1 that its recordings take, and tells them which it draws in that pass alone', () => {
+    /** One frame of a scene whose matrices the frame knows are up to date, or that three walks itself: which groups the recordings were asked for, what they were told, and what pass 1 drew. */
+    const drawn = (lateMode: LateCopies, listed: boolean, takes: (mesh: THREE.Mesh, all: THREE.Mesh[]) => boolean) => {
+      const { renderer, occ, frame, scene, camera, view, allMeshes } = build200RowScene({ rowMerge: true, lateMode });
+      scene.updateMatrixWorld(true);
+      scene.matrixWorldAutoUpdate = !listed;
+      occ.update([], camera, undefined, view);
+      const groups = [...occ.mergedDraws.groups()].map((g) => g.mesh);
+      const asked: THREE.Object3D[] = [];
+      const told: unknown[][] = [];
+      const nothing = (): void => undefined;
+      Object.assign(frame, {
+        recordedSecond: null,
+        recorded: {
+          begin: nothing, take: () => false, passedBy: () => null, walked: nothing, first: nothing, end: nothing, dispose: nothing,
+          takeBeside: (mesh: THREE.Mesh) => asked.push(mesh) > 0 && takes(mesh, groups),
+          drawing: () => told.push([]),
+          drew: (...draw: unknown[]) => told.at(-1)!.push(...draw),
+        },
+      });
+      const standIn = threeStandIn(renderer, frame);
+      frame.draw(standIn.render, scene, camera, { depthTexture: null } as unknown as THREE.RenderTarget);
+      expect(allMeshes.every((m) => m.visible)).toBe(true);
+      frame.dispose();
+      occ.dispose();
+      return { groups, asked: new Set(asked), told, first: standIn.drawn[1] as THREE.Mesh[] };
+    };
+    const one = drawn('next', true, (mesh, all) => mesh === all[0]);
+    expect(one.asked).toEqual(new Set(one.groups));
+    expect(new Set(one.first)).toEqual(new Set(one.groups.slice(1)));
+    expect(one.told).toEqual(one.first.map((mesh) => [mesh, mesh.material]));
+    // (Its draws are handed on at a draw the frame listed, and three's own walk has no such list.)
+    const walked = drawn('next', false, () => true);
+    expect(walked.asked.size).toBe(0);
+    expect(new Set(walked.first)).toEqual(new Set(walked.groups));
+    // One drawn in both passes is drawn otherwise in each.
+    const both = drawn('same', true, () => false);
+    expect(new Set(both.first)).toEqual(new Set(both.groups));
+    expect(both.told).toEqual(both.first.map(() => []));
   });
 
   it('hands all 6 groups in pass 2 too when lateCopies=same and only second-pass groups when mixed', () => {
@@ -1022,6 +1064,35 @@ describe('merged render objects', () => {
     expect(mg.offsets.first).toEqual([pooledAt(1), pooledAt(2)]);
     expect(rowMultiA.mesh.visible).toBe(true);
     expect(rowMultiB.mesh.visible).toBe(false);
+
+    // A group whose draw a recording has: none of its members is drawn, or draws the group.
+    for (const row of [rowSingle, rowMultiA, rowMultiB]) row.mesh.visible = true;
+    rowMultiB.mesh.add(new THREE.Object3D());
+    merged.beginPass('first');
+    const hiddenRecorded: THREE.Object3D[] = [];
+    const asked: THREE.Mesh[] = [];
+    merged.hideSuppressedForPass('first', hiddenRecorded, (mesh) => asked.push(mesh) > 0);
+    expect(asked).toEqual([sg.mesh, mg.mesh]);
+    expect(hiddenRecorded).toEqual([rowSingle.mesh, rowMultiA.mesh]);
+    expect(merged.takeForPass(rowMultiB.mesh, 'first')).toBe('suppress');
+    // Its mesh is set up as that pass has it, whatever a shadow map drawn since had.
+    const drawnFrom = mg.geometry as THREE.InstancedBufferGeometry & { indirectOffset: unknown };
+    merged.beginPass('other');
+    expect(merged.takeForPass(rowMultiB.mesh, 'other')).toBe(mg);
+    expect(drawnFrom.indirectOffset).toBe(mg.offsets.other);
+    expect(mg.binding).toMatchObject({ mode: 2, list: 0 });
+    (mg.mesh.userData[SET_UP_AGAIN_KEY] as () => void)();
+    expect(drawnFrom.indirectOffset).toBe(mg.offsets.first);
+    expect(mg.binding).toMatchObject({ mode: 0, list: 1 });
+    // One no recording has is drawn by its first member, as ever.
+    for (const row of [rowSingle, rowMultiA, rowMultiB]) row.mesh.visible = true;
+    rowMultiB.mesh.clear();
+    merged.beginPass('first');
+    const hiddenOne: THREE.Object3D[] = [];
+    merged.hideSuppressedForPass('first', hiddenOne, (mesh) => mesh === sg.mesh);
+    expect(hiddenOne).toEqual([rowSingle.mesh, rowMultiB.mesh]);
+    expect(merged.takeForPass(rowMultiA.mesh, 'first')).toBe(mg);
+    for (const row of [rowSingle, rowMultiB]) row.mesh.visible = true;
 
     // Invalid visible single-member row clears offset and hides mesh.
     rowSingle.row = -1;

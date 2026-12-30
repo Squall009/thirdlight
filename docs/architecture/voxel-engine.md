@@ -1477,9 +1477,11 @@ what a frame asks holds until something it reads changed:
   texture is recorded again at once without the draws that read it. Where many
   of a pack's draws have been out of view for a while, those in view are recorded once more by themselves and that is
   executed, for as long as no other is seen (the whole one stays). A decal that comes or goes asks only the draws it can
-  change: one that comes those it reaches that have no marks, one that goes those that are known to be marked by it. Not recorded: meshes the GPU tests whole, rows of
-  copy sets, draws both passes make, see-through ones, skinned ones and the shadow maps. `?drawPacks=off` leaves
-  them out, to compare.
+  change: one that comes those it reaches that have no marks, one that goes those that are known to be marked by it. The one draw made for
+  many rows of copy sets (`copy-merged-draws.ts`) is no object of the scene: the first pass hands it to its recordings in
+  its rows' place, and they set it up once more as that pass has it, because a shadow map drawn between draws it from other
+  numbers. Not recorded: meshes the GPU tests whole, rows of copy sets drawn by themselves, draws both passes make,
+  see-through ones, skinned ones and the shadow maps. `?drawPacks=off` leaves them out, to compare.
 - *Recorded casters* (`caster-packs.ts`, where the card draws from a first copy on in an indirect draw): the key light's
   moving map is drawn in every frame, most of it batches of which a member or two move. A batch drawn there
   as it was for 10 frames joins a recording of up to 64 whose program, sides and material are the same (plain casters

@@ -42,7 +42,7 @@ import * as THREE from 'three';
 import { OCCLUSION_MIN_TRIANGLES } from '@thirdlight/runtime';
 
 import { seenFrustum } from './aimed-camera';
-import { NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
+import { NO_AFTER_RENDER, NO_BEFORE_RENDER, SET_UP_AGAIN_KEY } from './draw-hooks';
 import { heldSightOf } from './held-sight';
 import { comesLate, distanceTo, nearFirst, REORDER_FRAMES, REORDER_MOVED_M } from './late-near';
 import { indirectOf, keptDrawsOf, isMirrored, rulesStamp, type DrawRecord, type Kept, type KeptDraws, type LightsNode, type Part, type RenderContext, type RendererParts, type Storage } from './kept-draws';
@@ -125,6 +125,8 @@ interface Member {
   /** Where the card's own numbers of it are (null: the page writes them), and the bundle that draws it alone from there. */
   readonly args: OwnArgs | null;
   bundle: GpuObject | null;
+  /** Has its object as this pass draws it (null: nothing else sets it up otherwise; {@link SET_UP_AGAIN_KEY}). */
+  readonly setUp: (() => void) | null;
   /** How far the middle of its geometry is from the eye, squared (one with a bundle of its own). */
   away: number;
   /** Its numbers as they are written. */
@@ -661,7 +663,10 @@ class PassPacks {
       this.counts.drawn += drawn;
       this.counts.packs += bundles.length;
     }
-    for (const m of late) one(m.object, scene, camera, m.object.geometry, m.object.material as THREE.Material, null, lightsNode, clipping, m.k.passId ?? undefined);
+    for (const m of late) {
+      m.setUp?.();
+      one(m.object, scene, camera, m.object.geometry, m.object.material as THREE.Material, null, lightsNode, clipping, m.k.passId ?? undefined);
+    }
   }
 
   /** Those of `pack` nobody asked for in this frame are given no copies; then it is known which of its recordings does. */
@@ -751,6 +756,7 @@ class PassPacks {
     const { k, part, object } = m;
     const { r, kept } = this;
     if (k.stale || part.life.gone || !groupsHold(m.groups)) return false;
+    m.setUp?.();
     const { geometry } = k;
     const hooked = k.before !== NO_BEFORE_RENDER;
     if (hooked) object.onBeforeRender(r as never, scene, camera, geometry, m.worn, null as never);
@@ -839,7 +845,7 @@ class PassPacks {
     if (names === null) return;
     if (args !== null) names.push(args.buffer);
     const m: Member = {
-      args, bundle: null,
+      args, bundle: null, setUp: (object.userData[SET_UP_AGAIN_KEY] as (() => void) | undefined) ?? null,
       of: this, sphere: sphere === null ? null : Float64Array.of(sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius), testable: vertices / 3 >= OCCLUSION_MIN_TRIANGLES,
       local: bounds === null ? new Float64Array(4) : Float64Array.of(bounds.center.x, bounds.center.y, bounds.center.z, bounds.radius),
       geometry: k.geometry, receives: k.receives, before: k.before, after: k.after, order: object.renderOrder, matrix: object.matrixWorld, world: Float64Array.from(k.world), now: object.matrixWorld.elements,
@@ -1092,6 +1098,15 @@ export class DrawPacks {
     return true;
   }
 
+  /** The same of `o`, which no walk finds as it is handed on in place of others: whether it comes out of a recording (asked once all are listed). */
+  takeBeside(o: THREE.Object3D): boolean {
+    const m = (o as Recorded).tlRecorded;
+    if (m === undefined || m === null || !this.due || m.of !== this.now || this.listed === null) return false;
+    if ((!placed(m) && !this.now.follow(m)) || !this.now.take(m, this.frame, this.news, true)) return false;
+    this.taken += 1;
+    return true;
+  }
+
   /** What the walk need not look at (null: it looks at everything). */
   passedBy(): PassedBy | null {
     return this.due && this.now !== null ? this.children : null;
@@ -1138,7 +1153,10 @@ export class DrawPacks {
       // Another target than the last frame's: its draws are drawn as before.
       was.rests.wakeAll();
       const objects = [...was.members.values()].filter((m) => m.wanted === this.frame);
-      for (const m of objects) one(m.object, scene, camera, m.object.geometry, m.object.material as THREE.Material, null, lightsNode, context.clippingContext ?? null, m.k.passId ?? undefined);
+      for (const m of objects) {
+        m.setUp?.();
+        one(m.object, scene, camera, m.object.geometry, m.object.material as THREE.Material, null, lightsNode, context.clippingContext ?? null, m.k.passId ?? undefined);
+      }
       this.taken = 0;
     }
     if (was?.context !== context) {

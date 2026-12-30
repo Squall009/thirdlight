@@ -223,7 +223,10 @@ export class TwoPassFrame implements ScenePasses {
       const taken = this.instances.mergedDraws.takeForPass(object, 'first');
       if (taken === 'suppress') return;
       if (taken !== 'none') {
+        packs?.drawing();
         this.drawObject(taken.mesh, scene, camera, taken.geometry, taken.material, group, lightsNode, clippingContext, passId);
+        // (One drawn in both passes is drawn otherwise in each.)
+        if (taken.keyParts.occlusionRole === 'first') packs?.drew(taken.mesh, taken.material);
         return;
       }
     }
@@ -231,6 +234,9 @@ export class TwoPassFrame implements ScenePasses {
     this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
     if (!this.instances.bothPasses(object) && !this.instances.isCopyRow(object)) packs?.drew(object, material);
   };
+
+  /** Whether the first pass has the draw of a merged group out of a recording. */
+  private readonly recordedMerged = (mesh: THREE.Mesh): boolean => this.recorded?.takeBeside(mesh) === true;
 
   /** A draw that was to come out of a recording and does not. */
   private readonly drawAlone: RenderObjectFunction = (...draw) => this.drawObject(...draw);
@@ -339,7 +345,7 @@ export class TwoPassFrame implements ScenePasses {
       }
       if (this.instances.mergedPath === 'first-instance') {
         this.instances.mergedDraws.beginPass('first');
-        this.instances.mergedDraws.hideSuppressedForPass('first', this.lifted);
+        this.instances.mergedDraws.hideSuppressedForPass('first', this.lifted, listed ? this.recordedMerged : null);
       }
       this.drawing = 1;
       r.setRenderObjectFunction(measure ? this.measured[1] : this.first);
