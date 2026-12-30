@@ -38,6 +38,7 @@ import { uploadBufferRegion, type RegionBufferRenderer } from './region-texture'
 import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-occluders';
 import { paletteMatrix, setActiveSkinFrame, SKIN_DRAW_KEY, SKIN_DRAW_NODES, skinDrawBind, type SkinDraw } from './skin-draw';
 import { addStaticDrawScope, FIXED_ORIGIN_WORLD_KEY, markStaticDraw } from './static-draws';
+import { takeOut } from './take-out';
 import { maxScaleOf, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable } from './view-cull';
 import { ViewSlack } from './view-slack';
 
@@ -1412,7 +1413,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       handle.indirect = null;
       delete mesh.userData[VIEW_CULL_KEY];
       emptyDraws.delete(mesh);
-      mesh.removeFromParent();
+      takeOut(mesh);
       // The render objects go with the object. The geometry shares the source's attributes and index,
       // which a plain `dispose` would free on the GPU while the source and its other groups still draw them.
       (mesh as unknown as { dispose?: () => void }).dispose?.();

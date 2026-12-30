@@ -9,6 +9,7 @@ import { FlatScene } from './flat-scene';
 import { GEOMETRY_FRAMES, RestingDraws, type Restable, type RestingPack } from './resting-draws';
 import { staticDrawsFrame } from './material-looks';
 import { geometryLookOf, geometryStamp, type GeometryLook } from './static-draws';
+import { takeOut } from './take-out';
 
 type Draw = Restable<RestingPack, GeometryLook>;
 
@@ -145,6 +146,13 @@ describe('the children of a scene of which some rest', () => {
     expect(woken.sort()).toEqual(['1', '5']);
     scene.add(walls[5]!);
     expect(frame().looked).toEqual(['0', '6', '9', '3', '5']);
+    expect(rests.size).toBe(6);
+    // One that rests is the last, and comes where one that does not went.
+    scene.children.push(...scene.children.splice(scene.children.indexOf(walls[7]!), 1));
+    frame();
+    takeOut(walls[6]!);
+    expect(scene.children.indexOf(walls[7]!)).toBeLessThan(scene.children.length - 1);
+    expect(frame().looked).toEqual(['0', '9', '3', '5']);
     expect(rests.size).toBe(6);
   });
 

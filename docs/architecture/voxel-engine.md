@@ -1530,7 +1530,11 @@ what a frame asks holds until something it reads changed:
   again only where one is another, and once in 32 frames besides; until then the variant is not looked at. A pane in a
   see-through run is asked for what marks it (decals) when it was written into the run and where a decal came or went
   near it (`transparent-runs.ts` `lookAtOwn`). The sun's list looks at the casters nobody moves in rounds of 8 frames
-  (`shadow-casters.ts` `STATIC_LOOKS_ROUND`): what is another of one is reported as it is found.
+  (`shadow-casters.ts` `STATIC_LOOKS_ROUND`): what is another of one is reported as it is found. Which draws of copies are
+  worth the card's tests is asked of each that came (`occlusion.ts`), and of all once a walk of the scene finds that
+  something changed in place; a draw that holds too few triangles to be tested whole is asked nothing more
+  (`occlusion-whole.ts` `SMALL_FRAMES`). A draw that is taken out of the scene has the last child put in its place
+  (`take-out.ts`): every other one is still where the walks know it.
 - *A copy that moves* (`batching.ts` `MovedMembers`): in a scene of many moving things most of them are one of a batch,
   and what is another of that batch is this copy's matrix and its number in the list of last places. The copy is
   written where it lies in the drawn buffer and those 64 bytes are sent by themselves (`attribute-instancing.ts` `shift`,

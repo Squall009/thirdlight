@@ -27,8 +27,6 @@ export const LOOK_FRAMES = 32;
 /** The frames in which every geometry of one is read once, whether it told anything or not. */
 export const GEOMETRY_FRAMES = 128;
 const PLANES = 6;
-/** So many places on one is looked for that is not where it was. */
-const NEAR_PLACES = 4;
 
 /** What a recording says of the draws in it that rest. */
 export interface RestingPack {
@@ -124,7 +122,6 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   private turn = 0;
   /** Those that are not where they were among the children, while those are gone through. */
   private readonly astray: M[] = [];
-  private forward = 1;
   /** What is in view is that of the frame at hand. */
   private gathered = false;
 
@@ -148,8 +145,6 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
 
   elsewhere(i: number, o: THREE.Object3D): boolean {
     this.leftPlace(i);
-    // Those after one that was taken out come forward. (One that came where none was from anywhere else is woken once it is looked at.)
-    if (this.astray.length === 0 && !this.cameForward(i, o)) return false;
     const m = this.byObject.get(o);
     if (m === undefined) return false;
     const { rest } = m;
@@ -158,18 +153,6 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     this.places[rest] = i;
     this.passed[i] = o;
     return true;
-  }
-
-  /** Whether `o`, the child at `i` now, was a little after that, or as far after it as the last one found so. */
-  private cameForward(i: number, o: THREE.Object3D): boolean {
-    const { passed } = this;
-    if (passed[i + this.forward] === o) return true;
-    for (let k = 1; k <= NEAR_PLACES; k += 1) {
-      if (passed[i + k] !== o) continue;
-      this.forward = k;
-      return true;
-    }
-    return false;
   }
 
   /** The one passed by at `i` is not there: it is looked for among the children after that. */
