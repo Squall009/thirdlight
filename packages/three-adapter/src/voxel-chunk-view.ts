@@ -127,7 +127,7 @@ function tellDecalSurfaceAdded(surfaces: VoxelDecalSurfaces | null, m: THREE.Mes
 }
 
 /** What a chunk's (or node's) draw is made of: its joined sections' surfaces (with what each brought: one's can be put anew), pieces and shader grid (a join, or a batch's copy of one). */
-export type VoxelChunkDraw = Pick<JoinedDraw, 'ground' | 'base' | 'relief' | 'instances' | 'solid' | 'materials' | 'sections'> & { readonly liquid?: LiquidPart | null; readonly gas?: GasPart | null };
+export type VoxelChunkDraw = Pick<JoinedDraw, 'ground' | 'base' | 'relief' | 'instances' | 'solid' | 'materials' | 'boxes' | 'sections'> & { readonly liquid?: LiquidPart | null; readonly gas?: GasPart | null };
 
 /** `mesh.userData[VOXEL_CHUNK_KEY]`: a voxel chunk's surface draw (its chunk's key). */
 export const VOXEL_CHUNK_KEY = 'voxelChunk';
@@ -240,18 +240,21 @@ export type VoxelSeamPiece = SeamPieceWire;
 /** Scratch for the eye's place in a view's frame. */
 const EYE_AT = new THREE.Vector3();
 
-/** A drawn surface's place (world metres: the middle and the reach of its box) and materials, one record for as long as it is drawn. */
+/** A drawn surface's place (world metres: the middle and the reach of its box), its materials and where in it their surfaces lie, one record for as long as it is drawn. */
 interface DrawnMaterials {
   readonly x: number;
   readonly y: number;
   readonly z: number;
   readonly radius: number;
   materials: Uint16Array;
+  boxes?: Uint8Array | undefined;
+  readonly from?: number;
 }
 
-function drawnMaterials(edge: number, cell: readonly [number, number, number], level: number, materials: Uint16Array): DrawnMaterials {
+function drawnMaterials(edge: number, cell: readonly [number, number, number], level: number, materials: Uint16Array, boxes: Uint8Array | undefined): DrawnMaterials {
   const half = (edge << level) * VOXEL_SIZE_M * 0.5;
-  return { x: cell[0] * VOXEL_SIZE_M + half, y: cell[1] * VOXEL_SIZE_M + half, z: cell[2] * VOXEL_SIZE_M + half, radius: half * Math.sqrt(3), materials };
+  // Nearer than half its size a coarser node is split (the level rings begin farther out), once its children are there.
+  return { x: cell[0] * VOXEL_SIZE_M + half, y: cell[1] * VOXEL_SIZE_M + half, z: cell[2] * VOXEL_SIZE_M + half, radius: half * Math.sqrt(3), materials, boxes, ...(level > 0 ? { from: half } : {}) };
 }
 
 /** Whether `view` draws the surface of a chunk in full detail within `metres` of world point `at`, along both axes of the ground. */
@@ -397,10 +400,11 @@ function surfacePrograms(s: VoxelSurface, fastPaths: boolean): THREE.Material[] 
   return fastPaths ? [1, 2].flatMap((n) => (['axis', 'blend'] as const).map((projection) => s.materialFor({ materials: n as 1 | 2, projection }))) : [s.material];
 }
 
-/** A draw's shader data: the grid's one solid entry, or -1 with the entries in the view's {@link VoxelChunkView.cells}; and the materials it holds (absent: as before). */
+/** A draw's shader data: the grid's one solid entry, or -1 with the entries in the view's {@link VoxelChunkView.cells}; and the materials it holds (absent: as before), with where in it. */
 interface ShaderDataNow {
   readonly solid: number;
   readonly materials?: Uint16Array | undefined;
+  readonly boxes?: Uint8Array | undefined;
 }
 
 /** What of the near field shows: all of it, unless it is hidden, or some of its draw rings are (a GPU measurement read by pass, or by ring). */
@@ -830,7 +834,7 @@ export class VoxelChunkView {
     const gasPart = level === 0 ? this.gases.kept(d.gas) : null;
     const liquidPart = level === 0 ? this.liquids.kept(d.liquid) : null;
     const kept = keptInstances(d.instances, this.kitPieces.entriesOf(d.solid));
-    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, sections: surfaceMesh === null ? null : (d.sections ?? null), places: null, bodies: level === 0 && d.base.indices.length > 0 ? { at: [cx, cy, cz], part: d.relief ?? null } : null, leftOut: 0, use: drawnMaterials(this.grid.edge, cell, level, d.materials ?? NO_MATERIALS), liquid, liquidPart, gasPart, kits: undefined };
+    const m: ChunkDraw = { group, cell, level, bytes, surface, region: null, instances: kept.instances, materials: kept.materials, wet: kept.wet, pieceBytes: 0, cellMetres: cellM, waiting: false, decalSurface, mesh: surfaceMesh, sections: surfaceMesh === null ? null : (d.sections ?? null), places: null, bodies: level === 0 && d.base.indices.length > 0 ? { at: [cx, cy, cz], part: d.relief ?? null } : null, leftOut: 0, use: drawnMaterials(this.grid.edge, cell, level, d.materials ?? NO_MATERIALS, d.boxes), liquid, liquidPart, gasPart, kits: undefined };
     const runs = this.kitPieces.runs(m);
     // Gas (drawn by the march, from the parts) or liquid with no face to draw still keeps its chunk's draw.
     const empty = group.children.length === 0 && runs.instances === 0 && !runs.waiting && gasPart === null && liquidPart === null;
@@ -905,10 +909,10 @@ export class VoxelChunkView {
    * {@link cells}, or its one solid entry passed; no mesh is touched.
    * Returns its bytes now (0: not drawn).
    */
-  setShader(cx: number, cy: number, cz: number, solid: number, level = 0, materials?: Uint16Array): number {
+  setShader(cx: number, cy: number, cz: number, solid: number, level = 0, materials?: Uint16Array, boxes?: Uint8Array): number {
     const m = this.levels[level]?.get(chunkKey(this.grid, cx, cy, cz));
     if (m === undefined) return 0;
-    this.repaint(m, cx, cy, cz, { solid, materials }, false);
+    this.repaint(m, cx, cy, cz, { solid, materials, boxes }, false);
     return m.bytes;
   }
 
@@ -960,9 +964,10 @@ export class VoxelChunkView {
    * Their kits stay, for a piece is of the kit its cell's material names when its chunk is derived: `derived`, they are
    * those the materials name now, and the answer is whether some are others.
    */
-  private repaint(m: ChunkDraw, cx: number, cy: number, cz: number, { solid, materials: held }: ShaderDataNow, derived: boolean): boolean {
+  private repaint(m: ChunkDraw, cx: number, cy: number, cz: number, { solid, materials: held, boxes }: ShaderDataNow, derived: boolean): boolean {
     if (held !== undefined) {
       m.use.materials = held;
+      m.use.boxes = boxes;
       this.usesCache.dirty = true;
     }
     const { slot } = m.surface;

@@ -16,7 +16,7 @@ import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
 import type { VoxelGridRenderer } from './voxel-grid-store';
 import { createVoxelSurface, FULL_PATH, VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelSurfacePath } from './voxel-surface';
 import type { VoxelSlotValues } from './voxel-material-pool';
-import { gridFrame, gridNormal, gridPhases, gridStep, gridUv, PHASE_CELLS, tileUv, type ProjectionOps } from './voxel-surface-projection';
+import { footprintSquare, gridFrame, gridNormal, gridPhases, gridStep, gridUv, PHASE_CELLS, tileUv, widening, type ProjectionOps } from './voxel-surface-projection';
 import { FarFineShade } from './voxel-far-fine-shade';
 import { CRACK_TEXELS, engineCrackTexels } from './voxel-crack-texture';
 import { occludeeKindOf } from './occludees';
@@ -451,6 +451,36 @@ describe('the grid projection of construction', () => {
         const cell = at.map((m) => m / VOXEL_SIZE_M);
         const [a, b] = [corner(cell.map((c) => c - 1e-6)), corner(cell.map((c) => c + 1e-6))].map((c) => uvAt(at, n, c));
         expect(sameInTile(a![1], b![1]) && sameInTile(a![0], b![0]), `${at.join(',')} n ${n.join(',')}: ${a} vs ${b}`).toBe(true);
+      }
+    }
+  });
+});
+
+describe('the level a read goes by', () => {
+  it('is that of the short axis of what a pixel covers, or of the long one over the anisotropy, however both lie to the picture', () => {
+    const turned = (a: number, [x, y]: readonly [number, number]): [number, number] => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+    for (const [long, short] of [[1, 1], [2, 1], [3.9, 1], [4.1, 1], [40, 1], [0.03, 0.02]] as const) {
+      for (let i = 0; i < 12; i += 1) {
+        for (let k = 0; k < 12; k += 1) {
+          // A pixel's square, turned, stretched along two axes, and turned again.
+          const [inPicture, inTexture] = [(i * Math.PI) / 12, (k * Math.PI) / 12];
+          const step = (d: readonly [number, number]): [number, number] => {
+            const [x, y] = turned(inPicture, d);
+            return turned(inTexture, [x * long, y * short]);
+          };
+          const level = Math.sqrt(footprintSquare(NUM, step([1, 0]), step([0, 1]), 4));
+          expect(level / Math.max(short, long / 4), `${long} × ${short}, ${i}, ${k}`).toBeCloseTo(1, 6);
+        }
+      }
+    }
+  });
+
+  it('is its own as far as the slot holds what it reads, and else a little coarser than the finest that is there', () => {
+    for (const limit of [0, 1, 2, 5]) {
+      for (const level of [-4, -0.1, 0, 0.9, 1, 1.12, 1.13, 1.9, 2, 2.12, 2.13, 3, 5.1, 5.13, 9]) {
+        const wider = widening(NUM, 2 ** level, 2 ** limit);
+        if (limit === 0 || level > limit + 1 / 8) expect(wider, `${level} of ${limit}`).toBe(1);
+        else expect(level + Math.log2(wider), `${level} of ${limit}`).toBeCloseTo(limit + 1 / 8, 6);
       }
     }
   });

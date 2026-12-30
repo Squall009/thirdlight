@@ -196,14 +196,20 @@ material's colour times its texture's average colour, then sharpens; a
 texture far away leaves its slot for a nearer one. Each texture in reach
 holds a small copy of its colour map (a quarter of the slot's side); the
 nearest that the memory allows also hold the whole set (colour, normal and
-ORM maps). Beyond about 64 m every material draws its small copy (on screen
+ORM maps). Of a set only what a picture can show is loaded: at first a
+quarter of its side, and the finer levels as the camera comes near one of
+its surfaces (4096 × 4096 on a 4 m tile, on a screen of 2560 × 1440: half
+its side from about 12 m on, all of it from about 6 m). Beyond about 64 m every material draws its small copy (on screen
 it is already smaller than that), with its ORM's average (a metal stays a
 metal), the normal and ORM maps fading out between 64 m and 96 m; the far
-field draws the small copy too. Walking up to a material loads its whole set
-and it sharpens within a second or two; one walked away from drops back to
-its small copy. So hundreds of 4K materials fit, and every material near the
-camera is at full size as long as the memory holds their sets. Textures load a little each frame, in bands, so a
-large one never stalls a frame. The pool's size comes
+field draws the small copy too. A material walked away from keeps what it
+has while there is room, also when another scene takes over. So hundreds of
+4K materials fit, and every material near the camera is as sharp as the
+picture can show it as long as the memory holds their sets. Textures load a
+little each frame, in bands, so a large one never stalls a frame. Behind a
+loading screen the sets of all the project's voxel materials come too, at a
+quarter of their side, once those near the camera are in: who lands in the
+middle of a city sees it with its textures. The pool's size comes
 from the quality level's memory (grown on a machine with more:
 [budgets follow the machine](../../concepts/streaming-and-budgets.md)),
 never from how many materials a project has: a place where more textures are near than even their small copies fit
@@ -213,8 +219,8 @@ named once in Problems (`voxel_pool_full`). A texture that cannot be drawn
 named in Problems (`voxel_map_refused`; a KTX2 that is not square, or whose
 side is not a power of two, is also named when bound: `voxel_texture_shape`).
 A texture a Play leaves out (not a KTX2) draws its material's flat colour. A scene's ready flag waits for the
-near textures (never ready over flat near surfaces; a full pool's average
-colours count as settled). The voxel world page's `?patterns=1` draws the
+near textures, as sharp as they are seen (never ready over flat near
+surfaces; a full pool's average colours count as settled). The voxel world page's `?patterns=1` draws the
 old test patterns instead.
 
 **Texture detail by quality level.** Author one set, at 1024 texels a

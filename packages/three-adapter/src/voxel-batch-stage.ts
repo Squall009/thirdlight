@@ -83,7 +83,7 @@ export class VoxelBatchStage {
       const c = chunks[this.next]!;
       if (c.kind === 'draw') {
         if (c.cells !== undefined) this.view.cells.set(c.cells);
-        this.made[this.next] = this.view.prepare(c.cx, c.cy, c.cz, { ground: c.ground!, base: c.base!, ...(c.sections !== undefined ? { sections: c.sections } : {}), ...(c.relief !== undefined ? { relief: c.relief } : {}), ...(c.liquid !== undefined ? { liquid: c.liquid } : {}), ...(c.gas !== undefined ? { gas: c.gas } : {}), instances: c.instances!, solid: c.solid ?? 0, ...(c.materials !== undefined ? { materials: c.materials } : {}) }, c.level ?? 0);
+        this.made[this.next] = this.view.prepare(c.cx, c.cy, c.cz, { ground: c.ground!, base: c.base!, ...(c.sections !== undefined ? { sections: c.sections } : {}), ...(c.relief !== undefined ? { relief: c.relief } : {}), ...(c.liquid !== undefined ? { liquid: c.liquid } : {}), ...(c.gas !== undefined ? { gas: c.gas } : {}), instances: c.instances!, solid: c.solid ?? 0, ...(c.materials !== undefined ? { materials: c.materials } : {}), ...(c.boxes !== undefined ? { boxes: c.boxes } : {}) }, c.level ?? 0);
       }
       this.next++;
       if (!more()) break;
@@ -111,10 +111,10 @@ export class VoxelBatchStage {
         let n: number;
         if (c.kind === 'shader') {
           if (c.cells !== undefined) view.cells.set(c.cells);
-          n = view.setShader(c.cx, c.cy, c.cz, c.solid ?? 0, level, c.materials);
+          n = view.setShader(c.cx, c.cy, c.cz, c.solid ?? 0, level, c.materials, c.boxes);
         } else if (c.kind === 'surface') {
           if (c.cells !== undefined) view.cells.set(c.cells);
-          n = view.setSurfaces(c.cx, c.cy, c.cz, c.surfaces ?? [], c.solid === undefined ? undefined : { solid: c.solid, ...(c.materials !== undefined ? { materials: c.materials } : {}) }, c.within);
+          n = view.setSurfaces(c.cx, c.cy, c.cz, c.surfaces ?? [], c.solid === undefined ? undefined : { solid: c.solid, materials: c.materials, boxes: c.boxes }, c.within);
         } else if (c.kind === 'liquid') n = view.liquids.set(c.cx, c.cy, c.cz, c.liquid);
         else if (c.kind === 'gas') n = view.gases.set(c.cx, c.cy, c.cz, c.gas);
         else n = view.commit(this.made[i]!, c.within);

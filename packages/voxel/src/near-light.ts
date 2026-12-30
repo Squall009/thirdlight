@@ -12,6 +12,7 @@
  * - **A tile** (`TLNL`) is a square of the world {@link NEAR_LIGHT_TILE_CHUNKS} chunks a side: a table, then each
  *   chunk deflated alone.
  */
+import { OPEN_ROW_WORDS, SHADER_BORDER_CELLS, shaderGridSide } from './derived-shader';
 import { decodeFarLight, encodeFarLight } from './far-light';
 
 /** Chunks a side one tile holds, and a chunk's cells and bricks a side. */
@@ -51,21 +52,33 @@ export type NearSolid = (x: number, y: number, z: number) => boolean;
  * that a page and a bake say the same of a chunk without deriving it.
  */
 export function nearLightKey(solid: NearSolid): number {
-  let h = 0x811c9dc5;
-  for (let x = 0; x < NEAR_LIGHT_EDGE; x++) for (let z = 0; z < NEAR_LIGHT_EDGE; z++) {
+  return keyOfRows((x, z) => {
     let w = 0;
     for (let y = 0; y < NEAR_LIGHT_EDGE; y++) if (solid(x, y, z)) w |= 1 << y;
+    return w;
+  });
+}
+
+/** {@link nearLightKey} of a chunk from its rows along y: a bit a cell that is solid. */
+function keyOfRows(row: (x: number, z: number) => number): number {
+  let h = 0x811c9dc5;
+  for (let x = 0; x < NEAR_LIGHT_EDGE; x++) for (let z = 0; z < NEAR_LIGHT_EDGE; z++) {
+    const w = row(x, z);
     h = Math.imul(h ^ (w & 0xffff), 0x01000193);
     h = Math.imul(h ^ (w >>> 16), 0x01000193);
   }
   return h >>> 0;
 }
 
-/** {@link nearLightKey} of a chunk from its shader grid's entries (derived-shader.ts; `cells` with its border, in grid order): solid is what has an entry. `fill`: all its cells are this entry. */
-export function nearLightGridKey(cells: Uint16Array | null, fill = 0): number {
-  if (cells === null) return nearLightKey(() => fill !== 0);
-  const side = NEAR_LIGHT_EDGE + 2;
-  return nearLightKey((x, y, z) => cells[((x + 1) * side + z + 1) * side + y + 1] !== 0);
+/** {@link nearLightKey} of a chunk from its shader grid's open cells (`openRows`): solid is what has an entry. Null: all its cells are the entry `fill`. */
+export function nearLightGridKey(open: Uint32Array | null, fill = 0): number {
+  if (open === null) return nearLightKey(() => fill !== 0);
+  const side = shaderGridSide(NEAR_LIGHT_EDGE);
+  const b = SHADER_BORDER_CELLS;
+  return keyOfRows((x, z) => {
+    const w = ((x + b) * side + z + b) * OPEN_ROW_WORDS;
+    return ~((open[w]! >>> b) | (open[w + 1]! << (NEAR_LIGHT_EDGE - b)));
+  });
 }
 
 /** A brick to light: its index in the chunk (x · 64 + z · 8 + y) and, a cell (x + 4y + 16z), which faces have a solid cell behind them (a bit each) and {@link NEAR_LIGHT_HOLDS}; 0 for a solid cell. */

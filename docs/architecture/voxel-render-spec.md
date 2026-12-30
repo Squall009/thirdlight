@@ -621,6 +621,28 @@ backend's set check), not by the pool. The editor's views and the voxel world pa
 array exists or not, for the materials whose values changed alone (a level written, a texture come or gone, a mean
 read), and only their entry ranges are sent, once a frame.
 
+**As sharp as it is seen (D2892, `voxel-material-sight.ts`).** Of a file's bytes three quarters are its finest level and
+most of the rest the next, and what a picture reads of a texture ends where its nearest surface lies. So every full slot
+holds its levels from the quarter slots' edge down (`VOXEL_QUARTER_LEVELS`), and a finer one only once a picture shows
+it: texels a metre (the slot's edge over the material's largest tile) × metres to the nearest surface that wears it ÷
+the pixels a metre covers at one metre (half the picture's lines × the projection's). A surface that faces the eye at the
+corner of a picture is seen up to 1 + x² + y² times as fine as one in its middle (x and y the corner's tangents: 5.5 at
+32:9 with a lens of 60°), so there are two steps: first the root of that and a quarter more, which covers the
+inner two thirds of a wide picture and is what a scene's start waits for; then, once no load is on its way, the whole of it,
+one texture after the other, the nearest first. The metres are those from the way the eye goes in the next three seconds
+to the box of each material's surface cells in each eighth of a chunk (`JoinedDraw.boxes`, the format spec's per-chunk
+join): by the chunk's ball alone all it holds would count as beside whoever stands in it, and by its eighths a street's
+wall 8 m up as beside who walks below. A coarser node counts by its ball, from half its size on, for nearer it only
+stands in until the finer ones have come. While someone looks on a slot is first filled to the quarter edge, so that it
+is drawn from, and the finer levels come one texture at a time an array; behind a loading screen a load brings all that
+is seen in one piece. What a slot holds it keeps. A picture without perspective, or a material whose tile nothing says,
+asks for every level. The shader reads no finer than the slot's detail limit (`widening`), and a read that would is rare.
+
+**What is there before it is drawn (D2893).** Behind a loading screen, once what is near is in, the textures of all the
+game's materials come to the quarter edge as well (1.4 MB a map at 4096² instead of 22.4), drawn or not: who comes down
+over a city sees all of it at once, and none of it was drawn before. A set whose full slots are filled keeps them while
+there is room, across scenes and behind loading screens too.
+
 **Means, never white.** Every albedo a material names has its mean colour from the first frames, without a slot
 (`voxel-material-means.ts`): its file's head part (the header with the levels of 128² and below) read once a session,
 16 at a time (the drawn chunks' albedos first, nearest first: the residency's ranking), transcoded to plain RGBA by a
