@@ -9,7 +9,7 @@
  * (tests), the work runs in this thread (`inProcessFarJobs`): the cache
  * bytes are the same either way.
  */
-import { Worker } from 'node:worker_threads';
+import type { Worker } from 'node:worker_threads';
 
 import { inProcessFarJobs, type FarBuildSummary, type FarCacheJobs, type FarFineResult, type FarFineTask, type FarLightJob, type FarLightManifest, type FarChannelChunks, type FarRebuildReport, type LayerResult, type LayerTask, type PlantTileResult, type PlantTileTask } from '@thirdlight/workspace';
 
@@ -18,6 +18,7 @@ type GridPlacement = NonNullable<Parameters<FarCacheJobs['build']>[2]>[number];
 /** The world's sea and its mask, as the far jobs take them. */
 type FarSea = Parameters<FarCacheJobs['build']>[3];
 
+import { endThread, startThread } from './ending-threads';
 import { FAR_BAKE_THREADS, threadPoolRun, type ThreadAnswer, type ThreadJob } from './far-cache-threads';
 import { createWorkerPool } from './worker-pool';
 
@@ -76,9 +77,9 @@ const REBUILD_THREADS = Math.max(2, FAR_BAKE_THREADS);
 
 /** A full build on a thread of its own: what it answered, and how to end it early. */
 function buildThread(url: URL, task: FarBuildTask): { readonly built: Promise<FarBuildSummary>; stop(): void } {
-  const worker = new Worker(url);
+  const worker = startThread(url);
   worker.unref();
-  const stop = (): void => void worker.terminate();
+  const stop = (): void => void endThread(worker);
   const built = new Promise<FarBuildSummary>((resolve, reject) => {
     worker.on('message', (a: BuildAnswer) => (a.ok ? resolve(a.build) : reject(new Error(a.error))));
     worker.on('error', reject);
@@ -90,9 +91,9 @@ function buildThread(url: URL, task: FarBuildTask): { readonly built: Promise<Fa
 
 /** A light bake on a thread of its own (its squares on more of them), and how to end it at once. */
 function lightThread(url: URL, job: FarLightJob, progress: (done: number, total: number) => void): { readonly built: Promise<FarLightManifest>; stop(): void } {
-  const worker = new Worker(url);
+  const worker = startThread(url);
   worker.unref();
-  const stop = (): void => void worker.terminate();
+  const stop = (): void => void endThread(worker);
   const built = new Promise<FarLightManifest>((resolve, reject) => {
     worker.on('message', (a: FarLightAnswer) => {
       if ('done' in a) progress(a.done, a.total);
@@ -130,7 +131,7 @@ class LayerThreads {
   }
 
   private start(): (typeof this.threads)[number] {
-    const t = { worker: new Worker(this.url), waiting: new Map<number, { resolve: (r: LayerResult) => void; reject: (e: Error) => void }>() };
+    const t = { worker: startThread(this.url), waiting: new Map<number, { resolve: (r: LayerResult) => void; reject: (e: Error) => void }>() };
     t.worker.on('message', (a: ThreadAnswer<LayerResult>) => {
       const p = t.waiting.get(a.id);
       t.waiting.delete(a.id);
@@ -159,7 +160,7 @@ class LayerThreads {
   stop(): void {
     if (this.idle !== null) clearTimeout(this.idle);
     this.idle = null;
-    for (const t of this.threads.splice(0)) void t.worker.terminate();
+    for (const t of this.threads.splice(0)) void endThread(t.worker);
   }
 }
 
