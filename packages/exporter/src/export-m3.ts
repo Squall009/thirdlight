@@ -539,7 +539,14 @@ async function writeOutput(
   const decoders = new Set<'draco' | 'basis'>();
   let assetBytes = 0;
   const assetPaths = new Set(closure.assetFiles.map((a) => a.path));
-  for (const a of [...closure.assetFiles, ...closure.bufferFiles]) {
+  const { link } = ctx;
+  if (link !== undefined) {
+    for (const f of [...closure.assetFiles, ...closure.bufferFiles, ...closure.streamedTextures.flatMap((t) => t.parts)]) staging.place(f.path, f.byteLength, (to) => link(f.file.real, to));
+    for (const f of parts.voxelFiles) staging.place(f.path, f.byteLength, (to) => link(f.source, to));
+    // Which decoders the files need is read from them: here it gets all.
+    decoders.add('draco').add('basis');
+  }
+  for (const a of link !== undefined ? [] : [...closure.assetFiles, ...closure.bufferFiles]) {
     if (staging.files[a.path] !== undefined) continue; // the same bytes named twice (an asset and a buffer)
     const isAsset = assetPaths.has(a.path);
     const opened = ctx.service.openBlobFile(ctx.projectId, a.file);
@@ -573,7 +580,7 @@ async function writeOutput(
 
   // A streamed texture's parts, copied from disk in file order; together they are
   // its KTX2, checked as one container (a part alone is not a file of any format).
-  for (const t of closure.streamedTextures) {
+  for (const t of link !== undefined ? [] : closure.streamedTextures) {
     const held: Uint8Array[] = [];
     let total = 0;
     for (const p of t.parts) {
@@ -604,7 +611,7 @@ async function writeOutput(
   }
 
   // The voxel worlds' region files, one at a time, each the bytes the build listed (a world edited meanwhile fails the export).
-  for (const f of parts.voxelFiles) {
+  for (const f of link !== undefined ? [] : parts.voxelFiles) {
     let bytes: Uint8Array;
     try {
       bytes = ctx.fs.read(f.source);

@@ -1,8 +1,7 @@
-import { SHADER_LIST_FILE } from '@thirdlight/shared';
 import { type IncomingMessage, type ServerResponse } from 'node:http';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { EXPORT_BOOTSTRAP, EXPORT_ENGINE_DIR, exportProject, type ClosureTextureSlots, type ExportFs, type ExportVoxelWorlds } from '@thirdlight/exporter';
+import { EXPORT_ENGINE_DIR, type ClosureTextureSlots, type ExportVoxelWorlds } from '@thirdlight/exporter';
 import { loadTemplate, resolveTemplateModules, type TemplateSource } from './templates';
 import { loadPackDir, type PackInstaller, type PackVoxels } from './packs';
 import { engineIdentity } from './engine';
@@ -11,7 +10,7 @@ import { parseAdminExportRequest, parseAdminNoArgsBody, parseAdminCreateProjectR
 import { DEFAULT_PROJECT_SUBDIR, MARKER_FILE, type CommandError, type WorkspaceService } from '@thirdlight/workspace';
 import { type BackendConfig } from './config';
 import { createBehaviorCompilerPort } from './content';
-import { nodeGzip } from './gzip-port';
+import { exportBootstrapOf, makeExportInto, projectNameOf } from './export-into';
 import { packagedExportAnswer } from './desktop/package';
 
 import type { Problem } from './backend';
@@ -46,13 +45,15 @@ export interface AdminRoutesContext {
   readonly onProjectClosed?: (projectId: string) => void;
   /** The project's voxel worlds (an export ships the ones its scenes name). */
   readonly voxelWorlds?: ExportVoxelWorlds;
+  /** Whether the project's list of shaders is still being brought up to date (shader-list-keeper.ts). */
+  readonly shaderListBehind?: (projectId: string) => boolean;
 }
 
 /** A game folder's entries before a project was made in it ('absent': there was no folder; 'unknown': it could not be read). */
 type FolderBefore = ReadonlySet<string> | 'absent' | 'unknown';
 
 export function makeAdminRoutes(ctx: AdminRoutesContext) {
-  const { config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported, textureSlots, packs, setupVoxels, resolveExternal, beforeProjectClosed, onProjectClosed, voxelWorlds } = ctx;
+  const { config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported, textureSlots, packs, setupVoxels, resolveExternal, beforeProjectClosed, onProjectClosed, voxelWorlds, shaderListBehind } = ctx;
 
   /**
    * A project just made from a template gets the template's packs, then its
@@ -320,36 +321,7 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
 
   // ---------- export ----------
 
-  /**
-   * The export IO facade (dependency injection — the exporter
-   * package's own edge set has no Node builtins; the backend, which is
-   * allowed `node:fs`/`node:path`, supplies the facade).
-   */
-  const exportFs: ExportFs = {
-    join: (...parts) => join(...parts),
-    realpath: (p) => realpathSync(p),
-    isDirectory: (p) => existsSync(p) && statSync(p).isDirectory(),
-    exists: (p) => existsSync(p),
-    mkdir: (p) => mkdirSync(p, { recursive: true }),
-    write: (p, data) => writeFileSync(p, data),
-    openWrite: (p) => {
-      const fd = openSync(p, 'w');
-      let open = true;
-      return {
-        write: (data) => {
-          for (let at = 0; at < data.length; ) at += writeSync(fd, data, at, data.length - at);
-        },
-        close: () => {
-          if (open) closeSync(fd);
-          open = false;
-        },
-      };
-    },
-    rename: (from, to) => renameSync(from, to),
-    rm: (p) => rmSync(p, { recursive: true, force: true }),
-    mkdtemp: (prefix) => mkdtempSync(prefix),
-    read: (p) => readFileSync(p),
-  };
+  const exportInto = makeExportInto({ config, behaviorCompiler, service, ...(textureSlots !== undefined ? { textureSlots } : {}), ...(voxelWorlds !== undefined ? { voxelWorlds } : {}) });
 
   /**
    * POST /api/v1/admin/projects/:projectId/export —
@@ -387,42 +359,15 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
       return;
     }
     const engineRoot = config.engineRoot;
-    // The engine an export bundles is the one `npm run build` froze beside Play's bundles, never the
-    // working tree: sources being edited under packages/ must not reach a user's export.
-    const bootstrap = join(engineRoot, EXPORT_ENGINE_DIR, EXPORT_BOOTSTRAP);
-    if (!existsSync(bootstrap)) {
+    if (!existsSync(exportBootstrapOf(engineRoot))) {
       sendError(res, sessionError('invalid_request', 'unavailable', `export is not available: the engine build has no ${EXPORT_ENGINE_DIR} (run npm run build)`));
       return;
     }
     await ensureImported?.(projectId);
-    const name = service.scan().entries.find((e) => e.kind === 'project' && e.projectId === projectId)?.name ?? projectId;
-    const result = await exportProject({
-      projectId,
-      title: name,
-      service,
-      fs: exportFs,
-      exportRoot: config.exportRoot,
-      repoRoot: engineRoot,
-      // The authoring tree is the projects directory; exports may live elsewhere under the data root.
-      authoringRoot: join(config.dataRoot, 'projects'),
-      authoringOrigin: config.authoringOrigin,
-      previewOrigin: config.previewOrigin,
-      tokenValues: config.tokens.map((t) => t.token),
-      // The frozen export bundle entry + the SAME behavior compiler instance the play build uses.
-      m3BootstrapEntry: bootstrap,
-      compiler: behaviorCompiler,
-      ...(textureSlots !== undefined ? { textureSlots } : {}),
-      // Block-layer cells ship as gzip-compressed chunk data.
-      gzip: nodeGzip,
-      shaderList: () => {
-        const file = join(service.gameDir(projectId) ?? '', SHADER_LIST_FILE);
-        return existsSync(file) ? readFileSync(file) : null;
-      },
-      ...(voxelWorlds !== undefined ? { voxelWorlds } : {}),
-      threePackageJson: join(engineRoot, 'node_modules/three/package.json'),
-      typescriptPackageJson: join(engineRoot, 'node_modules/typescript/package.json'),
-      lockfile: join(engineRoot, 'package-lock.json'),
-    });
+    const name = projectNameOf(service, projectId);
+    const behind = shaderListBehind?.(projectId) === true;
+    const made = await exportInto(projectId, engineRoot, config.exportRoot);
+    const result = made.ok && behind ? { ...made, warnings: [...(made.warnings ?? []), { code: 'export_shader_list_behind', message: 'the list of shaders does not have the last changes yet, it is made in the background: export again in some minutes to have all of them compiled in the start menu' }] } : made;
     if (result.ok) {
       for (const w of result.warnings ?? []) recordProblem(projectId, 'export', w.code, `Export: ${w.message}`);
       const asked = request.request;
@@ -449,5 +394,5 @@ export function makeAdminRoutes(ctx: AdminRoutesContext) {
   // ---------- static ----------
 
 
-  return { adminCreateProject, adminRegisterProject, adminUnregisterProject, adminProjectOp, adminExportRoute };
+  return { adminCreateProject, adminRegisterProject, adminUnregisterProject, adminProjectOp, adminExportRoute, exportInto };
 }

@@ -75,6 +75,8 @@ export interface ExportStaging {
   write(name: string, bytes: Uint8Array): void;
   /** Write one file from its chunks as they arrive; a throwing source fails the export (the caller aborts). */
   writeChunks(name: string, chunks: AsyncIterable<Uint8Array>, onChunk?: (chunk: Uint8Array) => void): Promise<number>;
+  /** Have `put` place one file. */
+  place(name: string, byteLength: number, put: (path: string) => void): void;
   /** Every file written so far and its size. */
   readonly files: Readonly<Record<string, number>>;
   /** Replace `<exportRoot>/<dirName>` with the written tree (the previous one is restored on failure). */
@@ -135,6 +137,11 @@ export function openStaging(fs: ExportFs, exportRootReal: string): { ok: true; s
         }
         files[name] = n;
         return n;
+      },
+      place(name, byteLength, put) {
+        if (files[name] !== undefined) return;
+        put(pathOf(name));
+        files[name] = byteLength;
       },
       publish(dirName) {
         try {

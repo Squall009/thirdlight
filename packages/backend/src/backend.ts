@@ -46,6 +46,7 @@ import { createLandscapeThreads } from './landscape-runner';
 import { backupThread } from './backup-jobs';
 import { createBackups } from './backups';
 import { createLeftovers } from './leftovers';
+import { shaderListsOf } from './shader-list-keeper';
 
 /** A thread's script beside the bundle (null from source: its work is done in process). */
 const besideBundle = (file: string): URL | null => {
@@ -87,12 +88,13 @@ import { PlayManager, type PlayRecord } from './play';
 import { playsLostToRestart } from './play-restart';
 import { makeSessionRoutes } from './session-routes';
 import { makeVoxelRoutes } from './voxel-routes';
-import { createHeadlessEditors } from './headless';
+import { headlessEditorsOf } from './headless';
 import { makePreviewRoutes } from './preview-routes';
 import { createPlayBuildCache } from './play-build';
 import { makeStaticRoutes } from './static-routes';
 import { createStaticFolder, parseEditorBuildPath } from './static-folder';
 import { makeAdminRoutes } from './admin-routes';
+import type { ExportInto } from './export-into';
 import { makeBehaviorSourceRoutes } from './behavior-source-routes';
 import { loadManual, makeDocsRoute, manualSummary } from './docs';
 import { findLivePlay, layerStartRing, makePlayRoutes } from './play-routes';
@@ -134,6 +136,7 @@ export interface Backend {
     sessions: SessionRegistry;
     plays: PlayManager;
     startupLog: Array<{ ts: number; message: string }>;
+    exportInto: ExportInto;
     service: WorkspaceService;
     contentRoutes: ContentRoutes;
     playContent: PlayContentStore;
@@ -259,15 +262,10 @@ export function createBackend(
 
   // MCP play without the owner's browser (a headless editor).
   const ownerToken = config.tokens.find((t) => t.scope === 'admin')?.token ?? '';
-  const headless = createHeadlessEditors({
-    // Off unless configured (the process entry turns it on; tests and embeddings do not).
-    config: config.headless ?? { enabled: false, idleMs: 300_000 },
-    dataRoot: config.dataRoot,
-    editorUrl: (projectId) => `${config.authoringOrigin}/?project=${encodeURIComponent(projectId)}&headless=1#token=${ownerToken}`,
+  const headless = headlessEditorsOf({
+    config, ownerToken, log: logStartup, now: nowMs,
     connected: (projectId) => sessions.sessionForProject(projectId)?.connected === true,
     playing: (projectId) => plays.activeFor(projectId) !== undefined,
-    log: logStartup,
-    now: nowMs,
   });
 
   const authoringServer = httpServer();
@@ -288,10 +286,12 @@ export function createBackend(
     onChecked: (projectId) => {
       checks.missingFiles.refresh(projectId);
       warmPlay?.(projectId);
+      shaderLists?.touched(projectId);
       void leftovers.afterCheck(projectId);
     },
   });
   let warmPlay: ((projectId: string) => void) | undefined;
+  let shaderLists: ReturnType<typeof shaderListsOf> | undefined;
   const leftovers = createLeftovers({ service, requireAuth, log: logStartup });
 
   const sessionView = (s: SessionRecord): SessionView => {
@@ -361,6 +361,7 @@ export function createBackend(
     followVoxelContent(voxelWorlds, projectId, change, logStartup);
     studio.applied(projectId);
     channel.sendMutationApplied(projectId, requestId, revision, origin, change, sceneId);
+    shaderLists?.touched(projectId);
   };
 
   // ---------- the editor's WebSocket channel ----------
@@ -411,7 +412,8 @@ export function createBackend(
     // A layered world's compile wrote a batch after its command: the feed names its chunks, as a stroke's are; its plant tiles follow by batch.
     onLayersCompiled: (projectId, change) => { voxels.applied(projectId, change, null); structureCommands?.compiled(projectId, change); }, onLayerMisfits: (projectId, world, misfits) => recordProblem(projectId, 'workspace', LAYER_BASE_MISFITS_PROBLEM, layerBaseMisfitsLine(world, misfits)),
   });
-  const { adminCreateProject, adminRegisterProject, adminUnregisterProject, adminProjectOp, adminExportRoute } = makeAdminRoutes({ config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported: assetFiles.ensureImported, textureSlots, packs, setupVoxels: { run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), withProject: (projectId, envelope) => (structureCommands!.touches(projectId, envelope) ? structureCommands!.command(projectId, envelope) : null), forget: async (projectId) => { await structureCommands!.plantsIdle(projectId); undoTimeline.forget(projectId); } }, resolveExternal: external.resolve, beforeProjectClosed: (projectId) => undoTimeline.landscapesWritten(projectId), onProjectClosed: (projectId) => voxelWorlds.close(projectId), voxelWorlds: { files: (projectId, world) => voxelWorlds.shippedFiles(projectId, world) } });
+  const { adminCreateProject, adminRegisterProject, adminUnregisterProject, adminProjectOp, adminExportRoute, exportInto } = makeAdminRoutes({ config, behaviorCompiler, service, sendJson, sendError, requireAuth, readBody, workspaceError, recordProblem, ensureImported: assetFiles.ensureImported, textureSlots, packs, setupVoxels: { run: (projectId, envelope) => structureCommands!.voxelCommand(projectId, envelope), withProject: (projectId, envelope) => (structureCommands!.touches(projectId, envelope) ? structureCommands!.command(projectId, envelope) : null), forget: async (projectId) => { await structureCommands!.plantsIdle(projectId); undoTimeline.forget(projectId); } }, resolveExternal: external.resolve, beforeProjectClosed: (projectId) => undoTimeline.landscapesWritten(projectId), onProjectClosed: (projectId) => voxelWorlds.close(projectId), shaderListBehind: (projectId) => shaderLists?.behind(projectId) === true, voxelWorlds: { files: (projectId, world) => voxelWorlds.shippedFiles(projectId, world) } });
+  shaderLists = shaderListsOf({ config, service, playing: (projectId) => plays.activeFor(projectId) !== undefined, draft: exportInto });
 
   const { serveStatic, previewCsp, locatorBaseHeaders, previewTemplate, previewShellHtml, isolationHeaders } = makeStaticRoutes({ config, sendJson });
   const editorFiles = createStaticFolder(config.editorStaticDir);
@@ -529,6 +531,7 @@ export function createBackend(
       if (closed) return;
       closed = true;
       backups.dispose();
+      shaderLists?.dispose();
       checks.dispose();
       modelBricks.dispose();
       void headless.dispose();
@@ -549,7 +552,7 @@ export function createBackend(
       await putBack.then(threadsEnded); // A process that exits with a thread still ending may abort.
       service.close();
     },
-    _test: { sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, decalPages, modelBricks, voxelWorlds, voxelQueries, seams: checks.seams, plantsIdle: (projectId) => structureCommands!.plantsIdle(projectId), plantFollowUps: (projectId) => structureCommands!.plantFollowUps(projectId), holdPlantRun: (projectId) => structureCommands!.holdPlantRun(projectId) },
+    _test: { exportInto, sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, decalPages, modelBricks, voxelWorlds, voxelQueries, seams: checks.seams, plantsIdle: (projectId) => structureCommands!.plantsIdle(projectId), plantFollowUps: (projectId) => structureCommands!.plantFollowUps(projectId), holdPlantRun: (projectId) => structureCommands!.holdPlantRun(projectId) },
   };
 
   return { ok: true, backend };

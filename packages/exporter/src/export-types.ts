@@ -98,6 +98,11 @@ export interface ExportContext {
    * with a warning when another engine build recorded it.
    */
   shaderList?: () => Uint8Array | null;
+  /**
+   * Makes a draft: an export nobody ships, for a tool that looks at one on this machine. Files that are on disk already
+   * are put at their place by this (a link) and not read, so its files are not checked and its size is not known.
+   */
+  link?: (from: string, to: string) => void;
   /** The backend's gzip: block-layer cells ship as gzip-compressed chunk data (absent: uncompressed). */
   gzip?: GzipPort;
   /** The project's voxel worlds as the backend holds them (absent: a project whose scenes name a world cannot be exported). */
