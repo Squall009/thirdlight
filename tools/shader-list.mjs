@@ -172,6 +172,9 @@ async function main(args) {
   if (check) {
     console.log(missed.size === 0 ? `the list has all of them (${had.programs.length})` : `the list lacks ${missed.size}:\n  ${[...missed].join('\n  ')}`);
     if (missed.size > 0) process.exitCode = 1;
+  } else if (list.programs.length === 0) {
+    console.error('no shader was recorded: the lists that are there stay as they were');
+    process.exitCode = 1;
   } else {
     console.log(`${list.programs.length} shaders written (${(write() / 1e6).toFixed(1)} MB): ${levels.map((l) => `${l} ${list.programs.filter((p) => p.levels.includes(l)).length}`).join(', ')}`);
   }

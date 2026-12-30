@@ -1,6 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -31,5 +33,21 @@ describe('the recorded list of a game\'s shaders', () => {
     writeFileSync(file, gzipSync(JSON.stringify({ engine: 'e1', ...list(['a', 'high']) })));
     expect(readList(file, 'e1')).toEqual(list(['a', 'high']));
     expect(readList(file, 'e2')).toEqual(EMPTY);
+  });
+
+  it('stays as it was when nothing could be recorded', () => {
+    const [folder, keep] = [0, 1].map(() => mkdtempSync(join(tmpdir(), 'shader-list-')));
+    folders.push(folder, keep);
+    mkdirSync(join(folder, 'js'));
+    writeFileSync(join(folder, 'js/main.js'), '');
+    writeFileSync(join(keep, 'shaders.bin'), 'of another engine');
+    const play = join(folder, 'play.mjs');
+    writeFileSync(play, "export const levels = ['high'];\nexport const runs = { match: async () => {} };\n");
+    writeFileSync(join(folder, 'shaders.bin'), gzipSync(JSON.stringify({ engine: 'another', ...list(['a', 'high']) })));
+    const before = readFileSync(join(folder, 'shaders.bin'));
+    const { status, stderr } = spawnSync(process.execPath, [fileURLToPath(new URL('shader-list.mjs', import.meta.url)), folder, '--play', play, '--keep', keep, '--browser', join(folder, 'none')], { encoding: 'utf8' });
+    expect([status, stderr.includes('no shader was recorded')]).toEqual([1, true]);
+    expect(readFileSync(join(folder, 'shaders.bin'))).toEqual(before);
+    expect(readFileSync(join(keep, 'shaders.bin'), 'utf8')).toBe('of another engine');
   });
 });
