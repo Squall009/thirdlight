@@ -1548,6 +1548,12 @@ what a frame asks holds until something it reads changed:
   something changed in place; a draw that holds too few triangles to be tested whole is asked nothing more
   (`occlusion-whole.ts` `SMALL_FRAMES`). A draw that is taken out of the scene has the last child put in its place
   (`take-out.ts`): every other one is still where the walks know it.
+- *What is kept of a thing that moves* (`object-news.ts` `MoveHearer`): its batch, the list of what moves near the lamps
+  and the view's culling each keep something of it. The render graph asks for that once, as it first places the thing
+  after it came into the scene (`batching.ts` `BatchMembership.hears`), and tells it at each placing; nothing is looked
+  for by the thing itself, some ten times a frame for each. One of its levels of detail that is not in the scene is
+  placed, and nobody is told until it comes in. The kept shadow maps hear that a thing sets off, not of every frame it
+  is under way (`scene-movers.ts`).
 - *A copy that moves* (`batching.ts` `MovedMembers`): in a scene of many moving things most of them are one of a batch,
   and what is another of that batch is this copy's matrix and its number in the list of last places. The copy is
   written where it lies in the drawn buffer and those 64 bytes are sent by themselves (`attribute-instancing.ts` `shift`,

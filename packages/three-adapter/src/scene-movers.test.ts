@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { CharacterSkeleton, PLACE_FLOATS, placeOf } from './character-skeleton';
 import { INTERACTION_REACH_M } from './interaction-field';
 import { LOD_OWNER_KEY } from './lod-switch';
+import type { MoveHearer } from './object-news';
 import { SceneMovers } from './scene-movers';
 import { HANGING_CASTER_KEY, MOVING_CASTER_KEY, reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
 import type { EyeList } from './view-eyes';
@@ -383,6 +384,33 @@ describe('what moves near the lamps', () => {
       return m.stands(o);
     };
     expect([at_(100 - INTERACTION_REACH_M - 4), at_(100 - INTERACTION_REACH_M)]).toEqual([true, false]);
+  });
+
+  it('whoever places it in every frame tells what is kept of it; the kept maps hear of it when it sets off, not again while it is under way', () => {
+    const strayed: THREE.Object3D[] = [];
+    const m = new SceneMovers({ strayed: (o) => void strayed.push(o), relevelled: () => undefined });
+    const crate = box(4);
+    m.listed(crate);
+    const kept: MoveHearer[] = [];
+    m.hears(crate, kept);
+    m.hears(box(4), kept);
+    expect(kept.length, 'nothing is kept of what is not listed').toBe(1);
+    /** A frame in which the crate is placed at `x` (null: nothing places it): how often the kept maps hear of it. */
+    const heardIn = (x: number | null): number => {
+      strayed.length = 0;
+      if (x !== null) {
+        at(crate, x);
+        kept[0]!.moved();
+      }
+      m.update();
+      return strayed.length;
+    };
+    expect([null, null, 4.1, 4.2, 4.3, null, 4.4, 4.5].map(heardIn)).toEqual([0, 0, 1, 0, 0, 0, 1, 0]);
+    // The lamps hear of each step: where it was, and where it is.
+    at(crate, 4.6);
+    kept[0]!.moved();
+    expect(steps(m)).toEqual({ changed: [100, 100], moved: [] });
+    expect(m.standsSince(crate)).toBe(0);
   });
 
   it('what hangs is posed as it swings alone: it stands once it has hung still for a while, and moved by as much as its joints did; played on, it is posed every frame', () => {

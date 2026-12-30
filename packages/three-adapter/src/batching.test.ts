@@ -19,7 +19,7 @@ import { OCCLUDER_EARLY_RENDER_ORDER } from './occluders';
 import { ROOM_VERTEX_KEYS } from './light-layers';
 import { rowsRenderer } from './sprite-rows-fixture';
 import { OBJECT_FRAME_KEY, STATIC_KEY } from './static-merge';
-import { hearObject } from './object-news';
+import { hearObject, type MoveHearer } from './object-news';
 import { CullView, ViewCuller } from './view-cull';
 
 const camera = (): THREE.PerspectiveCamera => {
@@ -231,6 +231,28 @@ describe('auto batcher', () => {
     b.update(camera());
     expect(batchesOf(scene)[0]!.version).toBe(after);
     expect(b.diagnostics().regroupsTotal).toBe(1);
+    // What is kept of a member is told directly by who places it time and again; once it has left, that is nothing any more.
+    const kept: MoveHearer[] = [];
+    b.hears!(meshes[2]!, kept);
+    b.hears!(new THREE.Object3D(), kept);
+    expect(kept.length).toBe(1);
+    meshes[2]!.position.y = 7;
+    meshes[2]!.updateMatrixWorld();
+    kept[0]!.moved();
+    kept[0]!.moved();
+    b.update(camera());
+    expect(work(b)).toEqual([0, 1]);
+    batchesOf(scene)[0]!.getMatrixAt(2, m);
+    expect(m.elements[13]).toBe(7);
+    b.update(camera());
+    expect(work(b)).toEqual([0, 0]);
+    kept[0]!.moved();
+    b.unlisted(meshes[2]!);
+    b.update(camera());
+    expect(b.diagnostics()).toMatchObject({ batched: 2, matrixCopies: 0 });
+    b.listed(meshes[2]!);
+    b.update(camera());
+    expect(b.diagnostics()).toMatchObject({ groups: 1, batched: 3 });
   });
 
   it('a member leaving or joining regroups only its group; the last member takes its slot', () => {

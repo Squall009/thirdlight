@@ -10,9 +10,9 @@ import { describe, expect, it } from 'vitest';
 
 import { createAttributeInstancedMesh } from './attribute-instancing';
 import { BATCH_KEY, createAutoBatcher } from './batching';
-import { hearObject, TELLS_KEY } from './object-news';
+import { hearObject, TELLS_KEY, type MoveHearer } from './object-news';
 import { STATIC_KEY } from './static-merge';
-import { acrossLight, SphereSide, VIEW_CULL_KEY, VIEW_REST_TURNS, ViewCuller, type CullView, type ShadowCover, type ViewCullable } from './view-cull';
+import { acrossLight, bothMemberships, SphereSide, VIEW_CULL_KEY, VIEW_REST_TURNS, ViewCuller, type CullView, type ShadowCover, type ViewCullable } from './view-cull';
 
 /** A camera at the origin looking down −Z. */
 const viewCamera = (): THREE.PerspectiveCamera => {
@@ -416,5 +416,31 @@ describe('the guarded view', () => {
     cam.updateMatrixWorld();
     culler.update(cam);
     expect(culls).toBe(6);
+    // Whoever places it time and again says so to what is kept of it.
+    const kept: MoveHearer[] = [];
+    culler.hears(o, kept);
+    culler.hears(new THREE.Object3D(), kept);
+    expect(kept.length).toBe(1);
+    for (const k of kept) k.moved();
+    culler.update(cam);
+    expect(culls).toBe(7);
+  });
+
+  it('of two that are told of what the scene holds, each is told of a move once, whether it hands out what it keeps or not', () => {
+    const heard: string[] = [];
+    const none = { listed: () => undefined, unlisted: () => undefined, dropped: () => undefined };
+    const both = bothMemberships(
+      { ...none, moved: () => void heard.push('looked for'), hears: (_, into) => void into.push({ moved: () => void heard.push('kept') }) },
+      { ...none, moved: (o) => void heard.push(o.name) },
+    )!;
+    const o = new THREE.Object3D();
+    o.name = 'o';
+    const kept: MoveHearer[] = [];
+    both.hears!(o, kept);
+    for (const k of kept) k.moved();
+    expect(heard).toEqual(['kept', 'o']);
+    heard.length = 0;
+    both.moved(o);
+    expect(heard).toEqual(['looked for', 'o']);
   });
 });

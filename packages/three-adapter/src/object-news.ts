@@ -7,6 +7,23 @@
  */
 import type * as THREE from 'three';
 
+/** What somebody keeps of an object, who is told whenever that is placed. */
+export interface MoveHearer {
+  moved(): void;
+}
+
+/** Those who hear that objects were moved: each of `o` by itself ({@link MoveHearer}), or all of all of them. */
+interface HearsMoved {
+  moved(o: THREE.Object3D): void;
+  hears?(o: THREE.Object3D, into: MoveHearer[]): void;
+}
+
+/** What `of` keeps of `o`, for whoever places it time and again, goes into `into`. */
+export function hearersOf(of: HearsMoved, o: THREE.Object3D, into: MoveHearer[]): void {
+  if (of.hears !== undefined) of.hears(o, into);
+  else into.push({ moved: () => of.moved(o) });
+}
+
 /** Whoever keeps a record of objects. */
 export interface ObjectReader {
   /** `o` is not what it was, or not where. */

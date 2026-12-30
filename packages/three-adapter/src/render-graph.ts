@@ -68,7 +68,7 @@ import { maxScaleOf, MOST_VIEWS } from './view-cull';
 import { castsAnyShadow, isStaticCaster, MOVING_CASTER_KEY } from './shadow-casters';
 import { ParkedDraws } from './parked-draws';
 import { DRAWN_ELSEWHERE_KEY } from './program-warmer';
-import { stirred } from './object-news';
+import { hearersOf, stirred, type MoveHearer } from './object-news';
 
 /** Whether three draws an object itself (a mesh, line, points, sprite or a light). */
 export function isDrawable(o: THREE.Object3D): boolean {
@@ -119,6 +119,10 @@ interface Part {
   readonly matrixWorldAutoUpdate: boolean;
   /** Posed with its animated hierarchy: its matrices update only inside `poseAnimated`. */
   readonly posed: boolean;
+  /** Clipped decals are cut from it: they hear of its moves ({@link SurfaceListener}). */
+  readonly surface: boolean;
+  /** Who keeps something of it, to be told whenever it is placed (null: not asked for since it was last listed). */
+  hears: MoveHearer[] | null;
 }
 
 /** A LOD kept as data: the level it draws, and the parts below it. */
@@ -323,6 +327,8 @@ export class EntityNode extends THREE.Object3D {
   readonly entityId: string;
   /** A frame placed it: from then on another place is a move. */
   placed = false;
+  /** What the graph took in below it (undefined: nothing yet). */
+  holds: Holding | undefined = undefined;
   private readonly graph: RenderGraph;
 
   constructor(entityId: string, graph: RenderGraph) {
@@ -335,7 +341,9 @@ export class EntityNode extends THREE.Object3D {
 
   override add(...objects: THREE.Object3D[]): this {
     super.add(...objects);
-    for (const o of objects) if (o.parent === this) this.graph.show(this, o);
+    // (Of several, three adds each by itself: that is this again.)
+    const [o] = objects;
+    if (objects.length === 1 && o!.parent === this) this.graph.show(this, o!);
     return this;
   }
 
@@ -373,6 +381,24 @@ function hungOn(h: Holding, node: EntityNode, poser: HierarchyPoser): readonly T
 
 const emptyHolding = (): Holding => ({ parts: [], switches: [], hoists: [], watches: [], hung: null });
 
+/**
+ * The part `p`, which is listed, was placed: those who keep something of it are told. A level has hundreds of things
+ * that move in every frame, and some that keep something of each: what they keep is told, not looked for time and again.
+ */
+function tellPlaced(p: Part, of: BatchMembership | null): void {
+  if (p.hears === null) {
+    p.hears = [];
+    if (of !== null) hearersOf(of, p.object, p.hears);
+  }
+  for (const h of p.hears) h.moved();
+  stirred(p.object);
+}
+
+/** Who keeps something of the parts of `h` is asked for anew. */
+function askAnew(h: Holding | undefined): void {
+  if (h !== undefined) for (const p of h.parts) p.hears = null;
+}
+
 export class RenderGraph {
   /** Every realized entity's world matrix. */
   readonly world = new WorldMatrices();
@@ -381,7 +407,6 @@ export class RenderGraph {
   private readonly nodes = new Map<string, EntityNode>();
   /** Each entity's children by id (the world table keeps only parents). */
   private readonly kids = new Map<string, Set<string>>();
-  private readonly held = new Map<EntityNode, Holding>();
   /** Objects listed on their own (block chunks): placed by their owner, never moved here. */
   private readonly loose = new Map<THREE.Object3D, Holding>();
   /** Every LOD switch (entity and loose ones). */
@@ -463,6 +488,7 @@ export class RenderGraph {
   /** Tell `m` about every listed drawable from now on (and the ones listed already). */
   setMembership(m: BatchMembership | null): void {
     this.membership = m;
+    for (const node of this.nodes.values()) askAnew(node.holds);
     if (m !== null) for (const o of this.inScene.keys()) m.listed(o);
   }
 
@@ -540,9 +566,8 @@ export class RenderGraph {
   removeEntity(id: string): EntityNode | undefined {
     const node = this.nodes.get(id);
     if (node !== undefined) {
-      const h = this.held.get(node);
-      if (h !== undefined) this.release(h, null);
-      this.held.delete(node);
+      if (node.holds !== undefined) this.release(node.holds, null);
+      node.holds = undefined;
       this.posed.delete(node);
       this.nodes.delete(id);
     }
@@ -579,12 +604,7 @@ export class RenderGraph {
   show(node: EntityNode, sub: THREE.Object3D): void {
     let animated = this.posed.has(node) || this.animated(node.entityId);
     if (!animated) sub.traverse((o) => void ((o as THREE.SkinnedMesh).isSkinnedMesh === true && (animated = true)));
-    let h = this.held.get(node);
-    if (h === undefined) {
-      h = emptyHolding();
-      this.held.set(node, h);
-    }
-    this.collect(h, sub, node, animated, sub, []);
+    this.collect((node.holds ??= emptyHolding()), sub, node, animated, sub, []);
     if (animated && !this.posed.has(node)) this.posed.set(node, null);
     this.place(node);
     this.revision += 1;
@@ -599,7 +619,7 @@ export class RenderGraph {
   ensureAnimated(entityId: string): void {
     const node = this.nodes.get(entityId);
     if (node === undefined || this.posed.has(node)) return;
-    const h = this.held.get(node);
+    const h = node.holds;
     if (h === undefined) return;
     this.release(h, null);
     for (const sub of [...node.children]) this.collect(h, sub, node, true, sub, []);
@@ -614,13 +634,13 @@ export class RenderGraph {
     const now = node === undefined ? undefined : this.posed.get(node);
     if (node === undefined || now === undefined || now === poser) return;
     this.posed.set(node, poser);
-    const h = this.held.get(node);
+    const h = node.holds;
     if (h !== undefined) h.hung = null;
   }
 
   /** `sub` leaves `node`: its drawables leave the scene and get back what they had. */
   hide(node: EntityNode, sub: THREE.Object3D): void {
-    const h = this.held.get(node);
+    const h = node.holds;
     if (h === undefined) return;
     this.release(h, sub);
     if (h.parts.every((p) => p.offset !== null)) this.posed.delete(node);
@@ -681,7 +701,7 @@ export class RenderGraph {
 
   /** Compose `node`'s hierarchy; the parts posed. */
   private poseNode(node: EntityNode): number {
-    const h = this.held.get(node);
+    const h = node.holds;
     if (h === undefined) {
       node.updateMatrixWorld(true);
       return 0;
@@ -697,8 +717,7 @@ export class RenderGraph {
     else for (const o of hung) o.updateMatrixWorld(true);
     for (const p of parts) if (p.posed) setAuto(p.object, false, false);
     for (const sw of h.switches) this.movedSwitches.add(sw);
-    if (this.membership !== null) for (const p of parts) if (p.listed) this.membership.moved(p.object);
-    for (const p of parts) stirred(p.object);
+    for (const p of parts) if (p.listed) tellPlaced(p, this.membership);
     return parts.length;
   }
 
@@ -777,7 +796,7 @@ export class RenderGraph {
    */
   endsBefore(id: string, cameras: THREE.Camera | readonly THREE.Camera[], nearer: number): boolean {
     const node = this.nodes.get(id);
-    const h = node === undefined ? undefined : this.held.get(node);
+    const h = node?.holds;
     if (h === undefined || h.switches.length === 0) return false;
     const count = lensesOf(cameras, _lenses);
     // (A metre of its own way counts for most where a lens has the least zoom.)
@@ -817,7 +836,7 @@ export class RenderGraph {
   /** Hidden drawables leave the scene; lights are switched by the light selection (which leaves hidden ones off). */
   private hideParts(id: string, hidden: boolean): void {
     const node = this.nodes.get(id);
-    for (const p of node === undefined ? [] : (this.held.get(node)?.parts ?? [])) {
+    for (const p of node?.holds?.parts ?? []) {
       if ((p.object as THREE.Light).isLight === true) continue;
       p.hidden = hidden;
       this.gate(p);
@@ -858,7 +877,7 @@ export class RenderGraph {
       const node = this.nodes.get(id);
       if (node === undefined) return;
       const c = ids.has(id);
-      for (const p of this.held.get(node)?.parts ?? []) {
+      for (const p of node.holds?.parts ?? []) {
         if ((p.object as THREE.Light).isLight === true || p.cut === c) continue;
         p.cut = c;
         this.gateSoon(p);
@@ -884,7 +903,7 @@ export class RenderGraph {
     const apply = (id: string, f: number): void => {
       const node = this.nodes.get(id);
       if (node === undefined) return;
-      for (const p of this.held.get(node)?.parts ?? []) {
+      for (const p of node.holds?.parts ?? []) {
         if ((p.object as THREE.Light).isLight === true || p.fade === f) continue;
         p.fade = f;
         this.gateSoon(p);
@@ -950,7 +969,7 @@ export class RenderGraph {
         else unattached += 1;
       }
     };
-    for (const h of this.held.values()) tally(h);
+    for (const { holds } of this.nodes.values()) if (holds !== undefined) tally(holds);
     for (const h of this.loose.values()) tally(h);
     return { objects, drawables, lights, bones, lods, containers, entities: this.nodes.size, listed, lodSwitches: this.switches.size, unattached, matrixWrites: this.writes, matrixWritesTotal: this.writesTotal };
   }
@@ -1006,7 +1025,8 @@ export class RenderGraph {
       // (A loose object's own parents are its owner's to show and hide.)
       let above = hiddenAbove;
       if (node !== null) for (let n: THREE.Object3D | null = o.parent; n !== null && n !== sub.parent && n !== node; n = n.parent) if (!n.visible) above = true;
-      const part: Part = { object: o, owner: sub, root, offset, gates, listed: false, hidden: node !== null && (o as THREE.Light).isLight !== true && this.hidden.has(node.entityId), cut: node !== null && this.cutIds.has(node.entityId), fade: node !== null ? (this.fadeIds.get(node.entityId) ?? 0) : 0, fading: false, hiddenAbove: above, matrixAutoUpdate: o.matrixAutoUpdate, matrixWorldAutoUpdate: o.matrixWorldAutoUpdate, posed };
+      const surface = !above && (o as THREE.Mesh).isMesh === true && gates.every((g) => g.level === 0);
+      const part: Part = { object: o, owner: sub, root, offset, gates, listed: false, hidden: node !== null && (o as THREE.Light).isLight !== true && this.hidden.has(node.entityId), cut: node !== null && this.cutIds.has(node.entityId), fade: node !== null ? (this.fadeIds.get(node.entityId) ?? 0) : 0, fading: false, hiddenAbove: above, matrixAutoUpdate: o.matrixAutoUpdate, matrixWorldAutoUpdate: o.matrixWorldAutoUpdate, posed, surface, hears: null };
       // Placed (static, loose) or posed by its hierarchy (animated): either way the scene's own matrix walks
       // (the renderer's, the batcher's, the texture streamer's) have nothing to compose for it. A posed part
       // left to them was composed again on every walk (a village-sized level with ~170 character parts: 1–2 walks a frame).
@@ -1016,7 +1036,7 @@ export class RenderGraph {
       if (node !== null && animated) o.userData[MOVING_CASTER_KEY] = true;
       h.parts.push(part);
       for (const g of gates) g.sw.parts.push(part);
-      if (this.surfaces !== null && !above && (o as THREE.Mesh).isMesh === true && gates.every((g) => g.level === 0)) this.surfaces.added(o);
+      if (surface) this.surfaces?.added(o);
       const nearest = gates[gates.length - 1];
       if (nearest !== undefined) o.traverse((x) => void (x.userData[LOD_OWNER_KEY] = nearest.sw.lod));
       this.gate(part);
@@ -1150,6 +1170,7 @@ export class RenderGraph {
     const on = shown && !fading;
     if (on === p.listed) return;
     p.listed = on;
+    p.hears = null;
     if (on) this.listObject(p.object);
     else this.unlistObject(p.object);
   }
@@ -1160,19 +1181,17 @@ export class RenderGraph {
     node.matrixWorld.copy(node.matrix);
     this.entityMoved.after?.(node.entityId);
     this.surfaces?.placed(node.entityId);
-    const h = this.held.get(node);
+    const h = node.holds;
     if (h === undefined) return;
     for (const p of h.parts) {
       if (p.offset === null) continue;
       p.object.matrixWorld.multiplyMatrices(node.matrixWorld, p.offset);
-      stirred(p.object);
       this.placedNow += 1;
       if (p.fading) this.fader?.show(p.object, p.fade);
-      this.surfaces?.moved(p.object);
-      if (p.listed) {
-        this.membership?.moved(p.object);
-        this.noteStatic(p.object, true);
-      }
+      if (p.surface) this.surfaces?.moved(p.object);
+      if (!p.listed) continue;
+      tellPlaced(p, this.membership);
+      this.noteStatic(p.object, true);
     }
     for (const sw of h.switches) {
       if (sw.offset === null) continue;
@@ -1193,6 +1212,8 @@ export class RenderGraph {
       this.inScene.set(o, this.scene.children.length);
       this.scene.children.push(o);
     }
+    // (What moved while it was out of the scene told nobody.)
+    stirred(o);
     this.membership?.listed(o);
     this.noteStatic(o);
   }
