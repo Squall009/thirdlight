@@ -892,6 +892,12 @@ page in the same commit.
   stamped objects' rule, `modelDrawnAt`, decided on the CPU a plant at a time: the copies' selection pass serves every
   set and has no binding to a world's mask), a 256 m tile's cell at a time, so a tile whose drawn plants did not change
   is not touched and a forest holds rows only round the camera; where the levels draw them, their cells are drawn.
+  **They come and go in place** (`copy-places.ts`): a species' plants are one set, made with half as many places again as
+  it has plants. A tile that changed writes those that are others: one that comes takes a place another left, one that
+  goes leaves a copy of no size, one that fades has another presence word. So what is kept of a set holds (its programs,
+  its rows, what is recorded of it), and only the lamps by a place that was written hear of it. A set is made for a
+  species' first plant, for more than it has room for, and when its model or its impostor is ready; a species with no
+  plant here has none.
   **Model, impostor, far voxels** (52.3): a plant's copies keep the model's levels by screen size with its own cull
   level left out (`keepLastLevel`: its last level, or the impostor where the species asks, kept), and end by the
   model's size (its level-0 box's height times the copy's scale, `objectDrawEndM` within the detail ring and the

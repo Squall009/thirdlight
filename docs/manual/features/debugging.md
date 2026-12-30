@@ -191,10 +191,15 @@ A page that is quicker than its GPU does not get far ahead of it. Left alone it 
 five wait in line, and what the player does is seen that much later at the same rate. So a frame is begun once the GPU
 has one before it at most, on a display slower than 95 Hz two. One that has to wait for that is drawn the moment the GPU
 is done with another, between two animation frames, and is shown with the next (`ahead`: how many the GPU may have before
-it, how many frames waited and for how long). `?picturesAhead=1|2|3|off` in the page's address pins the number for a
-comparison. WebGPU only: WebGL 2 does not say what it is done with. Such a frame is often begun right behind the last,
-before the simulation's worker has answered with the steps it is to show. It then waits for them too, 4 ms at most
-(`forAnswer` counts those), and not where the answers usually take longer than that.
+it, how many frames waited and for how long). Where the page needs about as long for a frame as the GPU does, one before
+it is too few: the GPU is done with that before the next has made its way through the browser, and stands idle. On a
+display of 95 Hz and more a frame is therefore begun with two before it once the GPU will need it, by what the last
+frames took (`ahead.ahead` counts those). `?picturesAhead=1|2|3|off` in the page's address pins the number for a
+comparison, and none is begun sooner then. WebGPU only: WebGL 2 does not say what it is done with. Such a frame is often
+begun right behind the last, before the simulation's worker has answered with the steps it is to show. It then waits for
+them too, 4 ms at most (`forAnswer` counts those), and not where the answers usually take longer than that. One begun
+for a GPU that will need it waits the same way: mostly its answer came while the page drew the last frame and is only
+read first, and without that the view would stand still for a frame and take two steps with the next.
 
 With the simulation in its worker the
 tick for a drawn frame goes out on the animation frame just before it, so the

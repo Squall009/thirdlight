@@ -16,6 +16,8 @@ import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import { CopyBlocksCull } from './copies-cull';
 import { BLOCK_FLOATS, copyDensityAt, prepareCopies } from './copies-prepare';
 import { buildGpuCopySet, GPU_COPIES_KEY } from './copies-gpu';
+import type { CopyRowsSource } from './copy-rows';
+import { COPY_ROW_FLOATS } from './copy-rows-rule';
 import { TAN_HALF_REFERENCE } from './instance-lod';
 import { LOD_CULL_LEVEL_KEY, LodTuning } from './lod-switch';
 import { InstanceOcclusion } from './occlusion-instances';
@@ -459,5 +461,87 @@ describe('stored copies on the GPU', () => {
 
     set.dispose();
     occ.dispose();
+  });
+});
+
+describe('copies that come and go in place', () => {
+  const NOBODY = [0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
+  const standing = (x: number, size = 1): number[] => [x, 0, 0, 0, 0, 0, 1, size, size, size];
+
+  /** A set with a place for each of `xs`: a copy there, or nobody (null). */
+  function places(...xs: readonly (number | null)[]) {
+    const f = Float32Array.from(xs.flatMap((x) => (x === null ? NOBODY : standing(x))));
+    const told: number[][] = [];
+    let bounded = 0;
+    const prepared = prepareCopies(f, xs.length, { copiesPerChunk: Number.MAX_SAFE_INTEGER, block: 1 });
+    const set = buildGpuCopySet(lodTemplate().template, f, xs.length, 'plants', { comesAndGoes: true, moved: (s) => void told.push([...s]), bounded: () => void (bounded += 1), preparedCopies: prepared });
+    const held = (x: number): boolean => set.meshes.every((m) => m.geometry.boundingSphere!.containsPoint(new THREE.Vector3(x, 0, 0)));
+    return { set, told, held, bounded: () => bounded };
+  }
+
+  it('one of no size is not there: it is not counted, not looked for and not told of', () => {
+    const { set, told } = places(0, 10, null, null);
+    /** Those in view from near by, where all of them draw the detailed level. */
+    const seen = (): number => {
+      cullFor(set.meshes, camera([10, 16, -16], [10, 0, 0]));
+      const { inView, byLevel } = set.stats();
+      expect(byLevel[0]).toBe(inView);
+      return inView;
+    };
+    expect([set.stats().copies, seen()]).toEqual([2, 2]);
+    set.setCopies([{ index: 2, transform: standing(20) }]);
+    // Where it is now; nothing was there before.
+    expect(told.splice(0).map((t) => [t.length, t[0]])).toEqual([[4, 20]]);
+    expect([set.stats().copies, seen()]).toEqual([3, 3]);
+    // One goes as another comes into its place: where the one was, and where the other is.
+    set.setCopies([{ index: 0, transform: standing(5) }, { index: 1, transform: NOBODY }]);
+    expect(told.splice(0)[0]!.filter((_, i) => i % 4 === 0).sort((a, b) => a - b)).toEqual([0, 5, 10]);
+    expect([set.stats().copies, seen()]).toEqual([2, 2]);
+    set.dispose();
+  });
+
+  it('what holds all of them grows ahead of them, and is told of only when it does', () => {
+    const { set, held, bounded } = places(0, 40, null, null);
+    expect([held(0), held(40), held(120), bounded()]).toEqual([true, true, false, 0]);
+    set.setCopies([{ index: 2, transform: standing(42) }]);
+    expect([held(42), bounded()]).toEqual([true, 0]);
+    set.setCopies([{ index: 3, transform: standing(120) }]);
+    expect([held(0), held(42), held(120), bounded()]).toEqual([true, true, true, 1]);
+    // They go: it stays, for whoever comes there next.
+    set.setCopies([0, 1, 2, 3].map((index) => ({ index, transform: NOBODY })));
+    expect([held(0), held(120), bounded(), set.stats().copies]).toEqual([true, true, 1, 0]);
+    set.setCopies([{ index: 0, transform: standing(300) }]);
+    expect([held(0), held(120), held(300), bounded()]).toEqual([true, true, true, 2]);
+    set.dispose();
+  });
+
+  it('one that fades stays where it is: only the word of its row is another', () => {
+    const { set, told, bounded } = places(0, 10, null);
+    let rows: CopyRowsSource | null = null;
+    const scene = new THREE.Scene();
+    scene.userData[INSTANCE_CULLER_KEY] = { adoptCopies: (src: CopyRowsSource) => ((rows = src), true), forgetCopies: () => undefined, copySets: { rowOf: () => ({}) }, copyBuffers: () => ({}), drawCopies: () => undefined };
+    const first = set.meshes[0]! as unknown as { onBeforeRender: (r: unknown, s: THREE.Scene, c: THREE.Camera) => void };
+    first.onBeforeRender(null, scene, new THREE.PerspectiveCamera());
+    /** A copy's place, size and presence word in its row. */
+    const row = (x: number): number[] => {
+      const m = new Float32Array(rows!.count * COPY_ROW_FLOATS);
+      rows!.writeCopies(m, 0);
+      const at = Array.from({ length: rows!.count }, (_, i) => i * COPY_ROW_FLOATS).find((o) => m[o] === x && m[o + 12]! > 0)!;
+      return [m[at]!, m[at + 12]!, m[at + 14]!];
+    };
+    expect(row(10)).toEqual([10, 1, 0]);
+    const version = rows!.copiesVersion;
+    set.setCopies([{ index: 1, presence: -3 }]);
+    expect(row(10)).toEqual([10, 1, -3]);
+    expect(rows!.copiesVersion).toBeGreaterThan(version);
+    expect([told, bounded()]).toEqual([[], 0]);
+    // The same word again: nothing is written anew.
+    const after = rows!.copiesVersion;
+    set.setCopies([{ index: 1, presence: -3 }]);
+    expect(rows!.copiesVersion).toBe(after);
+    // It is gone, and one that is simply there comes into its place.
+    set.setCopies([{ index: 1, transform: standing(30), presence: 0 }]);
+    expect(row(30)).toEqual([30, 1, 0]);
+    set.dispose();
   });
 });

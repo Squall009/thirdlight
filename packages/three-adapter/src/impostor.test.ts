@@ -421,6 +421,8 @@ describe('a species\' impostor size on the copies\' levels', () => {
       const sides: boolean[] = [];
       for (let c = 0; c < src.count; c++) {
         const r = rows.subarray(c * COPY_ROW_FLOATS);
+        // (A place of the set that nobody has.)
+        if (r[12] === 0) continue;
         const local = copySphereCentre(CPU_SCALAR_OPS, [r[0]!, r[1]!, r[2]!], [r[4]!, r[5]!, r[6]!, r[7]!], [r[8]!, r[9]!, r[10]!], src.modelCentre as [number, number, number]);
         const at = new THREE.Vector3(...local).applyMatrix4(src.world);
         sides.push(v.side(at.x, at.y, at.z, src.modelReach * r[12]! + reach!) !== SphereSide.Outside);

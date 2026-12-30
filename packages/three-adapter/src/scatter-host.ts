@@ -26,6 +26,9 @@ export interface ScatterHostDeps {
   dress(root: THREE.Object3D, assetId: string): (() => void) | null;
   place(root: THREE.Object3D, shown: boolean): void;
   shapeChanged(): void;
+  /** Copies that cast came, went or moved in a set that stays drawn (spheres: x, y, z, r each; world), and its meshes' bounds are others (`StoredScatter`'s). */
+  copiesMoved?(spheres: readonly number[]): void;
+  rebound?(meshes: readonly THREE.Mesh[]): void;
   /** Makes ground cover's worker. */
   worker?: () => MeshWorkerPort | null;
   /** Makes the worker the stored copies' sets are prepared on. */
@@ -107,7 +110,7 @@ export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
   };
   const wanted = (rules: (assetId: string, piece: string | undefined) => boolean) => (assetId: string, piece: string | undefined): boolean => rules(assetId, piece) || setWants.has(keyOf(assetId, piece));
   const shared = { get: impostors.get.bind(impostors), hold: impostors.hold.bind(impostors), update: (rules?: (assetId: string, piece: string | undefined) => boolean) => impostors.update(rules === undefined ? undefined : wanted(rules)) };
-  const stored = new StoredScatter({ template: deps.template, dress: deps.dress, place: deps.place, shapeChanged: deps.shapeChanged, tuning: deps.tuning, changed: deps.changed, impostors: shared, ...(deps.warm !== undefined ? { warm: deps.warm } : {}), ...(deps.scatterWorker !== undefined ? { worker: deps.scatterWorker } : {}) });
+  const stored = new StoredScatter({ template: deps.template, dress: deps.dress, place: deps.place, shapeChanged: deps.shapeChanged, copiesMoved: deps.copiesMoved?.bind(deps), rebound: deps.rebound?.bind(deps), tuning: deps.tuning, changed: deps.changed, impostors: shared, ...(deps.warm !== undefined ? { warm: deps.warm } : {}), ...(deps.scatterWorker !== undefined ? { worker: deps.scatterWorker } : {}) });
   const plants = new VoxelPlants(stored, { impostors: () => impostors.diagnostics(), levelZeroCut: propCellsFromUrl(pageSearch()) !== null });
   // The large plants' own GPU time is read by hiding their copies (their selection pass is the culled table's).
   const offPlants = gpuPassHides.register({ category: 'plants', ring: 'stamped', name: 'large plants (stored copies)', present: () => plants.stats().drawn + plants.stats().leaving > 0, hide: (h) => plants.hide(h) });

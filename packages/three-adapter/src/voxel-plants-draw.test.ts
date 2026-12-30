@@ -13,6 +13,7 @@ import type { DressingSpecies, ScatterRule, ShippedPlant, VoxelCoverTable, Voxel
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import type { CopyRowsSource } from './copy-rows';
 import { COPY_ROW_KEY, type CopyRowDraw } from './copy-rows-draw';
+import { COPY_ROW_FLOATS } from './copy-rows-rule';
 import { GPU_COPIES_KEY, type GpuCopySet } from './copies-gpu';
 import type { ImpostorStore } from './impostor';
 import { gpuPassHides } from './gpu-pass-hides';
@@ -49,10 +50,17 @@ const plant = (x: number, z: number, yaw = 0, scale = 1, species = 1): ShippedPl
 function host() {
   const listed = new Set<THREE.Object3D>();
   const t = template();
-  const stored = new StoredScatter({ template: () => t, place: (root, shown) => void (shown ? listed.add(root) : listed.delete(root)), shapeChanged: () => undefined });
+  /** How often draws came into the scene or left it. */
+  let moves = 0;
+  const place = (root: THREE.Object3D, shown: boolean): void => {
+    moves += 1;
+    if (shown) listed.add(root);
+    else listed.delete(root);
+  };
+  const stored = new StoredScatter({ template: () => t, place, shapeChanged: () => undefined });
   const plants = new VoxelPlants(stored);
   plants.setTable(TABLE);
-  return { stored, plants, listed };
+  return { stored, plants, listed, moves: () => moves };
 }
 
 /** The copies sets drawn, by the draw group's root they are under (its name ends in the group's key). */
@@ -66,10 +74,13 @@ function setsByGroup(stored: StoredScatter): Map<string, GpuCopySet> {
   return out;
 }
 
+/** The copies of a set that are there (the others are places nobody has: a copy of no size). */
+const thereIn = (set: GpuCopySet): number[] => Array.from({ length: set.count }, (_, i) => i).filter((i) => set.copyTransform(i)![7]! > 0);
+
 /** Each drawn copy's world box. */
 function boxes(stored: StoredScatter): THREE.Box3[] {
   const out: THREE.Box3[] = [];
-  for (const set of new Set(setsByGroup(stored).values())) for (let i = 0; i < set.count; i++) out.push(set.copyBox(i)!);
+  for (const set of new Set(setsByGroup(stored).values())) for (const i of thereIn(set)) out.push(set.copyBox(i)!);
   return out;
 }
 
@@ -121,37 +132,38 @@ describe('the large plants drawn as stored copies', () => {
     expect(Array.from(rows.copies.subarray(10, 20)).map((v) => Math.round(v * 1e4) / 1e4)).toEqual([30, 2, 12, 0, Math.round(Math.SQRT1_2 * 1e4) / 1e4, 0, Math.round(Math.SQRT1_2 * 1e4) / 1e4, 0.5, 0.5, 0.5]);
   });
 
-  it("replaces a tile's rows when its list changes, and touches no other tile's set", () => {
-    const { stored, plants } = host();
-    // Two tiles in two draw groups (2048 m wide: tile 0 and tile 8 along x).
+  it("changes a tile's rows where they are when its list changes: no set is made again, and none leaves the scene", () => {
+    const { stored, plants, moves } = host();
+    // Two tiles far apart: a world's plants are drawn round whoever sees them, a species in one set.
     plants.setWorld('w', [plant(10, 10), plant(20, 10), plant(2058, 10), plant(2070, 12)]);
     const all = (): number => 1e5;
-    plants.update(eyeAt(1000, 0, 10), all);
-    stored.update();
-    const before = setsByGroup(stored);
-    expect([...before.values()].map((s) => s.count).sort()).toEqual([2, 2]);
+    const seen = (): number[] => boxes(stored).map((b) => Math.round((b.min.x + b.max.x) / 2)).sort((a, b) => a - b);
+    const update = (): boolean => {
+      plants.update(eyeAt(1000, 0, 10), all);
+      return stored.update();
+    };
+    update();
+    const [set, ...others] = new Set(setsByGroup(stored).values());
+    expect(others).toEqual([]);
+    expect(seen()).toEqual([10, 20, 2058, 2070]);
     const sent = plants.stats().tilesSent;
+    expect(moves()).toBe(1);
     // The same list again: nothing handed over, nothing made.
     plants.setTiles('w', [{ tile: [0, 0], plants: [plant(10, 10), plant(20, 10)] }]);
-    plants.update(eyeAt(1000, 0, 10), all);
-    expect(stored.update()).toBe(false);
+    expect(update()).toBe(false);
     expect(plants.stats().tilesSent).toBe(sent);
-    // Tile (0, 0)'s list changed (a plant moved, one added): its set is made again, tile (8, 0)'s is the same set.
+    // Tile (0, 0)'s list changed (a plant moved, one added), then it is emptied.
     plants.setTiles('w', [{ tile: [0, 0], plants: [plant(12, 10), plant(20, 10), plant(40, 30)] }]);
-    plants.update(eyeAt(1000, 0, 10), all);
-    stored.update();
-    const after = setsByGroup(stored);
+    expect(update()).toBe(false);
     expect(plants.stats().tilesSent).toBe(sent + 1);
-    const [g0, g8] = [...before.keys()].sort();
-    expect(after.get(g8!)).toBe(before.get(g8!));
-    expect(after.get(g0!)).not.toBe(before.get(g0!));
-    expect(after.get(g0!)!.count).toBe(3);
-    expect(boxes(stored).some((b) => Math.abs((b.min.x + b.max.x) / 2 - 12) < 1e-4)).toBe(true);
-    // A tile emptied: its set goes, the other stays.
+    expect(seen()).toEqual([12, 20, 40, 2058, 2070]);
     plants.setTiles('w', [{ tile: [0, 0], plants: [] }]);
-    plants.update(eyeAt(1000, 0, 10), all);
-    stored.update();
-    expect([...setsByGroup(stored).values()]).toEqual([before.get(g8!)]);
+    expect(update()).toBe(false);
+    expect(seen()).toEqual([2058, 2070]);
+    expect(stored.diagnostics().copies).toBe(2);
+    // One set drew them all, and it came into the scene once.
+    expect(new Set(setsByGroup(stored).values())).toEqual(new Set([set]));
+    expect(moves()).toBe(1);
   });
 
   it('draws only the plants within the world\'s detail reach, by the stamped objects\' reach and cut, counted against distance', () => {
@@ -304,6 +316,13 @@ describe('a large species\' drawing fields on the copies\' rows', () => {
     return { scene, taken };
   }
 
+  /** The rows of a set that draw something (the others are places nobody has). */
+  function rowsThere(src: CopyRowsSource): number {
+    const m = new Float32Array(src.count * COPY_ROW_FLOATS);
+    src.writeCopies(m, 0);
+    return Array.from({ length: src.count }, (_, i) => m[i * COPY_ROW_FLOATS + 12]!).filter((s) => s > 0).length;
+  }
+
   /** The woods with `tree` as its large species, three plants drawn, the draws offered the table's scene. */
   function drawn(tree: DressingSpecies): { taken: CopyRowsSource[]; meshes: THREE.Mesh[]; rules: ScatterRule[]; impostorsAsked: string[] } {
     const t = template();
@@ -330,7 +349,7 @@ describe('a large species\' drawing fields on the copies\' rows', () => {
     const casts = drawn({ ...TREE, castShadow: true, shadowDistance: 40 });
     expect(casts.rules[0]).toMatchObject({ castShadow: true, shadowDistance: 40 });
     expect(casts.taken.length).toBe(1);
-    expect(casts.taken[0]!.count).toBe(3);
+    expect(rowsThere(casts.taken[0]!)).toBe(3);
     expect(casts.taken[0]!.meshes.filter((m) => m.near).length).toBe(1);
     expect(casts.taken[0]!.nearReach).toBe(40);
     // Only its near-shadow draws cast; the model's own draws do not, so the static shadow map holds none of it.
@@ -338,7 +357,7 @@ describe('a large species\' drawing fields on the copies\' rows', () => {
     const none = drawn(TREE);
     expect(none.rules[0]!.castShadow).toBeUndefined();
     expect(none.taken.length).toBe(1);
-    expect(none.taken[0]!.count).toBe(3);
+    expect(rowsThere(none.taken[0]!)).toBe(3);
     expect(none.taken[0]!.meshes.filter((m) => m.near).length).toBe(0);
     expect(none.taken[0]!.nearReach).toBeNull();
     expect(none.meshes.filter((m) => m.castShadow).length).toBe(0);
@@ -348,7 +367,7 @@ describe('a large species\' drawing fields on the copies\' rows', () => {
     const d = drawn({ ...TREE, blobShadow: 1.5, bendAway: 0.25, impostorSize: 0.02 });
     expect(d.rules[0]).toMatchObject({ blobShadow: 1.5, bendAway: 0.25, impostorSize: 0.02 });
     expect(d.impostorsAsked).toEqual(['tree']);
-    expect(d.taken.map((s) => s.count)).toEqual([3, 3]);
+    expect(d.taken.map(rowsThere)).toEqual([3, 3]);
     const bends = d.meshes.flatMap((m) => (m.userData[COPY_ROW_KEY] as CopyRowDraw | undefined)?.bend ?? []);
     expect(bends).toContain(0.25);
     // Absent: one set, the path's default bend.

@@ -98,6 +98,8 @@ function listing(src: CopyRowsSource, nowS: number): { x: number; level: number 
   const out: { x: number; level: number | null; gone: number; word: number }[] = [];
   for (let i = 0; i < src.count; i++) {
     const o = i * COPY_ROW_FLOATS;
+    // (A place of the set that nobody has.)
+    if (f[o + 12] === 0) continue;
     const [x, y, z] = [f[o]!, f[o + 1]!, f[o + 2]!];
     const r = selectCopy(sel, Math.hypot(x, y - 1.7, z), f[o + 12]!, 0, true, 0, 0, Math.hypot(x, z), f[o + 14]!, nowS);
     out.push({ x, level: r.levels[0]?.[0] ?? null, gone: r.gone, word: f[o + 14]! });
