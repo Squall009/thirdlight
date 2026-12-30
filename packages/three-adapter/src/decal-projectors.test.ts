@@ -5,7 +5,7 @@
  * index are read back from the host's data; no GPU.
  */
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { DECAL_CELL_BUDGET, DECAL_TRANSIENT_BUDGET, DECAL_TRANSIENT_FADE_SECONDS } from '@thirdlight/project-model';
 
@@ -314,6 +314,23 @@ describe('the normal fade at its largest angle', () => {
 });
 
 describe('the objects a changed decal can reach', () => {
+  it('are all that a decal of their layers may mark with ?decals=all, and none that take no decals', () => {
+    vi.stubGlobal('location', { search: '?decals=all' });
+    try {
+      const decals = new ProjectedDecals();
+      const far = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+      far.position.set(1e3, 0, 0);
+      far.updateMatrixWorld();
+      expect(decals.hits(far)).toBe(false);
+      decals.setBoxes([{ min: [-1, -1, -1], max: [1, 1, 1], layerMask: 1 }]);
+      expect(decals.hits(far)).toBe(true);
+      decals.setBoxes([{ min: [-1, -1, -1], max: [1, 1, 1], layerMask: 0 }]);
+      expect(decals.hits(far)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('are found again only near it: a kept test is brought up to date through the decals that changed', () => {
     const decals = new ProjectedDecals();
     decals.setBoxes([{ min: [-1, -1, -1], max: [1, 1, 1], layerMask: 255 }]);

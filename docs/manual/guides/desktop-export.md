@@ -268,7 +268,19 @@ differently. An export still ships an older list, which has most of them, and
 says so (`export_shader_list_stale`): record it again to have all. After a change to the game
 alone the list still holds, but for what is new in it.
 
-A list only holds what was seen while it was recorded. A small scene with
+A list only holds what was seen while it was recorded, and matches show only
+part of a large map. Two things make a recording thorough:
+
+- **A tour.** With `export const commands = true` the game's debug console is
+  there while it is recorded, so a run can send the view to every kind of place
+  and break things there (`game.command('photo 10 2 40 90 0')`, for a game
+  whose script takes such a command).
+- **Every version of a material.** One has up to four shaders: for one of a
+  thing and for many alike, each with and without decals. A run with an address
+  of its own asks for them on purpose: `{ play: tour, query: 'decals=all' }`,
+  `'batching=off&merging=off&decals=off'` and `'batching=off&merging=off&decals=all'`.
+
+A small scene with
 one of everything (every model, material, effect and weapon), loaded behind the
 same first screen, makes sure of what a match shows only by chance; it also does the
 page's own work for each material, which no list can.

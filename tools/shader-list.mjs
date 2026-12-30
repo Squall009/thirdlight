@@ -13,11 +13,14 @@
  *
  * PLAY.mjs says how to see everything there is:
  *   export const levels = ['low', 'medium', 'high'];          the quality levels to record
- *   export const runs = { solo: async (game) => { ... } };    each played once at each level, in a page of its own
+ *   export const runs = { solo: async (game) => { ... } };    each played once at each level, in a page of its own;
+ *                                                             `{ play, query }` with more of the address for this one
  *   export const query = 'renderer=webgpu';                   more of the page's address (optional)
+ *   export const commands = true;                             the game's debug console is there, for `command` (optional)
  * `game`: `page` (Playwright's), `press(text)` waits for a button of that text (or that a RegExp
  * fits) and clicks it, `says(pattern, seconds)`
- * waits until the page shows it, `wait(seconds)`, `note(text)` says how far it is and how many shaders
+ * waits until the page shows it, `wait(seconds)`, `command(line)` gives the debug console a line (what a script takes
+ * with `ctx.debug.command`, such as one that turns the view to a place: a tour sees what a match shows only by chance), `note(text)` says how far it is and how many shaders
  * were met, `level`.
  */
 import { createHash } from 'node:crypto';
@@ -61,11 +64,13 @@ export function readList(file, engine) {
 export const engineOf = (folder) => createHash('sha256').update(readFileSync(join(folder, SCRIPT))).digest('hex');
 
 /** The export at an address of its own, with what a page needs for shared memory. */
-function serve(root) {
+function serve(root, commands) {
   const server = createServer((req, res) => {
     const file = join(root, normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^\/+/, '') || 'index.html');
     if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end();
     res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cross-origin-opener-policy': 'same-origin', 'cross-origin-embedder-policy': 'require-corp' });
+    // A release has no debug console: it is let in here only, and the file whose engine the list is of stays as it is.
+    if (commands && file === join(root, SCRIPT)) return void res.end(readFileSync(file, 'utf8').replaceAll(/\.debug_console\s*===\s*1/g, '.debug_console!==1'));
     createReadStream(file).pipe(res);
   });
   return new Promise((done) => server.listen(0, '127.0.0.1', () => done({ url: `http://127.0.0.1:${server.address().port}/`, close: () => server.close() })));
@@ -95,6 +100,13 @@ async function record(browser, url, query, level, name, play) {
           if (Date.now() > end) throw new Error(`no button "${text}" in ${seconds} s`);
         }
       },
+      command: async (line) => {
+        await page.keyboard.press('Backquote');
+        await wait(0.2);
+        await page.keyboard.type(line);
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Backquote');
+      },
       says: async (pattern, seconds = 300) => {
         for (const end = Date.now() + seconds * 1000; ; await wait(0.3)) {
           if (pattern.test(await page.evaluate(() => document.body.innerText))) return;
@@ -120,7 +132,7 @@ async function main(args) {
   if (folders.length !== 1 || plays.length !== 1 || [...plays, ...keeps].includes(undefined)) throw new Error(USAGE);
   const folder = resolve(folders[0]);
   if (!existsSync(join(folder, SCRIPT))) throw new Error(`${folder} is no exported game: it has no ${SCRIPT}`);
-  const { levels, runs, query = 'renderer=webgpu' } = await import(pathToFileURL(resolve(plays[0])).href);
+  const { levels, runs, query = 'renderer=webgpu', commands = false } = await import(pathToFileURL(resolve(plays[0])).href);
   const engine = engineOf(folder);
   const had = readList(join(folder, FILE), engine);
   let list = had;
@@ -132,8 +144,8 @@ async function main(args) {
     for (const to of [folder, ...keeps.map((k) => resolve(k))]) writeFileSync(join(to, FILE), bytes);
     return bytes.length;
   };
-  const waiting = levels.flatMap((level) => Object.entries(runs).map(([name, play]) => ({ level, name, play })));
-  const site = await serve(folder);
+  const waiting = levels.flatMap((level) => Object.entries(runs).map(([name, run]) => ({ level, name, ...(typeof run === 'function' ? { play: run, query } : { play: run.play, query: `${query}&${run.query}` }) })));
+  const site = await serve(folder, commands);
   // A page a few cores: the game's simulation, its workers and its own thread.
   const lanes = Number(atOnce[0]) || Math.max(1, Math.floor(availableParallelism() / 4));
   const lane = async () => {
@@ -142,7 +154,7 @@ async function main(args) {
       let browser;
       try {
         browser = await chromium.launch({ ...(browsers[0] !== undefined ? { executablePath: browsers[0] } : {}), args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
-        const made = await record(browser, site.url, query, run.level, run.name, run.play);
+        const made = await record(browser, site.url, run.query, run.level, run.name, run.play);
         for (const m of lacking(had, made)) missed.add(m);
         const more = lacking(list, made);
         list = merged(list, made);

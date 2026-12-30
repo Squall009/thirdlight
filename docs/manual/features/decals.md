@@ -304,7 +304,9 @@ bound pages lack), `image_not_arrived`, `unplaced` or `counted_not_drawn` (it re
 the last frame blended it over them: out of view, or drawn another way, such as another scene or an override
 material). The first time a spot has more decals than
 the overlap budget, Play's Problems say so (`decal_overlap`). `?decals=off`
-on a Play or export URL draws without them, to see what they cost.
+on a Play or export URL draws without them, to see what they cost, and
+`?decals=all` draws every surface that takes decals with their shader, as
+though each were marked (for [recording a game's shaders](../guides/desktop-export.md#all-shaders-in-the-start-menu)).
 
 ## Clipped decals
 
