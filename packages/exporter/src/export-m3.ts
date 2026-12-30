@@ -699,8 +699,9 @@ async function writeOutput(
   // The list of the game's GPU programs, beside index.html and outside the digest as well: it is recorded by playing
   // the finished export (tools/shader-list.mjs writes it there), so the build cannot depend on it.
   await breathe();
-  // A draft is looked at by that tool, which tells by itself what the list is worth.
-  const shaders = link !== undefined ? { file: ctx.shaderList?.() ?? null, warnings: [] } : shippedShaderList(ctx, digestBytes(parts.scripts[0]!.built.bytes));
+  // A draft is looked at by that tool, which tells by itself what a list that is there is worth.
+  const recorded = link === undefined ? null : ctx.shaderList?.() ?? null;
+  const shaders = recorded !== null ? { file: recorded, warnings: [] } : shippedShaderList(ctx, digestBytes(parts.scripts[0]!.built.bytes));
   if (shaders.file !== null) staging.write(SHADER_LIST_FILE, shaders.file);
   return { ok: true, outputDigest, warnings: shaders.warnings };
 }
