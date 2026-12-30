@@ -100,6 +100,7 @@ use and why.
 - Shipping
   - [Play-test with the headless runner](guides/playtesting.md)
   - [Measure and budget performance](guides/performance.md)
+  - [What a game has to do to run fast: scripts, draws, loading, light, large maps](guides/fast-large-games.md)
   - [Export](guides/export.md)
   - [Desktop export: Windows, Linux, Steam Deck](guides/desktop-export.md)
   - [A dedicated server: settings, commands, browsers, saves](guides/dedicated-server.md)
