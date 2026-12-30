@@ -785,7 +785,9 @@ export class VoxelWorldHost {
       const v = foci.collideVelocity?.[i];
       return v === undefined ? [] : collisionLeadPoints(b, toCells(v), radius);
     });
-    const collide = [...views.filter((_, i) => !s.detail.fastAt(i)), ...bodies, ...ahead];
+    const still = views.filter((_, i) => !s.detail.fastAt(i));
+    const standing = [...bodies, ...ahead];
+    const collide = [...still, ...standing];
     s.collision?.setFoci(collide);
     const round = (): void => {
       if (this.disposed || this.streamer !== s) return;
@@ -802,9 +804,9 @@ export class VoxelWorldHost {
         const b = collisionBoundsOf(this.settings);
         const ring = this.ring;
         const floors = this.floors;
-        // The rows a body can touch: the bodies and the points ahead of them, not the views.
-        const standing = [...bodies, ...ahead];
-        floors.step(collide, b.radius, b.keepRadius, (cx, cz) => ring.columnSettled(cx, cz, (x, y, z, lo, hi) => this.chunkCollides(x, y, z, lo, hi), undefined, columnSpans(s.grid.shift, floors.band(cx, cz), cx, cz, standing)));
+        // A view asks from any height (a script's rays go down from it). The rows a body can touch: the bodies' and the
+        // points' ahead of them, not the views'.
+        floors.step([...still.map(({ x, z }) => ({ x, z })), ...standing], b.radius, b.keepRadius, (cx, cz) => ring.columnSettled(cx, cz, (x, y, z, lo, hi) => this.chunkCollides(x, y, z, lo, hi), undefined, columnSpans(s.grid.shift, floors.band(cx, cz), cx, cz, standing)));
       }
     }
     for (let i = 0; i < this.waits.length; ) {

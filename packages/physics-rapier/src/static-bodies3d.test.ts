@@ -8,7 +8,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PhysicsInitConfig3D, StaticColliderSpec3D } from '@thirdlight/runtime';
 
+import { ColliderInfos } from './collider-infos';
 import { createPhysicsPort3D, type RapierPhysicsPort3D } from './index';
+import { OneWaySweeps } from './oneway3d';
 
 const LEVEL = { x: 0, y: 0, z: 0, w: 1 };
 const DOWN = { x: 0, y: -1, z: 0 };
@@ -61,6 +63,21 @@ describe('static bodies replaced while the world runs', () => {
       expect(now).toMatchObject({ grounded: true, on: 'ground' });
       expect(now.y).toBeCloseTo(stood.y, 4);
     }
+    port.dispose();
+  });
+
+  it('one that comes or goes makes nothing go through all the others', async () => {
+    const port = await world([piece(-1, 0), piece(0, 0)]);
+    const listed = vi.spyOn(OneWaySweeps.prototype, 'relist');
+    const through = [vi.spyOn(ColliderInfos.prototype, 'values'), vi.spyOn(ColliderInfos.prototype, 'entries'), vi.spyOn(ColliderInfos.prototype, Symbol.iterator)];
+    port.addStaticColliders([box('post', [3, 1, 3], [0.2, 1, 0.2])]);
+    port.removeStaticColliders(['post']);
+    expect(listed).not.toHaveBeenCalled();
+    for (const t of through) expect(t).not.toHaveBeenCalled();
+    // One that a sweep may leave out is listed as it comes, and let go of as it goes.
+    port.addStaticColliders([box('platform', [3, 1, 3], [0.2, 0.1, 0.2], { oneWay: true })]);
+    port.removeStaticColliders(['platform']);
+    expect(listed).toHaveBeenCalledTimes(2);
     port.dispose();
   });
 

@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_TEXEL_DENSITY_BY_TIER, voxelPoolSlotEdge, voxelPoolSlots } from '@thirdlight/project-model';
 
-import { materialDistances, MaterialResidency, RESIDENCY_DEFAULTS, type ResidencyUse } from './voxel-material-residency';
+import { DRAWN_NO_MORE_METRES, materialDistances, MaterialResidency, MaterialsDrawn, RESIDENCY_DEFAULTS, type ResidencyUse } from './voxel-material-residency';
 
 const CHUNK_M = 16;
 const MATERIALS = 512;
@@ -219,5 +219,23 @@ describe('voxel material residency', () => {
     r.clear();
     check();
     expect(r.stats.resident).toBe(0);
+  });
+});
+
+describe('the materials of everything drawn so far', () => {
+  /** What is drawn: material and distance. */
+  const at = (...of: [number, number][]) => ({ distances: new Map(of), uses: new Map(of.map(([m]) => [m, { x: 0, y: 0, z: 0, radius: 1, materials: [m] }])) });
+  const inOrder = (d: ReadonlyMap<number, number>): number[] => [...d].sort((a, b) => a[1] - b[1]).map(([m]) => m);
+
+  it('come after all that is drawn now, the one that went last before those that went earlier', () => {
+    const drawn = new MaterialsDrawn();
+    const first = at([1, 5], [2, 9]);
+    expect(drawn.after(first)).toBe(first);
+    drawn.after(at([2, 8], [3, 4]));
+    const now = drawn.after(at([3, 70_000]));
+    expect(inOrder(now.distances)).toEqual([3, 2, 1]);
+    expect([now.distances.get(2)! >= DRAWN_NO_MORE_METRES, now.distances.get(1)! >= DRAWN_NO_MORE_METRES, now.uses.has(2)]).toEqual([true, true, false]);
+    // One that is drawn again is where it is drawn.
+    expect([...drawn.after(at([1, 3], [3, 1])).distances].filter(([, d]) => d < DRAWN_NO_MORE_METRES)).toEqual([[1, 3], [3, 1]]);
   });
 });

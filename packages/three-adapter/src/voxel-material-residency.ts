@@ -154,6 +154,31 @@ export function materialDistances(eye: readonly number[], velocity: readonly num
   return { distances, uses: nearest };
 }
 
+/** From this distance on (metres) a material is not drawn any more: past every one that is. */
+export const DRAWN_NO_MORE_METRES = 1e6;
+
+/**
+ * The materials of everything drawn so far. An eye that rises over a city, looks away or drives round a corner is told
+ * of none of the materials it will land among or come back to, and a texture's slot goes once nothing asks for it. So
+ * each stays asked for after all that is drawn, the farther the longer ago that was: its textures keep their slots
+ * while nothing drawn needs the room, and are not read, transcoded and sent again.
+ */
+export class MaterialsDrawn {
+  /** The look each was last drawn at. */
+  private readonly last = new Map<number, number>();
+  private looks = 0;
+
+  /** What is drawn now, and after it what was before. */
+  after(now: MaterialDistances): MaterialDistances {
+    this.looks += 1;
+    for (const m of now.distances.keys()) this.last.set(m, this.looks);
+    if (this.last.size === now.distances.size) return now;
+    const distances = new Map(now.distances);
+    for (const [m, look] of this.last) if (look !== this.looks) distances.set(m, DRAWN_NO_MORE_METRES + this.looks - look);
+    return { distances, uses: now.uses };
+  }
+}
+
 const EMPTY_PLAN: ResidencyPlan = Object.freeze({ load: Object.freeze([]), evicted: Object.freeze([]) });
 
 export class MaterialResidency {
@@ -277,8 +302,10 @@ export class MaterialResidency {
     const near = this.nearScratch;
     near.length = 0;
     const wantedNow = new Set<number>();
+    let used = 0;
     for (let i = 0; i < order.length; i++) {
       const set = order[i]!;
+      if (rank.get(set)! < DRAWN_NO_MORE_METRES) used++;
       if (i < maxWanted) {
         wantedNow.add(set);
         this.lastWanted.set(set, this.updates);
@@ -318,7 +345,7 @@ export class MaterialResidency {
     for (let i = 0; i < maxWanted; i++) {
       if (this.residentSlot(order[i]!) === null) misses++;
     }
-    this.lastUsed = rank.size;
+    this.lastUsed = used;
     this.lastWantedCount = maxWanted;
     this.lastMisses = misses;
     this.lastOverflow = Math.max(0, near.length - this.slots.length);
@@ -410,14 +437,14 @@ export class MaterialResidency {
     for (const [m, d] of mats.distances) {
       const sets = setsOf(m);
       if (sets.length === 0) continue;
-      const u = mats.uses.get(m)!;
+      const u = mats.uses.get(m);
       for (let i = 0; i < sets.length; i++) {
         const set = sets[i]!;
         if (set < 0) continue;
         const was = rank.get(set);
         if (was === undefined || d < was) {
           rank.set(set, d);
-          places.set(set, u);
+          if (u !== undefined) places.set(set, u);
         }
       }
     }

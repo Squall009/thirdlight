@@ -1,19 +1,22 @@
 /**
- * Which slot class each albedo texture of the material pool holds: the model
- * textures' planner (`planMipLevels`, texture-budget.ts) over the
+ * Which slot class each albedo texture of the material pool holds, from the
  * residency's ranked sets, under the pool's memory.
  *
  * Two slot classes for the albedo: a quarter-edge slot is the base (every
  * texture holding any slot holds one: one albedo array the far shade and the
  * near surface past the fade read), and a full-edge slot of each of the three
  * maps (albedo, normal, ORM) is a promotion. A slot reserves its whole chain,
- * so a candidate's two steps cost a slot each: from its mean to the quarter
+ * so a texture's two steps cost a slot each: from its mean to the quarter
  * class the quarter slot's bytes, from there to the full class the full
- * slots' bytes over the three maps. Every texture is handed its quarter step
- * before any is promoted (all want the full class: the planner's rounds give
- * the furthest below its want first), and the promotions go nearest first;
+ * slots' bytes over the three maps. What is drawn is served before what only
+ * stays; of each, every texture is handed its quarter step before any is
+ * promoted, and the promotions go nearest first;
  * a texture held at full size ranks as if {@link VOXEL_LEVEL_HYSTERESIS}
- * times nearer, so one walking past another moves class once. The quarter
+ * times nearer, so one walking past another moves class once. Only a texture
+ * used within reach is promoted (`reachMetres`): nothing reads the full class
+ * past it, and however much memory there is, a full set is tens of megabytes
+ * read, transcoded and sent while pictures are drawn. One whose full slots are
+ * filled keeps them while there is room, drawn or not: that is paid for. The quarter
  * class holds at most the device's array layers; past those, and past the
  * memory, textures draw their means.
  *
@@ -23,7 +26,7 @@
  * it. Pure: the pool applies the plan (a demotion frees its slots at once, a
  * promotion loads its full slots and the table switches at their last band).
  */
-import { planMipLevels, type MipCandidate } from './texture-budget';
+import { DRAWN_NO_MORE_METRES } from './voxel-material-residency';
 
 /** Metres within which a texture's use is near: the ready flag waits for these, and the full class's normal and ORM draw whole within it. */
 export const VOXEL_POOL_NEAR_METRES = 64;
@@ -33,6 +36,20 @@ export const VOXEL_POOL_NEAR_METRES = 64;
  * reads the full class no further); and how much nearer a texture held at full size ranks for keeping it.
  */
 export const VOXEL_LEVEL_HYSTERESIS = 1.5;
+
+/** Seconds a set's full slots may take to come in, and the metres they are asked for ahead at least. */
+const FULL_COMES_S = 3;
+const FULL_AHEAD_METRES = 32;
+/** The fastest an eye goes there (metres a second): a faster one was put somewhere else. */
+const FULL_AHEAD_SPEED = 60;
+
+/**
+ * How near a set's use has to be for its full slots to be loaded (metres), the eye going `speed` metres a second: as far
+ * as they are read, and the way it goes while they come in.
+ */
+export function fullClassReach(speed: number): number {
+  return VOXEL_POOL_NEAR_METRES * VOXEL_LEVEL_HYSTERESIS + Math.max(FULL_AHEAD_METRES, Math.min(speed, FULL_AHEAD_SPEED) * FULL_COMES_S);
+}
 
 /** The array layers a pool asks for at most where the device says nothing (project-model, where the memory table clamps to it). */
 export { VOXEL_POOL_MAX_LAYERS } from '@thirdlight/project-model';
@@ -48,6 +65,8 @@ export interface ClassSet {
   readonly key: number;
   /** Metres from the eye's path to its nearest use (the residency's rank). */
   readonly distance: number;
+  /** Whether its full albedo slot is filled: it keeps the class out of reach (absent: not). */
+  readonly filled?: boolean;
 }
 
 /** What the plan is given of the pool: its memory, a slot of each class, the device's layers and the arrays' layers now. */
@@ -61,6 +80,8 @@ export interface ClassRoom {
   readonly maxLayers: number;
   /** The most layers a full array may hold (what one array's bytes allow; absent: {@link maxLayers}). */
   readonly fullMaxLayers?: number;
+  /** Metres within which a set's use asks for its full slots ({@link fullClassReach}; absent: any does). */
+  readonly reachMetres?: number;
   /** Layers the quarter array and the largest full array hold now (made or growing): reserved whatever the plan. */
   readonly quarterLayers: number;
   readonly fullLayers: number;
@@ -78,15 +99,20 @@ export function slotBytesAt(edge: number): number {
   }
 }
 
-interface MutableMipCandidate {
-  id: string;
-  readonly levelBytes: [number, number, number];
-  tail: number;
-  resident: number;
-  wanted: number;
-  copies: number;
-  weight: number;
+/** What is asked for is handed out first, then what is only kept: of each the quarter slots before any full ones. */
+const HANDED = ['asked', 'kept'] as const;
+
+/** Whether a class's slots are asked for, only kept while there is room, or neither. */
+type Asks = 'asked' | 'kept' | 'no';
+
+/** A ranked texture as one frame's plan holds it. */
+interface Candidate {
   key: number;
+  /** Its distance, one held at full size the hysteresis nearer. */
+  need: number;
+  quarter: Asks;
+  full: Asks;
+  gets: SlotClass;
 }
 
 /** Whether `held` holds the keys of `list` (none of them twice) and no other. */
@@ -99,11 +125,8 @@ function holdsOnly(held: ReadonlySet<number>, list: readonly number[]): boolean 
 export class MaterialClasses {
   private full: ReadonlySet<number> = new Set();
   private quarter: ReadonlySet<number> = new Set();
-  private readonly idCache = new Map<number, string>();
-  private readonly sharedLevelBytes: [number, number, number] = [0, 0, 0];
-  private readonly candidatePool: MutableMipCandidate[] = [];
-  private readonly candidatesScratch: MipCandidate[] = [];
-  private readonly byNeedScratch: MutableMipCandidate[] = [];
+  private readonly candidatePool: Candidate[] = [];
+  private readonly byNeedScratch: Candidate[] = [];
   private readonly fullListScratch: number[] = [];
   private readonly quarterListScratch: number[] = [];
 
@@ -112,46 +135,46 @@ export class MaterialClasses {
     const held = this.full;
     const prevQuarter = this.quarter;
     const count = Math.min(sets.length, Math.max(0, room.maxLayers));
-    const levelBytes = this.sharedLevelBytes;
-    levelBytes[0] = room.fullBytes;
-    levelBytes[1] = room.quarterBytes;
-    levelBytes[2] = 0;
-    const candidates = this.candidatesScratch;
-    candidates.length = count;
+    const reach = room.reachMetres ?? Infinity;
     const byNeed = this.byNeedScratch;
     byNeed.length = count;
     for (let i = 0; i < count; i++) {
       const s = sets[i]!;
-      let id = this.idCache.get(s.key);
-      if (id === undefined) {
-        id = String(s.key);
-        this.idCache.set(s.key, id);
-      }
-      let c = this.candidatePool[i];
-      if (c === undefined) {
-        c = { id, levelBytes, tail: 2, resident: 2, wanted: 0, copies: 1, weight: 0, key: s.key };
-        this.candidatePool[i] = c;
-      }
+      const c = (this.candidatePool[i] ??= { key: 0, need: 0, quarter: 'no', full: 'no', gets: 'mean' });
       const isFull = held.has(s.key);
-      c.id = id;
+      const near = s.distance <= (isFull ? reach * VOXEL_LEVEL_HYSTERESIS : reach);
       c.key = s.key;
-      c.resident = isFull ? 0 : prevQuarter.has(s.key) ? 1 : 2;
-      c.weight = -s.distance / (isFull ? VOXEL_LEVEL_HYSTERESIS : 1);
-      candidates[i] = c;
+      c.need = s.distance / (isFull ? VOXEL_LEVEL_HYSTERESIS : 1);
+      c.quarter = s.distance < DRAWN_NO_MORE_METRES ? 'asked' : prevQuarter.has(s.key) ? 'kept' : 'no';
+      c.full = near ? 'asked' : isFull && s.filled === true ? 'kept' : 'no';
+      c.gets = 'mean';
       byNeed[i] = c;
     }
-    const target = planMipLevels(candidates, room.budgetBytes).target;
+    byNeed.sort((a, b) => a.need - b.need || a.key - b.key);
+    let left = room.budgetBytes;
+    for (const how of HANDED) {
+      for (let i = 0; i < count && left >= room.quarterBytes; i++) {
+        const c = byNeed[i]!;
+        if (c.quarter !== how) continue;
+        c.gets = 'quarter';
+        left -= room.quarterBytes;
+      }
+      for (let i = 0; i < count && left >= room.fullBytes; i++) {
+        const c = byNeed[i]!;
+        if (c.full !== how || c.gets !== 'quarter') continue;
+        c.gets = 'full';
+        left -= room.fullBytes;
+      }
+    }
     // Kept by need: the least needed last, so the array check below takes back from the end.
-    byNeed.sort((a, b) => b.weight - a.weight);
     const full = this.fullListScratch;
     const quarter = this.quarterListScratch;
     full.length = 0;
     quarter.length = 0;
     for (let i = 0; i < count; i++) {
       const c = byNeed[i]!;
-      const t = target.get(c.id)!;
-      if (t === 0) full.push(c.key);
-      if (t <= 1) quarter.push(c.key);
+      if (c.gets === 'full') full.push(c.key);
+      if (c.gets !== 'mean') quarter.push(c.key);
     }
     // One array holds only so many full slots, however much memory is left: the least needed keep their quarter.
     if (room.fullMaxLayers !== undefined && full.length > room.fullMaxLayers) full.length = Math.max(0, room.fullMaxLayers);
