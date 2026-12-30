@@ -13,6 +13,7 @@ import { WebGPURenderer } from 'three/webgpu';
 
 import type { GraphCompileEnv, MaterialGraphLike } from './material-graph';
 import { createMaterialLibrary, type MaterialDefLike } from './material-library';
+import { registerProbeLighting } from './probe-lighting';
 import { FRAGMENT_STAGE, fragmentTextureNamesOf, stageTexturesOf, VERTEX_STAGE } from './texture-unit-guard';
 
 /** What of three's WGSL node builder this reads and sets (its typings stop at the abstract builder). */
@@ -49,10 +50,12 @@ export function glslRenderer(): WebGPURenderer {
 /**
  * A renderer never initialised builds programs only: it has no bindings component (null), and a build
  * shares its bind groups only through one, so it is marked absent. Nor can it compile a compute pass ahead: one counts
- * as there (compute-passes.ts).
+ * as there (compute-passes.ts). A material's own light comes after the scene's lights as in a game (three alone orders
+ * them by the numbers of two counters, so its programs would hang on how many objects and nodes were made before).
  */
-export function buildOnly<T>(renderer: T): T {
+export function buildOnly<T extends { readonly lighting: { createNode(lights?: THREE.Light[]): unknown } }>(renderer: T): T {
   Object.assign(renderer as object, { _bindings: undefined, compileComputeAsync: undefined });
+  registerProbeLighting(renderer);
   return renderer;
 }
 
