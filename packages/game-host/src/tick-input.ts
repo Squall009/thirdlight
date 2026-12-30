@@ -129,6 +129,12 @@ type Owed = ReadonlyMap<string, JumpPhase>;
 /** The owed edges of the frame's own input; everybody else's are under their slot. */
 const OWN = '';
 
+/** `next` with the amount of `before` added, both amounts of kind `i` ({@link ActionValue}'s) or `next` none. */
+function addAmount(next: ActionValue, before: ActionValue, i: 1 | 2): ActionValue {
+  const sum = (a: number, b: number): number => q4(clampActionValue(a + b, i));
+  return { v: sum(next.v, before.v), ...(next.x !== undefined ? { x: sum(next.x, before.x ?? 0) } : {}), ...(next.y !== undefined ? { y: sum(next.y, before.y ?? 0) } : {}), p: next.p, i };
+}
+
 /** One player's input of two samples with no step between them, and the edges a further step still owes them (null: none). */
 function mergeInput(before: PlayerInput | undefined, next: PlayerInput): { readonly input: PlayerInput; readonly owed: Owed | null } {
   if (before === undefined) return { input: next, owed: null };
@@ -137,11 +143,10 @@ function mergeInput(before: PlayerInput | undefined, next: PlayerInput): { reado
   for (const name of Object.keys(next.actions ?? {})) {
     const a0 = next.actions![name]!;
     const prev = before.actions?.[name];
-    // Per-sample amounts of two samples before one step add up.
-    const a: ActionValue =
-      a0.i !== undefined && prev?.i === a0.i
-        ? { v: q4(clampActionValue(a0.v + prev.v, a0.i)), ...(a0.x !== undefined ? { x: q4(clampActionValue(a0.x + (prev.x ?? 0), a0.i)) } : {}), ...(a0.y !== undefined ? { y: q4(clampActionValue(a0.y + (prev.y ?? 0), a0.i)) } : {}), p: a0.p, i: a0.i }
-        : a0;
+    // Per-sample amounts of two samples before one step add up. A pointer that rests by the newer sample has none (nor
+    // the mark of one): the step is still owed what it moved before.
+    const rests = a0.i === undefined && a0.v === 0 && (a0.x ?? 0) === 0 && (a0.y ?? 0) === 0;
+    const a = prev?.i !== undefined && (rests || a0.i === prev.i) ? addAmount(a0, prev, prev.i) : a0;
     const m = prev !== undefined ? mergePhase(prev.p, a.p) : { now: a.p, then: null };
     actions[name] = m.now === a.p ? a : withPhase(a, m.now);
     if (m.then !== null) owed.set(name, m.then);

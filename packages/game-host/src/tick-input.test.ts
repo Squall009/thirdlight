@@ -151,6 +151,28 @@ describe('a pointer movement in the worker\'s live input', () => {
     src.push(look(3, 2));
     expect(src.sample(4).actions!['look']).toMatchObject({ x: 3, i: 2 });
   });
+
+  it('made in a tick without a step, it is there for the next step though the pointer rests by then', () => {
+    const src = new TickInputSource();
+    const rest = { stepIndex: 0, actions: { look: { v: 0, x: 0, y: 0, p: 'none' as const } } };
+    src.push(look(-1.33, 2));
+    src.push(rest);
+    src.push(rest);
+    expect(src.sample(1).actions).toEqual({ look: { v: 1.33, x: -1.33, y: 0, p: 'none', i: 2 } });
+    expect(src.sample(2).actions!['look']).toMatchObject({ v: 0, x: 0 });
+    // Once a step had it, it is not seen again.
+    src.push(rest);
+    expect(src.sample(3).actions).toEqual(rest.actions);
+    // The wheel's notch alike, with its press and then the release.
+    src.push({ stepIndex: 0, actions: { zoom: { v: 1, p: 'pressed', i: 1 } } });
+    src.push({ stepIndex: 0, actions: { zoom: { v: 0, p: 'released' } } });
+    expect(src.sample(4).actions).toEqual({ zoom: { v: 1, p: 'pressed', i: 1 } });
+    expect(src.sample(5).actions).toEqual({ zoom: { v: 0, p: 'released', i: 1 } });
+    // A stick held by the newer sample is what the action reads now.
+    src.push(look(4, 2));
+    src.push({ stepIndex: 0, actions: { look: { v: 0.5, x: 0.5, y: 0, p: 'held' } } });
+    expect(src.sample(6).actions).toEqual({ look: { v: 0.5, x: 0.5, y: 0, p: 'held' } });
+  });
 });
 
 describe('the worker\'s live input keeps the second move axis', () => {
