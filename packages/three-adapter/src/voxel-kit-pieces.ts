@@ -297,6 +297,8 @@ export class VoxelKitMeshes {
   private readonly materialKeys = new Map<string, string>();
   /** The texture copies material looks draw with (released on dispose; the host's decoded originals are its own). */
   private readonly materialTextures: THREE.Texture[] = [];
+  /** What {@link bytes} counted (null: something was made or let go since). */
+  private counted: { readonly meshes: number; readonly textures: number } | null = null;
   private disposed = false;
 
   constructor(options: { readonly debug?: boolean } = {}) {
@@ -370,6 +372,7 @@ export class VoxelKitMeshes {
           return;
         }
         if (keep !== null) this.held.push(keep);
+        this.counted = null;
         for (const [m, st] of states) {
           this.meshes.set(voxelKitMeshKey(m), st);
           if (st.state === 'failed') failed.push(`${voxelKitMeshKey(m)}: ${st.reason}`);
@@ -441,6 +444,7 @@ export class VoxelKitMeshes {
       for (const m of was.mirrored) m?.dispose();
     }
     this.meshes.set(key, { state: 'ready', geometry, mirrored: [], look: null });
+    this.counted = null;
     for (const f of [...this.waiting]) f();
   }
 
@@ -456,7 +460,7 @@ export class VoxelKitMeshes {
     if (s === undefined || s.state === 'loading') return 'pending';
     if (s.state === 'failed') return null;
     if (!mirror) return s.geometry;
-    return (s.mirrored[axis] ??= mirrored(s.geometry, axis));
+    return (s.mirrored[axis] ??= this.more(mirrored(s.geometry, axis)));
   }
 
   /**
@@ -487,7 +491,7 @@ export class VoxelKitMeshes {
     if (m === undefined) {
       let map: THREE.Texture = this.texture;
       if (layout !== undefined) {
-        map = this.trimTextures.get(sheet) ?? trimDebugTexture(layout);
+        map = this.trimTextures.get(sheet) ?? this.more(trimDebugTexture(layout));
         this.trimTextures.set(sheet, map);
       }
       const color = layout !== undefined ? 0xffffff : KIT_TINTS[tint % KIT_TINTS.length]!;
@@ -500,7 +504,7 @@ export class VoxelKitMeshes {
   trimGeometry(g: THREE.BufferGeometry, layout: TrimLayout, runAxis: 0 | 1 | 2 = 0): THREE.BufferGeometry {
     let byAxis = this.trimmed.get(g);
     if (byAxis === undefined) this.trimmed.set(g, (byAxis = []));
-    return (byAxis[runAxis] ??= trimRunGeometry(g, layout, runAxis));
+    return (byAxis[runAxis] ??= this.more(trimRunGeometry(g, layout, runAxis)));
   }
 
   /** `g` cut flush at the case faces `caseFaces` after its slot rotation `rotation` (voxel `cutFlush`; made once each). */
@@ -517,7 +521,7 @@ export class VoxelKitMeshes {
       cutFlush(xyz, rotation, caseFaces, VOXEL_SIZE_M / 2);
       out.setAttribute('position', new THREE.BufferAttribute(xyz, 3));
       out.computeBoundingSphere();
-      byKey.set(key, out);
+      byKey.set(key, this.more(out));
     }
     return out;
   }
@@ -532,18 +536,28 @@ export class VoxelKitMeshes {
     return this.set(worldPieceTable(kits, seed), kits);
   }
 
-  /**
-   * Bytes of what this holds: the vertex and index arrays of every loaded, mirrored and trim-flagged mesh,
-   * and the textures' texels (with a third more for mips). The GPU holds a copy of each; that copy counts in each
-   * world's stream budget (voxel-world-draws.ts).
-   */
+  /** Something held more from now on: its bytes are counted again when next asked for. */
+  private more<T>(made: T): T {
+    this.counted = null;
+    return made;
+  }
+
   /** {@link bytes} summed: what a world's stream budget counts of the kits. */
   gpuBytes(): number {
     const b = this.bytes();
     return b.meshes + b.textures;
   }
 
+  /**
+   * Bytes of what this holds: the vertex and index arrays of every loaded, mirrored and trim-flagged mesh,
+   * and the textures' texels (with a third more for mips). The GPU holds a copy of each; that copy counts in each
+   * world's stream budget (voxel-world-draws.ts). Every batch of a world's draws asks, so they are counted once.
+   */
   bytes(): { readonly meshes: number; readonly textures: number } {
+    return (this.counted ??= this.count());
+  }
+
+  private count(): { readonly meshes: number; readonly textures: number } {
     const geometries = new Set<THREE.BufferGeometry>();
     for (const s of this.meshes.values()) {
       if (s.state !== 'ready') continue;
@@ -589,6 +603,7 @@ export class VoxelKitMeshes {
 
   dispose(): void {
     this.disposed = true;
+    this.counted = null;
     for (const s of this.meshes.values()) {
       if (s.state !== 'ready') continue;
       s.geometry.dispose();
