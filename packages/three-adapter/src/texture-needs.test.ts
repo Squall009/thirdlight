@@ -182,6 +182,33 @@ describe('what meshes ask of their textures', () => {
     expect(seen.not).toBeGreaterThan(300);
   });
 
+  it('of a batch no view sees only its members\' places are read', () => {
+    const list = new BatchMembers();
+    const map = streamed();
+    const material = new THREE.MeshStandardMaterial({ map });
+    let read = 0;
+    const one = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+    Object.defineProperty(one, 'material', { get: () => ((read += 1), material) });
+    const batch = createAttributeInstancedMesh(one.geometry, material, 1);
+    list.add(batch, () => one);
+    const views = [{ camera: new THREE.PerspectiveCamera(60, 1, 0.1, 5000), lines: 720 }];
+    /** How often its material is read where it stands at `z`. */
+    const at = (z: number): number => {
+      one.matrixWorld.makeTranslation(0, 0, z).toArray(batch.array, 0);
+      batch.count = 1;
+      batch.markChanged();
+      list.casting();
+      read = 0;
+      const needs = new TextureNeeds();
+      needs.begin(new THREE.Scene(), [], list);
+      needs.look(views, 1, 1);
+      return read;
+    };
+    expect([at(5), map.stream.asked]).toEqual([0, TAIL]);
+    expect(at(-1)).toBeGreaterThan(0);
+    expect(map.stream.asked).toBe(0);
+  });
+
   it('batches are looked at a share a frame, and none is passed over where another goes meanwhile', () => {
     let s = 9;
     const next = (): number => ((s = (Math.imul(s, 1664525) + 1013904223) | 0) >>> 0) / 2 ** 32;

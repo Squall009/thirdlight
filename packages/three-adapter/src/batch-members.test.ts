@@ -31,6 +31,13 @@ function batchIn(scene: THREE.Scene, capacity: number) {
       inst.count = members.length;
       inst.markChanged();
     },
+    /** Member `i` moved: its copy is written by itself, if that can be (true). */
+    shift(i: number): boolean {
+      members[i]!.matrixWorld.toArray(inst.array, i * 16);
+      if (inst.shift(i)) return true;
+      this.write();
+      return false;
+    },
   };
 }
 
@@ -52,7 +59,9 @@ describe('the members of a scene\'s batches', () => {
     const since = new Map<THREE.Object3D, number>();
     const near = new THREE.Sphere();
     const turn = new THREE.Matrix4().makeRotationY(Math.PI / 2);
-    const found = { standing: 0, moving: 0, mixed: 0, none: 0 };
+    const found = { standing: 0, moving: 0, mixed: 0, none: 0, shifted: 0 };
+    const view = new CullView();
+    const eye = new THREE.PerspectiveCamera(70, 1, 0.1, 30);
     for (let frame = 1; frame < 3000; frame += 1) {
       const b = batches[below(batches.length)];
       const what = next();
@@ -66,11 +75,12 @@ describe('the members of a scene\'s batches', () => {
         batches.splice(batches.indexOf(b!), 1);
       } else if (what < 0.3) {
         // One moves, or turns where it is, and stands no more.
-        const m = b!.members[below(b!.members.length)]!;
+        const i = below(b!.members.length);
+        const m = b!.members[i]!;
         if (next() < 0.3) m.matrixWorld.multiply(turn);
         else m.matrixWorld.makeTranslation(below(40), 0, below(40));
         since.delete(m);
-        b!.write();
+        if (b!.shift(i)) found.shifted += 1;
       } else if (what < 0.4 && b!.members.length <= 56) {
         for (let i = below(8); i >= 0; i -= 1) b!.members.push(made(below(40), below(40)));
         membersAreOthers(b!.inst.mesh);
@@ -99,6 +109,12 @@ describe('the members of a scene\'s batches', () => {
       }
       // Those that have come to stand by now.
       for (const { members } of batches) for (const m of members) if (!since.has(m) && next() < 0.02) since.set(m, frame);
+      // (They are put in order for a view, which looks round: a copy that moves in one that is goes by itself.)
+      eye.position.set(20, 0, 20);
+      eye.rotation.y = Math.floor(frame / 50);
+      eye.updateMatrixWorld();
+      view.set(eye);
+      list.cull(view);
       list.look((o) => since.get(o) ?? 0);
       expect(list.size).toBe(batches.length);
       near.center.set(below(40), 0, below(40));
@@ -138,7 +154,7 @@ describe('the members of a scene\'s batches', () => {
       expect(sum).toBe(wantedSum);
       expect(unmarked).toEqual(wantedUnmarked);
     }
-    expect(Math.min(found.standing, found.moving, found.mixed)).toBeGreaterThan(100);
+    expect(Math.min(found.standing, found.moving, found.mixed, found.shifted)).toBeGreaterThan(100);
     expect(batches.length).toBeGreaterThan(10);
   });
 
@@ -151,19 +167,23 @@ describe('the members of a scene\'s batches', () => {
     const below = (n: number): number => Math.floor(next() * n);
     const camera = new THREE.PerspectiveCamera(60, 1.5, 0.1, 60);
     const [view, other] = [new CullView(), new CullView()];
-    interface Pair { readonly ours: ReturnType<typeof batchIn>; readonly twin: AttributeInstancedMesh }
+    /** `shifted`: one of its copies was written by itself since they were all put in order: they are where they were in that. */
+    interface Pair { readonly ours: ReturnType<typeof batchIn>; readonly twin: AttributeInstancedMesh; shifted: boolean }
     const pairs: Pair[] = [];
     /** What a batch draws in the view: how many, their copies in order, and where it is sorted. */
-    const drawnBy = ({ mesh, inView }: AttributeInstancedMesh, whole: number): unknown => {
+    const drawnBy = ({ mesh, inView, array: slots, count }: AttributeInstancedMesh, whole: number, shifted: boolean): unknown => {
       const g = mesh.geometry as THREE.InstancedBufferGeometry;
       mesh.onBeforeRender(null as never, scene as never, camera, g, wood, null as never);
       const { array } = (g.getAttribute('tlInstanceMatrix3') as THREE.InterleavedBufferAttribute).data;
       const { center: c, radius } = g.boundingSphere!;
-      const copies = Array.from(array.subarray(0, (inView === 0 ? whole : g.instanceCount) * 16));
+      const copies = Array.from({ length: inView === 0 ? whole : g.instanceCount }, (_, i) => array.slice(i * 16, i * 16 + 16).join());
       // (With none in view the order says nothing: all there are.)
-      return { inView, count: g.instanceCount, copies: inView === 0 ? copies.sort((x, y) => x - y) : copies, at: inView === 0 ? 0 : [c.x, c.y, c.z, radius] };
+      const any = inView === 0 || shifted;
+      // Its bounds hold every copy, wherever they are sorted by.
+      for (let i = 0; i < count; i += 1) expect(Math.hypot(slots[i * 16 + 12]! - c.x, slots[i * 16 + 13]! - c.y, slots[i * 16 + 14]! - c.z) + Math.sqrt(3) / 2).toBeLessThan(radius + 1e-3);
+      return { inView, count: g.instanceCount, copies: any ? copies.sort() : copies, at: any ? 0 : [c.x, c.y, c.z, radius] };
     };
-    const seen = { some: 0, none: 0, all: 0, held: 0 };
+    const seen = { some: 0, none: 0, all: 0, held: 0, shifted: 0 };
     let [yaw, before] = [0, 0];
     for (let frame = 0; frame < 2000; frame += 1) {
       const what = next();
@@ -172,14 +192,22 @@ describe('the members of a scene\'s batches', () => {
         for (let i = below(6) + 1; i > 0; i -= 1) ours.members.push(made(below(80) - 40, below(80) - 40));
         const twin = createAttributeInstancedMesh(box, wood, 48);
         own.add(twin.mesh);
-        pairs.push({ ours, twin });
+        pairs.push({ ours, twin, shifted: false });
         ours.write();
       } else if (what < 0.3) {
-        const { ours } = pairs[below(pairs.length)]!;
+        const pair = pairs[below(pairs.length)]!;
+        const { ours } = pair;
         if (what < 0.05 && ours.members.length > 1) ours.members.pop();
         else if (what < 0.15 && ours.members.length < 48) ours.members.push(made(below(80) - 40, below(80) - 40));
-        else ours.members[below(ours.members.length)]!.matrixWorld.makeTranslation(below(80) - 40, 0, below(80) - 40);
-        ours.write();
+        const i = below(ours.members.length);
+        if (what >= 0.15) ours.members[i]!.matrixWorld.makeTranslation(below(80) - 40, 0, below(80) - 40);
+        if (what >= 0.2 && ours.shift(i)) {
+          pair.shifted = true;
+          seen.shifted += 1;
+        } else {
+          pair.shifted = false;
+          ours.write();
+        }
       } else if (what < 0.31 && pairs.length > 12) {
         const [gone] = pairs.splice(below(pairs.length), 1);
         gone!.ours.inst.dispose();
@@ -204,8 +232,8 @@ describe('the members of a scene\'s batches', () => {
       }
       list.cull(now);
       let changed = 0;
-      for (const { ours: { inst }, twin } of pairs) {
-        expect(drawnBy(inst, inst.count), `frame ${frame}`).toEqual(drawnBy(twin, inst.count));
+      for (const { ours: { inst }, twin, shifted } of pairs) {
+        expect(drawnBy(inst, inst.count, shifted), `frame ${frame}`).toEqual(drawnBy(twin, inst.count, shifted));
         expect(inst.viewDraw()).not.toBeNull();
         seen[inst.inView === 0 ? 'none' : inst.inView === inst.count ? 'all' : 'some'] += 1;
         changed += inst.viewDraw()!.version;
@@ -214,8 +242,58 @@ describe('the members of a scene\'s batches', () => {
       before = changed;
     }
     // (Each case was met often, and most frames wrote nothing.)
-    expect(Math.min(seen.some, seen.none, seen.all)).toBeGreaterThan(200);
+    expect(Math.min(seen.some, seen.none, seen.all, seen.shifted)).toBeGreaterThan(150);
     expect(seen.held).toBeGreaterThan(700);
+  });
+
+  it('are sent one by one only where the batch is as it was put in order: not while it waits to be written, or where the card picks its copies', () => {
+    const scene = new THREE.Scene();
+    const list = batchMembersOf(scene);
+    const b = batchIn(scene, 8);
+    const { inst } = b;
+    b.members.push(made(0, 0), made(4, 0), made(8, 0));
+    const view = new CullView();
+    const eye = new THREE.PerspectiveCamera();
+    const cull = (): void => {
+      eye.position.set(4, 0, 30);
+      eye.updateMatrixWorld();
+      view.set(eye);
+      list.cull(view);
+    };
+    const sent: number[] = [];
+    const card = { backend: { device: { queue: { writeBuffer: (_: unknown, at: number, __: unknown, ___: number, count: number) => void sent.push(at / 64, count / 16) } }, get: () => ({ buffer: {} }) } };
+    const { array: drawn } = (inst.mesh.geometry.getAttribute('tlInstanceMatrix0') as THREE.InterleavedBufferAttribute).data;
+    const refused = (): void => {
+      const [before, { slotsVersion }] = [drawn.slice(), inst];
+      expect(inst.shift(1)).toBe(false);
+      expect([drawn, inst.slotsVersion]).toEqual([before, slotsVersion]);
+      inst.sendShifted(card);
+      expect(sent).toEqual([]);
+    };
+    const xs = (): number[] => [0, 1, 2].map((i) => drawn[i * 16 + 12]!);
+    b.write();
+    refused();
+    cull();
+    const order = xs();
+    b.members[1]!.matrixWorld.makeTranslation(4.5, 0, 0);
+    expect(b.shift(1)).toBe(true);
+    b.members[2]!.matrixWorld.makeTranslation(8.5, 0, 0);
+    expect(b.shift(2)).toBe(true);
+    // They are written where they lay; what is sent is the part they lie in, once.
+    expect(xs()).toEqual(order.map((x) => (x === 0 ? 0 : x + 0.5)));
+    inst.sendShifted(card);
+    inst.sendShifted(card);
+    const [i, k] = [order.indexOf(4), order.indexOf(8)];
+    expect(sent.splice(0)).toEqual([Math.min(i, k), Math.abs(i - k) + 1]);
+    inst.count = 2;
+    refused();
+    inst.count = 3;
+    b.write();
+    refused();
+    cull();
+    expect(inst.shift(3)).toBe(false);
+    inst.indirect = { draw: () => undefined, release: () => undefined };
+    refused();
   });
 
   it('are asked once while they stand, and in turns whether anything nobody told of is another', () => {
@@ -252,6 +330,55 @@ describe('the members of a scene\'s batches', () => {
     for (let f = 1; f <= LOOK_FRAMES; f += 1) if (frame() !== first && found === 0) found = f;
     expect(found).toBeGreaterThan(0);
     expect(asked).toBe(3);
+  });
+
+  it('are found not to be in a kept map once, until something came to that map or went from it', () => {
+    const scene = new THREE.Scene();
+    const list = batchMembersOf(scene);
+    const { inst, members, write } = batchIn(scene, 8);
+    members.push(made(0, 0), made(1, 0), made(2, 0));
+    write();
+    const kept = new Set<THREE.Object3D>([members[0]!]);
+    let state = { losses: 1, changes: 1 };
+    const asked: number[] = [];
+    /** The members asked for, and whether the map that goes over the kept one draws the batch. */
+    const over = (): [number[], boolean] => {
+      list.look(() => 0);
+      asked.length = 0;
+      let drawn = false;
+      list.eachOver({
+        get holding() {
+          return state;
+        },
+        holdsWhole: () => false,
+        byMember: true,
+        holdsMember: (o) => {
+          asked.push(members.indexOf(o as THREE.Mesh));
+          return kept.has(o);
+        },
+        meetsView: () => true,
+        walked: () => true,
+      }, (mesh) => void (drawn ||= mesh === inst.mesh));
+      return [[...asked], drawn];
+    };
+    expect(over()).toEqual([[0, 1], true]);
+    expect(over()).toEqual([[], true]);
+    // It is moved: that the kept map has not got it stands.
+    members[1]!.matrixWorld.makeTranslation(1, 0, 3);
+    write();
+    expect(over()).toEqual([[], true]);
+    // The kept map took both of the others.
+    kept.add(members[1]!).add(members[2]!);
+    state = { losses: 1, changes: 2 };
+    expect(over()).toEqual([[1, 2], false]);
+    // And lost one that stands in the place of another by then.
+    kept.delete(members[2]!);
+    state = { losses: 3, changes: 3 };
+    members.shift();
+    membersAreOthers(inst.mesh);
+    write();
+    expect(over()).toEqual([[0, 1], true]);
+    expect(over()).toEqual([[], true]);
   });
 
   it('go with their batch, which the walk of the scene finds again as any other draw', () => {

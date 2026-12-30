@@ -1,5 +1,5 @@
 /**
- * Writing part of a texture three owns, and growing one by copy, in one place
+ * Writing part of a texture or a buffer three owns, and growing one by copy, in one place
  * for every store that keeps a texture on the GPU and changes it a region at a
  * time (the voxel grids and far bricks, probe tiles, spot cookies, the light
  * clusters' rows). three has no public call that writes a sub-box of a texture
@@ -43,6 +43,8 @@ export interface TexelBox {
 type GpuQueue = {
   writeTexture(dst: { texture: unknown; mipLevel?: number; origin: { x: number; y: number; z: number } }, data: ArrayBufferView, layout: { bytesPerRow: number; rowsPerImage: number }, size: { width: number; height: number; depthOrArrayLayers: number }): void;
 };
+
+type BufferQueue = { writeBuffer(to: unknown, at: number, data: ArrayBufferView, from: number, count: number): void };
 
 // Reused synchronously per WebGPU writeTexture call to avoid wrapper allocations on every region upload.
 const writeOrigin = { x: 0, y: 0, z: 0 };
@@ -128,6 +130,28 @@ export function uploadTextureRegion(renderer: RegionUploadRenderer, texture: THR
     writeDst.texture = null;
   }
   return rowBytes * bh * box.depth;
+}
+
+/** What a buffer region's upload calls on three's renderer (either backend). */
+export interface RegionBufferRenderer {
+  readonly backend: { readonly isWebGLBackend?: boolean; readonly device?: unknown; get(object: object): { buffer?: unknown } };
+}
+
+/**
+ * Writes `count` elements of `buffer`'s array from `from` on into the buffer three made of it, at once and without a new
+ * version: a draw that is kept as it is (a recording of it among them) draws them with no word of it. A buffer three has
+ * not made yet is made of the whole array at its first draw, and on WebGL 2 the part goes with the next draw of it.
+ */
+export function uploadBufferRegion(renderer: RegionBufferRenderer, buffer: THREE.InterleavedBuffer, from: number, count: number): void {
+  const { backend } = renderer;
+  if (backend.isWebGLBackend === true) {
+    buffer.addUpdateRange(from, count);
+    buffer.needsUpdate = true;
+    return;
+  }
+  const gpu = backend.get(buffer).buffer;
+  const { array } = buffer;
+  if (gpu !== undefined) (backend.device as { queue: BufferQueue }).queue.writeBuffer(gpu, from * array.BYTES_PER_ELEMENT, array, from, count);
 }
 
 /**

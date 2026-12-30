@@ -83,7 +83,7 @@ import { createAttributeInstancedMesh, type AttributeInstancedMesh, type Attribu
 import { morphsInBatch, morphTableOf } from './batch-morphs';
 import { LAST_PLACES_KEY, LastPlaces } from './last-places';
 import { motionVectorsInstalled } from './motion-vectors';
-import type { RegionUploadRenderer } from './region-texture';
+import type { RegionBufferRenderer, RegionUploadRenderer } from './region-texture';
 import { updateSceneMatrices } from './scene-matrices';
 import { CUTAWAY_MESH_KEY } from './cutaway-layer';
 import { STAND_INS_KEY } from './first-draws';
@@ -535,8 +535,8 @@ export interface AutoBatcher extends BatchMembership {
    * repeat the work).
    */
   update(camera: THREE.Camera): void;
-  /** Send where the members that moved were drawn last (after {@link update}, before the frame is drawn). */
-  upload(renderer: RegionUploadRenderer): void;
+  /** Send the members that moved, and where they were drawn last (after {@link update}, before the frame is drawn). */
+  upload(renderer: RegionUploadRenderer & RegionBufferRenderer): void;
   /** The frame prepared by the last {@link update} is on the screen: what moves from now on moves from there. */
   drawn(): void;
   /**
@@ -590,6 +590,8 @@ interface Member {
   paint: Uint8Array | null;
   /** The number of its row among the last places (0: it has not moved since the last drawn frame). */
   lastPlace: number;
+  /** Its copy is to be written this frame. */
+  noted: boolean;
 }
 
 interface Group {
@@ -608,6 +610,9 @@ interface Group {
   stream: PaintStream | null;
   /** A skinned group's character sphere (the batch reads it; null: not skinned). */
   readonly sphere: THREE.Sphere | null;
+  /** The members whose copies are written this frame and nothing else of the batch, and the texture of last places it was sent with ({@link MovedMembers}). */
+  readonly shifted: Member[];
+  places: THREE.Texture | null;
 }
 
 /** The groups by their key, and by the material they wear: one changed in place is found without a look at each group. */
@@ -745,24 +750,44 @@ function writeDrawMatrix(array: Float32Array, m: Member): boolean {
   return changed;
 }
 
+/** The most copies of a batch sent by themselves: past it all of it is. */
+const MOST_SHIFTED = 8;
+
 /**
  * The members that moved since the last drawn frame, listed with where they were drawn then (`last-places.ts`). They
  * are listed before their slots are written, so also one that leaves its batch for another one's keeps its last place.
+ *
+ * Of most batches in which something moves it is one copy, a lamp that swings among the others that hang there. It is
+ * written where it lies and sent by itself: the batch is what it was, and whoever keeps a record of it (the recordings of
+ * its draw, the order its copies were put in for the view, the list of all members) goes on with that. A batch that
+ * changes in any other way, or in which many move, is sent whole and told of.
  */
 class MovedMembers {
   readonly places = new LastPlaces();
   private readonly listed: Member[] = [];
+  /** The groups with a member whose copy is written. */
+  private readonly groups: Group[] = [];
+  /** The batches with a copy to be sent by itself. */
+  private readonly sending: AttributeInstancedMesh[] = [];
   /** A slot as it was before its member's matrix was written. */
   private readonly before = new Float32Array(16);
 
-  /** Before a frame is prepared: those listed for a frame drawn meanwhile stand where they are drawn, and their batches are sent once more to say so. */
-  begin(written: Set<Group>): void {
+  /** Before a frame is prepared: those listed for a frame drawn meanwhile stand where they are drawn, which their copies are to say. */
+  begin(): void {
     if (!this.places.next()) return;
     for (const m of this.listed) {
       m.lastPlace = 0;
-      if (m.group !== null) written.add(m.group);
+      if (m.group !== null) this.note(m.group, m);
     }
     this.listed.length = 0;
+  }
+
+  /** The copy of `m`, one of `g`'s, is to be written. */
+  note(g: Group, m: Member): void {
+    if (m.noted) return;
+    m.noted = true;
+    if (g.shifted.length === 0) this.groups.push(g);
+    g.shifted.push(m);
   }
 
   /** Copy `m`'s draw matrix into its slot of its batch, and list it when that moves it (a skinned batch or one of sprites asks for no list); true when it did. */
@@ -777,17 +802,45 @@ class MovedMembers {
     return true;
   }
 
-  /** A batch is about to be sent: which of its copies moved, and from where. */
-  mark(inst: AttributeInstancedMesh, members: readonly Member[]): void {
-    const rows = inst.lastPlaces;
-    if (rows === null) return;
-    let any = false;
-    for (const m of members) {
-      rows[m.slot] = m.lastPlace;
-      if (m.lastPlace > 0) any = true;
+  /** All that moved is written into its slot: each copy that is all that is another of its batch (`written`: those of which more is) is sent by itself, the other batches join `written`. */
+  settle(written: Set<Group>): void {
+    for (const g of this.groups) {
+      const { inst, shifted } = g;
+      if (inst !== null && !written.has(g)) {
+        // (Once the list outgrew its texture, whatever moves in the batch is looked for in another one than it is drawn with.)
+        const alone = shifted.length <= MOST_SHIFTED && (inst.lastPlaces === null || g.places === this.places.texture) && shifted.every((m) => this.shift(inst, m));
+        if (alone) this.sending.push(inst);
+        else written.add(g);
+      }
+      for (const m of shifted) m.noted = false;
+      shifted.length = 0;
     }
-    if (any) inst.mesh.userData[LAST_PLACES_KEY] = this.places;
-    else delete inst.mesh.userData[LAST_PLACES_KEY];
+    this.groups.length = 0;
+  }
+
+  private shift(inst: AttributeInstancedMesh, m: Member): boolean {
+    if (inst.lastPlaces !== null) inst.lastPlaces[m.slot] = m.lastPlace;
+    return inst.shift(m.slot);
+  }
+
+  /** The batch of `g` (if it has one) is another: all of it is sent, with which of its copies moved, and from where. */
+  sendWhole(g: Group): void {
+    const { inst, members } = g;
+    if (inst === null) return;
+    if (inst.lastPlaces !== null) {
+      for (const m of members) inst.lastPlaces[m.slot] = m.lastPlace;
+      inst.mesh.userData[LAST_PLACES_KEY] = this.places;
+      g.places = this.places.texture;
+    }
+    inst.count = members.length;
+    inst.markChanged();
+  }
+
+  /** Send where those that moved were drawn last, and the copies that go by themselves. */
+  upload(renderer: RegionUploadRenderer & RegionBufferRenderer): void {
+    this.places.upload(renderer);
+    for (const inst of this.sending) inst.sendShifted(renderer);
+    this.sending.length = 0;
   }
 }
 
@@ -1041,7 +1094,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     leave(m);
     let g = groups.get(key);
     if (g === undefined) {
-      g = { key, parts, detailed, members: [], inst: null, unlisten: () => undefined, staticCaster: false, painted: false, stream: null, sphere: parts.skinned ? new THREE.Sphere() : null };
+      g = { key, parts, detailed, members: [], inst: null, unlisten: () => undefined, staticCaster: false, painted: false, stream: null, sphere: parts.skinned ? new THREE.Sphere() : null, shifted: [], places: null };
       groups.set(key, g);
     }
     join(g, m, parts.scale);
@@ -1144,7 +1197,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
         if (mesh.isMesh !== true || mesh.userData['tlBatch'] === true) return;
         let m = members.get(mesh);
         if (m === undefined) {
-          m = { mesh, root: o, group: null, slot: -1, scale: null, cx: 0, cy: 0, cz: 0, marked: false, batched: false, scope: null, parts: null, wanting: false, merged: false, layered: false, movedAt: -Infinity, fresh: true, paint: null, lastPlace: 0 };
+          m = { mesh, root: o, group: null, slot: -1, scale: null, cx: 0, cy: 0, cz: 0, marked: false, batched: false, scope: null, parts: null, wanting: false, merged: false, layered: false, movedAt: -Infinity, fresh: true, paint: null, lastPlace: 0, noted: false };
           members.set(mesh, m);
         } else {
           // Listed again on its own (a node moved out from below a mesh): it belongs to the nearer listing.
@@ -1211,7 +1264,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
         return;
       }
       const t = now();
-      moves.begin(writtenGroups);
+      moves.begin();
       // Those whose material was changed in place are grouped again.
       groups.eachChanged((m) => dirty.add(m));
       // Moved members: their matrix, or (detailed geometry leaving its cell) a new group.
@@ -1235,7 +1288,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
           }
         }
         if (inst !== null) copies += 1;
-        if (moved) writtenGroups.add(g);
+        if (moved) moves.note(g, m);
       }
       movedNow.clear();
       for (const m of dirty) regroup(m);
@@ -1259,16 +1312,12 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
         merger.update();
       }
       mergeCheck.clear();
-      for (const g of writtenGroups) {
-        if (g.inst === null) continue;
-        moves.mark(g.inst, g.members);
-        g.inst.count = g.members.length;
-        g.inst.markChanged();
-      }
+      moves.settle(writtenGroups);
+      for (const g of writtenGroups) moves.sendWhole(g);
       writtenGroups.clear();
       finish();
     },
-    upload: (renderer) => void moves.places.upload(renderer),
+    upload: (renderer) => moves.upload(renderer),
     drawn: () => moves.places.drawn(),
     diagnostics: () => ({
       ...counts,

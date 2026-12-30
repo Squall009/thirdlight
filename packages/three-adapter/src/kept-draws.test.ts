@@ -126,7 +126,7 @@ describe('kept draws', () => {
     }
   });
 
-  it('go through three again when what their program reads changes: a uniform, a value worked out for the object, a texture, a buffer', () => {
+  it('go through three again when what their program reads changes: a uniform, a texture, a buffer', () => {
     const shade = uniform(0.5);
     const lift = uniform(0).onObjectUpdate(({ object }) => (object as THREE.Object3D).userData['lift'] as number);
     const map = texture(pixel());
@@ -143,10 +143,9 @@ describe('kept draws', () => {
       for (let i = 0; i < 4; i += 1) frame(a, b);
       expect(frame(a, b)).toBe(2);
     };
-    // One object's own value: the other is kept.
+    // One object's own value is written, and both are kept.
     b.userData['lift'] = 3;
-    expect(frame(a, b)).toBe(1);
-    settle();
+    expect(frame(a, b)).toBe(2);
     shade.value = 0.7;
     expect(frame(a, b)).toBe(0);
     settle();
@@ -205,6 +204,30 @@ describe('kept draws', () => {
     mesh.geometry.setDrawRange(0, 3);
     expect(frame(mesh)).toBe(1);
     expect((card.drawn[0] as unknown as { drawRange: { count: number } }).drawRange.count).toBe(3);
+  });
+
+  it('have each of their buffers that was written sent, however many were and by whichever draw of them comes first', () => {
+    const { mesh, columns } = batchOfTwo();
+    for (let i = 0; i < 6; i += 1) frame(mesh);
+    const [places, normals, triangles] = [mesh.geometry.getAttribute('position'), mesh.geometry.getAttribute('normal'), mesh.geometry.index!] as THREE.BufferAttribute[];
+    const written = (...of: (THREE.BufferAttribute | THREE.InterleavedBuffer | undefined)[]): Set<unknown> => {
+      for (const b of of) b!.needsUpdate = true;
+      card.written.length = 0;
+      expect(frame(mesh)).toBe(1);
+      expect(card.written.length).toBe(new Set(card.written).size);
+      return new Set(card.written);
+    };
+    expect(written(columns)).toEqual(new Set([columns]));
+    expect(written(normals)).toEqual(new Set([normals]));
+    expect(written(triangles, columns, places)).toEqual(new Set([columns, places, triangles]));
+    expect(written()).toEqual(new Set());
+    // Its copies are written once more between two passes of a frame: sent before each.
+    columns.needsUpdate = true;
+    card.written.length = 0;
+    expect(frame(mesh)).toBe(1);
+    columns.needsUpdate = true;
+    expect(render(mesh)).toBe(1);
+    expect(card.written).toEqual([columns, columns]);
   });
 
   it('have what is written into a buffer their program reads sent before they are drawn, whether three asks what it reads or not', () => {
@@ -267,7 +290,7 @@ describe('kept draws', () => {
     settle();
   });
 
-  it('are given another number of their own object as they stand, and go through three when a node of its own says another', () => {
+  it('are given another number of their own object as they stand, whoever finds it', () => {
     const lift = objectNumber(0, 'float', (o) => (o.userData['lift'] as number | undefined) ?? 0);
     const other = uniform(0).onObjectUpdate(({ object }) => ((object as THREE.Object3D).userData['other'] as number | undefined) ?? 0);
     const m = new MeshStandardNodeMaterial();
@@ -285,19 +308,18 @@ describe('kept draws', () => {
       return groupNode?.shared === false && buffer !== undefined ? [...buffer] : [];
     });
     settle();
-    for (const lift of [37.5, 38.5]) {
-      b.userData['lift'] = lift;
-      card.sent.length = 0;
-      expect(frame(a, b)).toBe(2);
-      expect(ownSent()).toContain(lift);
+    for (const by of ['lift', 'other']) {
+      for (const value of [37.5, 38.5]) {
+        b.userData[by] = value;
+        card.sent.length = 0;
+        expect(frame(a, b)).toBe(2);
+        expect(ownSent()).toContain(value);
+      }
     }
     settle();
     card.sent.length = 0;
     expect(frame(a, b)).toBe(2);
     expect(ownSent()).toEqual([]);
-    a.userData['other'] = 1;
-    expect(frame(a, b)).toBe(1);
-    settle();
   });
 
   it('are told by the texture their own object chooses, whichever the last draw of their program was given', () => {
@@ -566,23 +588,38 @@ describe('kept draws', () => {
     }
   });
 
-  it('go through three when what is written into their buffers comes with another value of the object: the places a batch had its moved copies at', () => {
+  it('of a batch stand while its copies start and stop moving, with none of its values sent again, until the list of where they were outgrows its texture', () => {
     const target = new THREE.RenderTarget(1, 1, { count: 2 });
     ['output', 'velocity'].forEach((name, i) => void (target.textures[i]!.name = name));
     card.r.setRenderTarget(target);
     card.r.setMRT(mrt({ output, velocity: motionVectorOutput() } as never));
     const { mesh } = createAttributeInstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), 4, { lastPlaces: true });
     const columns = Object.values(mesh.geometry.attributes).flatMap((a) => ((a as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute ? [(a as THREE.InterleavedBufferAttribute).data] : []))[0]!;
-    for (let i = 0; i < 6; i += 1) frame(mesh);
-    columns.needsUpdate = true;
-    expect(frame(mesh)).toBe(1);
     const places = new LastPlaces();
-    places.add(new THREE.Matrix4().elements, 0);
     mesh.userData[LAST_PLACES_KEY] = places;
-    columns.needsUpdate = true;
-    card.sent.length = 0;
-    expect(frame(mesh)).toBe(0);
-    expect(card.sent.map((b) => (b as { name: string }).name)).toContain('object');
+    for (let i = 0; i < 6; i += 1) frame(mesh);
+    /** A frame in which its copies are sent: whether it was handed on as it was, and how many groups of its own values were sent. */
+    const sent = (): [number, number] => {
+      columns.needsUpdate = true;
+      card.sent.length = 0;
+      const kept = frame(mesh);
+      return [kept, card.sent.filter((g) => !(g as { groupNode: { shared: boolean } }).groupNode.shared).length];
+    };
+    expect(sent()).toEqual([1, 0]);
+    for (let i = 0; i < 3; i += 1) places.add(new THREE.Matrix4().elements, 0);
+    expect(sent()).toEqual([1, 0]);
+    places.drawn();
+    places.next();
+    expect(sent()).toEqual([1, 0]);
+    // Another texture: its draw is worked out anew, and the one before is there until then.
+    const before = places.texture;
+    let gone = 0;
+    before.addEventListener('dispose', () => void (gone += 1));
+    while (places.texture === before) places.add(new THREE.Matrix4().elements, 0);
+    expect(gone).toBe(0);
+    expect(sent()[0]).toBe(0);
+    places.dispose();
+    expect(gone).toBe(1);
   });
 
   it('let code that only chooses what is drawn run once a draw, before it, whichever way the draw goes', () => {

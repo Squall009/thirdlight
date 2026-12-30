@@ -246,10 +246,8 @@ export class TextureNeeds {
   private measureBatch(batches: SideBySide, b: number, at: number): void {
     const { members } = this;
     const one = batches.spheresOf(b, members) as THREE.Mesh | undefined;
-    // (A figure is as large as it is posed: each says that itself.)
-    if (one === undefined || (one as THREE.SkinnedMesh).isSkinnedMesh === true) return;
-    const worn = this.wornBy(one.material as THREE.Material);
-    if (worn.found.length === 0 && worn.mapped.length === 0) return;
+    if (one === undefined) return;
+    // (Its members' places first: of one no view sees nothing else is touched.)
     let px = 0;
     let size = 0;
     const { spheres } = members;
@@ -266,7 +264,10 @@ export class TextureNeeds {
         size = Math.max(size, covers * radius);
       }
     }
-    if (px === 0) return;
+    // (A figure is as large as it is posed: each says that itself.)
+    if (px === 0 || (one as THREE.SkinnedMesh).isSkinnedMesh === true) return;
+    const worn = this.wornBy(one.material as THREE.Material);
+    if (worn.found.length === 0 && worn.mapped.length === 0) return;
     // A member is as many times its shape's size as its sphere is the shape's: the largest on screen has the most pixels to a unit of the shape.
     const bounds = one.geometry.boundingSphere;
     askFor(worn, one.geometry, bounds !== null && bounds.radius > 0 ? size / bounds.radius : px, px, size, at);

@@ -413,6 +413,11 @@ class PassPacks {
       boundAgain(m);
       if (!m.others) m.pack!.others.push(m);
     },
+    (m) => {
+      boundAgain(m);
+      m.decalsAt = -1;
+      return decalsHit(m, this.scene === null ? null : projectedDecalsOf(this.scene)) === (m.k.material !== m.worn);
+    },
   );
   private frame = 0;
   private drawnIn = -1;
@@ -804,7 +809,8 @@ class PassPacks {
     if (inputs !== null && inputs.own.length > 0 && (part.common !== null || written)) {
       const frame = kept.aim(r._nodes!, part.record, k.material);
       frame.object = object;
-      if (ownInputsChanged(inputs, part.values, frame) || ownBindsChanged(part.binds)) return false;
+      if (ownInputsChanged(inputs, part.values, frame)) k.moved = true;
+      if (ownBindsChanged(part.binds)) return false;
     }
     for (let i = 0; i < part.own.length; i += 1) if (!part.own[i]!()) return false;
     if (kept.placeDue(k)) {

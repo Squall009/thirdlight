@@ -13,12 +13,16 @@ export interface ObjectReader {
   stirred(o: THREE.Object3D): void;
   /** The view draws others of the copies of `o`, or in another order: how many is for its hook to say. It is what it was, and where, but for the middle of its bounds. */
   recounted(o: THREE.Object3D): void;
+  /** A copy of `o` that moves left the bounds of all of them, which are others now. It is sent where it lies, and nothing else of `o` is another. */
+  shifted(o: THREE.Object3D): void;
 }
 
 /**
  * `object.userData[TELLS_KEY]`: a draw of many copies that says {@link recounted} of itself whenever what the view draws of
- * it changes (how many copies, which, in what order), and {@link stirred} when its copies are others or elsewhere. Until it does, its hook (`onBeforeRender`) gives the view's pass the
- * same count and its columns hold the same copies: neither need be asked.
+ * it changes (how many copies, which, in what order), and {@link stirred} when its copies are others or elsewhere, but for
+ * a few of them that move and are sent by themselves (it says {@link shifted} once one leaves its bounds). Until it does,
+ * its hook (`onBeforeRender`) gives the view's pass the same count and what its columns hold is on the card: neither need
+ * be asked.
  */
 export const TELLS_KEY = '__tlTells';
 
@@ -44,4 +48,9 @@ export function stirred(o: THREE.Object3D): void {
 /** The view draws others of the copies of `o` from now on, or in another order. */
 export function recounted(o: THREE.Object3D): void {
   readers.get(o)?.recounted(o);
+}
+
+/** A copy of `o` that moves left the bounds of all of them. */
+export function shifted(o: THREE.Object3D): void {
+  readers.get(o)?.shifted(o);
 }

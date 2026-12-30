@@ -80,7 +80,11 @@ interface Shared<M> {
   readonly users: Set<M>;
 }
 
-/** Those of one pass; `woken` hears of each that rests no more (`seen`: it is in view this frame), `counts` of each of whose copies others are drawn: its sphere is brought up to date there. */
+/**
+ * Those of one pass; `woken` hears of each that rests no more (`seen`: it is in view this frame), `counts` of each of whose
+ * copies others are drawn, and `bounds` of each whose bounds are others (whether it is what it was within them): its
+ * sphere is brought up to date there.
+ */
 export class RestingDraws<P extends RestingPack, L extends RestingLook, M extends Restable<P, L>> implements ObjectReader, PassedBy {
   readonly passed: (THREE.Object3D | undefined)[] = [];
   at = -1;
@@ -115,6 +119,7 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
   constructor(
     private readonly woken: (m: M, seen: boolean) => void,
     private readonly counts: (m: M) => void,
+    private readonly bounds: (m: M) => boolean,
   ) {}
 
   get size(): number {
@@ -185,6 +190,14 @@ export class RestingDraws<P extends RestingPack, L extends RestingLook, M extend
     this.counts(m);
     m.others = true;
     this.spheres.set(m.sphere!, m.rest * 4);
+  }
+
+  /** (It rests on within its bounds of now, if what they reach changes nothing of it.) */
+  shifted(o: THREE.Object3D): void {
+    const m = this.byObject.get(o);
+    if (m === undefined) return;
+    if (this.bounds(m)) this.spheres.set(m.sphere!, m.rest * 4);
+    else this.wake(m);
   }
 
   /** Whether `m`, which rests, is in view this frame. */
