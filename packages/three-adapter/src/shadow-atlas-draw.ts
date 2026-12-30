@@ -77,7 +77,8 @@
  *   projecting a cookie is the exception, its record places the cookie too.
  * - **A view's draws**: the casters are looked up once a frame, and three is
  *   handed those near the light (`pass-draw-list.ts`), not the whole scene
- *   for each view.
+ *   for each view. A caster it drew as it was is drawn past it from then on
+ *   (`casters-at-once.ts`).
  *
  * Diagnostics: `renderer.shadowAtlas` (side, lights, tiled, waiting, tiles
  * and texels drawn a frame, the share of the atlas in tiles, MiB).
@@ -94,6 +95,7 @@ import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
 import { thingOf, type StandsSince } from './caster-looks';
+import { CastersAtOnce } from './casters-at-once';
 import type { CopyMergedDraws } from './copy-merged-draws';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { depthOnlyTarget } from './depth-only-target';
@@ -103,7 +105,7 @@ import { LeftOutDraws, notingLeftOut } from './left-out-draws';
 import { buildingAhead } from './node-builds';
 import type { InstanceOcclusion } from './occlusion-instances';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
-import { passCastersOf } from './pass-casters';
+import { passCastersOf, type CastersTaken } from './pass-casters';
 import { PassDrawList, type CasterPart } from './pass-draw-list';
 import type { FrameMovers } from './scene-movers';
 import { ShadowAtlasPlan, shadowRank, type AtlasRequest, type AtlasTile, type ShadowAtlasDiagnostics } from './shadow-atlas';
@@ -183,6 +185,18 @@ class AtlasTarget {
   /** The batch whose members are picked now. */
   private batch: THREE.Object3D | null = null;
   private readonly takesMember = (member: THREE.Object3D, slot: number): boolean => this.takes(member, this.batch, slot);
+  /** What the tile drawn now takes of a caster: of a batch cast member by member those of the part drawn now. */
+  private readonly taken: CastersTaken = {
+    allows: (o) => this.mask === LIGHT_LAYERS_ALL || (objectLightLayers(o) & this.mask) !== 0,
+    of: (o, isStatic, cast) => {
+      this.batch = o;
+      if (this.part !== 'all' && cast?.eachMember !== undefined && !isStatic) return this.takesMember;
+      return this.takes(o) ? null : 'nothing';
+    },
+  };
+  /** The casters tiles draw past three (undefined: not asked yet; null: none), and those of the tile at hand (null: three draws all). */
+  private known: CastersAtOnce | null | undefined;
+  private atOnce: CastersAtOnce | null = null;
   private quad: DepthQuad;
   private laid = false;
   /** Active merged copy-row draws while rendering a tile (null when unmerged). */
@@ -254,18 +268,17 @@ class AtlasTarget {
         this.list.end();
         // What the tile held goes first (the render-object calls come in draw order).
         const quad = this.quad.mesh;
+        const { atOnce } = this;
         if (!this.laid) {
           this.laid = true;
           base(quad, s, camera, quad.geometry, quad.material as THREE.Material, null, ...rest);
+          atOnce?.draw(s, camera, (o) => this.filtered!(o, s, camera, (o as THREE.Mesh).geometry, (o as THREE.Mesh).material as THREE.Material, null, ...rest));
         }
-        if (object === quad) return;
-        if (this.mask !== LIGHT_LAYERS_ALL && (objectLightLayers(object) & this.mask) === 0) return;
-        // A batch cast member by member draws those this face sees, of the part drawn now.
+        if (object === quad || !this.taken.allows!(object)) return;
+        // A batch draws those of its members this face sees.
         const batch = passCastersOf(object);
-        const some = this.part !== 'all' && batch?.eachMember !== undefined && !isStaticCaster(object);
-        if (!some && !this.takes(object)) return;
-        this.batch = object;
-        if (batch?.pick(camera, null, some ? this.takesMember : null) === 0) return;
+        const takes = this.taken.of(object, isStaticCaster(object), batch);
+        if (takes === 'nothing' || batch?.pick(camera, null, takes) === 0) return;
         const merged = this.mergedDraws;
         if (merged !== null && merged.mergedPath === 'first-instance') {
           const taken = merged.takeForPass(object, 'other');
@@ -275,7 +288,9 @@ class AtlasTarget {
             return;
           }
         }
+        atOnce?.drawing();
         base(object, s, camera, geometry, material, group, ...rest);
+        atOnce?.drew(object);
       };
     }
     // The pass's name in GPU timings and captures.
@@ -468,7 +483,12 @@ class AtlasTarget {
     }
     leftOut.clear();
     if (this.onlyCame) this.list.beginThese(this.came.draws);
-    else if (part !== null) this.list.beginCastersNear(reach, part);
+    else if (part !== null) {
+      // (They go over the quad, which every tile but one drawn over what is there begins with.)
+      if (this.known === undefined) this.known = CastersAtOnce.for(renderer);
+      if (quad !== null && this.known?.begin(camera, this.taken, null, quad.mesh) === true) this.atOnce = this.known;
+      this.list.beginCastersNear(reach, part, this.atOnce);
+    }
     try {
       notingLeftOut(renderer, leftOut, () => {
         renderer.render(scene, camera);
@@ -478,6 +498,8 @@ class AtlasTarget {
     } finally {
       this.list.end();
       this.mergedDraws = null;
+      this.atOnce?.end();
+      this.atOnce = null;
     }
   }
 
@@ -519,6 +541,7 @@ class AtlasTarget {
     this.warmTarget?.depthTexture.dispose();
     this.warmTarget?.dispose();
     this.shadowNode.dispose();
+    this.known?.dispose();
     this.wipe.dispose();
     this.layers?.target.depthTexture.dispose();
     this.layers?.target.dispose();

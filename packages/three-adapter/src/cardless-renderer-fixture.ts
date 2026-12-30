@@ -26,11 +26,16 @@ export async function rendererWithoutCard(): Promise<{ r: WebGPURenderer; drawn:
     createBindings: () => void (out.bound += 1), updateBindings: () => void (out.bound += 1), deleteBindGroupData: nothing,
     createDefaultTexture: nothing, createTexture: nothing, updateTexture: nothing, updateSampler: () => '', generateMipmaps: nothing, destroyTexture: nothing,
     createProgram: nothing, destroyProgram: nothing, needsRenderUpdate: () => false, getRenderCacheKey: () => '', destroyPipeline: nothing,
-    createRenderPipeline: (o: { pipeline: object }) => void (backend.get(o.pipeline)['pipeline'] = {}),
+    createRenderPipeline: (o: { pipeline: object; getVertexBuffers(): readonly object[] }) => void (backend.get(o.pipeline)['pipeline'] = { reads: o.getVertexBuffers().length } satisfies NotedPipeline),
     draw: (o: Record3) => void out.drawn.push(o),
   });
   await r.init();
   return out;
+}
+
+/** A pipeline of the card's: from how many vertex buffers it draws, the first of those that are set. */
+interface NotedPipeline {
+  readonly reads: number;
 }
 
 /** A buffer of the card's that a recording names: what was written into it. */
@@ -51,10 +56,34 @@ export interface ExecutedBundle extends RecordedBundle {
   readonly after: readonly THREE.Object3D[];
 }
 
-/** Have the card of a {@link rendererWithoutCard} take recordings, and draw from a first copy on. Returns those executed, in their order (the caller empties the list). */
-export function recordsBundles({ r, drawn }: { readonly r: WebGPURenderer; readonly drawn: readonly Record3[] }): ExecutedBundle[] {
+/** A draw made straight into a pass, past three: its numbers and the vertex buffers that were set for it, and what three had drawn by then. */
+export interface PassedDraw {
+  readonly numbers: readonly number[];
+  readonly indexed: boolean;
+  readonly vertices: readonly NotedBuffer[];
+  readonly after: readonly THREE.Object3D[];
+}
+
+/** Have the card of a {@link rendererWithoutCard} take recordings, and draw from a first copy on. Returns those executed, in their order; `passed`: the draws made straight into a pass (the caller empties the lists). */
+export function recordsBundles({ r, drawn }: { readonly r: WebGPURenderer; readonly drawn: readonly Record3[] }, passed: PassedDraw[] = []): ExecutedBundle[] {
   const executed: ExecutedBundle[] = [];
+  const objects = (): readonly THREE.Object3D[] => drawn.map((d) => d.object);
   const nothing = (): void => undefined;
+  /** What a draw reads that is made now: what was set and is not read stays set, as on a card. */
+  const setting = () => {
+    const vertices: NotedBuffer[] = [];
+    let reads = 0;
+    return {
+      read: (): NotedBuffer[] => vertices.slice(0, reads),
+      calls: { setPipeline: (p: NotedPipeline) => void (reads = p.reads), setBindGroup: nothing, setIndexBuffer: nothing, setVertexBuffer: (i: number, b: NotedBuffer) => void (vertices[i] = b) },
+    };
+  };
+  /** A pass that is under way: what is drawn in it with nothing told to three. */
+  const pass = (): object => {
+    const { read, calls } = setting();
+    const draw = (indexed: boolean) => (...numbers: number[]): void => void passed.push({ numbers, indexed, vertices: read(), after: objects() });
+    return { ...calls, executeBundles: (b: readonly RecordedBundle[]) => void executed.push(...b.map((one) => ({ ...one, after: objects() }))), drawIndexed: draw(true), draw: draw(false) };
+  };
   const backend = r.backend as unknown as { get(o: object): Record<string, unknown> };
   const bufferOf = (label: string, bytes: number): NotedBuffer => {
     const b: NotedBuffer = { label, data: new Uint32Array(bytes / 4), gone: false, destroy: () => void (b.gone = true) };
@@ -68,7 +97,7 @@ export function recordsBundles({ r, drawn }: { readonly r: WebGPURenderer; reado
     createAttribute: attribute, createIndexAttribute: attribute, createStorageAttribute: attribute,
     destroyAttribute: (a: object) => (backend.get(a)['buffer'] as NotedBuffer).destroy(),
     createBindings: (g: object) => void (backend.get(g)['group'] = {}),
-    beginRender: (context: object) => void (backend.get(context)['currentPass'] = { executeBundles: (b: readonly RecordedBundle[]) => void executed.push(...b.map((one) => ({ ...one, after: drawn.map((d) => d.object) }))) }),
+    beginRender: (context: object) => void (backend.get(context)['currentPass'] = pass()),
     finishRender: nothing, updateTimeStampUID: nothing, getTimestampUID: () => '', updateViewport: nothing, clear: nothing,
     device: {
       limits: { maxUniformBufferBindingSize: 65536 },
@@ -81,9 +110,9 @@ export function recordsBundles({ r, drawn }: { readonly r: WebGPURenderer; reado
     pipelineUtils: {
       createBundleEncoder: () => {
         const draws: RecordedBundle['draws'][number][] = [];
-        const vertices: NotedBuffer[] = [];
-        const draw = (indexed: boolean) => (numbers: NotedBuffer, at: number): void => void draws.push({ numbers, at, indexed, vertices: [...vertices] });
-        return { setPipeline: nothing, setBindGroup: nothing, setIndexBuffer: nothing, setVertexBuffer: (i: number, b: NotedBuffer) => void (vertices[i] = b), drawIndexedIndirect: draw(true), drawIndirect: draw(false), finish: () => ({ draws }) };
+        const { read, calls } = setting();
+        const draw = (indexed: boolean) => (numbers: NotedBuffer, at: number): void => void draws.push({ numbers, at, indexed, vertices: read() });
+        return { ...calls, drawIndexedIndirect: draw(true), drawIndirect: draw(false), finish: () => ({ draws }) };
       },
     },
   });

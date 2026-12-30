@@ -317,6 +317,16 @@ describe('the frame\'s draw list', () => {
     scene.getObjectByName('parent')!.visible = false;
     list.beginCastersNear(lamp);
     expect(names()).toEqual(['ordered', 'shadow only', 'strewn']);
+    list.end();
+    // Those drawn otherwise are not handed over; what they are drawn over is, where there are some.
+    const ground = mesh('ground', 0, 0, {});
+    const asked: string[] = [];
+    let some = false;
+    const otherwise = { take: (o: THREE.Object3D) => asked.push(o.name) > 0 && o.name === 'strewn' && (some = true), listed: () => (some ? ground : null) };
+    list.beginCastersNear(lamp, 'all', otherwise);
+    expect(names()).toEqual(['ground', 'ordered', 'shadow only']);
+    // (A group with an order of its own is three's, whatever hangs in it.)
+    expect(asked.sort()).toEqual(['shadow only', 'strewn']);
     list.clear();
     expect(tree(scene)).toEqual(before);
   });

@@ -77,6 +77,8 @@ interface ProgramBinding {
 export type Buffered = { readonly version: number; readonly usage: number; readonly isIndirectStorageBufferAttribute?: boolean };
 
 export interface ProgramState {
+  /** Its vertex stage, as it is written. */
+  readonly vertexShader?: string | null;
   readonly bindings: readonly { readonly bindings: readonly ProgramBinding[] }[];
   readonly updateNodes: readonly InputNode[];
   readonly updateBeforeNodes: readonly InputNode[];

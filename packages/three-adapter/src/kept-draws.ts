@@ -496,10 +496,9 @@ export class KeptDraws {
     if (k.buffers.buffers !== k.buffersStamp) return false;
     if (this.aroundStamp(k.around, r, k.scene, k.over === null ? k.lightsNode : null, renderId) !== k.aroundStamp) return false;
     const { parts } = k;
-    const gone = goneSoFar();
-    if (k.gone !== gone) {
-      if (this.lostOne(k) && !this.madeAnew(k)) return false;
-      k.gone = gone;
+    if (!this.hasAll(k)) {
+      if (!this.madeAnew(k)) return false;
+      k.gone = goneSoFar();
     }
     const at = pollMark(r, renderId);
     const other = this.drawsOther(k);
@@ -532,6 +531,15 @@ export class KeptDraws {
       for (let n = 0; n < updateNodes.length; n += 1) frame.updateNode(updateNodes[n]!);
       sendOwnUniforms(uniforms, r);
     }
+  }
+
+  /** Whether every buffer `k` is drawn from or bound to is the one it was. */
+  hasAll(k: Kept): boolean {
+    const gone = goneSoFar();
+    if (k.gone === gone) return true;
+    if (this.lostOne(k)) return false;
+    k.gone = gone;
+    return true;
   }
 
   /** Whether a buffer `k` is drawn from or bound to was let go since it was last looked for. */

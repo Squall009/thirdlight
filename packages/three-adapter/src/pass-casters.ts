@@ -49,6 +49,14 @@ export interface PickedCopies {
 /** Whether a pass is for a batch's member, the copy `slot` of it. */
 export type MemberTest = (member: THREE.Object3D, slot: number) => boolean;
 
+/** What a shadow map takes of the scene's casters. */
+export interface CastersTaken {
+  /** The casters its mask lets in (null: every caster). */
+  readonly allows: ((o: THREE.Object3D) => boolean) | null;
+  /** What it takes of `o`, which a batch draws member by member where `cast` does: all of it (null), the members a test says, or nothing of it. */
+  of(o: THREE.Object3D, isStatic: boolean, cast: CastersOfPass | null): MemberTest | null | 'nothing';
+}
+
 /** What a map that goes over one that is kept asks of the scene's casters: what the kept one holds casts nothing in it. */
 export interface CastersOver {
   /** The kept map: what it was found to hold it holds until it lost something. */

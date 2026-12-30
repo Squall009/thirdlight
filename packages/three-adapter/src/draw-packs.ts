@@ -54,7 +54,7 @@ import { TELLS_KEY } from './object-news';
 import { isCopiesNode } from './place-nodes';
 import { decalVariant, HIT_ANY, HIT_NONE, projectedDecalsOf, receivesDecals, type DecalHitBox, type ProjectedDecals } from './projected-decals';
 import { pageSearch } from './renderer-factory';
-import { ARGS, ARGS_BYTES, boundOf, drawnWith, executeRecorded, groupsHold, namesOf, nothingSet, recordDraw, unname, watchEnd, type BoundGroup, type DrawnWith, type GpuBuffer, type GpuObject, type Named, type PassEncoder, type PassSets, type Recording, type RecordingBackend } from './recorded-draw';
+import { ARGS, ARGS_BYTES, boundOf, drawnWith, executeRecorded, groupsHold, namesOf, nothingSet, recordDraw, sphereOf, unname, watchEnd, type BoundGroup, type DrawnWith, type GpuBuffer, type GpuObject, type Named, type PassEncoder, type PassSets, type Recording, type RecordingBackend } from './recorded-draw';
 import { sendSharedUniforms } from './draw-uniforms';
 import { RestingChildren, RestingDraws, type PassedBy } from './resting-draws';
 import { castsForMany } from './shadow-casters';
@@ -266,14 +266,6 @@ function marksHold(m: Member, decals: ProjectedDecals | null): boolean {
   const hit = decalsHit(m, decals);
   m.by = hit ? decals!.hitBy(m.object) : HIT_NONE;
   return hit === m.marks;
-}
-
-/** The sphere three tests `o` by against the view (null: it asks another, or none). */
-function sphereOf(o: THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; boundingSphere?: unknown }): THREE.Sphere | null {
-  if (!o.frustumCulled || o.isSkinnedMesh === true || o.isInstancedMesh === true || o.boundingSphere !== undefined) return null;
-  const g = o.geometry;
-  if (g.boundingSphere === null) g.computeBoundingSphere();
-  return g.boundingSphere;
 }
 
 /** The sphere of `m` in the world, from its geometry's and its place of now. */

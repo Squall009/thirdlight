@@ -41,6 +41,7 @@ import * as THREE from 'three/webgpu';
 import { bool, vec4 } from 'three/tsl';
 
 import { casterDrawn, enterCaster, leaveCaster, textureTraits } from './graph-share';
+import { COPIES_KEY } from './material-looks';
 import { passCastersOf } from './pass-casters';
 
 /** How a caster's material reaches a shadow pass (counted). */
@@ -186,7 +187,9 @@ function source(name: string, from: THREE.Material): THREE.Material {
   s.name = name;
   s.side = from.side;
   s.shadowSide = from.shadowSide;
-  return s;
+  // Nothing of it changes from here on but the threshold, which is each caster's (`standsFor`) and asked as its number:
+  // two that are cut out by other thresholds do not take each other for changed.
+  return Object.assign(s, { [COPIES_KEY]: 0 });
 }
 
 const idOf = (node: object): string => String((node as { id?: number }).id);
@@ -339,6 +342,13 @@ export function shadowSourceCounts(): ShadowSourceCounts {
   return { ...counts };
 }
 
+/** The source `from` is drawn, or asked, for a caster wearing `caster` from now; the answer goes back to {@link leaveCaster} when that is done. */
+export function standsFor(from: THREE.Material, caster: THREE.Material): THREE.Material | null {
+  // The threshold is a number the pass reads of its source as it draws: this caster's (no program changes with it).
+  if (from !== caster && caster.alphaTest > 0) from.alphaTest = caster.alphaTest;
+  return enterCaster(caster);
+}
+
 /** What three's shadow pass hands a render-object function. */
 export type ShadowRenderObjectFn = (object: THREE.Object3D, ...rest: unknown[]) => void;
 
@@ -352,12 +362,10 @@ export function withShadowSources(base: ShadowRenderObjectFn, renderer: object):
   const cache = rendererCacheOf(renderer);
   return (object, scene, camera, geometry, material, ...rest) => {
     const caster = material as THREE.Material;
-    const before = enterCaster(caster);
+    const from = shadowSourceWithCache(caster, renderer, cache);
+    const before = standsFor(from, caster);
     const members = passCastersOf(object)?.mesh;
     try {
-      const from = shadowSourceWithCache(caster, renderer, cache);
-      // The threshold is a number the pass reads of its source as it draws: this caster's (no program changes with it).
-      if (from !== caster && caster.alphaTest > 0) from.alphaTest = caster.alphaTest;
       base(members ?? object, scene, camera, members?.geometry ?? geometry, from, ...rest);
     } finally {
       leaveCaster(before);

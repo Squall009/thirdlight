@@ -2,6 +2,8 @@
  * A draw as it is recorded into a render bundle, and what its recording names of the graphics card's: for those who keep
  * recordings (`draw-packs.ts`, the view's draws; `caster-packs.ts`, a shadow map's).
  */
+import type * as THREE from 'three';
+
 import type { DrawRecord } from './kept-draws';
 
 /** What an indexed indirect draw reads: index count, copies, first index, base vertex, first copy (one without an index reads four: its first vertex third). */
@@ -18,6 +20,8 @@ export interface PassEncoder {
   setVertexBuffer(i: number, b: GpuObject): void;
   drawIndexedIndirect(b: GpuObject, offset: number): void;
   drawIndirect(b: GpuObject, offset: number): void;
+  drawIndexed(indices: number, copies: number, first: number, base: number, firstCopy: number): void;
+  draw(vertices: number, copies: number, first: number, firstCopy: number): void;
 }
 export interface BundleEncoder extends PassEncoder {
   finish(): GpuObject;
@@ -32,16 +36,21 @@ export interface RecordingBackend {
 
 /** What three knows of a render that is under way. */
 interface RenderData {
-  currentPass?: { executeBundles(b: readonly GpuObject[]): void };
+  currentPass?: PassEncoder & { executeBundles(b: readonly GpuObject[]): void };
   currentSets?: object;
+}
+
+/** Record into the render of `context` that is under way, past three. */
+export function inRender(backend: RecordingBackend, context: object, record: (pass: NonNullable<RenderData['currentPass']>) => void): void {
+  const data = backend.get(context) as RenderData;
+  record(data.currentPass!);
+  // (A bundle leaves the pass with nothing set, and of what else was set three knows nothing.)
+  data.currentSets = { attributes: {}, bindingGroups: [], pipeline: null, index: null };
 }
 
 /** Execute `bundles` in the render of `context` that is under way. */
 export function executeRecorded(backend: RecordingBackend, context: object, bundles: readonly GpuObject[]): void {
-  const data = backend.get(context) as RenderData;
-  data.currentPass!.executeBundles(bundles);
-  // (A bundle leaves the pass with nothing set.)
-  data.currentSets = { attributes: {}, bindingGroups: [], pipeline: null, index: null };
+  inRender(backend, context, (pass) => pass.executeBundles(bundles));
 }
 
 /** three's record of a bind group, and the group it held when it was recorded. */
@@ -89,20 +98,36 @@ export interface PassSets {
 }
 export const nothingSet = (): PassSets => ({ pipeline: null, index: null, groups: [], vertices: [] });
 
-/** One draw, as three's backend makes it (`WebGPUBackend._draw`), of the numbers `args` holds at each of `offsets`. */
-export function recordDraw(e: PassEncoder, sets: PassSets, { pipeline, index, vertices }: DrawnWith, bound: readonly BoundGroup[], args: GpuBuffer, offsets: readonly number[]): void {
+/** What a draw is made with, as three's backend sets it (`WebGPUBackend._draw`): what is not set yet. `copies`: what it reads as its vertex buffer `column` in place of its own (none: -1). */
+export function setDraw(e: PassEncoder, sets: PassSets, { pipeline, index, vertices }: DrawnWith, bound: readonly BoundGroup[], column = -1, copies: GpuObject | null = null): void {
   if (sets.pipeline !== pipeline) e.setPipeline((sets.pipeline = pipeline));
-  bound.forEach(({ group }, i) => {
+  for (let i = 0; i < bound.length; i += 1) {
+    const group = bound[i]!.data.group!;
     if (sets.groups[i] !== group) e.setBindGroup(i, (sets.groups[i] = group));
-  });
+  }
   if (index !== null && sets.index !== index.buffer) e.setIndexBuffer((sets.index = index.buffer), index.format);
-  vertices.forEach((buffer, i) => {
+  for (let i = 0; i < vertices.length; i += 1) {
+    const buffer = i === column ? copies! : vertices[i]!;
     if (sets.vertices[i] !== buffer) e.setVertexBuffer(i, (sets.vertices[i] = buffer));
-  });
+  }
+}
+
+/** One draw made with `set`, of the numbers `args` holds at each of `offsets`. */
+export function recordDraw(e: PassEncoder, sets: PassSets, set: DrawnWith, bound: readonly BoundGroup[], args: GpuBuffer, offsets: readonly number[], column = -1, copies: GpuObject | null = null): void {
+  const { index } = set;
+  setDraw(e, sets, set, bound, column, copies);
   for (const at of offsets) {
     if (index !== null) e.drawIndexedIndirect(args, at);
     else e.drawIndirect(args, at);
   }
+}
+
+/** The sphere three tests `o` by against what a camera sees (null: it asks another, or none). */
+export function sphereOf(o: THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; boundingSphere?: unknown }): THREE.Sphere | null {
+  if (!o.frustumCulled || o.isSkinnedMesh === true || o.isInstancedMesh === true || o.boundingSphere !== undefined) return null;
+  const g = o.geometry;
+  if (g.boundingSphere === null) g.computeBoundingSphere();
+  return g.boundingSphere;
 }
 
 /** Something of the card's that recordings name, watched for its end. */

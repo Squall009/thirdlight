@@ -1487,14 +1487,20 @@ what a frame asks holds until something it reads changed:
   its rows' place, and they set it up once more as that pass has it, because a shadow map drawn between draws it from other
   numbers. Not recorded: meshes the GPU tests whole, rows of copy sets drawn by themselves, draws both passes make,
   see-through ones, skinned ones and the shadow maps. `?drawPacks=off` leaves them out, to compare.
-- *Recorded casters* (`caster-packs.ts`, where the card draws from a first copy on in an indirect draw): the key light's
-  moving map is drawn in every frame, most of it batches of which a member or two move. A batch drawn there
-  as it was for 10 frames joins a recording of up to 64 whose program, sides and material are the same (plain casters
-  share one: `shadow-source.ts`). In each frame the copies the map takes are picked as before (`pass-casters.ts`), but
-  written one behind the other into one buffer for all, and how many each batch has and from where on into another: two
-  writes and a few recordings in the place of a draw and a buffer for each. Batches the map took nothing of for 240 frames leave,
-  and thin recordings are put together. Only those whose shadow program reads nothing but vertices, copies and the
-  map's camera: cut-outs, skinned ones and single meshes go one by one. `?casterPacks=off` leaves them out, to compare.
+- *Recorded casters* (`caster-draws.ts`, `caster-packs.ts`, where the card draws from a first copy on in an indirect
+  draw): the key light's moving map is drawn in every frame, most of it batches of which a member or two move. A caster
+  drawn there as it was for 10 frames joins a recording of up to 64 whose program, sides and source are the same (plain
+  casters share one, and so do cut-outs: `shadow-source.ts`). In each frame the copies the map takes are picked as before
+  (`pass-casters.ts`), but written one behind the other into one buffer for all, and how many each batch has and from
+  where on into another: two writes and a few recordings in the place of a draw and a buffer for each. An object by
+  itself is one copy, where it stands. What a caster's program reads of its material and of itself is asked as for any
+  kept draw: another texture takes it out of its recording, a number is sent. Casters the map took nothing of for 240
+  frames leave, and thin recordings are put together. Skinned casters, those the GPU counts and those whose program
+  counts its copies go one by one.
+- *Casters of lamps' views* (`casters-at-once.ts`): a view of a lamp takes other casters than the one drawn before it, so
+  they are not recorded: a recording of all would have the card go through every one of them for each view. Those three
+  drew twice as they were are set and drawn straight into the pass, after the tile's quad, their copies out of one buffer
+  for all of them. `?casterPacks=off` leaves both out, to compare.
 - *Panes that show both sides* (`transparent-runs.ts`): three draws a see-through object twice where its material shows
   both sides, first the triangles turned away and then the others. Here each pane's triangles are sorted that way as seen
   from the eye, on the page and only when one turned, so a run, and a pane by itself, is one draw. Materials that move
