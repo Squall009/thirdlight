@@ -27,7 +27,8 @@
  * without the answer it shows what the last one showed, and the one after it takes both their ways at once. So one that
  * is not drawn in its animation frame waits for an answer that is about to come, {@link LONGEST_FOR_ANSWER_MS} at most:
  * the card has the picture before it to do meanwhile. Where answers usually take longer than that it does not wait, it
- * would be begun later and show no more. One the card will need waits for no answer.
+ * would be begun later and show no more. One the card will need waits like any other: mostly its answer came while the
+ * page drew the last one, and only has to be read.
  */
 import { nextTask } from '@thirdlight/shared';
 
@@ -53,7 +54,7 @@ const HEARD_BEHIND_MS = 2;
 const GUESS_DRAWN_IN = 1 / 8;
 /** The longest a picture waits for the card (ms). */
 const LONGEST_WAIT_MS = 250;
-/** The longest a picture the card has room for waits for the answer it is to show (ms). */
+/** The longest a picture that could be begun waits for the answer it is to show (ms). */
 const LONGEST_FOR_ANSWER_MS = 4;
 /** The share of a new time the usual one takes on, and the most of the usual one it counts as (a stall says nothing about the next). */
 const FOLLOW = 1 / 16;
@@ -205,7 +206,7 @@ export class PictureLine {
   /** The animation frame at `nowMs` asks for a picture: `draw` draws it now, or later at the time it is given (ms). */
   begin(nowMs: number, draw: (late: number | null) => void): void {
     const at = this.now();
-    const room = this.room() || this.needed(at);
+    const room = this.room();
     if (room && !this.goesOut) {
       this.begins(at);
       draw(null);
@@ -213,7 +214,8 @@ export class PictureLine {
     }
     this.wanted = draw;
     this.wantedAt = nowMs;
-    if (room) this.soon(this.go);
+    // (One the card will need is begun behind this frame too: the answer it shows may lie there, not read yet.)
+    if (room || this.needed(at)) this.soon(this.go);
     else {
       this.waited += 1;
       this.lookAgain(at);
@@ -262,17 +264,16 @@ export class PictureLine {
     }, ms);
   }
 
-  /** The picture that waits is drawn, if the card has room for it and what it shows is not about to come, or the card will need it. */
+  /** The picture that waits is drawn, if the card has room for it or will need it, and what it shows is not about to come. */
   private readonly go = (): void => {
     const { wanted } = this;
     if (wanted === null) return;
     const at = this.now();
-    if (this.room()) {
-      if (this.answer.awaited(at, this.later, this.go)) return;
-    } else if (!this.needed(at)) {
+    if (!this.room() && !this.needed(at)) {
       this.lookAgain(at);
       return;
     }
+    if (this.answer.awaited(at, this.later, this.go)) return;
     this.wanted = null;
     this.toGoOut = true;
     this.waitedMs += Math.max(0, at - this.wantedAt);

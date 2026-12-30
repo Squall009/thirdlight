@@ -119,6 +119,63 @@ function settled(pictures: readonly Picture[]) {
   };
 }
 
+/** The line by hand: a page that draws a picture in 2 ms, its animation frames, its timers, and when the card is done. */
+function byHand() {
+  const { line } = new FramePacer();
+  let now = 100;
+  const timers: { at: number; run: () => void }[] = [];
+  const soon: (() => void)[] = [];
+  Object.assign(line, { now: () => now, soon: (run: () => void) => soon.push(run), later: (run: () => void, ms: number) => timers.push({ at: now + ms, run }) });
+  /** When each picture was begun, and whether within its animation frame. */
+  const drawn: { readonly at: number; readonly inFrame: boolean }[] = [];
+  const settle: (() => void)[] = [];
+  const draw = (late: number | null): void => {
+    drawn.push({ at: now, inFrame: late === null });
+    now += 2;
+    line.handed({ then: (over: () => void) => settle.push(over) } as unknown as PromiseLike<unknown>);
+  };
+  const rest = (): void => {
+    for (const run of soon.splice(0)) run();
+  };
+  const by = {
+    line, timers, drawn,
+    /** An animation frame, and what lies behind it but `first`. */
+    frame: (at: number, first: () => void = () => undefined): void => {
+      now = at;
+      if (!line.taken(now, 8)) line.begin(now, draw);
+      first();
+      rest();
+    },
+    asked: (at: number): void => {
+      now = at;
+      line.asked();
+    },
+    answered: (at: number): void => {
+      now = at;
+      line.answered();
+    },
+    /** The card is done with another. */
+    over: (at: number): void => {
+      now = at;
+      settle.shift()!();
+    },
+    /** (A timer counts whole milliseconds and may come a little early.) */
+    timer: (): void => {
+      const t = timers.shift()!;
+      now = t.at - 0.4;
+      t.run();
+    },
+  };
+  // One every 10 ms, asked for 8 ms before it is here, and the card is done with it before the next: that is what is usual.
+  for (let i = 0; i < 40; i += 1) {
+    by.frame(100 + 10 * i);
+    by.asked(100 + 10 * i);
+    by.answered(108 + 10 * i);
+    by.over(109 + 10 * i);
+  }
+  return by;
+}
+
 describe('how far the page gets ahead of the graphics card', () => {
   it('a card slower than the page has one picture before it when the next is begun, and is never without work', () => {
     const slow = { hz: 120, page: 4, first: 1.5, card: 9.1 };
@@ -178,65 +235,61 @@ describe('how far the page gets ahead of the graphics card', () => {
     expect(settled(p).fps).toBeCloseTo(1000 / 9.1, 1);
   });
 
-  it('what waits is looked at once more when the card will need it, and begun then without the answer it was to show', () => {
-    const line = new FramePacer().line;
-    let now = 100;
-    const timers: { at: number; run: () => void }[] = [];
-    const soon: (() => void)[] = [];
-    Object.assign(line, { now: () => now, soon: (run: () => void) => soon.push(run), later: (run: () => void, ms: number) => timers.push({ at: now + ms, run }) });
-    const drawn: number[] = [];
-    const settle: (() => void)[] = [];
-    const draw = (): void => {
-      drawn.push(now);
-      now += 2;
-      line.handed({ then: (over: () => void) => settle.push(over) } as unknown as PromiseLike<unknown>);
-    };
-    const frame = (at: number): void => {
-      now = at;
-      if (!line.taken(now, 8)) line.begin(now, draw);
-      for (const run of soon.splice(0)) run();
-    };
-    const over = (at: number): void => {
-      now = at;
-      settle.shift()!();
-    };
-    const timer = (): void => {
-      // (It counts whole milliseconds and may come a little early.)
-      const t = timers.shift()!;
-      now = t.at - 0.4;
-      t.run();
-    };
-    // One every 10 ms, and the card is done with it before the next: that is what is usual.
-    for (let i = 0; i < 40; i += 1) {
-      frame(100 + 10 * i);
-      line.asked();
-      now = 108 + 10 * i;
-      line.answered();
-      over(109 + 10 * i);
-    }
+  it('one the card will need takes in first what it is to show', () => {
+    // The answer is there long before the page is done with the picture it was asked with, but the animation frame may come before it is read.
+    const m = { ...alike, answers: () => 3 };
+    const p = play(m, 8).slice(40);
+    expect(p.filter((q) => q.before === 2).length).toBeGreaterThan(0.2 * p.length);
+    expect(p.every((q) => q.news)).toBe(true);
+    // It is begun no later for that.
+    expect(settled(p).fps).toBeCloseTo(settled(play({ ...m, alone: true }, 8).slice(40)).fps, 0);
+  });
+
+  it('what waits is looked at once more when the card will need it, and begun then', () => {
+    const { line, timers, drawn, frame, over, timer, asked, answered } = byHand();
     expect([timers.length, drawn.length]).toEqual([0, 40]);
     expect(line.stats()).toMatchObject({ before: 0, waited: 0, ahead: 0 });
     // Then it has two and says nothing: the next is begun 20 ms after it was last heard of, less 2 for the page and 1.6 for the way.
     frame(500);
     frame(510);
-    line.asked();
     frame(513);
     expect(timers.map((t) => t.at)).toEqual([expect.closeTo(499 + 20 - 3.6, 6)]);
     timer();
-    expect(drawn.at(-1)).toBeCloseTo(499 + 20 - 3.6 - 0.4, 6);
+    expect(drawn.at(-1)!.at).toBeCloseTo(499 + 20 - 3.6 - 0.4, 6);
     expect(line.stats()).toMatchObject({ before: 3, waited: 1, ahead: 1, forAnswer: 0 });
     // With three it waits for the card, and once there are two again until it is needed or there is one.
     frame(518);
     expect(timers).toHaveLength(0);
     over(520);
     // (Whatever else happens meanwhile, it is looked at once.)
-    line.answered();
+    answered(520);
     expect([timers.length, drawn.length]).toEqual([1, 43]);
     over(524);
-    expect([timers.length, drawn.length, drawn.at(-1)]).toEqual([1, 44, 524]);
+    expect([timers.length, drawn.length, drawn.at(-1)!.at]).toEqual([1, 44, 524]);
     timer();
     expect([timers.length, drawn.length]).toEqual([0, 44]);
     expect(line.stats()).toMatchObject({ before: 2, waited: 2, ahead: 1 });
+    // What it is to show is not here yet when the card will need it, 20 ms after 524: that is waited for a moment.
+    asked(534);
+    frame(534);
+    timer();
+    expect([timers.length, drawn.length]).toEqual([1, 44]);
+    answered(542);
+    expect([drawn.length, drawn.at(-1)!.at]).toEqual([45, 542]);
+    expect(line.stats()).toMatchObject({ before: 3, waited: 3, ahead: 2, forAnswer: 1 });
+  });
+
+  it('one the card will need already is begun behind its animation frame, once what lies there is read', () => {
+    const { line, drawn, frame, asked, answered } = byHand();
+    frame(500);
+    frame(510);
+    asked(510);
+    frame(516, () => {
+      expect(drawn).toHaveLength(42);
+      answered(516);
+    });
+    expect(drawn.slice(40)).toEqual([{ at: 500, inFrame: true }, { at: 510, inFrame: true }, { at: 516, inFrame: false }]);
+    expect(line.stats()).toMatchObject({ before: 3, waited: 0, ahead: 1, forAnswer: 0 });
   });
 
   it('after a picture that took the card long, the line is short again', () => {
