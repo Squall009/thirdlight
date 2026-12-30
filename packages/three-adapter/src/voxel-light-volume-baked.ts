@@ -20,10 +20,11 @@ import type { NearBakedLight } from './voxel-near-baked-light';
 const TAKE_MS = 1.5;
 /**
  * The share of a brick's baked light from which a lamp's bounce there is told from none, and what surfaces send back of
- * a lamp's light (a lamp of the night still on by day changes next to nothing round it).
+ * a lamp's light (a lamp of the night still on by day changes next to nothing round it): the most it came to at 70
+ * places of a city's streets and rooms, path traced with its lamps and without.
  */
 const LAMP_TELLS_SHARE = 0.1;
-const LAMP_SENT_BACK = 0.08;
+const LAMP_SENT_BACK = 0.05;
 /** A lamp whose strength stays between this share of what it was reckoned at and the whole is reckoned as before (one that flickers), and one that moved less than this (metres). */
 const LAMP_HOLD_SHARE = 0.4;
 const LAMP_HOLD_M = 0.25;
