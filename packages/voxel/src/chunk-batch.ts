@@ -119,6 +119,8 @@ export interface ChunkDrawWire {
   /** The grid's one solid entry (0: all air), or −1: its side³ entries are in `cells`. */
   readonly solid?: number;
   readonly cells?: Uint16Array;
+  /** Which cells its grid has an entry for (with a grid; {@link JoinedDraw.solidKey}): what a baked near light was made for. */
+  readonly solidKey?: number;
   /** The material ids its grid holds (with a grid; ascending): what the page's material pool asks for. */
   readonly materials?: Uint16Array;
   /** Its liquid faces (a `draw` or a `liquid` entry of a level-0 chunk; absent: none). */
@@ -614,7 +616,7 @@ export class ChunkDrawBatcher {
       return;
     }
     const cells = d.solid < 0 ? this.scratch.slice() : undefined;
-    const grid = { solid: d.solid, ...(cells !== undefined ? { cells } : {}), ...(d.materials !== undefined ? { materials: d.materials } : {}) };
+    const grid = { solid: d.solid, ...(d.solidKey !== undefined ? { solidKey: d.solidKey } : {}), ...(cells !== undefined ? { cells } : {}), ...(d.materials !== undefined ? { materials: d.materials } : {}) };
     const own = <T extends Uint8Array | Uint16Array | Uint32Array>(a: T): T => (this.copy ? (a.slice() as T) : a);
     const liquid = d.liquid === null ? {} : { liquid: ownLiquid(d.liquid, own) };
     const gas = d.gas === null ? {} : { gas: { runCount: d.gas.runCount, runs: own(d.gas.runs), densities: own(d.gas.densities) } };

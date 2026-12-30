@@ -24,6 +24,7 @@ import { volumeReadFlag } from './voxel-light-volume-layout';
 import { VolumeLightSeat } from './voxel-light-volume-seat';
 import { SunFieldHost, type SunFieldRenderer } from './voxel-sun-field';
 import { voxelShadowsFromUrl, voxelSunFromUrl, type VoxelLightStore } from './voxel-surface-path';
+import type { NearBakedLight } from './voxel-near-baked-light';
 import type { VoxelWalkGpu } from './voxel-walk-gpu';
 import { voxelWorldDecalsOf, type VoxelWorldDecals } from './voxel-world-decals';
 import type { VoxelWorldDrawsOptions } from './voxel-world-draws';
@@ -46,6 +47,8 @@ export interface VoxelWorldLightsDeps {
   readonly ground: VoxelLightVolumeDeps['ground'];
   /** The page's lighting store after the level's tier was heard. */
   store(tier: { tierOn: boolean; webgpu: boolean }): VoxelLightStore;
+  /** World `name`'s baked near light. */
+  nearBaked(name: string): NearBakedLight | null;
   /** The volume was made: it is given the bounce colours. */
   volumeMade(): void;
   /** The cameras of the pictures drawn beside the first. */
@@ -118,7 +121,7 @@ export class VoxelWorldLights {
       this.volumeWorld = world;
       const before = this.seat?.light ?? null;
       this.seat ??= new VolumeLightSeat(scene, volumeReadFlag(new URLSearchParams(pageSearch()).get(SURFACE_READ_URL_PARAM)));
-      this.volume = new VoxelLightVolume({ seat: this.seat, pacing: this.pacing, scene, renderer: r as unknown as RegionTextureRenderer, device: device as VolumeDevice, walk: () => this.deps.walks.get(this.volumeWorld ?? '') ?? null, level: () => opts.residency?.level() ?? null, look: this.deps.look, ground: this.deps.ground, lamps: () => opts.lamps?.() ?? null, further: () => this.deps.further() });
+      this.volume = new VoxelLightVolume({ seat: this.seat, pacing: this.pacing, scene, renderer: r as unknown as RegionTextureRenderer, device: device as VolumeDevice, walk: () => this.deps.walks.get(this.volumeWorld ?? '') ?? null, level: () => opts.residency?.level() ?? null, look: this.deps.look, ground: this.deps.ground, lamps: () => opts.lamps?.() ?? null, further: () => this.deps.further(), baked: () => this.deps.nearBaked(this.volumeWorld ?? '') });
       // The grids of chunks drawn before it came are not at hand: their bricks bounce the default grey until drawn again.
       this.deps.volumeMade();
       seated = this.seat.light !== before;

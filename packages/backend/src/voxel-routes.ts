@@ -258,8 +258,8 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
   };
 
   /**
-   * POST …/voxels/:world/light {looks} | {cancel: true} | {clear: true, sceneId?, presetId?} — bakes the world's far
-   * light for the looks sent (as the page's lights and sky are; voxel-light-bakes.ts), stops a bake, or takes bakes
+   * POST …/voxels/:world/light {looks, near?} | {cancel: true} | {clear: true, sceneId?, presetId?} — bakes the world's far
+   * light (near: and its near light) for the looks sent (as the page's lights and sky are; voxel-light-bakes.ts), stops a bake, or takes bakes
    * away. A background job over derived files, not the project's state; answers the light info at once.
    */
   const lightBake = async (req: IncomingMessage, res: ServerResponse, projectId: string, world: string): Promise<void> => {
@@ -268,10 +268,10 @@ export function makeVoxelRoutes(ctx: VoxelRoutesContext) {
     const body = await readBody(req, LIGHT_BODY_MAX);
     if (!body.ok) return sendError(res, body.error);
     const strict = parseStrictJsonBytes(body.bytes);
-    const b = strict.ok ? (strict.value as { looks?: unknown; cancel?: unknown; clear?: unknown; sceneId?: unknown; presetId?: unknown } | null) : null;
+    const b = strict.ok ? (strict.value as { looks?: unknown; near?: unknown; cancel?: unknown; clear?: unknown; sceneId?: unknown; presetId?: unknown } | null) : null;
     const word = (v: unknown): v is string | undefined => v === undefined || typeof v === 'string';
-    if (b === null || [b.looks !== undefined, b.cancel === true, b.clear === true].filter(Boolean).length !== 1 || !word(b.sceneId) || !word(b.presetId)) return sendError(res, sessionError('invalid_request', 'validation', 'the body is {"looks": […]}, {"cancel": true} or {"clear": true, "sceneId"?, "presetId"?}'));
-    const r = b.cancel === true ? await worlds.light.cancel(projectId, world) : b.clear === true ? await worlds.light.clear(projectId, world, b.sceneId, b.presetId) : await worlds.light.start(projectId, world, b.looks as Parameters<typeof worlds.light.start>[2]);
+    if (b === null || [b.looks !== undefined, b.cancel === true, b.clear === true].filter(Boolean).length !== 1 || !word(b.sceneId) || !word(b.presetId) || (b.near !== undefined && typeof b.near !== 'boolean')) return sendError(res, sessionError('invalid_request', 'validation', 'the body is {"looks": […], "near"?}, {"cancel": true} or {"clear": true, "sceneId"?, "presetId"?}'));
+    const r = b.cancel === true ? await worlds.light.cancel(projectId, world) : b.clear === true ? await worlds.light.clear(projectId, world, b.sceneId, b.presetId) : await worlds.light.start(projectId, world, b.looks as Parameters<typeof worlds.light.start>[2], b.near === true);
     sendJson(res, r.ok ? (b.looks !== undefined ? 202 : 200) : statusFor(r.error.cls), r);
   };
 

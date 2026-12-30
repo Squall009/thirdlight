@@ -4,7 +4,7 @@
  * (`farLightLook`: the sun, the sky, the lamps, the materials' colours); the backend bakes from that beside the world's
  * far cache (`POST …/voxels/<world>/light`), on the processor's threads, and this follows it to its end. Derived files:
  * no command, no undo step. The same run answers the Lighting window's button and an agent's
- * `tl_bake_lighting {far: true}`.
+ * `tl_bake_lighting {far: true}`. With `near` the light near the camera is baked with it.
  *
  * Browser-only.
  */
@@ -41,10 +41,10 @@ export function farLightSummary(infos: readonly FarLightInfo[], sceneId: string)
   const bakes = infos.flatMap((i) => i.manifest?.bakes ?? []).filter((b) => b.sceneId === sceneId);
   if (bakes.length === 0) return null;
   // Looks lit the same share their files.
-  const files = new Map(bakes.flatMap((b) => b.files.map((f) => [f.name, f.bytes] as const)));
+  const files = new Map(bakes.flatMap((b) => [...b.files, ...(b.near ?? [])].map((f) => [f.name, f.bytes] as const)));
   const bytes = [...files.values()].reduce((n, b) => n + b, 0);
   const looks = new Set(bakes.map((b) => b.presetId)).size;
-  return `${looks} look${looks === 1 ? '' : 's'}, ${(bytes / 1048576).toFixed(1)} MB`;
+  return `${looks} look${looks === 1 ? '' : 's'}${bakes.some((b) => b.near !== undefined) ? ' with near light' : ''}, ${(bytes / 1048576).toFixed(1)} MB`;
 }
 
 /** Why the scene's bakes no longer say all of what is drawn (null: they do): a look with no bake yet, or a world edited since. */
@@ -61,6 +61,8 @@ export interface FarLightRunDeps {
   readonly client: Pick<SessionClient, 'projection' | 'getEnvironment' | 'getTags' | 'farLight'>;
   readonly viewport: Pick<Viewport, 'getLighting' | 'setLighting' | 'previewEnvironmentBlend' | 'voxelWorlds'>;
   readonly sceneId: string;
+  /** Bake the near light too. */
+  readonly near?: boolean;
   readonly onProgress: (text: string, fraction: number) => void;
   readonly signal?: AbortSignal;
 }
@@ -108,7 +110,7 @@ export async function runFarLightBake(deps: FarLightRunDeps): Promise<{ ok: true
   let millis = 0;
   for (const [i, w] of worlds.entries()) {
     const at = (f: number): number => 0.15 + (0.85 * (i + f)) / worlds.length;
-    let info = await client.farLight(w, { looks: asks.get(w)! });
+    let info = await client.farLight(w, { looks: asks.get(w)!, ...(deps.near === true ? { near: true } : {}) });
     for (;;) {
       if (typeof info === 'string') return { ok: false, message: info };
       const j = info.job;

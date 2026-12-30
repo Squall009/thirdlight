@@ -58,18 +58,19 @@ parentPort?.on('message', (t: FarBuildTask | FarRebuildTask | ThreadJob<FarColum
     const { id, task } = t as ThreadJob<FarLightTask>;
     try {
       const result = runFarLightTask(task);
-      parentPort!.postMessage({ id, ok: true, result } satisfies ThreadAnswer<FarLightTaskResult>, result.parts.flatMap((p) => [p.at.buffer as ArrayBuffer, p.light.buffer as ArrayBuffer]));
+      parentPort!.postMessage({ id, ok: true, result } satisfies ThreadAnswer<FarLightTaskResult>, [...result.parts.flatMap((p) => [p.at.buffer as ArrayBuffer, p.light.buffer as ArrayBuffer]), ...(result.near ?? []).flat().map((c) => c.packed.buffer as ArrayBuffer)]);
     } catch (e) {
       parentPort!.postMessage({ id, ok: false, error: e instanceof Error ? e.message : String(e) } satisfies ThreadAnswer<never>);
     }
     return;
   }
   if (t.kind === 'lightBake') {
-    const { worldDir, farDir, dir, asks, grids, sea, stop } = (t as FarLightBakeTask).job;
+    const { worldDir, farDir, dir, asks, grids, sea, near, stop } = (t as FarLightBakeTask).job;
     const tell = (a: FarLightAnswer): void => parentPort!.postMessage(a);
     bakeFarLight(worldDir, farDir, dir, asks, {
       grids,
       sea,
+      ...(near === true ? { near } : {}),
       ...(stop !== undefined ? { stop } : {}),
       run: (tasks) => threadPoolRun<FarLightTask, FarLightTaskResult>(new URL(import.meta.url), 'light', tasks, FAR_LIGHT_THREADS),
       progress: (done, total) => tell({ done, total }),

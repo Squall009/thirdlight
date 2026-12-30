@@ -358,6 +358,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
       properties: {
         sceneId: { type: 'string', description: 'the scene to bake (the one the editor has open)' },
         far: { type: 'boolean', description: 'true: bake the far light of the scene\'s voxel worlds instead, one a look' },
+        near: { type: 'boolean', description: 'with far: true, bakes the near light too (the bounced light of near ground, walls and rooms): longer and larger' },
         jobId: { type: 'string', pattern: '^relay-[0-9a-f]{32}$', description: 'wait on a bake started before instead of starting one' },
         timeoutMs: { type: 'integer', minimum: 1000, maximum: 3600000, description: 'how long to wait (default 20 minutes)' },
       },
@@ -1423,7 +1424,8 @@ async function bakeLighting(ctx: McpContext, a: Record<string, unknown>): Promis
   } else {
     if (typeof a.sceneId !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(a.sceneId)) return toolError('sceneId is required (a scene id)');
     if (a.far !== undefined && typeof a.far !== 'boolean') return toolError('far must be true or false');
-    const started = await ctx.client.bakeLighting(ctx.projectId, a.sceneId, a.far === true);
+    if (a.near !== undefined && (typeof a.near !== 'boolean' || (a.near && a.far !== true))) return toolError('near must be true or false, and goes with far: true');
+    const started = await ctx.client.bakeLighting(ctx.projectId, a.sceneId, a.far === true, a.near === true);
     if (!(isPlainObject(started.body) && started.body.ok === true && typeof started.body.jobId === 'string')) return surfaceBackendError(started);
     jobId = started.body.jobId;
   }

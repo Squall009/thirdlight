@@ -45,8 +45,8 @@ export function useLightingBake(clientRef: ClientRef, viewportRef: ViewportRef, 
     setBakeMessage(message);
     return r.ok ? { ok: true, message } : { ok: false, message: r.message };
   }, [activeScene, clientRef, viewportRef]);
-  /** "Bake far light" of the active scene (the button, and an agent's request): the outcome in words. */
-  const bakeFarLight = useCallback(async (): Promise<{ ok: true; message: string } | { ok: false; message: string }> => {
+  /** "Bake far light" of the active scene, `near`: with the near light (the button, and an agent's request): the outcome in words. */
+  const bakeFarLight = useCallback(async (near = false): Promise<{ ok: true; message: string } | { ok: false; message: string }> => {
     const c = clientRef.current;
     const v = viewportRef.current;
     if (!c || !v || activeScene === null) return { ok: false, message: 'the editor has no scene open' };
@@ -54,7 +54,7 @@ export function useLightingBake(clientRef: ClientRef, viewportRef: ViewportRef, 
     bakeAbortRef.current = abort;
     setBakeMessage(null);
     setBakeBusy({ text: 'preparing…', fraction: 0 });
-    const r = await runFarLightBake({ client: c, viewport: v, sceneId: activeScene.sceneId, onProgress: (text, fraction) => setBakeBusy({ text, fraction }), signal: abort.signal }).catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }));
+    const r = await runFarLightBake({ client: c, viewport: v, sceneId: activeScene.sceneId, near, onProgress: (text, fraction) => setBakeBusy({ text, fraction }), signal: abort.signal }).catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }));
     bakeAbortRef.current = null;
     setBakeBusy(null);
     setBakeMessage(r.ok ? r.message : `The far light was not baked: ${r.message}`);
