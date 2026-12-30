@@ -225,9 +225,22 @@ describe('the voxel chunk view', () => {
     expect(view.materialUses()).toBe(list1);
     expect(list1.length).toBe(uses.length);
     const firstChunk = [...list1];
-    view.setShader(0, 0, 0, -1, 0, new Uint16Array([7, 8]));
+    view.setShader(0, 0, 0, -1, 0, new Uint16Array([7, 8]), new Uint8Array([1, 0, 0, 0, 0, 9, 9, 9]));
     const list2 = view.materialUses();
-    expect(list2.some((u) => u.materials.length === 2 && u.materials[0] === 7 && u.materials[1] === 8)).toBe(true);
+    const painted = list2.find((u) => u.materials.length === 2 && u.materials[0] === 7 && u.materials[1] === 8)!;
+    expect([...painted.boxes!]).toEqual([1, 0, 0, 0, 0, 9, 9, 9]);
+    // Without a word of where they lie they may lie anywhere in it; with no materials told, they are as they were.
+    view.setShader(0, 0, 0, -1, 0, new Uint16Array([7, 8]));
+    expect(painted.boxes).toBeUndefined();
+    view.setSurfaces(0, 0, 0, [], { solid: -1, materials: new Uint16Array([7]), boxes: new Uint8Array([0, 0, 1, 1, 1, 2, 2, 2]) });
+    view.setShader(0, 0, 0, -1);
+    expect([[...painted.materials], [...painted.boxes!]]).toEqual([[7], [0, 0, 1, 1, 1, 2, 2, 2]]);
+    // A batch that brings a chunk's grid alone, or some of its surfaces with it, says it too.
+    for (const [m, kind] of (['shader', 'surface'] as const).entries()) {
+      const boxes = Uint8Array.of(0, 0, m, 3, 3, 4, 4, 4);
+      applyChunkDrawBatch(view, { world: 'w', chunks: [{ kind, cx: 0, cy: 0, cz: 0, solid: -1, materials: Uint16Array.of(8 + m), boxes }] } as unknown as ChunkDrawBatch);
+      expect([[...painted.materials], painted.boxes], kind).toEqual([[8 + m], boxes]);
+    }
     // One record for as long as a surface is drawn: a change of one chunk makes nothing anew for the others.
     expect(list2.every((u) => firstChunk.includes(u))).toBe(true);
     expect(list2.length).toBe(firstChunk.length);

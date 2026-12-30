@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { FarLightTracer, LightCells, NO_TOP, type LightHeights } from './far-light-trace';
+import { openRows } from './derived-shader';
 import { encodeNearLightTile, NEAR_LIGHT_FILE_RE, NEAR_LIGHT_HOLDS, nearLightBricks, nearLightFileName, nearLightGridKey, nearLightKey, NearLightChunkReader, packNearLight, readNearLightTile, type NearSolid } from './near-light';
 import { traceNearLight } from './near-light-bake';
 
@@ -82,7 +83,7 @@ describe('the near field’s baked light', () => {
     // The same from a page's shader grid, its border left out.
     const grid = new Uint16Array(34 ** 3).fill(9);
     for (let x = 0; x < 32; x++) for (let z = 0; z < 32; z++) for (let y = 0; y < 32; y++) grid[((x + 1) * 34 + z + 1) * 34 + y + 1] = street(x, y, z) ? 7 : 0;
-    expect(nearLightGridKey(grid)).toBe(key);
+    expect(nearLightGridKey(openRows(grid, 32))).toBe(key);
     expect(nearLightGridKey(null)).toBe(nearLightKey(() => false));
     expect(nearLightGridKey(null, 7)).toBe(nearLightKey(() => true));
     expect(NEAR_LIGHT_FILE_RE.exec(nearLightFileName('0123abcd', -2, 7))?.slice(1)).toEqual(['0123abcd', '-2', '7']);

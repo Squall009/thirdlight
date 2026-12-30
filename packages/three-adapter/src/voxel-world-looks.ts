@@ -19,6 +19,7 @@
  */
 import { DEFAULT_LIGHTING_TIER, levelVoxels, memoryBudgetBytes, voxelPoolSlotEdge, type LightingTier, type QualityLevelConfig, type VoxelMaterialFaces, type VoxelTextureMap } from '@thirdlight/project-model';
 import { frameArbiter } from '@thirdlight/shared';
+import { CONSTRUCTION_TILE_METRES, TERRAIN_TILE_METRES } from '@thirdlight/voxel';
 
 import * as THREE from 'three';
 
@@ -33,6 +34,7 @@ import { VOXEL_POOL_MAX_LAYERS, VOXEL_POOL_NEAR_METRES, VOXEL_QUARTER_LEVELS } f
 import { VoxelMaterialPool, type VoxelMaterialPoolStats } from './voxel-material-pool';
 import { MaterialPoolSwitch, poolSlotsAt, type PoolTarget } from './voxel-material-switch';
 import type { ResidencyUse } from './voxel-material-residency';
+import type { PictureSight } from './voxel-material-sight';
 import { SLOT_FILE_WORDS, type DecodedLevels, type VoxelMapFile } from './voxel-slot-files';
 import type { VoxelMaterialLook, VoxelSurface } from './voxel-surface';
 
@@ -65,11 +67,12 @@ const _placedAt = new THREE.Vector3();
 
 /**
  * A structure grid's drawn surface where its world draws it (its chunks lie in the grid's own frame): turned and placed
- * by the grid's root, so its materials count by their distance from the eye like the world's own.
+ * by the grid's root, so its materials count by their distance from the eye like the world's own (turned as it is, no box
+ * of its cells says where one lies).
  */
 export function placedUse(u: ResidencyUse, root: { readonly position: THREE.Vector3; readonly quaternion: THREE.Quaternion }): ResidencyUse {
   _placedAt.set(u.x, u.y, u.z).applyQuaternion(root.quaternion).add(root.position);
-  return { x: _placedAt.x, y: _placedAt.y, z: _placedAt.z, radius: u.radius, materials: u.materials };
+  return { x: _placedAt.x, y: _placedAt.y, z: _placedAt.z, radius: u.radius, materials: u.materials, from: u.from };
 }
 
 /** What is drawn with the looks, and from where it is seen. */
@@ -77,6 +80,8 @@ export interface LooksUses {
   readonly eye: readonly number[];
   readonly beside?: readonly (readonly number[])[];
   readonly uses: readonly ResidencyUse[];
+  /** How sharp the pictures show it (absent, null: nothing says). */
+  readonly sight?: PictureSight | null;
 }
 
 /** What the looks read of the page's draws. */
@@ -136,7 +141,7 @@ export class WorldLooks {
   /** Refusals and the full pool already named in Problems. */
   private readonly told = new Set<string>();
   /** What several eyes see, its entries kept for the next frame. */
-  private readonly shown: { x: number; y: number; z: number; radius: number; materials: ResidencyUse['materials'] }[] = [];
+  private readonly shown: { -readonly [K in keyof ResidencyUse]: ResidencyUse[K] }[] = [];
 
   constructor(private readonly host: WorldLooksHost) {}
 
@@ -144,7 +149,7 @@ export class WorldLooks {
   private uses(): LooksUses | null {
     const at = this.host.uses();
     if (at === null || at.beside === undefined || at.beside.length === 0) return at;
-    const { eye, uses } = at;
+    const { eye, uses, sight } = at;
     const eyes = [eye, ...at.beside];
     uses.forEach((u, i) => {
       const away = (e: readonly number[]): number => (u.x - e[0]!) ** 2 + (u.y - e[1]!) ** 2 + (u.z - e[2]!) ** 2;
@@ -155,9 +160,11 @@ export class WorldLooks {
       s.z = u.z + eye[2]! - near[2]!;
       s.radius = u.radius;
       s.materials = u.materials;
+      s.boxes = u.boxes;
+      s.from = u.from;
     });
     this.shown.length = uses.length;
-    return { eye, uses: this.shown };
+    return { eye, uses: this.shown, ...(sight !== undefined ? { sight } : {}) };
   }
 
   /** The worlds' tables from these records: every surface's table rewritten. False: the looks read the same, nothing changed. */
@@ -188,9 +195,15 @@ export class WorldLooks {
   /** The records' texture sets drawn from now on (the pool keeps its slots: a texture still named stays resident). */
   load(materials: readonly VoxelLookRecord[]): void {
     this.faces = voxelRecordFaces(materials);
-    this.switch.pool?.setFaces(this.faces);
-    this.switch.fill?.setFaces(this.faces);
+    this.switch.pool?.setFaces(this.faces, this.tileOf);
+    this.switch.fill?.setFaces(this.faces, this.tileOf);
   }
+
+  /** The largest tile (metres) the surfaces lay a material's textures in: as built, or as ground. */
+  private readonly tileOf = (material: number): number => {
+    const { constructionTileMetres: built, terrainTileMetres: ground } = this.look(material);
+    return Math.max(built ?? CONSTRUCTION_TILE_METRES, ground ?? TERRAIN_TILE_METRES);
+  };
 
   /** A pool made at a quality level's target, given the records' sets. */
   private makePool(t: PoolTarget): VoxelMaterialPool {
@@ -200,7 +213,7 @@ export class WorldLooks {
     const rgba = this.host.opts.decodeRgba ?? (decodeKtx2Rgba as unknown as (b: Uint8Array) => Promise<DecodedLevels>);
     this.means ??= new VoxelMaterialMeans({ file: (map, texture) => file(map, texture), decodeRgba: rgba });
     const pool = new VoxelMaterialPool({ file: (map, texture) => file(map, texture), ...(decode !== undefined ? { decode } : {}) }, { slotEdge: t.slotEdge, slotsAt: poolSlotsAt(t), budgetBytes: t.budget, maxLayers: t.layers, nearMetres: VOXEL_POOL_NEAR_METRES, ...(mapEdge !== undefined ? { edgeOf: mapEdge, remakeAfterWrite: false } : {}), outOfMemory: () => void this.host.opts.residency?.memory?.()?.stop('out-of-memory') }, this.means);
-    pool.setFaces(this.faces);
+    pool.setFaces(this.faces, this.tileOf);
     return pool;
   }
 
@@ -240,7 +253,7 @@ export class WorldLooks {
     this.lastAt = now;
     const uploadBytes = voxelPoolUploadBytes(this.host.opts.residency?.level()?.lighting ?? DEFAULT_LIGHTING_TIER, frameArbiter.intervalMs);
     const t0 = performance.now();
-    const filled = this.switch.frame(this.host.renderer(), at.eye, velocity, at.uses, now, uploadBytes);
+    const filled = this.switch.frame(this.host.renderer(), at.eye, velocity, at.uses, now, uploadBytes, at.sight ?? null);
     frameArbiter.took('voxelMaterialUpload', performance.now() - t0);
     if (filled) {
       // The filled pool took over: every surface given its arrays and every value at once (the old arrays are gone).

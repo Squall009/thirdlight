@@ -8,6 +8,8 @@ import { gpuPassHides } from './gpu-pass-hides';
 import type { WarmDraw } from './program-warmer';
 import { VoxelChunkView } from './voxel-chunk-view';
 import type { VoxelGridRenderer } from './voxel-grid-store';
+import { VoxelMaterialPool } from './voxel-material-pool';
+import { pictureSight } from './voxel-material-sight';
 import { drawnLevelsOf, VoxelWorldDraws } from './voxel-world-draws';
 
 const FRAME_MS = 1000 / 60;
@@ -105,6 +107,20 @@ describe('voxel batches on a page whose frames are shown', () => {
     expect(draws.stats()).toMatchObject({ applied: 1, waiting: 1 });
     frame();
     expect(draws.stats()).toMatchObject({ applied: 2, waiting: 0 });
+  });
+
+  it('tells its texture pool how sharp its pictures show what is near', () => {
+    const scene = new THREE.Scene();
+    const materials = [{ materialId: 'a', shader: 'standard', params: {}, voxel: { id: 15, use: 'construction', surfaces: { wall: { albedo: 'a' } } } }] as unknown as NonNullable<ConstructorParameters<typeof VoxelWorldDraws>[0]['materials']>;
+    const textured = new VoxelWorldDraws({ scene: () => scene, renderer: () => null, report: () => undefined, eye: () => [1, 1, 1], materials, mapFile: () => Promise.resolve(null) });
+    textured.receive(batch());
+    const pool = vi.spyOn(VoxelMaterialPool.prototype, 'frame').mockReturnValue(undefined);
+    frame();
+    const camera = new THREE.PerspectiveCamera();
+    textured.pictures.seen([{ slot: 0, name: null, camera, lines: 1440 }]);
+    frame();
+    expect(pool.mock.calls.map((c) => c[6])).toEqual([null, pictureSight(camera.projectionMatrix.elements, 1440)]);
+    textured.dispose();
   });
 
   it('shows what the player edited in the same frame all the same, and what came before it', () => {

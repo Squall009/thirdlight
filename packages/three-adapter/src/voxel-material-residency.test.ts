@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import { VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_TEXEL_DENSITY_BY_TIER, voxelPoolSlotEdge, voxelPoolSlots } from '@thirdlight/project-model';
 
+
 import { DRAWN_NO_MORE_METRES, materialDistances, MaterialResidency, MaterialsDrawn, RESIDENCY_DEFAULTS, type ResidencyUse } from './voxel-material-residency';
 
 const CHUNK_M = 16;
@@ -222,9 +223,63 @@ describe('voxel material residency', () => {
   });
 });
 
+describe('how near a material is, close by', () => {
+  const [EARTH, BRICK, STONE] = [1, 2, 3];
+  const ALL = [0, 0, 0, 32, 32, 32];
+  /** A chunk 16 m wide with its middle at `x`, 0, 0: earth all through it, a wall of brick a cell thick in one eighth, stone in two. */
+  const chunk = (x: number, more: Partial<ResidencyUse> = {}): ResidencyUse => ({
+    x, y: 0, z: 0, radius: 8 * Math.sqrt(3), materials: [EARTH, BRICK, STONE],
+    boxes: Uint8Array.of(0, 0, ...ALL, 1, 0, 20, 0, 0, 21, 16, 16, 2, 0, 0, 16, 0, 16, 32, 16, 2, 0, 0, 16, 16, 16, 32, 32), ...more,
+  });
+  const close = (eye: readonly number[], velocity: readonly number[], uses: readonly ResidencyUse[], metres = 40, seconds = 0): number[][] =>
+    [...materialDistances(eye, velocity, 1, uses, { metres, seconds }).close].sort((a, b) => a[0] - b[0]).map(([m, d]) => [m, Math.round(d * 1000) / 1000]);
+
+  it('is how far the nearest of its surfaces lies; which goes first still goes by the chunk', () => {
+    const uses = [chunk(0)];
+    // 12 m before the chunk's lower side, in the middle of its lower front quarter.
+    const eye = [-20, -4, -4];
+    expect(close(eye, [0, 0, 0], uses)).toEqual([[EARTH, 12], [BRICK, 22], [STONE, Math.round(Math.hypot(12, 4) * 1000) / 1000]]);
+    const { distances } = materialDistances(eye, [0, 0, 0], 1, uses, { metres: 40, seconds: 0 });
+    expect(new Set(distances.values()).size).toBe(1);
+    // In the chunk, a metre and a half behind the wall.
+    expect(close([4, -4, -4], [0, 0, 0], uses)).toEqual([[EARTH, 0], [BRICK, 1.5], [STONE, 4 * Math.SQRT2]].map(([m, d]) => [m, Math.round(d! * 1000) / 1000]));
+    // The nearest of all chunks, whichever comes first.
+    expect([[0, -16], [-16, 0]].map((at) => close(eye, [0, 0, 0], at.map((x) => chunk(x)))[1])).toEqual([[BRICK, 6], [BRICK, 6]]);
+  });
+
+  it('is measured from the way the eye goes, to the place of it that is nearest', () => {
+    const uses = [chunk(0)];
+    // Past the chunk's upper back edge, a metre above it and a metre behind.
+    const from = [-40, 9, 9];
+    expect(close(from, [20, 0, 0], uses, 60, 3).map(([, d]) => d)).toEqual([1, 9, 1].map((off) => Math.round(Math.hypot(off, off) * 1000) / 1000));
+    // Half that way it has not come so far; and the other way it only leaves.
+    expect(close(from, [20, 0, 0], uses, 60, 1)[0]![1]).toBeCloseTo(Math.hypot(12, 1, 1), 3);
+    expect(close(from, [-20, 0, 0], uses, 60, 3)).toEqual(close(from, [0, 0, 0], uses, 60, 3));
+    // One that crosses it aslant meets it.
+    expect(close([-20, 20, 0], [20, -20, 0], uses, 60, 2)[0]).toEqual([EARTH, 0]);
+  });
+
+  it('is asked for within so many metres, and is the ball\'s of what does not say where its surfaces lie', () => {
+    const uses = [chunk(0), chunk(64, { materials: [9], boxes: Uint8Array.of(0, 0, ...ALL) }), chunk(-40, { materials: [7], boxes: undefined })];
+    const near = close([-20, 0, 0], [0, 0, 0], uses, 20);
+    expect(near.map(([m]) => m)).toEqual([EARTH, BRICK, STONE, 7]);
+    expect(near[3]![1]).toBeCloseTo(20 - 8 * Math.sqrt(3), 3);
+    expect(materialDistances([-20, 0, 0], [0, 0, 0], 1, uses).close.size).toBe(0);
+  });
+
+  it('is no nearer than it is drawn from where a coarser node only stands in for what is on its way', () => {
+    const node = (x: number): ResidencyUse => ({ x, y: 0, z: 0, radius: 16 * Math.sqrt(3), materials: [EARTH, 5], from: 16 });
+    // Round the eye, and where it is drawn for good.
+    expect(close([0, 0, 0], [0, 0, 0], [node(0)])).toEqual([[EARTH, 16], [5, 16]]);
+    expect(close([0, 0, 0], [0, 0, 0], [node(60)])[0]![1]).toBeCloseTo(60 - 16 * Math.sqrt(3), 3);
+    // What is there already says how near it is.
+    expect(close([-20, -4, -4], [0, 0, 0], [node(0), chunk(0)])).toEqual([[EARTH, 12], [BRICK, 22], [STONE, 12.649], [5, 16]]);
+  });
+});
+
 describe('the materials of everything drawn so far', () => {
   /** What is drawn: material and distance. */
-  const at = (...of: [number, number][]) => ({ distances: new Map(of), uses: new Map(of.map(([m]) => [m, { x: 0, y: 0, z: 0, radius: 1, materials: [m] }])) });
+  const at = (...of: [number, number][]) => ({ distances: new Map(of), uses: new Map(of.map(([m]) => [m, { x: 0, y: 0, z: 0, radius: 1, materials: [m] }])), close: new Map<number, number>() });
   const inOrder = (d: ReadonlyMap<number, number>): number[] => [...d].sort((a, b) => a[1] - b[1]).map(([m]) => m);
 
   it('come after all that is drawn now, the one that went last before those that went earlier', () => {
@@ -237,5 +292,18 @@ describe('the materials of everything drawn so far', () => {
     expect([now.distances.get(2)! >= DRAWN_NO_MORE_METRES, now.distances.get(1)! >= DRAWN_NO_MORE_METRES, now.uses.has(2)]).toEqual([true, true, false]);
     // One that is drawn again is where it is drawn.
     expect([...drawn.after(at([1, 3], [3, 1])).distances].filter(([, d]) => d < DRAWN_NO_MORE_METRES)).toEqual([[1, 3], [3, 1]]);
+  });
+
+  it('come, with those that were never drawn, at the end of what is asked for where they are to be there ahead', () => {
+    const drawn = new MaterialsDrawn();
+    drawn.after(at([1, 5]));
+    drawn.after(at([2, 9]));
+    const now = drawn.after(at([3, 70_000]), [4, 1, 3]);
+    expect(inOrder(now.distances)).toEqual([3, 2, 1, 4]);
+    expect([...now.distances.values()].every((d) => d < DRAWN_NO_MORE_METRES)).toBe(true);
+    // Later nothing asks for them, and they count among those that were drawn, the longest ago.
+    const later = drawn.after(at([3, 4]));
+    expect(inOrder(later.distances)).toEqual([3, 2, 1, 4]);
+    expect([2, 1, 4].every((m) => later.distances.get(m)! >= DRAWN_NO_MORE_METRES)).toBe(true);
   });
 });

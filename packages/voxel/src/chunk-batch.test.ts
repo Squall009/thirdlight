@@ -71,6 +71,21 @@ describe('ChunkDrawBatcher', () => {
     expect(f.parts.has(`1,0,2:${MESH_PART}`)).toBe(false);
   });
 
+  it('hands on where in a chunk the surfaces of its materials lie, with its draw and with a repaint', () => {
+    const f = feed();
+    const sent: ChunkDrawBatch[] = [];
+    let flush: () => void = () => {};
+    const b = new ChunkDrawBatcher('w', f.feed, 16, (x) => sent.push(x), (fn) => (flush = fn));
+    f.joins.set('1,0,2', { ...draw, materials: Uint16Array.of(3, 9), boxes: Uint8Array.of(1, 0, 0, 0, 0, 4, 4, 4) });
+    f.emit({ type: 'chunk', cx: 1, cy: 0, cz: 2, ...news(ALL_DERIVED_PARTS) });
+    flush();
+    f.joins.set('1,0,2', { ...draw, materials: Uint16Array.of(3, 9), boxes: Uint8Array.of(1, 0, 0, 0, 0, 5, 5, 5) });
+    f.emit({ type: 'chunk', cx: 1, cy: 0, cz: 2, ...news(DERIVED_PART.shader) });
+    flush();
+    expect(sent.flatMap((x) => x.chunks).map((c) => [c.kind, [...('boxes' in c ? c.boxes! : [])]])).toEqual([['draw', [1, 0, 0, 0, 0, 4, 4, 4]], ['shader', [1, 0, 0, 0, 0, 5, 5, 5]]]);
+    b.close();
+  });
+
   it('sends of a chunk derived again what came out another: nothing, some sections’ surfaces, a part, or all of it', () => {
     const f = feed();
     const asked: Array<number | undefined> = [];
