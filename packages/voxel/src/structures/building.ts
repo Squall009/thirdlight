@@ -20,6 +20,8 @@
 import { chunkOrigin, WORLD_CELL_MAX_XZ, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_XZ, WORLD_CELL_MIN_Y, type ChunkGrid } from '../coords';
 import { clearDenseChunk, type DenseChunk } from '../dense-chunk';
 import { recordValue, SHAPE_FULL, valueMaterial, valueRole, VOXEL_ROLE } from '../record';
+import { isBodyRole } from '../role-traits';
+import { materialPicker, type MaterialPicker } from '../layers/material-groups';
 import type { CellBox } from '../stroke';
 import { parseStructureDefinition, StructureDefinitionError, translateDefinition, type StructureDefinition } from './definition';
 import type { StructureGenerator } from './generator';
@@ -105,6 +107,16 @@ function within(rows: readonly number[] | undefined, y: number): boolean {
   return false;
 }
 
+const pickers = new WeakMap<StructureDefinition, MaterialPicker>();
+
+/** The definition's material groups made ready (null: it has none), kept while the definition is. */
+function pickerOf(def: StructureDefinition): MaterialPicker | null {
+  if (def.materialGroups === undefined) return null;
+  let p = pickers.get(def);
+  if (p === undefined) pickers.set(def, (p = materialPicker(def.materialGroups)));
+  return p;
+}
+
 /** Writes chunk (cx, cy, cz) of a building's grid into `out` (every cell); whether any cell is not air. */
 export function buildingChunk(def: StructureDefinition, grid: ChunkGrid, cx: number, cy: number, cz: number, out: DenseChunk): boolean {
   const p = buildingPlan(def);
@@ -123,6 +135,7 @@ export function buildingChunk(def: StructureDefinition, grid: ChunkGrid, cx: num
   const STAIR = cellValue(m.stair, VOXEL_ROLE.stair);
   const ROOF = cellValue(m.roof, VOXEL_ROLE.roof);
   const { top, storeyHeight: h, foundationDepth: fd } = p;
+  const picker = pickerOf(def);
   let any = false;
   for (let lx = 0; lx < e; lx++) {
     const ix = x0 + lx - p.x0;
@@ -157,7 +170,8 @@ export function buildingChunk(def: StructureDefinition, grid: ChunkGrid, cx: num
         } else if (wall && y <= wt) v = WALL;
         if (v === 0) continue;
         const i = base + ly;
-        out.material[i] = valueMaterial(v);
+        const m = valueMaterial(v);
+        out.material[i] = picker !== null && picker.has(m) && isBodyRole(valueRole(v)) ? picker.pick(m, x0 + lx, y, z0 + lz) : m;
         out.role[i] = valueRole(v);
         out.shape[i] = SHAPE_FULL;
         any = true;

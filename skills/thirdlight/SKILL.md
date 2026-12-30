@@ -191,6 +191,10 @@ How to plan for speed and what to do when something is slow:
   so neither says much about speed.
 - Many copies of one thing: instance sets or a material's scatter, not
   objects. Level geometry: a voxel world, not piles of boxes.
+- Ground or walls that repeat their texture over a large map: one
+  `setMaterialGroups` call mixes other materials into the painted one by
+  percentage, in natural patches, over the whole world, now and for what is
+  painted later. Never paint patches by hand (`features/voxel/material-groups`).
 - Few materials, shared widely: texture arrays and trim sheets, planned
   before the props are made (`guides/game-assets`).
 - Lights: give lamps a range, shadows to few; cheap fill lights per vertex

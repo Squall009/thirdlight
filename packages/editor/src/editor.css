@@ -131,6 +131,10 @@ button, input, select, textarea { font-family: inherit; }
   font: 12px/1.4 system-ui, sans-serif; color: #e8ecf2; background: rgba(12, 14, 18, 0.85); border-radius: 4px; }
 .tl-screen-box { position: absolute; pointer-events: none; border: 1px solid var(--select); background: var(--select-bg); z-index: 3; }
 /* The world map's panel over the Scene view (View menu Map, M) and the name of the marker under the pointer. */
+/* The Layers panel's material groups: one box a broken-up material. */
+.tl-world-groups__row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 64px 28px; gap: 6px; align-items: center; margin: 4px 0; }
+.tl-world-groups__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-world-groups { border: 1px solid rgba(255, 255, 255, 0.15); margin: 6px 0; padding: 4px 8px; min-width: 0; }
 .tl-world-map { position: absolute; right: 8px; top: 8px; width: 230px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px;
   font: 12px/1.4 system-ui, sans-serif; color: #e8ecf2; background: rgba(12, 14, 18, 0.85); border-radius: 4px; }
 .tl-world-map__title { font-weight: 600; }

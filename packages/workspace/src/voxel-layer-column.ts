@@ -610,6 +610,9 @@ function foldLayersOver(src: StackSources, layers: readonly VoxelLayer[], box: F
         out.push({ id: l.id, kind: 'biome', grid: src.reader(l, 'c', BIOME_GRID), mask: l.mask?.on === true ? src.reader(l, 'm', MASK_GRID) : null, blend: l.settings.blend, biomes });
         break;
       }
+      case 'groups':
+        out.push({ id: l.id, kind: 'groups', groups: l.settings });
+        break;
       case 'props':
         out.push({ id: l.id, kind: 'props' });
         break;

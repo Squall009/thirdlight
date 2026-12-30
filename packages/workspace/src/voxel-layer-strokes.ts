@@ -23,15 +23,15 @@
  */
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { BIOME_ID_MAX, CellSet, SPLINE_WRITER, chunkUndos, editBoxes, editChunks, EditCommandError, EditRefused, editLayerOf, isLayerKind, isManualLayerKind, LAYER_DUG_VALUE, LAYER_KIND_TABLE, parseRegionFileName, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox, type ChunkCoord, type ChunkUndo, type VoxelEditCommand } from '@thirdlight/voxel';
-import { compiledLayers, layerFileRegion, type StackSplines } from './voxel-layer-keys';
+import { BIOME_ID_MAX, canonicalGroupSeed, canonicalMaterialGroups, CellSet, MaterialGroupError, type MaterialGroup, type MaterialGroups, SPLINE_WRITER, chunkUndos, editBoxes, editChunks, EditCommandError, EditRefused, editLayerOf, isLayerKind, isManualLayerKind, LAYER_DUG_VALUE, LAYER_KIND_TABLE, parseRegionFileName, WORLD_CELL_MAX_Y, WORLD_CELL_MIN_Y, WORLD_GRID_ID, type CellBox, type ChunkCoord, type ChunkUndo, type VoxelEditCommand } from '@thirdlight/voxel';
+import { compiledLayers, keyXZ, layerFileRegion, stackRegions, type StackSplines } from './voxel-layer-keys';
 import { ChunkCodec, foldLayerView, LayerKindNotBuilt, type LayerBiomes } from './voxel-layer-column';
 import type { LayerCompiler, LayerCompiled } from './voxel-layer-runner';
 import { fillTableDug, tableGround, type WaterTableSpec } from './voxel-water-table';
 import type { WaterWorld } from './voxel-water';
 import { writeKitTestScene } from './voxel-kit-scene-write';
 import { RegionWorld, type PreparedSave, type StagedFile, type StagedOutcome } from './voxel-world-files';
-import { BIOME_LAYER_NAME, biomeLayerPlace, emptyBiomeSettings, LAYER_NAME_MAX, layerFolder, PAINT_LAYER_DEPTH_M, withBiomes, type VoxelLayer } from './voxel-world-layers';
+import { BIOME_LAYER_NAME, biomeLayerPlace, emptyBiomeSettings, GROUPS_LAYER_NAME, LAYER_NAME_MAX, layerFolder, PAINT_LAYER_DEPTH_M, topPlace, withBiomes, type VoxelLayer } from './voxel-world-layers';
 import { layersOver } from './voxel-layer-over';
 import { worldOptions } from './voxel-world-manifest';
 import { changedRefusal } from './voxel-world-open';
@@ -376,6 +376,7 @@ export class LayerStrokes {
     if (below !== undefined && (typeof below !== 'number' || !Number.isInteger(below) || below < 0)) return refuse('invalid_args', 'validation', 'below is the id of the layer the new one goes under', '/args/below');
     if (below !== undefined && w.manifest.layers !== undefined && !w.manifest.layers.some((l) => l.id === below)) return refuse('layer_not_found', 'not_found', `the world has no layer ${below}`, '/args/below');
     if (below === 0) return refuse('invalid_args', 'validation', 'nothing goes under the base layer', '/args/below');
+    if (overGroups(w.manifest.layers, below)) return refuse('invalid_args', 'validation', OVER_GROUPS, '/args/below');
     const revision = w.manifest.revision;
     if (w.manifest.layers === undefined) {
       const adopted = await this.host.adopt(w);
@@ -383,9 +384,9 @@ export class LayerStrokes {
     }
     const layers = w.manifest.layers!;
     const id = w.manifest.nextLayer ?? layers.length;
-    const at = below !== undefined ? layers.findIndex((l) => l.id === below) : kind === 'biome' ? biomeLayerPlace(layers) : layers.findIndex((l) => l.kind === 'props');
+    const at = below !== undefined ? layers.findIndex((l) => l.id === below) : kind === 'biome' ? biomeLayerPlace(layers) : topPlace(layers);
     const entry = { id, kind, name, on: true, files: [], settings: kind === 'paint' ? { depthM: PAINT_LAYER_DEPTH_M } : kind === 'biome' ? emptyBiomeSettings() : {} } as VoxelLayer;
-    const next = at < 0 ? [...layers, entry] : [...layers.slice(0, at), entry, ...layers.slice(at)];
+    const next = [...layers.slice(0, at), entry, ...layers.slice(at)];
     const before: LayerStack = { layers, nextLayer: id };
     const after: LayerStack = { layers: next, nextLayer: id + 1 };
     const refused = this.writeStack(w, after);
@@ -442,6 +443,38 @@ export class LayerStrokes {
     return out;
   }
 
+  /**
+   * `setMaterialGroups` (in the world's queue, after its checks): the world's material groups set whole (an empty
+   * list: none), their layer made under the props row the first time, a world that is no stack made one first. The
+   * whole world compiles again, nearest the camera first; one undo step, as a layer op.
+   */
+  async setGroups(w: OpenWorld, a: Record<string, unknown>, requestId: string | null): Promise<VoxelCommandResult> {
+    const t0 = performance.now();
+    let groups: MaterialGroup[];
+    let seed: number | undefined;
+    try {
+      groups = canonicalMaterialGroups(a.groups, '/groups');
+      seed = a.seed === undefined ? undefined : canonicalGroupSeed(a.seed, '/seed');
+    } catch (e) {
+      if (!(e instanceof MaterialGroupError)) throw e;
+      return refuse('invalid_args', 'validation', e.why, `/args${e.path}`);
+    }
+    const had = w.manifest.layers?.find((l) => l.kind === 'groups');
+    const settings: MaterialGroups = { seed: seed ?? had?.settings.seed ?? 0, groups };
+    if (had === undefined ? groups.length === 0 : JSON.stringify(had.settings) === JSON.stringify(settings)) return refuse('no_change', 'validation', had === undefined ? 'the world has no material groups' : 'the world already has these material groups');
+    if (w.manifest.layers === undefined) {
+      const adopted = await this.host.adopt(w);
+      if (adopted !== null) return adopted;
+    }
+    const layers = w.manifest.layers!;
+    const nextLayer = w.manifest.nextLayer ?? layers.length;
+    const id = had?.id ?? nextLayer;
+    const entry = { id, kind: 'groups', name: had?.name ?? GROUPS_LAYER_NAME, on: had?.on ?? true, files: [], settings } as VoxelLayer;
+    const at = topPlace(layers);
+    const after = had !== undefined ? layers.map((l) => (l.id === id ? entry : l)) : [...layers.slice(0, at), entry, ...layers.slice(at)];
+    return this.stackStep(w, 'setMaterialGroups', layers, after, id, requestId, t0, undefined, Math.max(nextLayer, id + 1));
+  }
+
   /** The layer an op names (`a.layer`), or its refusal. */
   private named(w: OpenWorld, a: Record<string, unknown>): { ok: true; layers: readonly VoxelLayer[]; l: VoxelLayer } | { ok: false; error: VoxelWorldError } {
     const layers = w.manifest.layers;
@@ -454,10 +487,10 @@ export class LayerStrokes {
   }
 
   /** A layer op as one undo step: written and compiled to `after`, its step taken off again when that is refused. */
-  private async stackStep(w: OpenWorld, op: 'moveVoxelLayer' | 'deleteVoxelLayer', layers: readonly VoxelLayer[], after: readonly VoxelLayer[], layer: number, requestId: string | null, t0: number, aside?: LayerAside): Promise<VoxelCommandResult> {
+  private async stackStep(w: OpenWorld, op: 'moveVoxelLayer' | 'deleteVoxelLayer' | 'setMaterialGroups', layers: readonly VoxelLayer[], after: readonly VoxelLayer[], layer: number, requestId: string | null, t0: number, aside?: LayerAside, nextAfter?: number): Promise<VoxelCommandResult> {
     const nextLayer = w.manifest.nextLayer ?? layers.length;
     const before: LayerStack = { layers, nextLayer };
-    const target: LayerStack = { layers: after, nextLayer };
+    const target: LayerStack = { layers: after, nextLayer: nextAfter ?? nextLayer };
     const stroke = this.host.nextStroke();
     w.history.push({ stroke, id: await w.undo.put([]), cells: 0, box: { ...NO_CELLS }, parts: 0, materialSwaps: [], stack: { before, after: target, ...(aside !== undefined ? { aside } : {}) } });
     for (const e of w.redo.splice(0)) await w.undo.drop(e.id);
@@ -477,15 +510,16 @@ export class LayerStrokes {
     const n = this.named(w, a);
     if (!n.ok) return n;
     const { layers, l } = n;
-    if (l.kind === 'base' || l.kind === 'props') return refuse('invalid_args', 'validation', `the ${l.kind === 'base' ? 'base layer stays at the bottom' : 'props row stays at the top'} of the stack`, '/args/layer');
+    if (l.kind === 'base' || l.kind === 'props' || l.kind === 'groups') return refuse('invalid_args', 'validation', `the ${l.kind === 'base' ? 'base layer stays at the bottom' : l.kind === 'props' ? 'props row stays at the top' : 'material groups stay over every other layer'} of the stack`, '/args/layer');
     const below = a.below;
     if (below !== undefined && (typeof below !== 'number' || !Number.isInteger(below) || below < 0)) return refuse('invalid_args', 'validation', 'below is the id of the layer it goes under', '/args/below');
     if (below === l.id) return refuse('invalid_args', 'validation', 'a layer cannot go under itself', '/args/below');
     if (below !== undefined && !layers.some((x) => x.id === below)) return refuse('layer_not_found', 'not_found', `the world has no layer ${below}`, '/args/below');
     if (below === layers[0]?.id) return refuse('invalid_args', 'validation', 'nothing goes under the base layer', '/args/below');
+    if (overGroups(layers, below)) return refuse('invalid_args', 'validation', OVER_GROUPS, '/args/below');
     const rest = layers.filter((x) => x.id !== l.id);
-    const at = below !== undefined ? rest.findIndex((x) => x.id === below) : rest.findIndex((x) => x.kind === 'props');
-    const after = at < 0 ? [...rest, l] : [...rest.slice(0, at), l, ...rest.slice(at)];
+    const at = below !== undefined ? rest.findIndex((x) => x.id === below) : topPlace(rest);
+    const after = [...rest.slice(0, at), l, ...rest.slice(at)];
     if (after.every((x, i) => x.id === layers[i]!.id)) return refuse('no_change', 'validation', `layer ${l.id} (${l.name}) already is there`);
     return this.stackStep(w, 'moveVoxelLayer', layers, after, l.id, requestId, t0);
   }
@@ -558,8 +592,8 @@ export class LayerStrokes {
     const reordered = new Set(reorderedLayers(now, target.layers));
     const held = new Set(now.map((l) => l.id));
     // A layer the target lists that the stack does not (a delete undone) comes back holding its files.
-    const moved = [...now.filter((l) => l.kind !== 'props' && (!wanted.has(l.id) || wanted.get(l.id)!.on !== l.on || reordered.has(l.id))), ...target.layers.filter((l) => l.kind !== 'props' && !held.has(l.id))];
-    const holding = moved.filter((l) => l.files.length > 0 || l.kind === 'spline');
+    const moved = [...now.filter((l) => l.kind !== 'props' && (!wanted.has(l.id) || wanted.get(l.id)!.on !== l.on || reordered.has(l.id) || regrouped(l, wanted.get(l.id)!))), ...target.layers.filter((l) => l.kind !== 'props' && !held.has(l.id))];
+    const holding = moved.filter((l) => l.files.length > 0 || l.kind === 'spline' || l.kind === 'groups');
     const kind = holding.length === 0 ? null : notBuilt(target.layers);
     if (kind !== null) return notBuiltRefusal(w, kind);
     // The lowest place in either stack: the compile goes from the layer under it up.
@@ -583,12 +617,22 @@ export class LayerStrokes {
     return this.answer(w, { op, requestId, before, stroke, cells: 0, box: boxRound(boxes), boxes, compiled: compiled ?? { compiled: null, queued: 0 }, t0, t1: performance.now() });
   }
 
-  /** What a layer's compiled cells lie in: its files' region columns, or the spline layer's splines' boxes. */
+  /** What a layer's compiled cells lie in: its files' region columns, the spline layer's splines' boxes, or for the material groups the whole world. */
   private layerBoxes(w: OpenWorld, l: VoxelLayer): CellBox[] {
+    if (l.kind === 'groups') return this.worldBoxes(w);
     if (l.kind !== 'spline') return this.filesBoxes(w, l);
     return this.host.splines(w).flatMap((x) => {
       const b = SPLINE_WRITER.box(x.definition);
       return b === null ? [] : [b];
+    });
+  }
+
+  /** Every region column the world's stack or its compiled files cover. */
+  private worldBoxes(w: OpenWorld): CellBox[] {
+    const f = w.manifest.footprint;
+    return [...stackRegions(w.manifest, w.manifest.layers ?? [], this.host.splines(w))].map((k) => {
+      const [rx, rz] = keyXZ(k);
+      return { minX: rx * f, minY: WORLD_CELL_MIN_Y, minZ: rz * f, maxX: rx * f + f - 1, maxY: WORLD_CELL_MAX_Y, maxZ: rz * f + f - 1 };
     });
   }
 
@@ -626,6 +670,16 @@ export class LayerStrokes {
     return answer;
   }
 }
+
+const OVER_GROUPS = 'the material groups stay over every layer but the props row: name the material groups layer, or a layer under it';
+
+/** Whether a place under layer `below` would lie over the material groups (under the props row of a stack that has groups). */
+function overGroups(layers: readonly VoxelLayer[] | undefined, below: unknown): boolean {
+  return layers !== undefined && layers.some((l) => l.kind === 'groups') && layers.find((l) => l.id === below)?.kind === 'props';
+}
+
+/** Whether a material groups layer's settings differ (a change of them moves cells anywhere in the world). */
+const regrouped = (a: VoxelLayer, b: VoxelLayer): boolean => a.kind === 'groups' && JSON.stringify(a.settings) !== JSON.stringify(b.settings);
 
 /** The ops whose answers name the layers over the stroke (a hand edit, not its undo or a layer op). */
 const STROKE_OPS: ReadonlySet<string> = new Set(['editVoxels', 'editLayer', 'writeKitTestScene']);

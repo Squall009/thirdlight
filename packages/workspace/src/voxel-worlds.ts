@@ -945,7 +945,7 @@ export class VoxelWorlds {
     const args = envelope.args;
     if (typeof args !== 'object' || args === null || Array.isArray(args)) return refuse('invalid_request', 'validation', 'args must be an object', '/args');
     const a = args as Record<string, unknown>;
-    const allowed = op === 'editVoxels' || op === 'editLayer' ? ['world', 'command'] : op === 'rewriteSplines' ? ['world'] : op === 'addVoxelLayer' ? ['world', 'kind', 'name', 'below'] : op === 'setVoxelLayer' ? ['world', 'layer', 'on', 'name', 'biomes'] : op === 'moveVoxelLayer' ? ['world', 'layer', 'below'] : op === 'deleteVoxelLayer' ? ['world', 'layer'] : isPlantOp(op) ? PLANT_OP_FIELDS[op] : ['world', 'origin', 'material'];
+    const allowed = op === 'editVoxels' || op === 'editLayer' ? ['world', 'command'] : op === 'rewriteSplines' ? ['world'] : op === 'addVoxelLayer' ? ['world', 'kind', 'name', 'below'] : op === 'setVoxelLayer' ? ['world', 'layer', 'on', 'name', 'biomes'] : op === 'moveVoxelLayer' ? ['world', 'layer', 'below'] : op === 'deleteVoxelLayer' ? ['world', 'layer'] : op === 'setMaterialGroups' ? ['world', 'groups', 'seed'] : isPlantOp(op) ? PLANT_OP_FIELDS[op] : ['world', 'origin', 'material'];
     const extra = Object.keys(a).find((k) => !allowed.includes(k));
     if (extra !== undefined) return refuse('invalid_request', 'validation', `unknown field ${extra}`, `/args/${extra}`);
     if (typeof a.world !== 'string') return refuse('invalid_request', 'validation', 'args.world names the voxel world', '/args/world');
@@ -1200,6 +1200,7 @@ export class VoxelWorlds {
     if (op === 'setVoxelLayer') return this.layers.strokes.set(w, a, requestId);
     if (op === 'moveVoxelLayer') return this.layers.strokes.move(w, a, requestId);
     if (op === 'deleteVoxelLayer') return this.layers.strokes.remove(w, a, requestId);
+    if (op === 'setMaterialGroups') return this.layers.strokes.setGroups(w, a, requestId);
     if (op === 'editLayer') return this.layers.columns.stroke(w, a, requestId);
     if (op === SPLINE_WRITE_OP && layered) return this.layers.splines.write(w, a.changes as readonly SplineChange[], requestId);
     if ((op === 'undo' || op === 'redo') && layered) {

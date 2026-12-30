@@ -14,7 +14,7 @@ import { MATERIAL_ID_MAX, recordValue, SHAPE_FULL, VOXEL_ROLE, checkRecordValue 
 import { VOXEL_SIZE_M } from '../coords';
 
 /** Every kind of layer, in no order (a stack's order is its own). */
-export const LAYER_KINDS = Object.freeze(['base', 'sculpt', 'height', 'paint', 'stamp', 'spline', 'props', 'heightmap', 'biome', 'city'] as const);
+export const LAYER_KINDS = Object.freeze(['base', 'sculpt', 'height', 'paint', 'stamp', 'spline', 'props', 'heightmap', 'biome', 'city', 'groups'] as const);
 export type LayerKind = (typeof LAYER_KINDS)[number];
 
 /** Whether a value names a kind of layer. */
@@ -160,6 +160,7 @@ export const LAYER_KIND_FORMS: Readonly<Record<LayerKind, LayerKindForm>> = Obje
   heightmap: { shape: '2d', manual: false, files: 'columns', grid: HEIGHTMAP_GRID },
   biome: { shape: '2d', manual: false, files: 'columns', grid: BIOME_GRID },
   city: { shape: '3d', manual: false, files: 'regions', grid: null },
+  groups: { shape: '3d', manual: false, files: 'none', grid: null },
 });
 
 /** Whether hand edits may land on a kind of layer. */

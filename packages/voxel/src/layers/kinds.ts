@@ -19,6 +19,7 @@ import { VOXEL_SIZE_M } from '../coords';
 import { SURFACE_PAD_CELLS } from '../surface-fields';
 import { EDIT_LAYER_OP_TARGET, EDIT_LAYER_OPS, type EditLayerOp } from './edit-layer';
 import { LAYER_KIND_FORMS, LAYER_KINDS, type LayerKind, type LayerKindForm } from './layer-format';
+import { MATERIAL_GROUP_DEPTH_CELLS } from './material-groups';
 
 /** A reach in columns, `'boxes'` (its records' boxes) or null (it reads no composite). */
 export type LayerReach = number | 'boxes' | null;
@@ -64,6 +65,8 @@ export const LAYER_KIND_TABLE: Readonly<Record<LayerKind, LayerKindRow>> = Objec
   biome: { ...LAYER_KIND_FORMS.biome, compositeReach: () => SURFACE_PAD_CELLS, sourceReach: blendColumns, brush: opsOf('biome'), dirties: 'tiles', folded: true },
   // Its import wrote its cells once, each building whole: a column reads its own cells only.
   city: { ...LAYER_KIND_FORMS.city, compositeReach: none, sourceReach: none, brush: null, dirties: 'cells', folded: true },
+  // Which cells lie near the open reads the composite that far round a cell; its source is its settings alone.
+  groups: { ...LAYER_KIND_FORMS.groups, compositeReach: () => MATERIAL_GROUP_DEPTH_CELLS, sourceReach: none, brush: null, dirties: 'nothing', folded: true },
 });
 
 // Every kind is a row, and a manual kind is one hands can edit.

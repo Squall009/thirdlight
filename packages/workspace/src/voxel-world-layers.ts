@@ -22,12 +22,13 @@
  *   biome }], nextBiome }` (its grid's u16 ids mapped to biome resources, 0
  *   none and never listed, never reused); `city` `{ folder, digest, origin,
  *   materials, under? }` (city-maps.ts: the maps it was read from, their
- *   digest, and the voxel material each of their names took); `{}` for the
- *   others.
+ *   digest, and the voxel material each of their names took); `groups`
+ *   `{ seed, groups: [{ material, members: [{ material, percent, patchM }] }] }`
+ *   (the voxel package's material-groups.ts); `{}` for the others.
  */
 import { ID_RE, type BiomeDef } from '@thirdlight/project-model';
 import { isPlainObject } from '@thirdlight/shared';
-import { BASE_LAYER_ID, BIOME_BLEND_DEFAULTS, BIOME_ID_MAX, editLayerOf, isLayerKind, isManualLayerKind, LAYER_ID_MAX, LAYER_KIND_FORMS, LAYER_STAMPS_FILE, MATERIAL_ID_MAX, parseColumnGridFileName, parseRegionFileName, type LayerKind, type RegionLayout } from '@thirdlight/voxel';
+import { BASE_LAYER_ID, BIOME_BLEND_DEFAULTS, BIOME_ID_MAX, canonicalGroupSeed, canonicalMaterialGroups, editLayerOf, isLayerKind, isManualLayerKind, LAYER_ID_MAX, LAYER_KIND_FORMS, LAYER_STAMPS_FILE, MATERIAL_ID_MAX, parseColumnGridFileName, parseRegionFileName, type LayerKind, type MaterialGroups, type RegionLayout } from '@thirdlight/voxel';
 import { parseHeightmapSpec, projectPath, type HeightmapSpec } from './heightmap-source';
 import { refuse, type VoxelWorldError } from './voxel-world-answers';
 import type { LayerBiomes } from './voxel-layer-column';
@@ -93,11 +94,12 @@ interface LayerCommon {
 
 export type VoxelLayer = LayerCommon &
   (
-    | { readonly kind: Exclude<LayerKind, 'paint' | 'heightmap' | 'biome' | 'city'>; readonly settings: NoSettings }
+    | { readonly kind: Exclude<LayerKind, 'paint' | 'heightmap' | 'biome' | 'city' | 'groups'>; readonly settings: NoSettings }
     | { readonly kind: 'paint'; readonly settings: PaintLayerSettings }
     | { readonly kind: 'heightmap'; readonly settings: HeightmapLayerSettings }
     | { readonly kind: 'biome'; readonly settings: BiomeLayerSettings }
     | { readonly kind: 'city'; readonly settings: CityLayerSettings }
+    | { readonly kind: 'groups'; readonly settings: MaterialGroups }
   );
 
 type Json = Record<string, unknown>;
@@ -165,6 +167,10 @@ function parseSettings(kind: LayerKind, v: unknown, at: string): VoxelLayer['set
       if (v.under !== undefined && !isMaterialId(v.under)) throw new Error(`${at}.under is a voxel material id`);
       return { folder: v.folder, digest: v.digest, origin: [v.origin[0] as number, v.origin[1] as number], materials: v.materials as Record<string, number>, ...(v.under !== undefined ? { under: v.under } : {}) };
     }
+    case 'groups': {
+      exactly(v, at, ['seed', 'groups']);
+      return { seed: canonicalGroupSeed(v.seed, `${at}/seed`), groups: canonicalMaterialGroups(v.groups, `${at}/groups`) };
+    }
     default:
       exactly(v, at, []);
       return {};
@@ -224,6 +230,7 @@ export function parseVoxelLayers(layers: unknown, nextLayer: unknown, layout: Re
     if (l.id >= nextLayer) throw new Error(`layers[${i}].id ${l.id} is not below nextLayer ${nextLayer}`);
     if ((l.kind === 'base') !== (i === 0)) throw new Error('the base layer is first and only first');
     if (l.kind === 'props' && i !== out.length - 1) throw new Error('the props row is last');
+    if (l.kind === 'groups' && i !== topPlace(out)) throw new Error('the material groups are over every layer but the props row');
   });
   if (out[0]!.id !== BASE_LAYER_ID) throw new Error(`the base layer's id is ${BASE_LAYER_ID}`);
   if (out.filter((l) => l.kind === 'spline').length > 1) throw new Error('a world has at most one spline layer');
@@ -244,6 +251,10 @@ export function layerJson(l: VoxelLayer): Json {
   else if (l.kind === 'city') {
     const s = l.settings;
     settings = { folder: s.folder, digest: s.digest, origin: [s.origin[0], s.origin[1]], materials: Object.fromEntries(Object.entries(s.materials).sort(([a], [b]) => (a < b ? -1 : 1))), ...(s.under !== undefined ? { under: s.under } : {}) };
+  }
+  else if (l.kind === 'groups') {
+    const s = l.settings;
+    settings = { seed: s.seed, groups: s.groups.map((g) => ({ material: g.material, members: g.members.map((m) => ({ material: m.material, percent: m.percent, patchM: m.patchM })) })) };
   }
   return { id: l.id, kind: l.kind, name: l.name, on: l.on, files: [...l.files], ...(l.mask !== undefined ? { mask: { on: l.mask.on, files: [...l.mask.files] } } : {}), settings };
 }
@@ -307,6 +318,18 @@ export function cityLayerPlace(layers: readonly VoxelLayer[]): number {
     if (l.kind === 'heightmap' || l.kind === 'biome' || l.kind === 'city') at = i + 1;
   });
   return at;
+}
+
+/** The material groups layer's name when a world gets it. */
+export const GROUPS_LAYER_NAME = 'Material groups';
+
+/**
+ * The top of what hands and sources write (the index a layer goes in at when no other place is named): under the
+ * material groups, which break up what every layer under them gives, and under the props row.
+ */
+export function topPlace(layers: readonly VoxelLayer[]): number {
+  const at = layers.findIndex((l) => l.kind === 'groups' || l.kind === 'props');
+  return at < 0 ? layers.length : at;
 }
 
 /** The props row's name: the stamped objects' overlay as the stack's top row. */

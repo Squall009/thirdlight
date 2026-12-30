@@ -168,6 +168,7 @@ interface MutationFailure {
 | [`setLighting`](ops-detail-p-w.md#op-setLighting) | { sceneId: string; lighting: LightingBake \| null } | `lighting` |
 | [`setLightLayers`](ops-detail-p-w.md#op-setLightLayers) | { layers: string[] } | `lightLayers` |
 | [`setMaterial`](ops-detail-p-w.md#op-setMaterial) | { material: MaterialDef } | `materials` |
+| [`setMaterialGroups`](ops-detail-p-w.md#op-setMaterialGroups) | { world: string; groups: Array<{ material: number; members: Array<{ material: number; percent: number; patchM?: number } |  |
 | [`setMaterialProfile`](ops-detail-p-w.md#op-setMaterialProfile) | { profile: MaterialProfile } | `materialProfiles` |
 | [`setModes`](ops-detail-p-w.md#op-setModes) | { modes: GameMode[] } | `modes` |
 | [`setNetEndpoints`](ops-detail-p-w.md#op-setNetEndpoints) | { endpoints: NetEndpoint[] } | `netEndpoints` |

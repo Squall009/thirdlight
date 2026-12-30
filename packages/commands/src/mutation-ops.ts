@@ -185,7 +185,7 @@ export function isFileWorkOp(op: unknown): op is (typeof FILE_WORK_OPS)[number] 
  * are taken back and applied again by the project's one `undo` / `redo`,
  * which follows every edit, scene or voxel, in the order it was made.
  */
-export const VOXEL_WORLD_OPS = ['createVoxelWorld', 'deleteVoxelWorld', 'renameVoxelWorld', 'importHeightmap', 'importBiomeMap', 'importCity', 'importVoxels', 'editVoxels', 'rewriteSplines', 'writeKitTestScene', 'plantsErase', 'plantsMove', 'plantsAdd', 'plantsRestore', 'addVoxelLayer', 'setVoxelLayer', 'moveVoxelLayer', 'deleteVoxelLayer', 'editLayer'] as const;
+export const VOXEL_WORLD_OPS = ['createVoxelWorld', 'deleteVoxelWorld', 'renameVoxelWorld', 'importHeightmap', 'importBiomeMap', 'importCity', 'importVoxels', 'editVoxels', 'rewriteSplines', 'writeKitTestScene', 'plantsErase', 'plantsMove', 'plantsAdd', 'plantsRestore', 'addVoxelLayer', 'setVoxelLayer', 'moveVoxelLayer', 'deleteVoxelLayer', 'setMaterialGroups', 'editLayer'] as const;
 export type VoxelWorldOp = (typeof VOXEL_WORLD_OPS)[number];
 
 export function isVoxelWorldOp(op: unknown): op is VoxelWorldOp {

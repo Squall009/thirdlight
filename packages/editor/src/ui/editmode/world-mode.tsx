@@ -176,7 +176,7 @@ function useWorldBrush(view: SceneModeView, rail: WorldRail): { state: WorldBrus
 
 /** The Layers panel of a rail's column (none while no world is edited). */
 function LayersOf({ view, b }: { view: SceneModeView; b: ReturnType<typeof useWorldBrush> }): JSX.Element | null {
-  return b.world === null ? null : <LayersSection tools={view.host.voxelBrush} world={b.world} layers={b.layers} rail={b.layerRail} target={b.target} />;
+  return b.world === null ? null : <LayersSection tools={view.host.voxelBrush} world={b.world} layers={b.layers} rail={b.layerRail} target={b.target} materials={view.host.palette.materials} />;
 }
 
 /** The status line: a refusal first (what to change), then the stroke's readout, then what the last stroke should be known for (world fog in a structure's box), then the last thing made, then what the tool does. */

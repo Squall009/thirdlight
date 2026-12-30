@@ -28,7 +28,7 @@
  *
  * Pure.
  */
-import { EDIT_LAYER_VERSION, editLayerOf, isManualLayerKind, LAYER_HEIGHT_STEPS, LAYER_KIND_FORMS, type LayerKind } from '@thirdlight/voxel';
+import { MATERIAL_GROUP_LIMITS, type MaterialGroup, EDIT_LAYER_VERSION, editLayerOf, isManualLayerKind, LAYER_HEIGHT_STEPS, LAYER_KIND_FORMS, type LayerKind } from '@thirdlight/voxel';
 
 /** A layer as the stack lists it (the fields the panel reads). */
 export interface StackLayer {
@@ -38,8 +38,8 @@ export interface StackLayer {
   readonly on: boolean;
   readonly files: readonly string[];
   readonly mask?: { readonly on: boolean; readonly files: readonly string[] };
-  /** The layer's settings as stored (the panel reads a biome layer's table: which biome each id of its map names). */
-  readonly settings?: { readonly biomes?: readonly { readonly id: number; readonly biome: string }[] };
+  /** The layer's settings as stored (the panel reads a biome layer's table: which biome each id of its map names; and the material groups). */
+  readonly settings?: { readonly seed?: number; readonly groups?: readonly MaterialGroup[]; readonly biomes?: readonly { readonly id: number; readonly biome: string }[] };
 }
 
 /** The panel's read of a world: its stack (null: no stack yet, its voxels its only layer) and its compile's progress. */
@@ -59,6 +59,7 @@ export const LAYER_KIND_INFO: Readonly<Record<LayerKind, { readonly label: strin
   props: { label: 'Props', glyph: 'place', hint: 'The stamped objects, always on top; off hides them in the editor only (an export always has them).' },
   heightmap: { label: 'Heightmap', glyph: 'tiles', hint: 'Ground from an image: changed through its import.' },
   biome: { label: 'Biomes', glyph: 'rules', hint: 'Materials by biome rules: changed through its map and rules.' },
+  groups: { label: 'Material groups', glyph: 'tiles', hint: 'Painted materials broken up with others in natural patches, over every layer under it. Off shows the ground as it was painted.' },
   city: { label: 'City', glyph: 'room-building', hint: 'Ground, streets and buildings from a city\'s maps: changed through its import.' },
 });
 
@@ -83,12 +84,15 @@ export function layerRows(layers: readonly StackLayer[]): LayerRow[] {
   const sculpts = layers.filter((l) => l.kind === 'sculpt').length;
   return [...layers].reverse().map((l) => {
     const manual = isManualLayerKind(l.kind);
-    const fixed = l.kind === 'base' || l.kind === 'props';
+    const fixed = l.kind === 'base' || onTop(l.kind);
     return { layer: l, manual, movable: !fixed, deletable: manual && !(l.kind === 'sculpt' && sculpts <= 1), switchable: l.kind !== 'base', masked: (manual || l.kind === 'biome') && LAYER_KIND_FORMS[l.kind].shape === '2d' };
   });
 }
 
 type Args = Record<string, unknown>;
+
+/** The kinds that stay over every other layer: the material groups, then the props row. */
+const onTop = (kind: LayerKind): boolean => kind === 'groups' || kind === 'props';
 
 /** A new layer of `kind`, over the selected layer (under the props row when none is, or the props row is). */
 export function addLayerArgs(world: string, layers: readonly StackLayer[] | null, kind: LayerKind, selected: number | null): Args {
@@ -120,7 +124,7 @@ export function dropArgs(world: string, layers: readonly StackLayer[], dragged: 
   const l = layers.find((x) => x.id === dragged);
   const rest = layers.filter((x) => x.id !== dragged);
   const t = rest.findIndex((x) => x.id === onto);
-  if (l === undefined || t < 0 || l.kind === 'base' || l.kind === 'props' || rest[t]!.kind === 'props') return null;
+  if (l === undefined || t < 0 || l.kind === 'base' || onTop(l.kind) || onTop(rest[t]!.kind)) return null;
   const next = [...rest.slice(0, t + 1), l, ...rest.slice(t + 1)];
   if (next.every((x, i) => x.id === layers[i]!.id)) return null;
   const above = next[t + 2];
@@ -131,10 +135,10 @@ export function dropArgs(world: string, layers: readonly StackLayer[], dragged: 
 export function stepArgs(world: string, layers: readonly StackLayer[], id: number, dir: 'up' | 'down'): Args | null {
   const i = layers.findIndex((l) => l.id === id);
   const l = layers[i];
-  if (l === undefined || l.kind === 'base' || l.kind === 'props') return null;
+  if (l === undefined || l.kind === 'base' || onTop(l.kind)) return null;
   if (dir === 'up') {
     const next = layers[i + 1];
-    if (next === undefined || next.kind === 'props') return null;
+    if (next === undefined || onTop(next.kind)) return null;
     const after = layers[i + 2];
     return { world, layer: id, ...(after !== undefined && after.kind !== 'props' ? { below: after.id } : {}) };
   }
@@ -271,4 +275,27 @@ export function overNote(layers: readonly StackLayer[] | null, over: readonly nu
 export function progressLine(p: LayerStackRead['pending']): string {
   if (p.columns === 0) return 'Compiled: the world shows every layer.';
   return `Compiling ${p.regions} region${p.regions === 1 ? '' : 's'} (${p.columns} chunk column${p.columns === 1 ? '' : 's'}); ${p.ring === 0 ? 'the ground round the camera is done' : 'the ground round the camera first'}.`;
+}
+
+/** The world's material groups as its stack holds them (none: no groups layer yet). */
+export function groupsOf(layers: readonly StackLayer[] | null): readonly MaterialGroup[] {
+  return layers?.find((l) => l.kind === 'groups')?.settings?.groups ?? [];
+}
+
+/** `setMaterialGroups` with every group as it is but `material`'s, whose members become `members` (none: the group goes). */
+export function groupArgs(world: string, groups: readonly MaterialGroup[], material: number, members: MaterialGroup['members']): Args {
+  const rest = groups.filter((g) => g.material !== material);
+  return { world, groups: members.length === 0 ? rest : [...rest, { material, members }] };
+}
+
+/** What a group's members leave its painted material, in percent. */
+export function groupRest(g: MaterialGroup): number {
+  return Math.max(0, Math.round((100 - g.members.reduce((n, m) => n + m.percent, 0)) * 100) / 100);
+}
+
+/** A new member of a group: a fifth of its surface, or what is left of it (null: nothing is left, or the group has the material). */
+export function newMember(g: MaterialGroup | null, material: number): MaterialGroup['members'][number] | null {
+  const left = g === null ? 100 : groupRest(g);
+  if (left <= 0 || g?.material === material || g?.members.some((m) => m.material === material) === true) return null;
+  return { material, percent: Math.min(20, left), patchM: MATERIAL_GROUP_LIMITS.patchDefault };
 }

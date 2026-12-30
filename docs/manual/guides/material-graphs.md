@@ -37,7 +37,7 @@ fields: [Material graph nodes](../reference/graph-material.md).
 ## Through the API
 
 1. The material with its graph ([`setMaterial`](../reference/ops-detail-p-w.md#op-setMaterial),
-   [`MaterialDef`](../reference/types-f-o.md#type-material-def)):
+   [`MaterialDef`](../reference/types-f-n.md#type-material-def)):
    ```json
    {"material": {"materialId": "glow", "name": "Glow", "shader": "standard", "params": {}, "textures": {},
     "parameters": [

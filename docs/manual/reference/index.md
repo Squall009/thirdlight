@@ -28,12 +28,12 @@ What the engine offers, generated from its source: the objects, components and c
 | [UI documents](ui.md) | UI document, Widget, Style, Tween |
 | [Command ops](ops.md) | The request, Every op |
 | [Command op arguments (acknowledgeBehaviorTrust to publishAsset)](ops-detail-a-p.md) | 63 sections |
-| [Command op arguments (publishBehavior to writeKitTestScene)](ops-detail-p-w.md) | 60 sections |
+| [Command op arguments (publishBehavior to writeKitTestScene)](ops-detail-p-w.md) | 61 sections |
 | [Types (AcknowledgeBehaviorTrustArgs to FloodEdit)](types-a-f.md) | 100 sections |
-| [Types (FloodValue to OwnedComponent)](types-f-o.md) | 95 sections |
-| [Types (PackedChannel to SPRITE_TURNS)](types-p-s.md) | 95 sections |
-| [Types (SpriteAnimation to VoxelEditCommand)](types-s-v.md) | 76 sections |
-| [Types (VoxelFluid to WindOctave)](types-v-w.md) | 18 sections |
+| [Types (FloodValue to NetEndpoint)](types-f-n.md) | 94 sections |
+| [Types (OCCLUSION_CULLING_MODES to ShellSimulate)](types-o-s.md) | 95 sections |
+| [Types (SkyConfig to VOXEL_SURFACES)](types-s-v.md) | 75 sections |
+| [Types (VOXEL_TEXTURE_MAPS to WindOctave)](types-v-w.md) | 23 sections |
 | [Script API](script-api.md) | What a script exports, The context (`ctx`), Context members in full, `BehaviorPrepareConfig`, `BehaviorInstanceInfo` |
 | [Script API types (from `BehaviorContext`)](script-types-behavior-context.md) | 13 sections |
 | [Script API types (from `BehaviorInputView`)](script-types-behavior-input-view.md) | 25 sections |

@@ -30,6 +30,8 @@
  * - `city`: a column its store holds a cell in is the store's from its lowest
  *   cell up (its ground, its buildings and the air between and over them);
  *   other columns, and the cells under that, pass;
+ * - `groups`: a grouped material's cells near the open take the material its
+ *   group picks there (material-groups.ts);
  * - `props`: composed at read over the compiled cells, never folded in.
  */
 import { CellDelta } from '../cell-delta';
@@ -44,6 +46,7 @@ import { heightmapLevelCells, LAYER_DUG_VALUE, LAYER_HEIGHT_STEPS, type ColumnGr
 import { sampleHeight } from './height-dabs';
 import { foldBiome, type BiomeBlend, type BiomeFoldEntry } from './biome-fold';
 import { LAYER_KIND_TABLE } from './kinds';
+import { foldMaterialGroups, type MaterialGroups } from './material-groups';
 
 /** A 2D layer's channels read by world column (an absent tile reads as its channels' defaults). */
 export interface ColumnReader {
@@ -113,6 +116,7 @@ export type FoldLayer = { readonly id: number; readonly on?: boolean } & (
       /** Its cells over the box (0: air), indexed as the box. */
       readonly cells: Uint32Array;
     }
+  | { readonly kind: 'groups'; readonly groups: MaterialGroups }
   | { readonly kind: 'props' }
 );
 
@@ -339,6 +343,9 @@ export function foldLayers(box: FoldBox, layers: readonly FoldLayer[], ctx: Fold
         break;
       case 'biome':
         n = foldBiome(box, l.id, l.grid, l.mask, l.blend, l.biomes, ctx.worldSeed);
+        break;
+      case 'groups':
+        n = foldMaterialGroups(box, l.groups, ctx.worldSeed);
         break;
     }
     counts.set(l.id, n);

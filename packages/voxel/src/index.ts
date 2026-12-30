@@ -589,6 +589,7 @@ export { BIOME_ID_MAX, canonicalEditLayer, EDIT_LAYER_OP_TARGET, EDIT_LAYER_OPS,
 export { layerColumnHash, layerColumnThreshold, layerWorldSeed } from './layers/column-hash';
 export { columnHeight, columnTop, foldBox, groundColumn, moveColumnTop, paintColumnTop, type FoldBox } from './layers/column-writer';
 export { columnReader, foldChunkColumn, foldLayers, foldRing, type ColumnReader, type FoldContext, type FoldCounts, type FoldLayer } from './layers/fold';
+export { canonicalGroupSeed, canonicalMaterialGroups, foldMaterialGroups, MATERIAL_GROUP_DEPTH_CELLS, MATERIAL_GROUP_LIMITS, MaterialGroupError, materialPicker, type MaterialGroup, type MaterialGroupMember, type MaterialGroups, type MaterialPicker } from './layers/material-groups';
 export { BIOME_BLEND_DEFAULTS, BIOME_SAMPLE_M, biomeProbeAt, blendedBiomeIds, foldBiome, type BiomeBlend, type BiomeFoldEntry, type BiomeProbe, type BiomeRuleProbe, type BiomeRuleWhyNot } from './layers/biome-fold';
 export { flattenSample, raiseSample, sampleHeight, type HeightSample } from './layers/height-dabs';
 export { applyColumnOp, BIOME_PAINT_COVER, dabCoverage, EDIT_LAYER_SMOOTH_COLUMNS, editLayerForm, type ColumnOpReads, type TileCoverage } from './layers/column-dabs';

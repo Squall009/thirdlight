@@ -26,6 +26,7 @@
  */
 import { MATERIAL_ID_MAX } from '../record';
 import { WORLD_CELL_MAX_XZ, WORLD_CELL_MIN_XZ } from '../coords';
+import { canonicalGroupSeed, canonicalMaterialGroups, MaterialGroupError, type MaterialGroups } from '../layers/material-groups';
 
 export type RoofShape = 'flat' | 'gable' | 'hip';
 export const ROOF_SHAPES: readonly RoofShape[] = Object.freeze(['flat', 'gable', 'hip']);
@@ -106,6 +107,8 @@ export interface StructureDefinition {
   readonly materials: StructureMaterials;
   readonly openings: readonly StructureOpening[];
   readonly stairs: readonly StructureStair[];
+  /** Its materials broken up with others in patches (absent: each part is one material); the seed tells two alike apart. */
+  readonly materialGroups?: MaterialGroups;
   /** The generator's version that last wrote the voxels (not a pin: a newer engine regenerates). */
   readonly generator: number;
 }
@@ -222,6 +225,20 @@ function stair(v: unknown, path: string): StructureStair {
   };
 }
 
+/** The structure's material groups (absent: none, and no field). */
+function groupsOf(v: unknown): { materialGroups?: MaterialGroups } {
+  if (v === undefined) return {};
+  const o = obj(v, '/materialGroups');
+  only(o, '/materialGroups', ['seed', 'groups']);
+  try {
+    const groups = canonicalMaterialGroups(o.groups, '/materialGroups/groups');
+    return { materialGroups: { seed: canonicalGroupSeed(o.seed, '/materialGroups/seed'), groups } };
+  } catch (e) {
+    if (!(e instanceof MaterialGroupError)) throw e;
+    throw new StructureDefinitionError(e.path, e.why);
+  }
+}
+
 function unique(items: readonly { id: string }[], path: string, what: string): void {
   const seen = new Set<string>();
   items.forEach((it, k) => {
@@ -238,7 +255,7 @@ function unique(items: readonly { id: string }[], path: string, what: string): v
  */
 export function parseStructureDefinition(input: unknown): StructureDefinition {
   const o = obj(input, '');
-  only(o, '', ['footprint', 'storeys', 'storeyHeight', 'foundationDepth', 'roof', 'materials', 'openings', 'stairs', 'generator']);
+  only(o, '', ['footprint', 'storeys', 'storeyHeight', 'foundationDepth', 'roof', 'materials', 'openings', 'stairs', 'materialGroups', 'generator']);
   const footprint = list(o.footprint, '/footprint').map((p, k) => polygon(p, `/footprint/${k}`));
   if (footprint.length === 0) throw new StructureDefinitionError('/footprint', 'a structure needs at least one polygon');
   unique(footprint, '/footprint', 'polygons');
@@ -262,6 +279,7 @@ export function parseStructureDefinition(input: unknown): StructureDefinition {
     materials,
     openings,
     stairs,
+    ...groupsOf(o.materialGroups),
     generator: int(o.generator, '/generator', 1, BIG, "the generator's version"),
   };
 }
