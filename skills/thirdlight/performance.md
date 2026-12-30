@@ -76,6 +76,11 @@ measuring). This file says what to do.
 - The loading screen is solid and covers the whole view (loading is several
   times slower behind a see-through one), and stays until `ctx.scenes` `ready`
   says so (`concepts/game-flow`).
+- Put the player or the camera where play begins **before** waiting for
+  ready, or the game waits for a place nobody sees.
+- Maps, grids and ways for computer players are worked out when the game is
+  built, or in slices while it loads, never in a match's first step.
+- Start the slow parts of a load together, and time each one.
 - How a desktop build keeps its shaders for the next start:
   `guides/desktop-export`.
 

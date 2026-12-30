@@ -154,7 +154,18 @@ before you rebuild models.
    with all its time; behind one that is partly see-through it takes several
    times as long ([Game flow](../concepts/game-flow.md#the-tools)).
    Keep it up until `ctx.scenes.ready`.
-3. **Everything is seen once before it matters.** The first time a kind of
+3. **Put the player or the camera where play begins before you wait for
+   ready.** The engine makes what is near the camera sharp first. A match that began
+   in a plane waited for the middle of the map, which nobody saw: 14 of 33
+   seconds (lab).
+4. **Maps, grids and ways for computer players are worked out when the game is built**,
+   or in slices while it loads, never in a match's first step: a
+   whole map took 6.7 seconds in one step, with the loading screen standing still (lab).
+   Keep what is the same in every match from one to the next.
+5. **Start the slow parts together**: reading the scene, working out the match,
+   filling the first screen. One after the other they add up. Time each part:
+   when the scene is there, when it is ready, when the first picture shows.
+6. **Everything is seen once before it matters.** The first time a kind of
    thing is drawn, its shader, shape and textures arrive: a first way down over the city
    ran at 43 to 51 frames a second, the second at 61 to 76. Keep a small scene
    with one of everything (what stands in the level *and* what scripts bring:
@@ -162,7 +173,7 @@ before you rebuild models.
    each as it is drawn later: alone and as many, with and without a decal on it. Load it
    behind the first loading screen, and keep it until the level is there. Make its
    list with a script, so that new models are not forgotten.
-4. **A desktop game keeps its compiled shaders** for the next start; what the
+7. **A desktop game keeps its compiled shaders** for the next start; what the
    game has to do for that is in
    [The first start and later ones](desktop-export.md#the-first-start-and-later-ones).
 
