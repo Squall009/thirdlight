@@ -45,6 +45,10 @@
  * - **A wall under fire.** A static change draws all a view holds again, and a
  *   voxel wall that is shot at is meshed again every few frames. So a view
  *   shows the first change at once, and gathers those that follow for a second.
+ *   Where it was all reported with its place, and the view is otherwise as it
+ *   was drawn, the part of the tile it lies in alone is wiped and drawn again
+ *   (`shadow-patch.ts`): a hole in a wall is a few of the hundred casters a view
+ *   holds.
  * - **What stands still is kept.** A view that something moves in is drawn
  *   again every few frames, and nearly all it holds has not changed. So the
  *   second time its casters that stand are due unchanged they are drawn into
@@ -52,9 +56,11 @@
  *   their depth from there (one quad, in place of the wipe) and draws only
  *   what moves over it. What stands is what is marked static
  *   (`isStaticCaster`) and any placed model that has not moved for a while
- *   (`scene-movers.ts`). They are drawn there again when a static change is
- *   reported in the view, when one of those not marked static is gone, stands
- *   elsewhere or wears something else, or when the light moved. A light that
+ *   (`scene-movers.ts`). One of those not marked static that comes to stand
+ *   is drawn over them, by itself; where one is gone, stands no more or wears
+ *   something else, its place alone is drawn again (`stood-in-view.ts`): the
+ *   pieces of what broke come to rest one after another. All of them are drawn
+ *   there again when the light moved, or something changed nobody knows where. A light that
  *   moves all the time, or stands in a place still being built, never comes
  *   to the second time: its casters are drawn at once, as in a view nothing
  *   moves in. The texture, as large as the atlas, is made at the first need.
@@ -79,6 +85,7 @@
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
+import type { TexelRect } from './cached-shadow-shift';
 import type { ClusterLights } from './cluster-build';
 import type { ClusterGpu } from './cluster-gpu';
 import { ClusterShadows } from './cluster-pack';
@@ -86,6 +93,7 @@ import type { N } from './effects-tsl';
 import { LIGHT_LAYERS_ALL } from '@thirdlight/project-model';
 
 import { INSTANCE_CULLER_KEY } from './attribute-instancing';
+import { thingOf, type StandsSince } from './caster-looks';
 import type { CopyMergedDraws } from './copy-merged-draws';
 import { shadowSeesCutaways } from './cutaway-layer';
 import { depthOnlyTarget } from './depth-only-target';
@@ -96,13 +104,15 @@ import { buildingAhead } from './node-builds';
 import type { InstanceOcclusion } from './occlusion-instances';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
 import { passCastersOf } from './pass-casters';
-import { PassDrawList, type CasterPart, type StandsSince } from './pass-draw-list';
+import { PassDrawList, type CasterPart } from './pass-draw-list';
 import type { FrameMovers } from './scene-movers';
 import { ShadowAtlasPlan, shadowRank, type AtlasRequest, type AtlasTile, type ShadowAtlasDiagnostics } from './shadow-atlas';
 import { AREA_BACK_FACE, CUBE_FACES, cubeDepthTerms, placeCubeFace } from './shadow-cube';
 import { BOX_NUMBERS, castsNear, isPreCompiling, isStaticCaster, type LocalShadowChanges } from './shadow-casters';
+import { lampPatchesOn, seesPart, ViewPatch } from './shadow-patch';
 import { withPlainShadow, withShadowSources, type ShadowRenderObjectFn } from './shadow-source';
 import { CastersAlone } from './shadow-warm';
+import { CameToStand, StoodInView } from './stood-in-view';
 
 const TSL: N = TSLTyped;
 const { ivec2, screenCoordinate, textureLoad } = TSL;
@@ -170,7 +180,9 @@ class AtlasTarget {
   /** The layers casting into the tile drawn now and which of its casters are drawn; its quad, and whether that was drawn yet. */
   private mask = LIGHT_LAYERS_ALL;
   private part: CasterPart = 'all';
-  private readonly takesMember = (member: THREE.Object3D): boolean => this.takes(member);
+  /** The batch whose members are picked now. */
+  private batch: THREE.Object3D | null = null;
+  private readonly takesMember = (member: THREE.Object3D, slot: number): boolean => this.takes(member, this.batch, slot);
   private quad: DepthQuad;
   private laid = false;
   /** Active merged copy-row draws while rendering a tile (null when unmerged). */
@@ -184,8 +196,16 @@ class AtlasTarget {
    * record points into it.
    */
   needsWipe = true;
-  /** The views whose standing casters the last frame that drew drew apart. */
+  /** The views whose standing casters the last frame that drew drew apart, and those of which it drew the part that changed alone. */
   layersDrawn = 0;
+  patchesDrawn = 0;
+  /** The part of a tile drawn now, the camera that sees it, and what it was drawn without. */
+  private readonly rect = { x: 0, y: 0, width: 0, height: 0 };
+  private readonly partCamera = new THREE.PerspectiveCamera();
+  private readonly patchLeftOut = new LeftOutDraws();
+  /** What came to stand in the view looked at now, and whether the pass at hand is for that alone. */
+  private readonly came = new CameToStand();
+  private onlyCame = false;
 
   constructor(
     readonly side: number,
@@ -244,6 +264,7 @@ class AtlasTarget {
         const batch = passCastersOf(object);
         const some = this.part !== 'all' && batch?.eachMember !== undefined && !isStaticCaster(object);
         if (!some && !this.takes(object)) return;
+        this.batch = object;
         if (batch?.pick(camera, null, some ? this.takesMember : null) === 0) return;
         const merged = this.mergedDraws;
         if (merged !== null && merged.mergedPath === 'first-instance') {
@@ -268,14 +289,15 @@ class AtlasTarget {
       scene.overrideMaterial = withPlainShadow(this.shadowNode.getShadowMaterial());
       renderer.setRenderObjectFunction(this.filtered);
       const layers = listed ? this.layersFor(renderer, tiles, count) : null;
-      this.layersDrawn = 0;
+      this.layersDrawn = this.patchesDrawn = 0;
       if (layers !== null) {
         drawIntoOwnTarget(renderer, layers.target, () => {
           let turn: Draw | null = null;
           for (let i = 0; i < count; i += 1) {
             const d = tiles[i]!;
             const { layer } = d;
-            if (layer === null || this.holds(layer, d, view)) continue;
+            // (Where nothing was reported, and what stands is what it was, nothing more is asked.)
+            if (layer === null || (layer.changed.empty && this.holds(layer, d, view)) || this.patched(renderer, scene, view, d, layer, layers.target) || this.holds(layer, d, view)) continue;
             if (!this.holdsAtOtherLevels(layer, d, view)) this.standing(renderer, scene, view, d, layer, layers.target);
             else if (levelsSettled(layer) && (turn === null || layer.waited > turn.layer!.waited)) turn = d;
           }
@@ -291,8 +313,20 @@ class AtlasTarget {
         }
         for (let i = 0; i < count; i += 1) {
           const d = tiles[i]!;
+          const { shows } = d;
           if (layers !== null && d.layer !== null) this.tile(renderer, scene, view, d, this.target, 'moving', layers.copy, d.leftOut);
-          else this.tile(renderer, scene, view, d, this.target, listed ? 'all' : null, this.wipe, d.leftOut);
+          else if (listed && shows.still === d.tile && shows.stillSeen === view.layers.mask) {
+            this.patch(renderer, scene, view, d, this.target, 'all', d.leftOut);
+            continue;
+          } else {
+            this.tile(renderer, scene, view, d, this.target, listed ? 'all' : null, this.wipe, d.leftOut);
+            shows.changed.clear();
+            shows.coming.clear();
+            // (The place it has in the layers, if any, was not told of those.)
+            shows.tile = null;
+          }
+          shows.still = d.stirred ? null : d.tile;
+          shows.stillSeen = view.layers.mask;
         }
       });
     } finally {
@@ -306,9 +340,10 @@ class AtlasTarget {
     }
   }
 
-  /** Whether the part drawn now takes `object`. */
-  private takes(object: THREE.Object3D): boolean {
-    return this.part === 'all' || this.list.stands(object) === (this.part === 'standing');
+  /** Whether the part drawn now takes `object` (the copy `slot` of `batch`, if one draws it). */
+  private takes(object: THREE.Object3D, batch: THREE.Object3D | null = null, slot = 0): boolean {
+    if (this.onlyCame) return this.came.things.has(thingOf(object));
+    return this.part === 'all' || this.list.stands(object, batch, slot) === (this.part === 'standing');
   }
 
   /** Which casters of `d`'s view stand and in which levels of detail, as one number. */
@@ -337,21 +372,85 @@ class AtlasTarget {
     return true;
   }
 
+  /**
+   * Whether `layer` holds the casters of `d`'s view that stand but for what was reported to have changed, with its
+   * place, and for what came to stand there or stands no more: the places of those that changed or are gone are drawn
+   * again alone, and what is new is drawn over it.
+   */
+  private patched(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, d: Draw, layer: StandingLayer, target: THREE.RenderTarget): boolean {
+    if (layer.tile !== d.tile || layer.seen !== view.layers.mask || !lampPatchesOn()) return false;
+    const { came } = this;
+    const unmarked = this.list.unmarkedNear(d.reach);
+    const others = layer.unmarked !== unmarked;
+    if (!others && layer.changed.empty) return false;
+    came.clear();
+    if (others) {
+      layer.unmarked = unmarked;
+      layer.stood.compare(this.list, d.reach, d.camera, came, layer.changed);
+    }
+    this.patch(renderer, scene, view, d, target, 'standing', layer.leftOut);
+    if (came.seen) this.over(renderer, scene, view, d, target, layer.leftOut);
+    came.clear();
+    // (Where levels changed too, the rest of the tile shows the old ones: they still wait to be drawn.)
+    if (!layer.relevelled) layer.casters = this.steady(layer, d);
+    return true;
+  }
+
+  /** What came to stand in `d`'s view, over what its place in `target` holds. */
+  private over(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, d: Draw, target: THREE.RenderTarget, leftOut: LeftOutDraws): void {
+    this.onlyCame = true;
+    try {
+      this.tile(renderer, scene, view, d, target, 'standing', null, this.patchLeftOut);
+    } finally {
+      this.onlyCame = false;
+    }
+    leftOut.take(this.patchLeftOut);
+    this.patchesDrawn += 1;
+  }
+
+  /** `part` of the casters of `d`'s view into the part of its tile of `target` in which something changed. */
+  private patch(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, d: Draw, target: THREE.RenderTarget, part: CasterPart, leftOut: LeftOutDraws): void {
+    const { changed } = d.shows;
+    const some = changed.texels(d.tile.size, this.rect);
+    changed.clear();
+    if (!some) return;
+    this.tile(renderer, scene, view, d, target, part, this.wipe, this.patchLeftOut, this.rect);
+    leftOut.take(this.patchLeftOut);
+    this.patchesDrawn += 1;
+  }
+
   /** The casters of `d`'s view that stand into its place in the layers. */
   private standing(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, d: Draw, layer: StandingLayer, target: THREE.RenderTarget): void {
     this.tile(renderer, scene, view, d, target, 'standing', this.wipe, layer.leftOut);
     layer.tile = d.tile;
     layer.casters = this.steady(layer, d);
     layer.unmarked = this.list.unmarkedNear(d.reach);
+    if (lampPatchesOn()) layer.stood.take(this.list, d.reach);
     layer.seen = view.layers.mask;
+    layer.relevelled = false;
+    layer.settled = layer.waited = 0;
+    layer.changed.clear();
+    layer.coming.clear();
     this.layersDrawn += 1;
   }
 
-  /** One view into its tile of `target`: `quad`, then `part` of its casters over it (null: three walks the scene for all of them). What is left out for want of a pipeline goes into `leftOut`. */
-  private tile(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, d: Draw, target: THREE.RenderTarget, part: CasterPart | null, quad: DepthQuad, leftOut: LeftOutDraws): void {
-    const { tile, camera, mask, reach } = d;
-    target.viewport.set(tile.x, tile.y, tile.size, tile.size);
-    target.scissor.set(tile.x, tile.y, tile.size, tile.size);
+  /**
+   * One view into its tile of `target`: `quad` (null: over what is there), then `part` of its casters over it (null:
+   * three walks the scene for all of them). What is left out for want of a pipeline goes into `leftOut`. `rect`: only
+   * that part of the tile.
+   */
+  private tile(renderer: AtlasRenderer, scene: THREE.Scene, view: THREE.Camera, d: Draw, target: THREE.RenderTarget, part: CasterPart | null, quad: DepthQuad | null, leftOut: LeftOutDraws, rect: TexelRect | null = null): void {
+    const { tile, mask, reach } = d;
+    let { camera } = d;
+    if (rect === null) {
+      target.viewport.set(tile.x, tile.y, tile.size, tile.size);
+      target.scissor.set(tile.x, tile.y, tile.size, tile.size);
+    } else {
+      seesPart(this.partCamera, camera, rect, tile.size);
+      camera = this.partCamera;
+      target.viewport.set(tile.x + rect.x, tile.y + rect.y, rect.width, rect.height);
+      target.scissor.set(tile.x + rect.x, tile.y + rect.y, rect.width, rect.height);
+    }
     // The view's layers, and what is drawn off the view (a cut-away roof, a room no portal shows): the shadow
     // cameras see it, as the key light's do.
     camera.layers.mask = view.layers.mask;
@@ -359,8 +458,8 @@ class AtlasTarget {
     this.standIn.shadow.camera = camera;
     this.mask = mask;
     this.part = part ?? 'all';
-    this.quad = quad;
-    this.laid = false;
+    this.laid = quad === null;
+    if (quad !== null) this.quad = quad;
     const host = scene.userData[INSTANCE_CULLER_KEY] as Partial<InstanceOcclusion> | undefined;
     const merged = host?.mergedPath === 'first-instance' && host.mergedDraws !== undefined ? host.mergedDraws : null;
     if (merged !== null) {
@@ -368,12 +467,13 @@ class AtlasTarget {
       this.mergedDraws = merged;
     }
     leftOut.clear();
-    if (part !== null) this.list.beginCastersNear(reach, part);
+    if (this.onlyCame) this.list.beginThese(this.came.draws);
+    else if (part !== null) this.list.beginCastersNear(reach, part);
     try {
       notingLeftOut(renderer, leftOut, () => {
         renderer.render(scene, camera);
         // Nothing in the tile's view to draw: the quad alone.
-        if (!this.laid) renderer.render(quad.scene, camera);
+        if (quad !== null && !this.laid) renderer.render(quad.scene, camera);
       });
     } finally {
       this.list.end();
@@ -546,11 +646,24 @@ interface StandingLayer {
   readonly leftOut: LeftOutDraws;
   /** The tile the view was drawn into with all its casters since they last changed: the next redraw draws them apart (null: none, all are drawn at once again). */
   whole: AtlasTile | null;
+  /** The tile of the atlas that holds all of the view, nothing in it having moved since, but for `changed` and `coming` (null: none does), and the layers of objects it was drawn through. */
+  still: AtlasTile | null;
+  stillSeen: number;
+  /** Whether something in the view is drawn in another level of detail since `tile` was drawn whole. */
+  relevelled: boolean;
+  /** Those of them that are not marked static, one by one. */
+  readonly stood: StoodInView;
+  /** Where static casters changed since the view was drawn: what its next drawing takes in, and what is gathered for a later one. */
+  readonly changed: ViewPatch;
+  readonly coming: ViewPatch;
 }
 
 /** A view's camera moved, or it is not told of what changes in it. */
 function forgetLayer(l: StandingLayer): void {
-  l.tile = l.whole = null;
+  l.tile = l.whole = l.still = null;
+  l.stood.clear();
+  l.changed.clear();
+  l.coming.clear();
 }
 
 /** Whether those of `l` have been at their other levels long enough to be drawn at them. */
@@ -564,6 +677,9 @@ interface Draw {
   mask: number;
   leftOut: LeftOutDraws;
   layer: StandingLayer | null;
+  /** What the view shows, and whether something that is no static caster is in it, or was. */
+  shows: StandingLayer;
+  stirred: boolean;
 }
 
 /** What each picture's camera sees (scratch). */
@@ -571,6 +687,7 @@ const _frusta: THREE.Frustum[] = [];
 const _pv = new THREE.Matrix4();
 const _sphere = new THREE.Sphere();
 const _box = new THREE.Box3();
+const _one = { sphere: [0, 0, 0, 0], box: [0, 0, 0, 0, 0, 0] };
 const _target = new THREE.Vector3();
 const _toTile = new THREE.Matrix4();
 /** A spot record's tile rectangle, and a face record's corners (one a face), rewritten per light. */
@@ -686,8 +803,12 @@ export class AdapterShadowAtlas {
       const k = this.keptFor(a);
       const faces = facesOf(a);
       if (g !== undefined && g.draw !== null) {
-        for (let i = 0; i < faces.length; i += 1) if ((g.views & (1 << i)) !== 0) this.addDraw(g.draw[i]!, k, faces[i]!, a.casterMask, (k.stirred & (1 << i)) !== 0);
-        k.relevelled &= ~g.views;
+        for (let i = 0; i < faces.length; i += 1) {
+          const bit = 1 << i;
+          if ((g.views & bit) === 0) continue;
+          const all = this.addDraw(g.draw[i]!, k, faces[i]!, a.casterMask, (k.stirred & bit) !== 0);
+          k.relevelled = all ? k.relevelled & ~bit : k.relevelled | (k.layers[faces[i]!]!.relevelled ? bit : 0);
+        }
       }
       if (!k.here && (g === undefined || g.inPlace || a.cookie)) drawnFromHere(k, a, zs, zo);
       const tiles = g !== undefined && g.tiles !== null && g.intensity > 0 ? g.tiles : null;
@@ -766,28 +887,38 @@ export class AdapterShadowAtlas {
       r.moving = movers.all | viewsHolding(k, faces, still);
       k.stirred = r.moving | came.all;
       const anywhere = k.revision !== revision || statics?.all === true || k.mask !== a.casterMask;
+      // The views to be drawn again whole, and those in which only what was reported with its place changed.
+      const late = lateViews(k, faces);
+      const whole = anywhere || !lampPatchesOn() ? all : viewsHolding(k, faces, shown) | late;
       let built = anywhere ? all : viewsHolding(k, faces, shown);
-      if (!anywhere && statics !== null) k.unbuilt |= viewsHolding(k, faces, statics.spheres, statics.boxes);
+      if (!anywhere && statics !== null) k.unbuilt |= changedIn(k, faces, statics);
       for (let i = 0; i < faces.length; i += 1) {
         const bit = 1 << i;
         const l = k.layers[faces[i]!]!;
+        const lacked = l.tile !== null && l.leftOut.ready();
+        if (((whole | k.stirred) & bit) !== 0) l.still = null;
         if ((k.unbuilt & bit) !== 0 && this.lastAt - k.builtAt[i]! >= BUILT_PAUSE_MS) built |= bit;
-        if (l.tile !== null && l.leftOut.ready()) built |= bit;
+        if (lacked) built |= bit;
         if ((built & bit) === 0) continue;
         k.builtAt[i] = this.lastAt;
+        l.changed.take(l.coming);
         // (One something moves in is drawn again soon: then what stands is drawn apart at once, as it was.)
-        l.tile = null;
+        if (lacked || (whole & bit) !== 0) l.tile = null;
       }
       k.unbuilt &= ~built;
       this.gathers ||= k.unbuilt !== 0 && r.rank > 0;
-      r.dirty = movers.unknown | came.unknown | built | lateViews(k, faces);
-      for (let i = 0; i < faces.length; i += 1) if (k.layers[faces[i]!]!.tile === null) r.anew |= 1 << i;
+      r.dirty = movers.unknown | came.unknown | built | late;
+      for (let i = 0; i < faces.length; i += 1) {
+        const l = k.layers[faces[i]!]!;
+        if (l.tile === null || !l.changed.empty) r.anew |= 1 << i;
+      }
       k.revision = revision;
       k.mask = a.casterMask;
       const fixed = statics?.levels === undefined ? 0 : viewsHolding(k, faces, statics.levels);
       for (let i = 0; fixed >> i !== 0; i += 1) if ((fixed & (1 << i)) !== 0) k.layers[faces[i]!]!.levels += 1;
       const levels = fixed | viewsHolding(k, faces, relevelled);
       if (levels !== 0) k.relevelledAt = this.frame;
+      for (let i = 0; levels >> i !== 0; i += 1) if ((levels & (1 << i)) !== 0) k.layers[faces[i]!]!.relevelled = true;
       k.relevelled |= levels;
       // (What is drawn over a layer takes its turn there.)
       if ((k.relevelled & ~k.stirred) !== 0 && r.rank > 0 && this.frame - k.relevelledAt >= LEVELS_SETTLE_FRAMES && (turn === null || k.relevelledAt < turn.relevelledAt)) {
@@ -831,18 +962,18 @@ export class AdapterShadowAtlas {
   }
 
   /** The plan's, the memory of its textures, and the views whose standing casters were drawn apart by the last frame that drew. */
-  diagnostics(): (ShadowAtlasDiagnostics & { mib: number; layersDrawn: number }) | null {
+  diagnostics(): (ShadowAtlasDiagnostics & { mib: number; layersDrawn: number; patchesDrawn: number }) | null {
     if (this.gpu === null) return null;
     // Two bytes a texel: 16-bit depth.
-    return { ...this.plan.diagnostics(), mib: (this.gpu.texels * 2) / (1024 * 1024), layersDrawn: this.gpu.layersDrawn };
+    return { ...this.plan.diagnostics(), mib: (this.gpu.texels * 2) / (1024 * 1024), layersDrawn: this.gpu.layersDrawn, patchesDrawn: this.gpu.patchesDrawn };
   }
 
   dispose(): void {
     this.dropGpu();
   }
 
-  /** A view to draw into `tile` (`stirred`: something that is no static caster is in it, or was). */
-  private addDraw(tile: AtlasTile, k: Kept, face: number, mask: number, stirred: boolean): void {
+  /** A view to draw into `tile` (`stirred`: something that is no static caster is in it, or was); false: only the part of it that changed, and the rest may show other levels of detail than it is drawn in now. */
+  private addDraw(tile: AtlasTile, k: Kept, face: number, mask: number, stirred: boolean): boolean {
     const camera = k.cameras[face]!;
     const leftOut = k.leftOut[face]!;
     const { reach } = k;
@@ -850,7 +981,7 @@ export class AdapterShadowAtlas {
     const layer = l.tile === tile || (stirred && l.whole === tile) ? l : null;
     if (layer === null) l.whole = tile;
     const d = this.draws[this.drawCount];
-    if (d === undefined) this.draws.push({ tile, camera, reach, mask, leftOut, layer });
+    if (d === undefined) this.draws.push({ tile, camera, reach, mask, leftOut, layer, shows: l, stirred });
     else {
       d.tile = tile;
       d.camera = camera;
@@ -858,8 +989,11 @@ export class AdapterShadowAtlas {
       d.mask = mask;
       d.leftOut = leftOut;
       d.layer = layer;
+      d.shows = l;
+      d.stirred = stirred;
     }
     this.drawCount += 1;
+    return layer === null ? l.still !== tile : l.changed.empty || !l.relevelled;
   }
 
   private keptFor(a: AtlasLight): Kept {
@@ -877,7 +1011,7 @@ export class AdapterShadowAtlas {
         frusta: cameras.map(() => new THREE.Frustum()),
         reach: new THREE.Sphere(),
         leftOut: cameras.map(() => new LeftOutDraws()),
-        layers: cameras.map(() => ({ tile: null, casters: 0, unmarked: 0, seen: 0, levels: 0, next: 0, settled: 0, waited: 0, leftOut: new LeftOutDraws(), whole: null })),
+        layers: cameras.map(() => ({ tile: null, casters: 0, unmarked: 0, seen: 0, levels: 0, next: 0, settled: 0, waited: 0, leftOut: new LeftOutDraws(), whole: null, still: null, stillSeen: 0, relevelled: false, stood: new StoodInView(), changed: new ViewPatch(), coming: new ViewPatch() })),
         stirred: 0,
         relevelled: 0,
         relevelledAt: 0,
@@ -1035,6 +1169,33 @@ export function viewsHolding(light: { readonly frusta: readonly THREE.Frustum[];
       const sees = light.frusta[faces[i]!]!;
       if ((bits & (1 << i)) === 0 && sees.intersectsSphere(_sphere) && (!boxed || sees.intersectsBox(_box))) bits |= 1 << i;
     }
+  }
+  return bits;
+}
+
+/** The views (as {@link viewsHolding}) that hold one of the static changes `at`; where in each they are goes with those gathered for it. */
+function changedIn(k: Kept, faces: readonly number[], at: LocalShadowChanges): number {
+  const { spheres, boxes } = at;
+  if (!lampPatchesOn()) return viewsHolding(k, faces, spheres, boxes);
+  let bits = 0;
+  const one = _one;
+  for (let m = 0; m + 3 < spheres.length; m += 4) {
+    for (let n = 0; n < 4; n += 1) one.sphere[n] = spheres[m + n]!;
+    const b = (m / 4) * BOX_NUMBERS;
+    const boxed = boxes !== undefined && !Number.isNaN(boxes[b]!);
+    if (boxed) for (let n = 0; n < BOX_NUMBERS; n += 1) one.box[n] = boxes[b + n]!;
+    const holding = viewsHolding(k, faces, one.sphere, boxed ? one.box : undefined);
+    if (holding === 0) continue;
+    bits |= holding;
+    const [x, y, z, r] = one.sphere as [number, number, number, number];
+    if (boxed) {
+      _box.min.fromArray(one.box);
+      _box.max.fromArray(one.box, 3);
+    } else {
+      _box.min.set(x - r, y - r, z - r);
+      _box.max.set(x + r, y + r, z + r);
+    }
+    for (let i = 0; i < faces.length; i += 1) if ((holding & (1 << i)) !== 0) k.layers[faces[i]!]!.coming.add(k.cameras[faces[i]!]!, _box.min, _box.max);
   }
   return bits;
 }

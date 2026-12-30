@@ -13,7 +13,7 @@ import { applyWalkWires, OCCUPANCY, packWalkBlock, WalkTable, type WalkBlockView
 import { ClusterLights } from './cluster-build';
 import { volumeLampSet } from './voxel-light-volume-lamps';
 import { volumeUpdateWgsl } from './voxel-light-volume-wgsl';
-import { ambientCubeSteps, VOLUME_BLOCK_BRICKS, VOLUME_BRICK_M, VOLUME_LAMP_FLOATS, VOLUME_LAMP_LIST_ENTRIES, volumeBrickLamps, volumeLampBrickBox, volumeLampListBrick, volumeLampStrength, volumeLampReaches, volumeLampFacesBrick, VOLUME_LAMP_NEGLIGIBLE, VOLUME_INDEX_ROW_BASE, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_MARK_NEAR_BRICKS, VOLUME_WINDOW_BRICKS, volumeBlockBrick, volumeBlockBricks, volumeBrickKept, volumeBrickKey, volumeCellHolds, VOLUME_HOLD_STEPS, volumeCellM, volumeChangedBricks, volumeCoarseSolid, volumeDecode, volumeEncode, volumeIndexTexel, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumeMarkBoxes, volumeMarkedUpdates, volumeReadAt, volumeReadFlag, volumeReadLevels, VOLUME_READ_KINDS, volumeWeightShare, VOLUME_FULL_WEIGHT, type VolumeBlockBricks } from './voxel-light-volume-layout';
+import { ambientCubeSteps, VOLUME_BLOCK_BRICKS, VOLUME_BRICK_M, VOLUME_LAMP_FLOATS, VOLUME_LAMP_LIST_ENTRIES, volumeBrickLamps, volumeLampBrickBox, volumeLampListBrick, volumeLampStrength, volumeLampReaches, volumeLampFacesBrick, VOLUME_LAMP_NEGLIGIBLE, VOLUME_INDEX_ROW_BASE, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_MARK_NEAR_BRICKS, VOLUME_WINDOW_BRICKS, volumeBesideKeys, volumeBlockBrick, volumeBlockBricks, volumeBrickKept, volumeBrickKey, volumeCellHolds, VOLUME_HOLD_STEPS, volumeCellM, volumeChangedBricks, volumeCoarseSolid, volumeDecode, volumeEncode, volumeIndexTexel, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumeMarkBoxes, volumeMarkedUpdates, volumeReadAt, volumeReadFlag, volumeReadLevels, VOLUME_READ_KINDS, volumeWeightShare, VOLUME_FULL_WEIGHT, type VolumeBlockBricks } from './voxel-light-volume-layout';
 
 /** A cached brick lookup over a walk source's level-0 blocks (as the volume keeps them). */
 function brickLookup(tsrc: WalkSource): (bx: number, by: number, bz: number) => VolumeBlockBricks | null {
@@ -312,6 +312,48 @@ describe('the light volume layout', () => {
     const refIndex = new Map(ref.map((b, i) => [b, i]));
     expect(marked.map((b) => index.get(b))).toEqual([...stale].map((b) => refIndex.get(b)));
     expect(one.filter((b) => b.updates === 0).length).toBeGreaterThan(100);
+  });
+
+  it('an edit leaves a brick the more of its history the less of its view it covers, and what is left counts as settled', () => {
+    const SETTLE = 8;
+    const HISTORY = 128;
+    const REACH = [12, 6, 3, 2];
+    /** A brick's updates after an edit of `list`, one `x` along (of `level`'s bricks) that had `had`; and whether it is lit again at once. */
+    const after = (x: number, list: Parameters<typeof volumeMarkBoxes>[1], level = 0, had = HISTORY): [number, boolean] => {
+      const b = { bx: x, by: 0, bz: 0, level, updates: had };
+      const again = volumeMarkBoxes([b], list, REACH, SETTLE, HISTORY).length > 0;
+      return [b.updates, again];
+    };
+    const block = [[[0, 0, 0], [0, 0, 0]]] as const;
+    // What lies beside it is not told of it (it has started from nothing); then the more the farther, at most three
+    // quarters of it; past the rays' reach untouched.
+    expect([1, 2].map((x) => after(x, block))).toEqual([[HISTORY, false], [HISTORY, false]]);
+    expect([after(1, block, 1), after(2, block, 1)[0] < HISTORY]).toEqual([[HISTORY, false], true]);
+    const beside = new Set(volumeBesideKeys(...block[0]));
+    const held = (x: number, level: number): boolean => beside.has(volumeBrickKey(x, 0, 0, level));
+    expect([[-3, 0], [-2, 0], [2, 0], [3, 0], [-1, 1], [1, 1], [2, 1], [1, 3], [2, 3]].map(([x, level]) => held(x!, level!))).toEqual([false, true, true, false, true, true, false, true, false]);
+    expect(beside.size).toBe(5 ** 3 + 3 * 3 ** 3);
+    const far = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((x) => after(x, block));
+    expect(far.every(([, again]) => !again)).toBe(true);
+    const kept = far.map(([u]) => u);
+    expect(kept).toEqual([...kept].sort((p, q) => p - q));
+    expect([kept[0]! >= SETTLE, kept[1]! < HISTORY / 4, kept.at(-1)]).toEqual([true, true, (3 * HISTORY) / 4]);
+    expect(after(13, block)).toEqual([HISTORY, false]);
+    // A house front gone is seen under more: from close by it is lit again at once, next to nothing left.
+    const front = [[[0, -3, -4], [0, 3, 4]]] as const;
+    expect(after(5, front)).toEqual([1, true]);
+    expect(after(12, front)[0]).toBeLessThan(after(12, block)[0]);
+    // Many small ones count together.
+    const many = Array.from({ length: 9 }, (_, i) => [[0, i - 4, 0], [0, i - 4, 0]] as const);
+    expect(after(6, many)[0]).toBeLessThan(after(6, block)[0] / 4);
+    // The larger cells of the coarse levels are no nearer to it for that: by the metres between, not by their bricks.
+    expect(after(3, block, 1)[0]).toBe(after(6, block)[0]);
+    // One that has had less keeps what it has.
+    expect(after(12, block, 0, 20)).toEqual([20, false]);
+    // Light that changed is no edit: half the settle count, as far as it reaches.
+    const lit = { bx: 12, by: 0, bz: 0, level: 0, updates: HISTORY };
+    expect(volumeMarkBoxes([lit], block, REACH, SETTLE)).toEqual([lit]);
+    expect(lit.updates).toBe(SETTLE / 2);
   });
 
   it('the ambient cube: a face along each axis, squares of the normal between, against a reference', () => {

@@ -3,13 +3,16 @@
  * lamp's code, and what is owed meanwhile is done once they are there. On the volume itself; only the GPU is absent.
  */
 import * as THREE from 'three/webgpu';
-import { DEFAULT_QUALITY_LEVELS } from '@thirdlight/project-model';
+import { DEFAULT_QUALITY_LEVELS, levelLighting } from '@thirdlight/project-model';
+import { frameArbiter } from '@thirdlight/shared';
 import { packWalkBlock } from '@thirdlight/voxel';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ClusterLights } from './cluster-build';
 import { computeTestDevice, type ComputeTestDevice } from './compute-device-fixture';
 import { VoxelLightVolume } from './voxel-light-volume';
+import { VOLUME_GRID_SIDE, VOLUME_MARK_NEAR_BRICKS, volumeBoxGap } from './voxel-light-volume-layout';
+import { VOLUME_UNSEEN_ROUNDS } from './voxel-light-volume-pacing';
 import { volumePredicateSource } from './voxel-light-volume-reference';
 import { benchRoomSolid } from './voxel-light-volume-room-fixture';
 import { VoxelWalkGpu } from './voxel-walk-gpu';
@@ -18,6 +21,18 @@ const UPDATE = 'voxel light volume';
 const AREAS = `${UPDATE} (area lights)`;
 const LISTS = `${UPDATE} lamp lists`;
 const MEDIUM = DEFAULT_QUALITY_LEVELS.find((l) => l.id === 'medium')!;
+/** The updates a brick settles after, and those it is refined to. */
+const { settleUpdates: SETTLE, historyUpdates: HISTORY } = levelLighting(MEDIUM).voxelLightVolume;
+
+/** A brick the volume keeps, as far as its light's history goes. */
+interface Kept {
+  readonly level: number;
+  readonly bx: number;
+  readonly by: number;
+  readonly bz: number;
+  readonly slot: number;
+  updates: number;
+}
 
 interface Room {
   readonly d: ComputeTestDevice;
@@ -107,6 +122,73 @@ describe('the light volume while its programs are compiled', () => {
     expect(d.ran).toContain(UPDATE);
     expect(d.asked).toEqual([]);
     expect(d.atOnce).toEqual([]);
+    volume.dispose();
+  });
+});
+
+describe('the light volume of a scene that comes in unseen', () => {
+  afterEach(() => frameArbiter.cover(false));
+
+  it('settles round the eye in a few turns: the bricks still short of it are updated several times in each', async () => {
+    const turnsTo = async (unseen: boolean): Promise<readonly [turns: number, updates: number]> => {
+      frameArbiter.cover(unseen);
+      const { d, volume, frames } = room();
+      frames(1);
+      await d.give();
+      let turns = 0;
+      while (!volume.progress().nearSettled && turns < 2000) {
+        frames(1);
+        turns++;
+      }
+      const out = [turns, volume.stats.updates] as const;
+      volume.dispose();
+      return out;
+    };
+    const [seen, updates] = await turnsTo(false);
+    const [turns, rounds] = await turnsTo(true);
+    expect(seen).toBeLessThan(2000);
+    // (Seen, a turn is one update.)
+    expect(turns).toBeLessThanOrEqual(Math.ceil(updates / 3));
+    // No more work for it: the same updates, closer together.
+    expect(rounds).toBeLessThanOrEqual(updates + VOLUME_UNSEEN_ROUNDS);
+  });
+});
+
+describe('the light volume when a wall is drawn anew', () => {
+  it('takes no light back for a crack that bounces what the whole wall did, and for a broken block only that beside it', async () => {
+    const { d, volume, frames } = room();
+    const bricks = (): Kept[] => [...(volume as unknown as { bricks: Map<number, Kept> }).bricks.values()].filter((b) => b.slot >= 0);
+    const grid = new Uint16Array(VOLUME_GRID_SIDE ** 3).fill(1);
+    volume.chunkGrid(0, 0, 0, grid, -1);
+    frames(2);
+    await d.give();
+    for (let k = 0; k < 2000 && !volume.progress().settled; k++) frames(1);
+    // Every brick refined to the end (which takes minutes of frames).
+    for (const b of bricks()) b.updates = HISTORY;
+    for (let was = -1; was !== volume.stats.updates; frames(20)) was = volume.stats.updates;
+    // Cell (2, 2, 2) of the chunk, in its first brick.
+    const cell = (3 * VOLUME_GRID_SIDE + 3) * VOLUME_GRID_SIDE + 3;
+    const { bricksUpdated } = volume.stats;
+    volume.chunkGrid(0, 0, 0, (grid[cell] = 2, grid), -1);
+    frames(20);
+    expect(volume.stats.bricksUpdated).toBe(bricksUpdated);
+
+    volume.chunkGrid(0, 0, 0, (grid[cell] = 0, grid), -1);
+    const started = new Set<Kept>();
+    const least = new Map<Kept, number>();
+    for (let k = 0; k < 40; k++) {
+      frames(1);
+      for (const b of bricks()) {
+        least.set(b, Math.min(least.get(b) ?? HISTORY, b.updates));
+        if (b.updates < SETTLE) started.add(b);
+      }
+    }
+    const beside = (b: Kept): boolean => volumeBoxGap([b.bx, b.by, b.bz], [0, 0, 0], [0, 0, 0]) <= VOLUME_MARK_NEAR_BRICKS;
+    const near = bricks().filter((b) => b.level === 0);
+    expect(near.some((b) => !beside(b))).toBe(true);
+    expect(near.filter((b) => started.has(b) !== beside(b))).toEqual([]);
+    // Farther off it keeps the more of its light the less it sees of the place, and is refined again.
+    expect(Math.min(...near.filter((b) => !beside(b)).map((b) => least.get(b)!))).toBeLessThan(HISTORY);
     volume.dispose();
   });
 });

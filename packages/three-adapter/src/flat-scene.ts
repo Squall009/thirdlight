@@ -7,8 +7,14 @@
  * node must still be the same child of the same parent, with as many children as it had. A branch (one of the scene's
  * children with all below it) that is not what it was is listed anew then and there. What is hidden is not looked
  * into, as in a walk; it is made sure of once it is shown.
+ *
+ * What takes part in no render though it is shown can be said to {@link standAside}: it is in no list then, and a look
+ * takes no longer for it.
  */
 import type * as THREE from 'three';
+
+import { SIDE_BY_SIDE_KEY } from './batch-members';
+import type { PassedBy } from './resting-draws';
 
 type Node = THREE.Object3D & {
   isMesh?: boolean;
@@ -32,16 +38,60 @@ export const FLAT = {
   draw: 2,
   /** Gives what is below it more than a place (a light, a level of detail, a group of its own rules): not looked into. */
   whole: 3,
+  /** A batch whose members lie side by side with those of all others (`batch-members.ts`): draws. */
+  sideBySide: 4,
 } as const;
 
 function kindOf(o: Node): number {
   if (o.isLight === true || o.isLOD === true || o.isBundleGroup === true || o.isClippingGroup === true) return FLAT.whole;
   if (o.isGroup === true) return FLAT.group;
+  if (o.userData?.[SIDE_BY_SIDE_KEY] === true) return FLAT.sideBySide;
   return o.isMesh === true || o.isSprite === true || o.isLine === true || o.isPoints === true ? FLAT.draw : FLAT.plain;
 }
 
-/** A child of the scene with children of its own, and all below it. */
+type See = (o: THREE.Object3D, sideBySide: boolean) => void;
+
+/** How often what stands aside below a child of a scene changed, by that child. */
+interface Asides {
+  changes: number;
+}
+
+const aside = new WeakSet<THREE.Object3D>();
+const asidesBelow = new WeakMap<THREE.Object3D, Asides>();
+
+function asidesOf(root: THREE.Object3D): Asides {
+  let a = asidesBelow.get(root);
+  if (a === undefined) asidesBelow.set(root, (a = { changes: 0 }));
+  return a;
+}
+
+/** What comes below one that stands aside may well be drawn. */
+const joined = (e: { readonly target: THREE.Object3D }): void => standAside(e.target, false);
+
+/**
+ * Whether `o`, somewhere below a child of the scene, takes part in no render with all below it, though it is shown: no
+ * view sees it, and it casts nothing. Whoever says so answers for it, and says so again when it does; `o` does of itself
+ * when something is added to it.
+ */
+export function standAside(o: THREE.Object3D, on: boolean): void {
+  if (aside.has(o) === on) return;
+  if (on) {
+    aside.add(o);
+    o.addEventListener('childadded', joined);
+  } else {
+    aside.delete(o);
+    o.removeEventListener('childadded', joined);
+  }
+  let root = o;
+  while (root.parent !== null && root.parent.parent !== null) root = root.parent;
+  asidesOf(root).changes += 1;
+}
+
+/** A child of the scene with children of its own, and all below it but what stands aside. */
 interface Branch {
+  /** What stands aside below it, and how often that had changed when it was listed. */
+  readonly asides: Asides;
+  readonly changes: number;
   readonly nodes: THREE.Object3D[];
   readonly kinds: number[];
   /** The place of the first node that is not below this one. */
@@ -63,12 +113,13 @@ function list(b: Branch, o: Node, parent: number, place: number): void {
   b.counts.push(kind === FLAT.whole ? -1 : o.children.length);
   if (kind === FLAT.whole) return;
   const { children } = o;
-  for (let i = 0; i < children.length; i += 1) list(b, children[i]!, at, i);
+  for (let i = 0; i < children.length; i += 1) if (!aside.has(children[i]!)) list(b, children[i]!, at, i);
   b.ends[at] = b.nodes.length;
 }
 
 function branchOf(root: THREE.Object3D): Branch {
-  const b: Branch = { nodes: [], kinds: [], ends: [], parents: [], places: [], counts: [] };
+  const asides = asidesOf(root);
+  const b: Branch = { asides, changes: asides.changes, nodes: [], kinds: [], ends: [], parents: [], places: [], counts: [] };
   list(b, root, -1, 0);
   return b;
 }
@@ -76,6 +127,7 @@ function branchOf(root: THREE.Object3D): Branch {
 /** Whether the branch is what it was when it was listed, as far as it is visible. */
 function holds(b: Branch): boolean {
   const { nodes, ends, parents, places, counts } = b;
+  if (b.changes !== b.asides.changes) return false;
   for (let k = 0; k < nodes.length; ) {
     const o = nodes[k]!;
     if (k > 0 && nodes[parents[k]!]!.children[places[k]!] !== o) return false;
@@ -96,19 +148,34 @@ export class FlatScene {
   private readonly branches: (Branch | null)[] = [];
   /** The branches by their root: one that only came to another place among the children is not listed again. */
   private readonly known = new WeakMap<THREE.Object3D, Branch>();
+  /** Those of the scene's children that rest in the view's recordings (null: nobody says so). */
+  rests: PassedBy | null = null;
   /** Branches listed since the list was made. */
   listings = 0;
 
   /**
-   * Go through what is visible of `scene`: `see` hears of each node that draws, `whole` of each that is handed on with
-   * all below it. The scene must be its own (no list is handed to three for it).
+   * Go through what is visible of `scene`: `see` hears of each node that draws (`sideBySide`: it is a batch whose members
+   * are asked elsewhere), `whole` of each that is handed on with all below it. The scene must be its own (no list is
+   * handed to three for it). `rests`: children that are passed by where they still are, without a look at them.
+   * `membersApart`: so are those batches.
    */
-  look(scene: THREE.Object3D, see: (o: THREE.Object3D) => void, whole: (o: THREE.Object3D) => void): void {
+  look(scene: THREE.Object3D, see: See, whole: (o: THREE.Object3D) => void, rests: PassedBy | null = null, membersApart = false): void {
     const { children } = scene;
     const { roots, kinds, branches } = this;
     for (let i = 0; i < children.length; i += 1) {
       const o = children[i]!;
+      if (rests !== null) {
+        const passed = rests.passed[i];
+        if (passed === o) continue;
+        // (One that was here at the last walk already is no resting one that came to this place: that is asked of the others.)
+        if ((passed !== undefined || roots[i] !== o) && rests.elsewhere(i, o)) {
+          this.take(i, o);
+          continue;
+        }
+        rests.at = i;
+      }
       if (roots[i] !== o) this.take(i, o);
+      if (membersApart && kinds[i] === FLAT.sideBySide) continue;
       if (!o.visible) continue;
       let b = branches[i]!;
       if (b === null) {
@@ -116,12 +183,17 @@ export class FlatScene {
           b = this.branch(i, o);
         } else {
           const kind = kinds[i]!;
-          if (kind === FLAT.draw) see(o);
+          if (kind === FLAT.draw || kind === FLAT.sideBySide) see(o, kind === FLAT.sideBySide);
           else if (kind === FLAT.whole || (kind === FLAT.group && o.renderOrder !== 0)) whole(o);
           continue;
         }
       } else if (!holds(b)) b = this.branch(i, o);
+      if (rests !== null) rests.at = -1;
       through(b, see, whole);
+    }
+    if (rests !== null) {
+      rests.at = -1;
+      rests.looked(children.length);
     }
     roots.length = kinds.length = branches.length = children.length;
   }
@@ -142,7 +214,7 @@ export class FlatScene {
   }
 }
 
-function through(b: Branch, see: (o: THREE.Object3D) => void, whole: (o: THREE.Object3D) => void): void {
+function through(b: Branch, see: See, whole: (o: THREE.Object3D) => void): void {
   const { nodes, kinds, ends } = b;
   for (let k = 0; k < nodes.length; ) {
     const o = nodes[k]!;
@@ -156,12 +228,20 @@ function through(b: Branch, see: (o: THREE.Object3D) => void, whole: (o: THREE.O
       k = ends[k]!;
       continue;
     }
-    if (kind === FLAT.draw) see(o);
+    if (kind === FLAT.draw || kind === FLAT.sideBySide) see(o, kind === FLAT.sideBySide);
     k += 1;
   }
 }
 
 const flats = new WeakMap<THREE.Object3D, FlatScene>();
+
+/**
+ * Those of the children of `scene` that rest, by their places (null: none do). Such a one has nothing below it, and its
+ * owner writes its matrices: whoever goes through the children for either passes by it where it still is.
+ */
+export function restingIn(scene: THREE.Object3D): readonly (THREE.Object3D | undefined)[] | null {
+  return flats.get(scene)?.rests?.passed ?? null;
+}
 
 /** The lists of `scene`, one set for whoever looks. */
 export function flatSceneOf(scene: THREE.Object3D): FlatScene {

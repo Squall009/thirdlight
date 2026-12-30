@@ -37,16 +37,19 @@
 import * as THREE from 'three';
 import { RenderObjectRefreshType } from 'three/webgpu';
 
+import { goneSince, goneSoFar, marksGone } from './buffers-gone';
 import { directDrawOf, drawDirect, type DirectDraw, type DirectRecord, type PassData } from './direct-draw';
 import { drawsAsChosen, NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { casterDrawn } from './graph-share';
+import { materialLookOf, materialStamp, pollMark, type MaterialLook } from './material-looks';
 import { MOTION_TARGET, motionFrame } from './motion-vectors';
 import { collectsDraws } from './node-builds';
 import { CommonInputs, inputsOfProgram, ownBindsChanged, ownBindsOf, ownInputsChanged, ownNumbersChanged, sendWritten, sentAlways, type AimedFrame, type Buffered, type HeldBuffers, type Inputs, type InputsDraw, type OwnBind } from './node-inputs';
 import { buildWatchOf, hearRefreshes, type RefreshDraw, type RefreshWatch } from './observer-refresh';
+import { stirred } from './object-news';
 import { pageSearch } from './renderer-factory';
 import { runShared, sendOwnUniforms, sendSharedUniforms, uniformsOf, type DrawUniforms } from './draw-uniforms';
-import { environmentStamp, geometryLookOf, geometryStamp, lightsStamp, materialLookOf, materialStamp, pollMark, type GeometryLook, type MaterialLook } from './static-draws';
+import { eachWritten, environmentStamp, geometryLookOf, geometryStamp, lightsStamp, type GeometryLook } from './static-draws';
 
 /** The page flag that has three work every draw out anew (`?keptDraws=off`: a diagnostic comparison). */
 export const KEPT_DRAWS_URL_PARAM = 'keptDraws';
@@ -66,7 +69,7 @@ export interface DrawRecord extends InputsDraw {
   onDispose: (() => void) | null;
   getMonitor(): { renderId: number };
   getNodeBuilderState(): ReturnType<InputsDraw['getNodeBuilderState']>;
-  readonly _geometries: InputsDraw['_geometries'] & { updateForRender(record: DrawRecord): void };
+  readonly _geometries: InputsDraw['_geometries'] & { updateForRender(record: DrawRecord): void; updateAttribute(buffer: object, type: number): void };
   getVertexBuffers(): readonly Buffer[];
   getIndex(): Buffer | null;
   getBindings(): readonly { readonly bindings: readonly { readonly isStorageBuffer?: boolean }[] }[];
@@ -84,6 +87,9 @@ export interface RenderContext {
 interface Clipping {
   readonly cacheKey: string;
 }
+
+/** three's name for the buffers of a geometry (it asks for it only where it makes one). */
+const VERTEX = 1;
 
 /** A buffer written to between two passes of a frame: the columns of copies, indirect arguments. */
 interface Written {
@@ -154,6 +160,8 @@ export interface Part {
   readonly rules: ProgramRules | null;
   readonly rulesStamp: number;
   readonly own: readonly (() => boolean)[];
+  /** Whether one of `own` looks at what a draw of copies does not tell of itself ({@link RefreshWatch.told}). */
+  readonly untold: boolean;
   /** What its program reads (null: it cannot be compared). */
   readonly inputs: Inputs | null;
   /** What its program's draws read alike, asked every time (null: three compares such draws without asking what they read). */
@@ -220,9 +228,9 @@ export interface Kept {
   width: number;
   height: number;
   target: object | null;
-  /** The buffers it draws from, and three's count of buffers disposed when they were last seen to be there. */
+  /** The buffers it draws from, and how many of all had been let go when they were last seen to be there (`buffers-gone.ts`). */
   drawnFrom: readonly Buffer[];
-  disposed: number;
+  gone: number;
   /** The object's draw in the same target with another material, or its back faces' pass. */
   next: Kept | null;
 }
@@ -235,7 +243,7 @@ function newKept(d: Pick<Kept, 'object' | 'material' | 'over' | 'passId'>): Kept
     object, material, over, passId, caster: null, geometry: later, scene: later, lightsNode: null, before: later, after: later, stale: false, redrawn: 0, unpacked: null, parts: [],
     skinned: (object as { isSkinnedMesh?: boolean }).isSkinnedMesh === true, world: new Float64Array(16), moved: false, movedIn: null, receives: false, side: material.side, look: later, lookStamp: 0, buffers: later, buffersStamp: 0, writes: Number.NaN,
     columns: null, columnsVersion: 0, indirect: null, indirectVersion: 0, start: 0, count: 0, around: later, aroundStamp: 0, clipping: null, clippingKey: '', width: 0, height: 0,
-    target: null, drawnFrom: [], disposed: 0, next: null,
+    target: null, drawnFrom: [], gone: 0, next: null,
   };
 }
 
@@ -485,15 +493,10 @@ export class KeptDraws {
     if (k.buffers.buffers !== k.buffersStamp) return false;
     if (this.aroundStamp(k.around, r, k.scene, k.over === null ? k.lightsNode : null, renderId) !== k.aroundStamp) return false;
     const { parts } = k;
-    const { attributes } = parts[0]!.record._geometries;
-    if (k.disposed !== attributes.disposeVersion) {
-      for (let i = 0; i < k.drawnFrom.length; i += 1) if (!attributes.has(k.drawnFrom[i] as never)) return false;
-      for (let i = 0; i < parts.length; i += 1) {
-        if (!this.boundStill(parts[i]!, attributes)) return false;
-        // (A buffer that is there may have been made anew.)
-        parts[i]!.direct = undefined;
-      }
-      k.disposed = attributes.disposeVersion;
+    const gone = goneSoFar();
+    if (k.gone !== gone) {
+      if (this.lostOne(k) && !this.madeAnew(k)) return false;
+      k.gone = gone;
     }
     const at = pollMark(r, renderId);
     const other = this.drawsOther(k);
@@ -528,6 +531,27 @@ export class KeptDraws {
     }
   }
 
+  /** Whether a buffer `k` is drawn from or bound to was let go since it was last looked for. */
+  private lostOne(k: Kept): boolean {
+    for (let i = 0; i < k.drawnFrom.length; i += 1) if (goneSince(k.drawnFrom[i]!, k.gone)) return true;
+    for (let i = 0; i < k.parts.length; i += 1) {
+      const { storage } = k.parts[i]!;
+      for (let j = 0; j < storage.length; j += 1) if (goneSince(storage[j]!.buffer, k.gone)) return true;
+    }
+    return false;
+  }
+
+  /** Whether all of them are there again: what is held of them is taken up anew. */
+  private madeAnew({ drawnFrom, parts }: Kept): boolean {
+    const { attributes } = parts[0]!.record._geometries;
+    for (let i = 0; i < drawnFrom.length; i += 1) if (!attributes.has(drawnFrom[i] as never)) return false;
+    for (let i = 0; i < parts.length; i += 1) {
+      if (!this.boundStill(parts[i]!, attributes)) return false;
+      parts[i]!.direct = undefined;
+    }
+    return true;
+  }
+
   /** Whether every buffer `p` is bound to is there, and not one made anew in its place. */
   private boundStill(p: Part, attributes: HeldBuffers): boolean {
     for (let i = 0; i < p.storage.length; i += 1) {
@@ -558,11 +582,15 @@ export class KeptDraws {
     if (common !== null || other) {
       if (inputs === null) return false;
       // (A skinned draw's own values are written with its bones, for every draw of it: only what it binds is asked for.)
-      if (!k.skinned && ownNumbersChanged(inputs, p.values, k.object)) return false;
+      // Another value of its own is written as its place is: nothing it is drawn with hangs on one, but for what its nodes bind.
+      if (!k.skinned && ownNumbersChanged(inputs, p.values, k.object)) k.moved = true;
       const own = inputs.own.length > 0 && (!k.skinned || p.binds.length > 0);
       const frame = own || common?.due(renderId, at) === true ? this.aim(nodes, record, k.material) : null;
       if (common !== null && common.stamp(record, frame, renderId, at) !== p.commonStamp) return false;
-      if (own && ((ownInputsChanged(inputs, p.values, frame!) && !k.skinned) || ownBindsChanged(p.binds))) return false;
+      if (own) {
+        if (ownInputsChanged(inputs, p.values, frame!) && !k.skinned) k.moved = true;
+        if (ownBindsChanged(p.binds)) return false;
+      }
     }
     for (let i = 0; i < p.own.length; i += 1) if (!p.own[i]!()) return false;
     return true;
@@ -591,8 +619,21 @@ export class KeptDraws {
   /** What was written into its buffers since its last draw is sent. */
   send(k: Kept): void {
     const indirect = indirectOf(k.geometry);
-    if (k.writes === k.buffers.writes && k.columnsVersion === (k.columns?.version ?? 0) && k.indirect === indirect && k.indirectVersion === (indirect?.version ?? 0)) return;
-    for (let i = 0; i < k.parts.length; i += 1) k.parts[i]!.record._geometries.updateForRender(k.parts[i]!.record);
+    const { columns } = k;
+    const asBefore = k.indirect === indirect && k.indirectVersion === (indirect?.version ?? 0);
+    const placed = k.columnsVersion === (columns?.version ?? 0);
+    if (k.writes === k.buffers.writes && placed && asBefore) return;
+    if (asBefore) {
+      // (three looks up each buffer of the draw, of which one was written as a rule: the columns of its copies.)
+      const { _geometries } = k.parts[0]!.record;
+      const { attributes } = _geometries;
+      if (!placed) _geometries.updateAttribute(columns!, VERTEX);
+      if (k.writes !== k.buffers.writes) {
+        eachWritten(k.buffers, k.writes, (b) => {
+          if (b !== columns && attributes.has(b as never)) _geometries.updateAttribute(b, VERTEX);
+        });
+      }
+    } else for (let i = 0; i < k.parts.length; i += 1) k.parts[i]!.record._geometries.updateForRender(k.parts[i]!.record);
     this.sent(k);
   }
 
@@ -662,6 +703,7 @@ export class KeptDraws {
       if (part === null) return null;
       parts.push(part);
     }
+    marksGone(records[0]!._geometries.attributes);
     const look = materialLookOf(d.material);
     const buffers = geometryLookOf(d.geometry);
     const around = this.surroundingsOf(d.scene, d.over === null ? d.lightsNode : null);
@@ -696,7 +738,7 @@ export class KeptDraws {
       height: d.context.height,
       target: targetOf(r),
       drawnFrom: records.flatMap((record) => [...record.getVertexBuffers(), ...(record.getIndex() === null ? [] : [record.getIndex()!])]),
-      disposed: records[0]!._geometries.attributes.disposeVersion,
+      gone: goneSoFar(),
     });
     // (three sent what the draw read in this very draw or before it; what it does not say it did is sent once more.)
     kept.writes = Number.NaN;
@@ -731,6 +773,7 @@ export class KeptDraws {
       rules,
       rulesStamp: rules === null ? 0 : rulesStamp(rules, renderId),
       own: build.rules.flatMap((rule) => (rule.own === undefined ? [] : [rule.own(record)])),
+      untold: build.rules.some((rule) => rule.own !== undefined && rule.told !== true),
       inputs,
       common,
       commonStamp: common?.stamp(record, frame, renderId, at) ?? 0,
@@ -772,6 +815,7 @@ export class KeptDraws {
     const { onDispose } = record;
     record.onDispose = () => {
       life.gone = true;
+      stirred(record.object);
       onDispose?.call(record);
     };
     this.lifetimes.set(record, life);

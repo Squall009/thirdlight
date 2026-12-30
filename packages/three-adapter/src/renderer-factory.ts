@@ -61,6 +61,7 @@ import { installLightsCompare } from './observer-refresh';
 import { installInputRefresh } from './static-draws';
 import { installPlainMatrices } from './plain-matrices';
 import { installTexelReads } from './texel-reads';
+import { installVertexPacks } from './vertex-packs';
 import { setPaintStreamDevice } from './vertex-paint-draw';
 import { installFrameParts } from './frame-parts';
 import { installValuesOnKeys } from './values-on-keys';
@@ -583,6 +584,7 @@ export function createRenderer(o: CreateRendererOptions): RendererHandle {
         setPaintStreamDevice(r.backend as Parameters<typeof setPaintStreamDevice>[0]);
         // A page that writes captures measures the frame's parts (submit, the canvas acquire, readbacks).
         if (new URLSearchParams(pageSearch()).has(PROFILE_CAPTURE_QUERY)) installFrameParts(r as never);
+        installVertexPacks(r, pageSearch());
         const onGpu = r.backend.isWebGPUBackend === true;
         if (onGpu) drewAt = deps.now();
         publish({

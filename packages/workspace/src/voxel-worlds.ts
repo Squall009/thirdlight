@@ -932,7 +932,7 @@ export class VoxelWorlds {
     const op = envelope.op;
     if (!isVoxelWorldOp(op)) return refuse('invalid_request', 'validation', 'not a voxel world op', '/op');
     // A new, deleted or renamed world, or a heightmap imported, is a step of the project's undo line (voxel-world-create.ts, voxel-world-names.ts, heightmap-import.ts), not an edit of an open world.
-    if (op === 'createVoxelWorld' || op === 'deleteVoxelWorld' || op === 'renameVoxelWorld' || op === 'importHeightmap' || op === 'importBiomeMap' || op === 'importCity') return refuse('invalid_request', 'validation', `${op} runs on the project undo line`, '/op');
+    if (op === 'createVoxelWorld' || op === 'deleteVoxelWorld' || op === 'renameVoxelWorld' || op === 'importHeightmap' || op === 'importBiomeMap' || op === 'importCity' || op === 'importVoxels') return refuse('invalid_request', 'validation', `${op} runs on the project undo line`, '/op');
     if (envelope.projectId !== projectId) return refuse('invalid_request', 'validation', 'projectId must name the project of the route', '/projectId');
     const rid = envelope.requestId;
     if (rid !== undefined && (typeof rid !== 'string' || !REQUEST_ID_RE.test(rid))) return refuse('invalid_request', 'validation', 'requestId must be req- + 32 hex', '/requestId');
@@ -1247,7 +1247,7 @@ export class VoxelWorlds {
         const cmd = canonicalEditCommand(a.command);
         const target = cmd.grid === WORLD_GRID_ID ? w.world : w.grids.get(cmd.grid);
         if (target === undefined || (cmd.grid !== WORLD_GRID_ID && !w.manifest.grids.some((g) => g.id === cmd.grid))) return refuse('grid_not_found', 'not_found', `voxel world ${w.name} has no structure grid ${cmd.grid}`, '/args/command/grid');
-        const onto = cmd.grid === WORLD_GRID_ID ? strokeLayerTarget(w.manifest.layers, cmd) : { ok: true as const, layer: null };
+        const onto = cmd.grid === WORLD_GRID_ID ? strokeLayerTarget(w.manifest.layers, cmd.layer) : { ok: true as const, layer: null };
         if (!onto.ok) return onto;
         if (onto.layer !== null) return this.layers.strokes.stroke(w, onto.layer, { cmd }, op, requestId);
         await target.ensure(editChunks(w.world.opts.grid, cmd));
@@ -1372,7 +1372,7 @@ export class VoxelWorlds {
       materialSwaps = made.materialSwaps;
     } else if (isPlantOp(op)) {
       // A brush add reads the world's saved cells (every step is saved as it lands) and the materials' large species.
-      const made = plantOpFlip(w.dir, op, a, () => ({ table: largePlantTable(this.opts.content?.(w.projectId) as Parameters<typeof largePlantTable>[0]), src: plantCellSource(new FarWorldSource(w.dir, placementsOf(this.opts, w), false), new Int32Array(0)) }));
+      const made = plantOpFlip(w.dir, op, a, { table: () => largePlantTable(this.opts.content?.(w.projectId) as Parameters<typeof largePlantTable>[0]), cells: () => plantCellSource(new FarWorldSource(w.dir, placementsOf(this.opts, w), false), new Int32Array(0)), gameDir: () => this.opts.gameDir?.(w.projectId) ?? null });
       if ('ok' in made) return made;
       plantFlip = made;
       record = [];

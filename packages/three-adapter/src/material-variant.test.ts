@@ -1,16 +1,18 @@
 /**
- * Material variant frame stamping: once a renderer is driven by
- * `materialVariantsFrame(renderer)`, its variants sync once per frame across
- * repeated calls without colliding with -1 or affecting other renderers.
+ * Material variants: once a frame driver counts a renderer's frames, its
+ * variants are looked at once in each across repeated calls, without
+ * colliding with -1 or affecting other renderers, and their material's values
+ * are copied where one is another.
  */
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 
-import { makeMaterialVariant, materialVariantsFrame, renderCallOf, syncMaterialVariant } from './material-variant';
+import { makeMaterialVariant, renderCallOf, syncMaterialVariant } from './material-variant';
+import { materialLookOf, materialStamp, staticDrawsFrame } from './material-looks';
 
-describe('materialVariantsFrame', () => {
-  it('syncs once per frame per renderer, never collides with -1, and isolates renderers', () => {
+describe('renderCallOf', () => {
+  it('is another number each frame per renderer, never collides with -1, and isolates renderers', () => {
     const r1 = { info: { calls: 0 } };
     const r2 = { info: { calls: 7 } };
     // Undriven renderers keep using info.calls (or -1 when absent).
@@ -18,7 +20,7 @@ describe('materialVariantsFrame', () => {
     expect(renderCallOf(r2)).toBe(7);
     expect(renderCallOf({})).toBe(-1);
 
-    materialVariantsFrame(r1);
+    staticDrawsFrame(r1);
     const stamp1 = renderCallOf(r1);
     expect(stamp1).toBeLessThan(-1);
     // r2 stays isolated.
@@ -37,10 +39,70 @@ describe('materialVariantsFrame', () => {
     expect(variant.roughness).toBe(0.25);
 
     // Next frame: synced immediately.
-    materialVariantsFrame(r1);
+    staticDrawsFrame(r1);
     expect(renderCallOf(r1)).toBeLessThan(stamp1);
     syncMaterialVariant(variant, renderCallOf(r1));
     expect(variant.roughness).toBe(0.8);
+  });
+});
+
+describe('a variant of a material', () => {
+  const renderer = {};
+  /** A frame in which `variant` is drawn: whether its material's values were copied (seen by a value nobody looks at). */
+  const drawn = (variant: THREE.Material): boolean => {
+    staticDrawsFrame(renderer);
+    variant.name = 'as copied before';
+    syncMaterialVariant(variant, renderCallOf(renderer));
+    return variant.name !== 'as copied before';
+  };
+
+  it('is given its values again where one is another, and all of them now and then', () => {
+    const base = new THREE.MeshStandardMaterial();
+    const variant = makeMaterialVariant(base, {}, '|test') as THREE.MeshStandardMaterial;
+    drawn(variant);
+    const copied: number[] = [];
+    for (let i = 0; i < 64; i += 1) if (drawn(variant)) copied.push(i);
+    expect(copied).toHaveLength(2);
+    expect(copied[1]! - copied[0]!).toBe(32);
+    // (Just after its turn: what follows is seen, not come upon.)
+    while (!drawn(variant));
+    const changes: [string, () => void][] = [
+      ['a colour', () => base.color.setRGB(0.1, 0.2, 0.3)],
+      ['a number', () => (base.roughness = 0.3)],
+      ['a picture', () => (base.map = new THREE.Texture())],
+      ['another place in it', () => base.map!.offset.set(0.5, 0)],
+      ['a version', () => (base.needsUpdate = true)],
+      ['its sides', () => (base.side = THREE.DoubleSide)],
+      ['no depth', () => (base.depthWrite = false)],
+    ];
+    for (const [what, change] of changes) {
+      change();
+      expect([what, drawn(variant)]).toEqual([what, true]);
+      expect([what, drawn(variant)]).toEqual([what, false]);
+    }
+    expect(variant.map).toBe(base.map);
+    expect(variant.side).toBe(THREE.DoubleSide);
+    expect(variant.depthWrite).toBe(false);
+  });
+
+  it('is looked at itself where it was given values, and tells what is another', () => {
+    const base = new THREE.MeshStandardMaterial();
+    const variant = makeMaterialVariant(base, {}, '|test') as THREE.MeshStandardMaterial;
+    const look = materialLookOf(variant);
+    const stamp = (): number => (drawn(variant), materialStamp(look, renderer, 0));
+    const was = stamp();
+    // (As long as a turn takes: the same values copied again are no news.)
+    for (let i = 0; i < 40; i += 1) expect(stamp()).toBe(was);
+    base.opacity = 0.5;
+    const now = stamp();
+    expect(now).not.toBe(was);
+    expect(stamp()).toBe(now);
+    const map = new THREE.Texture();
+    base.map = map;
+    const mapped = stamp();
+    expect(mapped).not.toBe(now);
+    map.dispose();
+    expect(stamp()).not.toBe(mapped);
   });
 });
 

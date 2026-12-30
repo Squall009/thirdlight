@@ -59,6 +59,7 @@ import {
   CollisionRing,
   collisionLeadPoints,
   collisionRingBounds,
+  DERIVED_PART,
   FarGround,
   isBodyRole,
   MATERIAL_AIR,
@@ -722,7 +723,7 @@ export class VoxelWorldHost {
   private onStream(e: StreamEvent): void {
     if (this.disposed) return;
     // The stamp channel, the open regions and the walk graph, as the editor's Scene view follows them too.
-    const touched = followStream(e, this.props.channel, this.regions, this.walk);
+    followStream(e, this.props.channel, this.regions, this.walk);
     if (e.type === 'loaded' || e.type === 'unloaded') this.changes.residency(0, e.type === 'loaded', e.cx, e.cy, e.cz, (cx, cy, cz) => chunkBoxOf(this.conn!.grid, cx, cy, cz));
     if (e.type === 'loaded') {
       this.settler?.settle.resident(e.cx, e.cy, e.cz);
@@ -733,8 +734,8 @@ export class VoxelWorldHost {
     } else if (e.type === 'chunk') {
       this.derived.add(chunkKey(this.conn!.grid, e.cx, e.cy, e.cz));
       // The bodies follow the chunk's new results in this task, so they swap with the draw and the shader data; where
-      // only the patches its surfaces are carved from came, what collides is as it was.
-      if (touched) this.ring?.changed(e.cx, e.cy, e.cz);
+      // what collides came out as it was, they stand.
+      if ((e.changed & DERIVED_PART.collision) !== 0) this.ring?.changed(e.cx, e.cy, e.cz);
       this.floors?.groundChanged(e.cx, e.cz);
     } else if (e.type === 'collision') {
       // A collision-only result: its bodies are the chunk's ground; its full result has the same surfaces and leaves them.

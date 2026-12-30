@@ -8,8 +8,14 @@
  * Only what covers the same part of the screen has to keep its turn. So a picture's see-through draws are gone through
  * in three's order, the farthest first, and each joins the last **run** of its kind that it need not wait for: no draw
  * after that run covers any of its part of the screen. A run is one draw at the place of its first pane, and has its
- * panes in their order. The picture is the one of all those draws. What shows both its sides is drawn back first, a
- * whole run's before its front: the panes of such a run do not cover one another either.
+ * panes in their order. The picture is the one of all those draws.
+ *
+ * What shows both its sides three draws twice, its back before its front. Here each such pane's triangles are listed
+ * that way round, those that turn their back to the eye before the others, and one draw of both sides makes the same
+ * picture: a run of them costs what a run of any other panes does, and one alone is a run too. (The list is written anew
+ * where a triangle turned round, which few do from one picture to the next.) Where the material moves its vertices the
+ * page does not know which way a triangle faces: such panes are drawn twice, a whole run's backs before its fronts, and
+ * the panes of such a run do not cover one another either.
  *
  * The panes of a kind (its material, and what else one draw is lit and shaded by) are copied into one geometry in world
  * space, a **sheet**, as the merged cells' are (`static-merge.ts`); a run is a list of the triangles of its panes there,
@@ -28,17 +34,20 @@ import { pageFlagOn } from '@thirdlight/shared';
 
 import { batchKeyParts, markGroupDraw, triangleCount, type BatchFollower, type BatchKeyParts } from './batching';
 import { disposeSharingGeometry } from './dispose';
+import { EFFECT_RUNS_URL_PARAM, EffectRuns } from './effect-runs';
 import { STAND_INS_KEY } from './first-draws';
 import { drawnAsTransparent } from './pass-draw-list';
 import { DECAL_LAYERS_KEY, DECALS_REACH_KEY } from './projected-decals';
 import { pageSearch } from './renderer-factory';
 import { SEE_THROUGH_KEY } from './see-through';
+import { makeMaterialVariant, syncMaterialVariant } from './material-variant';
 import { layoutAttributes, mergeLayout, mergeRefusal, sameMatrix, sourceIndices, writeTriangles, writeVertices } from './static-merge';
 import { SURFACE_READ } from './surface-cache-lookup';
 import { SURFACE_SLOT_ATTRIBUTE } from './surface-cache-read';
 import { PAINT_ATTRIBUTE } from './vertex-paint-draw';
 import { DRAWN_WITHIN_KEY, vertexReachOf } from './vertex-reach';
-import type { OwnDraws } from './voxel-ground-pool';
+import { meetsAny, type OwnDraws, type WorldBox } from './voxel-ground-pool';
+import type { OwnReason } from './voxel-relief-draw';
 
 /** The page flag that draws every see-through thing by itself (`?transparentRuns=off`: a diagnostic comparison). */
 export const TRANSPARENT_RUNS_URL_PARAM = 'transparentRuns';
@@ -57,8 +66,10 @@ const EDGE = 1e-3;
 /** Where a draw is on the screen, and how far: the farther, the larger `z` (three's own number for its order). */
 interface Turn {
   object: THREE.Object3D;
-  /** It may join others of its kind (null: it draws itself). */
+  /** Its copy among those it may be drawn with (null: it has none). */
   pane: Pane | null;
+  /** It may join others of its kind (null: it draws itself). */
+  kin: Kin | null;
   /** Not one of the list: it is drawn by what was handed on whole. */
   other: boolean;
   z: number;
@@ -68,9 +79,19 @@ interface Turn {
   y1: number;
 }
 
+/** What draws those of one kind together. */
+interface Kin {
+  /** Its back sides are drawn before its front ones, by two draws. */
+  readonly twoSided: boolean;
+  /** One by itself is drawn by it too. */
+  readonly alone: boolean;
+  /** The next run of the picture: what is drawn at `place`, `ahead`: the way the picture looks; `ties`: how many places at the very same distance come after it. */
+  draw(place: Together, ahead: THREE.Vector3, ties: number): THREE.Mesh;
+}
+
 /** What is drawn at one place in the order. */
 interface Together {
-  sheet: Sheet | null;
+  kin: Kin | null;
   /** A decal marks one of them. */
   marked: boolean;
   readonly turns: Turn[];
@@ -105,7 +126,21 @@ interface Pane {
   vCount: number;
   iStart: number;
   iCount: number;
+  /** Whether it has to be a draw of its own, as {@link OwnDraws} said when that stood at `asked` (null: not since it was copied), and the sphere round its copy (x, y, z, radius). */
+  why: OwnReason;
+  asked: number | null;
   readonly sphere: Float64Array;
+  /** Which way its triangles face, where that decides their order (null: it does not). */
+  sides: Sides | null;
+}
+
+/** The triangles of a copy, and which of them the list has as turning their back to the eye. */
+interface Sides {
+  /** Each one's plane: its normal, on the side its front is seen from, and that times a corner of it. */
+  readonly planes: Float64Array;
+  readonly backs: Uint8Array;
+  /** Their corners in the geometry's own order. */
+  readonly corners: Uint32Array;
 }
 
 type Indirect = THREE.BufferGeometry & { indirect?: unknown };
@@ -128,6 +163,9 @@ interface Runs {
 
 const hasTwoSides = (m: THREE.Material): boolean => m.side === THREE.DoubleSide && !m.forceSinglePass;
 
+/** Whether the page knows which way the triangles of what wears `m` face. */
+const staysPut = (m: THREE.Material): boolean => ((m as { positionNode?: unknown }).positionNode ?? null) === null && ((m as { displacementMap?: unknown }).displacementMap ?? null) === null;
+
 /** What a see-through mesh must share with another to be drawn with it, as a key. */
 function kindKey(mesh: THREE.Mesh, p: BatchKeyParts): string {
   return [p.material.uuid, p.receiveShadow, p.lightLayers, p.localLights, p.room, p.decalLayers, p.surfaceRead, mesh.geometry.getAttribute(PAINT_ATTRIBUTE) !== undefined, mergeLayout(mesh.geometry)].join('|');
@@ -145,9 +183,12 @@ function partsOf(mesh: THREE.Mesh): BatchKeyParts | null {
 }
 
 /** The panes of one kind in one geometry, and the runs drawn from it. */
-class Sheet {
+class Sheet implements Kin {
   readonly panes = new Set<Pane>();
   readonly twoSided: boolean;
+  readonly alone: boolean;
+  /** What its runs wear: its panes' material, or that drawn once for both its sides. */
+  private readonly worn: THREE.Material;
   private readonly plain: Runs = { made: [], used: 0 };
   private readonly marked: Runs = { made: [], used: 0 };
   private attributes: Map<string, THREE.BufferAttribute> = new Map();
@@ -155,13 +196,16 @@ class Sheet {
   private triangles = new Uint32Array(0);
   private room = { vertices: 0, indices: 0 };
   private taken = { vertices: 0, indices: 0 };
+  private call = -1;
 
   constructor(
     readonly key: string,
     private readonly parts: BatchKeyParts,
     private readonly gone: (s: Sheet) => void,
   ) {
-    this.twoSided = hasTwoSides(parts.material);
+    this.alone = hasTwoSides(parts.material) && staysPut(parts.material);
+    this.twoSided = hasTwoSides(parts.material) && !this.alone;
+    this.worn = this.alone ? makeMaterialVariant(parts.material, { forceSinglePass: true }, '') : parts.material;
     parts.material.addEventListener('dispose', this.end);
   }
 
@@ -198,14 +242,18 @@ class Sheet {
     this.dispose();
   }
 
-  /** Another picture is arranged: none of its runs is made yet. */
-  begin(): void {
+  /** Another picture is arranged, in render call `call` (-1: not known): none of its runs is made yet. */
+  begin(call: number): void {
     this.plain.used = this.marked.used = 0;
+    this.call = call;
   }
 
-  /** The next run of the picture: what is drawn at `place`, seen from `eye`; `ties`: how many places at the very same distance come after it. */
-  draw({ turns, marked }: Together, eye: THREE.Vector3, ties: number): THREE.Mesh {
+  draw({ turns, marked }: Together, ahead: THREE.Vector3, ties: number): THREE.Mesh {
     const runs = marked ? this.marked : this.plain;
+    if (this.alone) {
+      if (this.plain.used + this.marked.used === 0) syncMaterialVariant(this.worn, this.call);
+      for (let i = 0; i < turns.length; i += 1) this.turnTo(turns[i]!.pane!);
+    }
     const r = this.list(runs, turns, marked);
     runs.used += 1;
     r.drawn.length = 0;
@@ -215,13 +263,38 @@ class Sheet {
     const first = r.drawn[0]!;
     const { center } = r.geometry.boundingSphere!;
     center.copy(first.geometry.boundingSphere!.center).applyMatrix4(first.matrixWorld);
-    if (ties > 0) center.addScaledVector(_away.subVectors(center, eye), ties * TIE);
+    if (ties > 0) center.addScaledVector(ahead, ties * TIE);
     return r.mesh;
   }
 
   dispose(): void {
     this.parts.material.removeEventListener('dispose', this.end);
     this.letGo();
+    if (this.worn !== this.parts.material) this.worn.dispatchEvent({ type: 'dispose' } as never);
+  }
+
+  /** The triangles of `p` that turn their back to the eye come before the others from now on, each kind in the geometry's order. */
+  private turnTo(p: Pane): void {
+    const { planes, backs, corners } = p.sides!;
+    const { x, y, z, w } = _from;
+    let turned = false;
+    for (let t = 0; t < backs.length; t += 1) {
+      const k = t * 4;
+      const back = planes[k]! * x + planes[k + 1]! * y + planes[k + 2]! * z - planes[k + 3]! * w > 0 ? 0 : 1;
+      if (backs[t] === back) continue;
+      backs[t] = back;
+      turned = true;
+    }
+    if (!turned) return;
+    let at = p.iStart;
+    for (let back = 1; back >= 0; back -= 1) {
+      for (let t = 0; t < backs.length; t += 1) {
+        if (backs[t] !== back) continue;
+        for (let k = 0; k < 3; k += 1) this.triangles[at++] = corners[t * 3 + k]!;
+      }
+    }
+    p.stamp = nextStamp;
+    nextStamp += 1;
   }
 
   /** The next run, with the triangles of `turns`: they are written where it has others, or another order. */
@@ -265,6 +338,7 @@ class Sheet {
   private write(p: Pane): void {
     writeVertices(this.attributes, p);
     writeTriangles(this.triangles, p);
+    if (this.alone) p.sides = sidesOf(this.triangles.slice(p.iStart, p.iStart + p.iCount), this.attributes.get('position')!.array);
     p.stamp = nextStamp;
     nextStamp += 1;
   }
@@ -298,7 +372,7 @@ class Sheet {
     for (const [name, a] of this.attributes) geometry.setAttribute(name, a);
     geometry.setIndex(index);
     geometry.boundingSphere = new THREE.Sphere();
-    const mesh = new THREE.Mesh(geometry, this.parts.material);
+    const mesh = new THREE.Mesh(geometry, this.worn);
     mesh.name = 'tl-transparent-run';
     mesh.receiveShadow = this.parts.receiveShadow;
     // In world space, and in no scene: only the list of what the picture draws has it.
@@ -319,7 +393,7 @@ class Sheet {
     const runs = [...this.plain.made, ...this.marked.made];
     runs.forEach((r, i) => this.letRunGo(r, i < runs.length - 1));
     this.plain.made.length = this.marked.made.length = 0;
-    this.begin();
+    this.plain.used = this.marked.used = 0;
   }
 
   /** `r` goes; `others`: runs are left that share its vertices. */
@@ -329,6 +403,20 @@ class Sheet {
   }
 }
 
+/** The planes of the triangles `corners` name in `positions`; none is listed yet. */
+function sidesOf(corners: Uint32Array, positions: ArrayLike<number>): Sides {
+  const n = corners.length / 3;
+  const planes = new Float64Array(n * 4);
+  for (let t = 0; t < n; t += 1) {
+    const [a, b, c] = [corners[t * 3]!, corners[t * 3 + 1]!, corners[t * 3 + 2]!];
+    _edge.fromArray(positions, b * 3).sub(_at.fromArray(positions, a * 3));
+    _away.fromArray(positions, c * 3).sub(_at);
+    _edge.cross(_away);
+    planes.set([_edge.x, _edge.y, _edge.z, _edge.dot(_at)], t * 4);
+  }
+  return { planes, backs: new Uint8Array(n).fill(2), corners };
+}
+
 let nextStamp = 1;
 
 function mark(a: THREE.BufferAttribute, start: number, count: number): void {
@@ -336,12 +424,15 @@ function mark(a: THREE.BufferAttribute, start: number, count: number): void {
   a.needsUpdate = true;
 }
 
-/** How much farther than it is a run stands for each place at the very same distance that comes after it (a share of the distance). */
-const TIE = 1e-9;
+/** How much farther than it is a run stands for each place at the very same distance that comes after it (metres). */
+const TIE = 1e-7;
 
 const _seen = new THREE.Matrix4();
 const _clip = new THREE.Matrix4();
-const _eye = new THREE.Vector3();
+const _ahead = new THREE.Vector3();
+/** Where the picture is seen from (`w` 1), or the way towards the eye where that is the same everywhere (0). */
+const _from = new THREE.Vector4();
+const _edge = new THREE.Vector3();
 const _away = new THREE.Vector3();
 const _at = new THREE.Vector3();
 
@@ -432,6 +523,8 @@ export class TransparentRuns implements BatchFollower {
   private readonly sheets = new Map<string, Sheet>();
   /** Which panes have to be draws of their own now, and which a decal marks (null: nothing asks for any). */
   private own: OwnDraws | null = null;
+  /** Who is asked in this picture (null: nobody), where that stands, where it stood in the last one, and where it may answer otherwise since (null: anywhere). */
+  private asking: { own: OwnDraws | null; stamp: number | null; before: number | null; near: readonly WorldBox[] | null } = { own: null, stamp: null, before: null, near: null };
   private picture = 0;
   /** What is left to copy for this picture. */
   private left = 0;
@@ -440,6 +533,9 @@ export class TransparentRuns implements BatchFollower {
   private readonly turns: Turn[] = [];
   private readonly places: Together[] = [];
   private readonly order: Turn[] = [];
+
+  /** @param effects what draws the pictures of effects together (null: each system draws itself). */
+  constructor(readonly effects: EffectRuns | null = null) {}
 
   /** From now on `own` tells which panes have to draw themselves, and which are drawn with the decals. */
   heed(own: OwnDraws): void {
@@ -460,17 +556,21 @@ export class TransparentRuns implements BatchFollower {
 
   /**
    * Put runs into `seen`, a picture's see-through draws as `camera` sees them (its matrices and theirs are up to
-   * date), for the panes drawn by them. `whole`: what is drawn besides, with all below it.
+   * date), for the panes drawn by them. `whole`: what is drawn besides, with all below it. `call`: the render call
+   * (`renderCallOf`; -1: not known).
    */
-  arrange(seen: THREE.Object3D[], whole: readonly THREE.Object3D[], camera: THREE.Camera): void {
+  arrange(seen: THREE.Object3D[], whole: readonly THREE.Object3D[], camera: THREE.Camera, call = -1): void {
     this.count.runs = this.count.drawn = 0;
     if (seen.length < 2 || (camera as THREE.ArrayCamera).isArrayCamera === true) return;
     this.picture += 1;
     this.left = COPIED_A_PICTURE;
+    this.lookAtOwn();
     const reversed = (camera as { reversedDepth?: boolean }).reversedDepth === true;
     _seen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const { order } = this;
     order.length = 0;
+    const { effects } = this;
+    effects?.begin();
     let rest = 0;
     let panes = 0;
     for (let i = 0; i < seen.length; i += 1) {
@@ -483,7 +583,8 @@ export class TransparentRuns implements BatchFollower {
       }
       const t = this.turn(o, false);
       t.pane = this.paneOf(o, camera);
-      if (t.pane !== null) panes += 1;
+      t.kin = t.pane?.sheet ?? effects?.kindOf(o) ?? null;
+      if (t.kin !== null) panes += 1;
       look(t, reversed);
     }
     if (panes < 2) {
@@ -493,22 +594,25 @@ export class TransparentRuns implements BatchFollower {
     for (let i = 0; i < whole.length; i += 1) this.besides(whole[i]!, camera, reversed);
     order.sort(farFirst);
     const places = this.together();
-    for (const s of this.sheets.values()) s.begin();
+    for (const s of this.sheets.values()) s.begin(call);
     seen.length = rest;
-    _eye.setFromMatrixPosition(camera.matrixWorld);
+    _ahead.setFromMatrixColumn(camera.matrixWorld, 2).normalize().negate();
+    if ((camera as THREE.OrthographicCamera).isOrthographicCamera === true) _from.set(-_ahead.x, -_ahead.y, -_ahead.z, 0);
+    else _from.set(0, 0, 0, 1).applyMatrix4(camera.matrixWorld);
     let ties = 0;
     for (let i = places - 1; i >= 0; i -= 1) {
       const place = this.places[i]!;
-      const { sheet, turns } = place;
+      const { kin, turns } = place;
       ties = i + 1 < places && this.places[i + 1]!.turns[0]!.z === turns[0]!.z ? ties + 1 : 0;
-      if (sheet === null || turns.length < 2) {
+      if (kin === null || (turns.length < 2 && !kin.alone)) {
         if (!turns[0]!.other) seen.push(turns[0]!.object);
         continue;
       }
-      seen.push(sheet.draw(place, _eye, ties));
+      seen.push(kin.draw(place, _ahead, ties));
       this.count.runs += 1;
       this.count.drawn += turns.length;
     }
+    effects?.end();
   }
 
   counts(): TransparentRunCounts {
@@ -520,6 +624,7 @@ export class TransparentRuns implements BatchFollower {
   dispose(): void {
     for (const s of [...this.sheets.values()]) for (const p of [...s.panes]) this.dropped(p.mesh);
     this.turns.length = this.places.length = this.order.length = 0;
+    this.effects?.dispose();
   }
 
   /** The see-through draws below what is handed on whole take their turns too. */
@@ -537,9 +642,10 @@ export class TransparentRuns implements BatchFollower {
 
   private turn(object: THREE.Object3D, other: boolean): Turn {
     const { order, turns } = this;
-    const t = (turns[order.length] ??= { object, pane: null, other, z: 0, x0: 0, y0: 0, x1: 0, y1: 0 });
+    const t = (turns[order.length] ??= { object, pane: null, kin: null, other, z: 0, x0: 0, y0: 0, x1: 0, y1: 0 });
     t.object = object;
     t.pane = null;
+    t.kin = null;
     t.other = other;
     order.push(t);
     return t;
@@ -551,22 +657,22 @@ export class TransparentRuns implements BatchFollower {
     let n = 0;
     for (let i = 0; i < order.length; i += 1) {
       const t = order[i]!;
-      const sheet = t.pane?.sheet ?? null;
+      const { kin } = t;
       let into: Together | null = null;
-      if (sheet !== null) {
+      if (kin !== null) {
         for (let k = n - 1; k >= 0; k -= 1) {
           const at = places[k]!;
-          const kin = at.sheet === sheet;
-          if (kin && !sheet.twoSided) into = at;
+          const same = at.kin === kin;
+          if (same && !kin.twoSided) into = at;
           else if (coversAny(at, t)) break;
-          else if (kin) into = at;
+          else if (same) into = at;
           if (into !== null) break;
         }
       }
       if (into === null) {
-        into = places[n] ??= { sheet, marked: false, turns: [], x0: 0, y0: 0, x1: 0, y1: 0 };
+        into = places[n] ??= { kin, marked: false, turns: [], x0: 0, y0: 0, x1: 0, y1: 0 };
         n += 1;
-        into.sheet = sheet;
+        into.kin = kin;
         into.marked = false;
         into.turns.length = 0;
         into.x0 = into.y0 = Infinity;
@@ -587,7 +693,7 @@ export class TransparentRuns implements BatchFollower {
     let p = this.panes.get(o);
     if (p === undefined) {
       const mesh = o as THREE.Mesh;
-      p = { mesh, material: null, version: 0, geometry: mesh.geometry, sheet: null, copied: false, marked: false, since: this.picture, matrix: new Float64Array(16), flipped: false, seated: false, stamp: 0, vStart: 0, vCount: 0, iStart: 0, iCount: 0, sphere: new Float64Array(4) };
+      p = { mesh, material: null, version: 0, geometry: mesh.geometry, sheet: null, copied: false, marked: false, since: this.picture, matrix: new Float64Array(16), flipped: false, seated: false, stamp: 0, vStart: 0, vCount: 0, iStart: 0, iCount: 0, why: null, asked: null, sphere: new Float64Array(4), sides: null };
       this.panes.set(o, p);
     }
     const { mesh } = p;
@@ -598,6 +704,7 @@ export class TransparentRuns implements BatchFollower {
       p.matrix.set(mesh.matrixWorld.elements);
       p.since = this.picture;
       p.copied = false;
+      p.asked = null;
       return null;
     }
     if (!p.copied) {
@@ -605,9 +712,26 @@ export class TransparentRuns implements BatchFollower {
       sheet.copy(p);
       this.left -= p.vCount;
     }
-    const why = this.own?.any() === true ? this.own.of(mesh, camera) : null;
+    const why = this.reasonFor(p, camera);
     p.marked = why === 'marks';
     return why === 'whole' ? null : p;
+  }
+
+  private lookAtOwn(): void {
+    const own = this.own?.any() === true ? this.own : null;
+    const before = this.asking.stamp;
+    const stamp = own?.stamp() ?? null;
+    this.asking = { own, stamp, before, near: own !== null && stamp !== null && before !== null && stamp !== before ? own.changedSince(before) : null };
+  }
+
+  /** What {@link OwnDraws} says of `p` where it was copied: as in the picture before, unless something changed near it. (Decals move in most pictures, and most panes lie nowhere near them.) */
+  private reasonFor(p: Pane, camera: THREE.Camera): OwnReason {
+    const { own, stamp, before, near } = this.asking;
+    if (own === null) return null;
+    const { sphere } = p;
+    if (stamp === null || p.asked === null || (p.asked !== stamp && (p.asked !== before || near === null || meetsAny(sphere[0]!, sphere[1]!, sphere[2]!, sphere[3]!, near)))) p.why = own.of(p.mesh, camera);
+    p.asked = stamp;
+    return p.why;
   }
 
   /** What kind of pane it is now, if any. */
@@ -620,6 +744,7 @@ export class TransparentRuns implements BatchFollower {
     p.material = material;
     p.version = material.version;
     p.geometry = mesh.geometry;
+    p.asked = null;
     if (key === null || p.sheet !== null) return;
     let s = this.sheets.get(key);
     if (s === undefined) this.sheets.set(key, (s = new Sheet(key, parts!, (gone) => this.forget(gone))));
@@ -648,7 +773,7 @@ export function transparentRunsOf(scene: THREE.Object3D): TransparentRuns | null
 /** Have `scene`'s pictures draw their see-through things in runs (null: the page says not to). */
 export function drawTransparentInRuns(scene: THREE.Object3D): TransparentRuns | null {
   if (!pageFlagOn(pageSearch(), TRANSPARENT_RUNS_URL_PARAM)) return null;
-  const runs = new TransparentRuns();
+  const runs = new TransparentRuns(new URLSearchParams(pageSearch()).get(EFFECT_RUNS_URL_PARAM) === 'on' ? new EffectRuns() : null);
   drawnIn.set(scene, runs);
   return runs;
 }

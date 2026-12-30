@@ -5,9 +5,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import { ChunkDrawBatcher, chunkDrawBatchTransfer, MESH_PART, type ChunkDrawBatch, type ChunkDrawFeed } from './chunk-batch';
-import type { JoinedDraw } from './chunk-join';
+import { joinChangedSurfaces, type JoinedDraw } from './chunk-join';
 import { chunkGrid } from './coords';
-import { ALL_DERIVED_PARTS } from './record';
+import { MESH_CHANGED } from './derived-changes';
+import type { DerivedData } from './derived-data';
+import { ALL_DERIVED_PARTS, DERIVED_PART } from './record';
 import type { StreamEvent } from './voxel-streamer';
 import type { FarEvent } from './far-field';
 import { NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEVEL_NONE } from './near-cover';
@@ -38,6 +40,9 @@ function feed(): { feed: ChunkDrawFeed; emit(e: StreamEvent): void; parts: Map<s
   };
 }
 
+/** What a chunk's event says when `changed` (DERIVED_PART bits) is another than it was, somewhere in it. */
+const news = (changed: number) => ({ shaderOnly: (changed & DERIVED_PART.mesh) === 0, reliefOnly: false, parts: changed, changed, within: { minX: 0, minY: 0, minZ: 0, maxX: 31, maxY: 31, maxZ: 31 }, surfaces: new Map<number, number>() });
+
 const surface = { vertexCount: 3, vertices: new Uint8Array(36), indices: new Uint32Array([0, 1, 2]) };
 const draw = { edge: 32, ground: surface, base: surface, instances: { count: 0, data: new Uint32Array(0) }, solid: 1, side: 34, liquid: null, gas: null } as unknown as JoinedDraw;
 
@@ -48,7 +53,7 @@ describe('ChunkDrawBatcher', () => {
     let flush: () => void = () => {};
     const b = new ChunkDrawBatcher('w', f.feed, 16, (x) => sent.push(x), (fn) => (flush = fn));
     f.joins.set('1,0,2', draw);
-    f.emit({ type: 'chunk', cx: 1, cy: 0, cz: 2, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
+    f.emit({ type: 'chunk', cx: 1, cy: 0, cz: 2, ...news(ALL_DERIVED_PARTS) });
     flush();
     expect(sent.at(-1)!.chunks.map((c) => c.kind)).toEqual(['draw']);
     b.drawn([1, 0, 2, 4096], 0, 5000);
@@ -57,13 +62,70 @@ describe('ChunkDrawBatcher', () => {
     expect(f.feed.pieces!.gpuBytes).toBe(5000);
     // Its sections no longer join to anything: the page drops the draw and the budget its bytes.
     f.joins.set('1,0,2', null);
-    f.emit({ type: 'chunk', cx: 1, cy: 0, cz: 2, shaderOnly: false, reliefOnly: false, parts: ALL_DERIVED_PARTS });
+    f.emit({ type: 'chunk', cx: 1, cy: 0, cz: 2, ...news(ALL_DERIVED_PARTS) });
     flush();
     expect(sent.at(-1)!.chunks.map((c) => c.kind)).toEqual(['remove']);
     expect(f.parts.has(`1,0,2:${MESH_PART}`)).toBe(false);
     // A late report for the removed draw counts nothing.
     b.drawn([1, 0, 2, 4096], 0);
     expect(f.parts.has(`1,0,2:${MESH_PART}`)).toBe(false);
+  });
+
+  it('sends of a chunk derived again what came out another: nothing, some sections’ surfaces, a part, or all of it', () => {
+    const f = feed();
+    const asked: Array<number | undefined> = [];
+    const bare = { vertexCount: 0, vertices: new Uint8Array(0), indices: new Uint16Array(0) };
+    const sections = [0, 1, 2, 3, 4, 5, 6, 7].map((id) => (id === 3 ? ({ edge: 16, ground: surface, base: bare } as unknown as DerivedData) : null));
+    const ground = { shaderOnly: false, surfaces: new Map([[3, MESH_CHANGED.ground]]) };
+    const patch = joinChangedSurfaces(sections, ground.surfaces)!;
+    expect(patch.map((s) => [s.id, s.ground?.vertexCount, s.base])).toEqual([[3, 3, undefined]]);
+    let tellsApart = true;
+    const from: ChunkDrawFeed = {
+      ...f.feed,
+      joinedChunk: (cx, cy, cz, _times, _cells, parts) => {
+        asked.push(parts);
+        return f.joins.get(`${cx},${cy},${cz}`) ?? null;
+      },
+      sectionResults: () => (tellsApart ? sections : null),
+    };
+    const sent: ChunkDrawBatch[] = [];
+    let flush: () => void = () => {};
+    const b = new ChunkDrawBatcher('w', from, 16, (x) => sent.push(x), (fn) => (flush = fn));
+    const after = (changed: number, more: Partial<ReturnType<typeof news>> = {}): ChunkDrawBatch['chunks'] => {
+      const before = sent.length;
+      asked.length = 0;
+      f.emit({ type: 'chunk', cx: 1, cy: 0, cz: 2, ...news(changed), ...more });
+      flush();
+      return sent.length === before ? [] : sent.at(-1)!.chunks;
+    };
+    const { mesh, shader, liquid, collision, nav } = DERIVED_PART;
+    f.joins.set('1,0,2', { ...draw, sections: new Uint32Array(32).fill(3) });
+    // Its first draw is all of it, by its sections.
+    expect(after(ALL_DERIVED_PARTS).map((c) => [c.kind, c.sections?.length, c.within])).toEqual([['draw', 32, undefined]]);
+    // What is not drawn is not sent.
+    expect(after(collision | nav, { shaderOnly: false })).toEqual([]);
+    expect(asked).toEqual([]);
+    // A surface of one section, with the shader data and the liquid where they are others too; nothing else is joined.
+    expect(after(mesh | MESH_CHANGED.ground | collision, ground)).toEqual([{ cx: 1, cy: 0, cz: 2, kind: 'surface', within: news(0).within, surfaces: patch }]);
+    expect(after(mesh | MESH_CHANGED.ground | shader | liquid, ground).map((c) => [c.kind, c.solid, c.surfaces])).toEqual([['surface', 1, patch], ['liquid', undefined, undefined]]);
+    expect(asked).toEqual([shader | liquid]);
+    // Its buffers go with the message.
+    const went = sent.at(-1)!.chunks[0]!.surfaces![0]!.ground!;
+    expect(chunkDrawBatchTransfer(sent.at(-1)!)).toEqual(expect.arrayContaining([went.vertices.buffer, went.indices.buffer]));
+    // A repaint leaves the pieces' kits until the chunk is derived, which may come out as it was: then the page is told.
+    expect(after(shader).map((c) => c.kind)).toEqual(['shader']);
+    expect(after(0, { shaderOnly: false }).map((c) => [c.kind, c.solid, c.surfaces])).toEqual([['surface', 1, []]]);
+    expect(after(0, { shaderOnly: false })).toEqual([]);
+    // Other pieces, or sections that cannot stand in, make it another draw, which is told where it differs.
+    expect(after(mesh | MESH_CHANGED.ground | MESH_CHANGED.pieces, ground).map((c) => [c.kind, c.within])).toEqual([['draw', news(0).within]]);
+    tellsApart = false;
+    expect(after(mesh | MESH_CHANGED.ground, ground).map((c) => c.kind)).toEqual(['draw']);
+    // One that came without its sections has none to put others in.
+    tellsApart = true;
+    f.joins.set('1,0,2', draw);
+    expect(after(mesh | MESH_CHANGED.pieces, ground).map((c) => c.kind)).toEqual(['draw']);
+    expect(after(mesh | MESH_CHANGED.ground, ground).map((c) => c.kind)).toEqual(['draw']);
+    b.close();
   });
 
   it('sends where the near field draws, by chunk and eroded by one, with the far field, and only when it changed', () => {
@@ -368,7 +430,7 @@ describe('a page that lost its graphics device', () => {
     w.sent.length = 0;
     w.b.again();
     // Before its turn: one chunk changed (sent for that), one is no longer drawn, and the node went.
-    w.f.emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, shaderOnly: true, reliefOnly: false, parts: ALL_DERIVED_PARTS });
+    w.f.emit({ type: 'chunk', cx: 0, cy: 0, cz: 0, ...news(DERIVED_PART.shader) });
     for (const k of ['0,1,0,0', '1,5,0,0']) w.drawn.delete(k);
     w.f.emit({ type: 'levels', reason: 'swap', added: [], removed: [{ level: 0, nx: 1, ny: 0, nz: 0 }, { level: 1, nx: 5, ny: 0, nz: 0 }] });
     while (w.waiting()) w.flush();

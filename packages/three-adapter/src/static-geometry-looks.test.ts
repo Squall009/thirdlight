@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { ProjectedDecals } from './projected-decals';
-import { geometryLookOf, geometryStamp, staticDrawsFrame } from './static-draws';
+import { staticDrawsFrame } from './material-looks';
+import { geometryLookOf, geometryStamp } from './static-draws';
 
 function looked() {
   const renderer = {};

@@ -11,7 +11,7 @@ import { ClusterLights } from './cluster-build';
 import { createSceneLights } from './lights-shadows';
 import { castByPass, passCastersOf, type PassCasters } from './pass-casters';
 import { AdapterShadowAtlas, type AtlasLight } from './shadow-atlas-draw';
-import { casterMeetsRegion, StaticShadowRevision } from './shadow-casters';
+import { casterMeetsRegion, DrawnCasters, StaticShadowRevision } from './shadow-casters';
 import { recordingRenderer, shadowInside } from './shadow-renderer-fixture';
 import { withShadowSources } from './shadow-source';
 
@@ -112,6 +112,22 @@ describe('the members a shadow map takes of a skinned batch', () => {
       return casterMeetsRegion(batch.mesh, (s) => s.intersectsSphere(region), new THREE.Sphere());
     };
     expect([meets(0), meets(50), meets(90)]).toEqual([true, false, true]);
+  });
+
+  it('are named by where they stand', () => {
+    const { batch } = crowd(ROW);
+    const members = ROW.map(() => new THREE.Object3D());
+    const casters = castByPass(batch, skinnedBox(), (slot) => members[slot]);
+    const near = (x: number, r: number): number[] => {
+      const region = new THREE.Sphere(new THREE.Vector3(x, 1, 0), r);
+      const seen: number[] = [];
+      casters.eachMember((part) => part.intersectsSphere(region), (m) => seen.push(members.indexOf(m)));
+      return seen;
+    };
+    // A member reaches a metre round itself: one it only touches is met too.
+    expect(near(12, 5)).toEqual([1, 2, 3]);
+    expect(near(12, 4.9)).toEqual([2]);
+    expect(near(3, 1)).toEqual([]);
   });
 
   it('take the batch\'s place in every pass that goes through the shadow sources, drawn or warm, and go with the batch', () => {
@@ -219,5 +235,51 @@ describe('a crowd spread wider than the maps', () => {
     const drawn = new Set([...faces.values()].flat());
     SPREAD.forEach(([x, z], i) => void (Math.hypot(x, z) < 9 && expect(drawn.has(i)).toBe(true)));
     atlas.dispose();
+  });
+});
+
+describe('a batch whose members a map holds', () => {
+  it('is asked for each of them once, until it or what the map lost says otherwise', () => {
+    const source = new THREE.BoxGeometry();
+    const members: THREE.Mesh[] = Array.from({ length: 4 }, () => new THREE.Mesh(source, new THREE.MeshStandardMaterial()));
+    const batch = createAttributeInstancedMesh(source, new THREE.MeshStandardNodeMaterial(), 4);
+    batch.count = 3;
+    batch.markChanged();
+    const casters = castByPass(batch, source, (i) => members[i]);
+    const map = new DrawnCasters();
+    let asked = 0;
+    const whole = (): [boolean, number] => {
+      asked = 0;
+      return [casters.heldWhole(map, (o) => ((asked += 1), map.stands(o))), asked];
+    };
+    const [a, b, c, d] = members as [THREE.Mesh, THREE.Mesh, THREE.Mesh, THREE.Mesh];
+    map.add(a);
+    map.add(b);
+    expect([whole(), whole()]).toEqual([[false, 3], [false, 0]]);
+    map.add(c);
+    expect([whole(), whole()]).toEqual([[true, 3], [true, 0]]);
+    // More in the map changes nothing of that; one that leaves it does, whichever way.
+    map.add(d);
+    expect(whole()).toEqual([true, 0]);
+    expect(map.leaves(new THREE.Mesh(), new THREE.Sphere())).toBe(false);
+    expect(whole()).toEqual([true, 0]);
+    map.leaves(b, new THREE.Sphere());
+    expect(whole()).toEqual([false, 2]);
+    map.add(b);
+    expect(whole()).toEqual([true, 3]);
+    map.drop((o) => o === d);
+    expect(whole()).toEqual([true, 3]);
+    map.drop(() => false);
+    expect(whole()).toEqual([true, 0]);
+    // Another member, and another map.
+    batch.count = 4;
+    batch.markChanged();
+    expect(whole()).toEqual([false, 4]);
+    const other = new DrawnCasters();
+    expect(casters.heldWhole(other, (o) => other.stands(o))).toBe(false);
+    for (const m of members) map.add(m);
+    expect(whole()).toEqual([true, 4]);
+    map.clear();
+    expect(whole()).toEqual([false, 1]);
   });
 });

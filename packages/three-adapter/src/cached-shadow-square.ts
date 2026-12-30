@@ -239,6 +239,7 @@ export class ShadowSquare {
     if (this.staticNode === null) {
       const s = new PassShadowNode(this.staticLight, this.staticLight.shadow, true);
       this.staticNode = s;
+      s.awaited = this.patcher.lacking;
       this.revision.setDrawnCheck((o) => s.drawnWith.has(o), this.reaches, { stands: (o) => s.drawnWith.stands(o), leaves: (o, out) => s.leaves(o, out) });
       s.casters.reach = this.reaches;
       // What stands for now goes into the map where a place of it can be drawn again alone once it does not.
@@ -602,7 +603,7 @@ export class ShadowSquare {
       // Else a step is drawn by itself: what changed is looked for where it lies after it.
       else if (!this.schedule.pending) patch = this.squarePatches();
     }
-    checkStaticCasters(this.schedule, this.revision, this.drawnRevision, this.missed, s.drawnWith);
+    checkStaticCasters(this.schedule, this.revision, this.drawnRevision, this.missed, s.drawnWith, s.casters);
     // The casters it was drawn without can be drawn now; the dynamic map leaves them to it, so nothing else shows them.
     if (s.leftOut.ready()) {
       s.leftOut.clear();
@@ -752,6 +753,7 @@ export class ShadowSquare {
       os.draws = this.staticDrawCount;
     }
     casters.held = this.holdsStatic;
+    casters.holding = s.drawnWith;
     casters.stands = s.casters.stands;
     casters.reach = this.reaches;
     casters.outside = this.pendingSlice === null && this.ahead === null ? this.staticOutside : null;

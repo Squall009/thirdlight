@@ -29,6 +29,11 @@
  * that stood and moved again only paused (what a walker carries): each time it
  * has to stand longer before it counts as standing again.
  *
+ * A plant sways by its material's own wind, which ends some way from the eye
+ * (wind-reach.ts), and leans from what presses into the interaction field
+ * round it. Past both it is a mesh like any other, and most of a level's
+ * plants are past both: it stands there, and stirs as an eye comes near it.
+ *
  * Another level of detail of what stands is neither a move nor something new:
  * it stands for as long as the level before it did, and is told apart from
  * what changed (`relevelled`), for its shadow is nearly the same.
@@ -40,9 +45,11 @@ import * as THREE from 'three';
 
 import type { BatchMembership } from './batching';
 import { CharacterSkeleton, PLACE_FLOATS } from './character-skeleton';
+import { INTERACTION_REACH_M } from './interaction-field';
 import { LOD_OWNER_KEY } from './lod-switch';
-import { castsForMany, castsWithin, HANGING_CASTER_KEY, isStaticCaster, MOVING_CASTER_KEY, shadowMovesByMaterial, type StandingCasters, type StaticShadowRevision } from './shadow-casters';
+import { castsForMany, castsWithin, HANGING_CASTER_KEY, isStaticCaster, MOVING_CASTER_KEY, shadowMovesWithin, type StandingCasters, type StaticShadowRevision } from './shadow-casters';
 import { SPRITE_ROW_KEY } from './sprite-rows';
+import { nearestSq, type EyeList } from './view-eyes';
 
 /** How far a part goes before it counts as moved (m): about a texel of a lamp's largest tile, a metre or two from the lamp. */
 const MOVED_M = 0.005;
@@ -57,6 +64,8 @@ const STANDS_AFTER = 20;
 /** Each time one that stood moves again it has to stay this many times as long as before, up to {@link STANDS_AFTER_MOST} frames. */
 const STANDS_LONGER = 4;
 const STANDS_AFTER_MOST = STANDS_AFTER * STANDS_LONGER ** 3;
+/** How much farther than it sways (m) an eye has to be from a plant that swayed for it to stand: one at the edge does not come and go. */
+const SWAY_BAND_M = 2;
 
 const _sphere = new THREE.Sphere();
 const _origin = new THREE.Vector3();
@@ -90,6 +99,9 @@ interface Told {
   /** How it was placed ({@link PART_NUMBERS}), and the frames it has to stay there to stand. */
   readonly place: Float64Array;
   rest: number;
+  /** Whether its material moved it when that was last looked at (null: not yet), and the drawn frame that was in. */
+  sways: boolean | null;
+  swaysAt: number;
 }
 
 /** A thing with levels of detail that is not posed every frame. */
@@ -196,8 +208,9 @@ export class SceneMovers implements BatchMembership, StandingCasters {
   /** The things with levels of detail, by their LOD, and those a mesh of has left the scene since the last drawn frame. */
   private readonly levelled = new WeakMap<THREE.Object3D, Levelled>();
   private readonly leaving = new Set<Levelled>();
-  /** The drawn frames so far. */
+  /** The drawn frames so far, and the eyes this one is seen from (null: not known, the wind may reach anything). */
   private frame = 1;
+  private eyes: EyeList | null = null;
   /** Spheres of what changed the frame before (what `movers` answers) and this frame (filling), and how far each went. */
   private changed: number[] = [];
   private changedFrame: number[] = [];
@@ -280,9 +293,10 @@ export class SceneMovers implements BatchMembership, StandingCasters {
     for (let i = 0; i < spheres.length; i += 4) this.changedByFrame.push(Number.POSITIVE_INFINITY);
   }
 
-  /** Once a drawn frame: what changed since the last one becomes what `movers` answers. */
-  update(): void {
+  /** Once a drawn frame, seen from `eyes`: what changed since the last one becomes what `movers` answers. */
+  update(eyes: EyeList | null = null): void {
     this.frame += 1;
+    this.eyes = eyes;
     for (const thing of this.leaving) this.noteLeft(thing);
     this.leaving.clear();
     [this.changed, this.changedFrame] = [this.changedFrame, this.changed];
@@ -304,7 +318,9 @@ export class SceneMovers implements BatchMembership, StandingCasters {
    */
   standsSince(o: THREE.Object3D): number {
     const t = this.told.get(o);
-    if (t === undefined || shadowMovesByMaterial(o) || o.userData[SPRITE_ROW_KEY] !== undefined || (o as THREE.Mesh).morphTargetInfluences !== undefined) return 0;
+    // (What moved just now is asked for by every map that draws it: whatever else became of it is looked at once it rests.)
+    if (t === undefined || this.frame - t.frame < t.rest) return 0;
+    if (this.sways(o, t) || o.userData[SPRITE_ROW_KEY] !== undefined || (o as THREE.Mesh).morphTargetInfluences !== undefined) return 0;
     const shape = shapeOf(o);
     if (shape !== t.shape) {
       t.shape = shape;
@@ -312,6 +328,23 @@ export class SceneMovers implements BatchMembership, StandingCasters {
       t.frame = this.frame;
     }
     return this.frame - t.frame < t.rest ? 0 : t.frame;
+  }
+
+  /** Whether the material of `o` moves its shadow in this drawn frame: a plant's does near an eye. (Asked for each of several maps, looked at once.) */
+  private sways(o: THREE.Object3D, t: Told): boolean {
+    const within = shadowMovesWithin(o);
+    if (within === 0) return false;
+    if (within === null || this.eyes === null) return true;
+    if (t.swaysAt === this.frame) return t.sways!;
+    const away = Math.sqrt(nearestSq(this.eyes, t.x, t.y, t.z)) - t.radius;
+    const sways = away < Math.max(within, INTERACTION_REACH_M) + (t.sways === true ? SWAY_BAND_M : 0);
+    if (t.sways !== null && sways !== t.sways) {
+      if (sways) t.rest = restAfter(this.frame - t.frame, t.rest);
+      t.frame = this.frame;
+    }
+    t.sways = sways;
+    t.swaysAt = this.frame;
+    return sways;
   }
 
   stands(o: THREE.Object3D): boolean {
@@ -445,7 +478,7 @@ export class SceneMovers implements BatchMembership, StandingCasters {
     const { center: c, radius } = _sphere;
     const place = new Float64Array(PART_NUMBERS);
     keepPart(o.matrixWorld.elements, 0, MATRIX_COLUMN, place, 0);
-    return { x: c.x, y: c.y, z: c.z, radius, frame, shape: shapeOf(o), place, rest };
+    return { x: c.x, y: c.y, z: c.z, radius, frame, shape: shapeOf(o), place, rest, sways: null, swaysAt: 0 };
   }
 
   /**

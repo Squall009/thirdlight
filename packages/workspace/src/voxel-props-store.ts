@@ -18,6 +18,7 @@ export interface PropChunkWrite {
   readonly cx: number;
   readonly cy: number;
   readonly cz: number;
+  /** Made each time it is read, held by nobody: a forest placed in one step is tens of thousands of chunks. */
   readonly cells: DenseChunk | null;
 }
 
@@ -55,7 +56,8 @@ export async function applyPropWrites(overlayOf: (grid: number) => RegionWorld, 
     for (const wr of list) {
       if (!o.loaded(o.gridId, wr.cx, wr.cy, wr.cz)) throw new Error(`prop overlay of grid ${grid}: chunk ${wr.cx},${wr.cy},${wr.cz} is damaged`);
       exportOrAir(o.store, wr.cx, wr.cy, wr.cz, now);
-      const next = wr.cells === null || isAir(wr.cells) ? null : wr.cells;
+      const { cells } = wr;
+      const next = cells === null || isAir(cells) ? null : cells;
       if (next === null ? isAir(now) : sameCells(now, next)) continue;
       if (next === null) o.store.dropChunk(wr.cx, wr.cy, wr.cz);
       else o.store.importChunk(wr.cx, wr.cy, wr.cz, next);

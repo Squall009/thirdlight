@@ -23,6 +23,15 @@
  * where the page cannot give it none. Such a draw has a bundle to itself, executed in the frames that draw it. It is
  * recorded anew when its place in that buffer is another, which costs about what drawing it once does.
  *
+ * What is near is recorded first: the card leaves out what lies behind something it drew, and works for nothing on what
+ * is covered later. An order is as old as its recording. Once the eye went elsewhere and near things come late in a
+ * pack, it is recorded again (`late-near.ts`), one pack every few frames. For the same reason what is drawn on its own
+ * and is nearest, as a player's hands, goes before the recordings.
+ *
+ * A draw given no copies still costs whoever plays the recording back. Where many of a pack's have been out of view for a
+ * while, those in view are recorded once more by themselves, and that is executed until another of the pack is seen: the
+ * whole recording is still there then, so nothing has to be made in the frame that turns to it.
+ *
  * Few draws are recorded a frame ({@link RECORDED_A_FRAME}); those that wait are drawn as before.
  *
  * Not packed: see-through draws (their order changes with the eye), those both passes draw or the card tests whole
@@ -35,14 +44,21 @@ import { OCCLUSION_MIN_TRIANGLES } from '@thirdlight/runtime';
 import { seenFrustum } from './aimed-camera';
 import { NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { heldSightOf } from './held-sight';
+import { comesLate, distanceTo, nearFirst, REORDER_FRAMES, REORDER_MOVED_M } from './late-near';
 import { indirectOf, keptDrawsOf, isMirrored, rulesStamp, type DrawRecord, type Kept, type KeptDraws, type LightsNode, type Part, type RenderContext, type RendererParts, type Storage } from './kept-draws';
+import { materialStamp, pollMark } from './material-looks';
 import { renderCallOf } from './material-variant';
 import { ownBindsChanged, ownInputsChanged, ownNumbersChanged } from './node-inputs';
 import { collectsDraws } from './node-builds';
-import { decalVariant, projectedDecalsOf, receivesDecals, type ProjectedDecals } from './projected-decals';
+import { TELLS_KEY } from './object-news';
+import { isCopiesNode } from './place-nodes';
+import { decalVariant, HIT_ANY, HIT_NONE, projectedDecalsOf, receivesDecals, type DecalHitBox, type ProjectedDecals } from './projected-decals';
 import { pageSearch } from './renderer-factory';
+import { ARGS, ARGS_BYTES, boundOf, drawnWith, executeRecorded, groupsHold, namesOf, nothingSet, recordDraw, unname, watchEnd, type BoundGroup, type DrawnWith, type GpuBuffer, type GpuObject, type Named, type PassEncoder, type PassSets, type Recording, type RecordingBackend } from './recorded-draw';
 import { sendSharedUniforms } from './draw-uniforms';
-import { geometryStamp, materialStamp, pollMark } from './static-draws';
+import { RestingDraws, type PassedBy } from './resting-draws';
+import { castsForMany } from './shadow-casters';
+import { geometryStamp } from './static-draws';
 
 /** The page flag that has every draw handed to the card on its own (`?drawPacks=off`: a diagnostic comparison). */
 export const DRAW_PACKS_URL_PARAM = 'drawPacks';
@@ -56,50 +72,19 @@ export const RECORDED_A_FRAME = 256;
 /** How long (frames) a pack waits for more draws before it is recorded with them, unless this many came. */
 const GATHER_FRAMES = 12;
 const GATHER_DRAWS = 48;
+/** What stands no further from the eye goes before the recordings. */
+const BEFORE_THE_EYE_M = 2;
+/** So many draws of a recording, and this share of it, show nothing for so many frames before those that do are recorded by themselves. */
+const IDLE_DRAWS = 4;
+const IDLE_SHARE = 0.25;
+const IDLE_FRAMES = 20;
 /** The frames after which a draw nobody saw gives its place up. */
 const FORGET_FRAMES = 1800;
 
-/** What an indexed indirect draw reads: index count, copies, first index, base vertex, first copy (one without an index reads four: its first vertex third). */
-const ARGS = 5;
-const ARGS_BYTES = ARGS * 4;
 /** The packs whose numbers share one buffer. */
 const PACKS_A_PAGE = 64;
 
-type GpuBuffer = { destroy(): void };
-type GpuObject = object;
-
-interface PassEncoder {
-  setPipeline(p: GpuObject): void;
-  setBindGroup(i: number, g: GpuObject): void;
-  setIndexBuffer(b: GpuObject, format: string): void;
-  setVertexBuffer(i: number, b: GpuObject): void;
-  drawIndexedIndirect(b: GpuObject, offset: number): void;
-  drawIndirect(b: GpuObject, offset: number): void;
-}
-interface BundleEncoder extends PassEncoder {
-  finish(): GpuObject;
-}
-
-/** three's WebGPU backend, as far as a recording goes. */
-interface Backend {
-  readonly device: { createBuffer(d: { label: string; size: number; usage: number }): GpuBuffer; readonly queue: { writeBuffer(b: GpuBuffer, at: number, data: ArrayBufferView, from: number, length: number): void } };
-  readonly pipelineUtils: { createBundleEncoder(context: object, label: string): BundleEncoder };
-  get(o: object): Record<string, unknown>;
-}
-
-/** What three knows of a render that is under way. */
-interface RenderData {
-  currentPass?: { executeBundles(b: readonly GpuObject[]): void };
-  currentSets?: object;
-}
-
 type DrawOne = (object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, group: unknown, lightsNode: unknown, clipping: unknown, passId: unknown) => void;
-
-/** three's record of a bind group, and the group it held when it was recorded. */
-interface BoundGroup {
-  readonly data: { group?: GpuObject };
-  readonly group: GpuObject;
-}
 
 interface Member {
   /** The pass and target it is recorded for. */
@@ -113,6 +98,7 @@ interface Member {
   readonly before: unknown;
   readonly after: unknown;
   readonly order: number;
+  readonly layers: number;
   readonly matrix: THREE.Matrix4;
   /** Where it was drawn last, 16 numbers. */
   readonly world: Float64Array;
@@ -131,7 +117,7 @@ interface Member {
   readonly testable: boolean;
   /** What its draw is recorded with, and the buffers and textures it read then. (Asked later, three's records may name others already, which nobody watches and its bind groups do not hold.) */
   readonly set: DrawnWith;
-  readonly names: readonly Named[];
+  names: readonly Named[];
   /** The frame it is to be drawn in (another: it is not in the picture). */
   wanted: number;
   /** Which of the decals' changes ({@link DecalNews}) its answer (`k.material`) is of. */
@@ -139,17 +125,24 @@ interface Member {
   /** Where the card's own numbers of it are (null: the page writes them), and the bundle that draws it alone from there. */
   readonly args: OwnArgs | null;
   bundle: GpuObject | null;
+  /** How far the middle of its geometry is from the eye, squared (one with a bundle of its own). */
+  away: number;
   /** Its numbers as they are written. */
   start: number;
   count: number;
+  copies: number;
   shown: boolean;
-}
-
-/** The card's own objects a draw is made with, but its bind groups. */
-interface DrawnWith {
-  readonly pipeline: GpuObject;
-  readonly index: { readonly buffer: GpuObject; readonly format: string } | null;
-  readonly vertices: readonly GpuObject[];
+  /** Whether it is drawn with decals blended in. */
+  readonly marks: boolean;
+  /** A decal that marks it, by its row ({@link HIT_NONE}, {@link HIT_ANY}). */
+  by: number;
+  /** Whether it is in the short recording of its pack ({@link Pack.brief}). */
+  brief: boolean;
+  /** Whether it may rest (`resting-draws.ts`) once it was what it was for a while, for how many frames it was, and its place among those that do. */
+  readonly mayRest: boolean;
+  quiet: number;
+  rest: number;
+  others: boolean;
 }
 
 /** The places of a draw's numbers in a buffer the card writes. */
@@ -177,7 +170,7 @@ const offsetsOf = (g: THREE.BufferGeometry): readonly number[] => {
 type Recorded = THREE.Object3D & { tlRecorded?: Member | null };
 
 /** Draws that share all but what is their own. */
-interface Pack {
+interface Pack extends Recording {
   /** Of one of its draws: what they share is asked through it. */
   part: Part;
   k: Kept;
@@ -197,6 +190,12 @@ interface Pack {
   bundle: GpuObject | null;
   /** The places the bundle draws. */
   recorded: number;
+  /** A bundle of only those that were in view when it was made (null: none), how many those are, and whether it draws all that is in view now. */
+  brief: GpuObject | null;
+  briefly: number;
+  enough: boolean;
+  /** For how many frames many of the draws it executes showed nothing. */
+  idle: number;
   gone: number;
   page: Page;
   /** Its first place in the page. */
@@ -205,15 +204,14 @@ interface Pack {
   /** The frame it was last asked in. */
   asked: number;
   readonly want: Member[];
+  /** Its draws in view that rest, and the indices they draw. */
+  resting: number;
+  restingIndices: number;
+  /** Those of them that said others of their copies are drawn, until how many is written. */
+  readonly others: Member[];
   dissolved: boolean;
-  /** The buffers and textures its bundle names, and those of them that were destroyed. */
-  readonly names: Set<Named>;
-  readonly ended: Set<Named>;
-}
-
-/** Something of the card's that recordings name, watched for its end. */
-interface Named {
-  destroy(): void;
+  /** Where the eye was when its draws were last put in order, near ones first. */
+  readonly orderedFrom: THREE.Vector3;
 }
 
 /** A buffer of draws' numbers. */
@@ -223,24 +221,6 @@ interface Page {
   readonly free: number[];
   from: number;
   to: number;
-}
-
-const users = new WeakMap<Named, Set<Pack>>();
-
-/** Have `pack` told when `thing` is destroyed. */
-function watchEnd(thing: Named, pack: Pack): void {
-  if (pack.names.has(thing)) return;
-  pack.names.add(thing);
-  let of = users.get(thing);
-  if (of === undefined) {
-    users.set(thing, (of = new Set()));
-    const { destroy } = thing;
-    thing.destroy = function destroyNamed(this: Named): void {
-      for (const p of users.get(this) ?? []) p.ended.add(this);
-      return destroy.call(this);
-    };
-  }
-  of.add(pack);
 }
 
 /** What was drawn out of recordings, and what was recorded, since the last read (diagnostics, tests). */
@@ -262,9 +242,28 @@ function placed(m: Member): boolean {
   return true;
 }
 
-function groupsHold(groups: readonly BoundGroup[]): boolean {
-  for (let i = 0; i < groups.length; i += 1) if (groups[i]!.data.group !== groups[i]!.group) return false;
-  return true;
+/**
+ * Whether nothing of the draw `k` changes without a word but its place, its geometry and its few own values. A draw of
+ * copies that tells of them ({@link TELLS_KEY}) may ask for its own numbers too: all its members have those in common, or
+ * they change with its copies.
+ */
+function mayRest(k: Kept, part: Part): boolean {
+  const { inputs } = part;
+  if (k.after !== NO_AFTER_RENDER || k.skinned || part.untold) return false;
+  if (k.object.userData[TELLS_KEY] === true) return inputs === null || inputs.own.every(isCopiesNode);
+  return part.own.length === 0 && k.before === NO_BEFORE_RENDER && k.columns === null && !castsForMany(k.object) && (inputs === null || (inputs.own.length === 0 && (part.common === null || inputs.ownFloats === 0)));
+}
+
+/** Whether one of `decals` lies on `m`. */
+function decalsHit(m: Member, decals: ProjectedDecals | null): boolean {
+  return decals !== null && receivesDecals(m.worn) && decals.hits(m.object);
+}
+
+/** Whether `m` still is what the decals leave of its material: one with marks, or one without. Which of them marks it is kept. */
+function marksHold(m: Member, decals: ProjectedDecals | null): boolean {
+  const hit = decalsHit(m, decals);
+  m.by = hit ? decals!.hitBy(m.object) : HIT_NONE;
+  return hit === m.marks;
 }
 
 /** The sphere three tests `o` by against the view (null: it asks another, or none). */
@@ -291,7 +290,11 @@ function boundAgain({ sphere, local, k, matrix }: Member): void {
   sphere[3] = _sphere.radius;
 }
 
-/** What became of a scene's decals from one frame to the next: a draw no box came to or left is not asked again. */
+/**
+ * What became of a scene's decals from one frame to the next: a draw no box came to or left is not asked again. Nor is one
+ * that has none where a box only went, or one that has marks for as long as one it is known to have stays: it is what it
+ * was. (Joined draws reach across a level, so every bullet's mark comes to hundreds of them.)
+ */
 class DecalNews {
   decals: ProjectedDecals | null = null;
   /** Counts the frames that found them changed; and as it was the frame before. */
@@ -299,7 +302,10 @@ class DecalNews {
   before = 0;
   private last = -1;
   private all = false;
-  private readonly box = new THREE.Box3();
+  private readonly came = new THREE.Box3();
+  private readonly went = new THREE.Box3();
+  /** The decals (their rows) that went or moved. */
+  private readonly gone = new Set<number>();
 
   read(decals: ProjectedDecals | null): void {
     this.before = this.revision;
@@ -309,41 +315,54 @@ class DecalNews {
       this.decals = decals;
       return;
     }
-    const boxes = known && this.last >= 0 ? decals.boxesSince(this.last) : null;
+    this.came.makeEmpty();
+    this.went.makeEmpty();
+    this.gone.clear();
+    this.all = !known || this.last < 0 || !decals.changesSince(this.last, (b) => join(this.came, b), (b, row) => (this.gone.add(row), join(this.went, b)));
     this.decals = decals;
     this.last = decals.revision;
     this.revision += 1;
-    this.all = boxes === null;
-    this.box.makeEmpty();
-    for (const { min, max } of boxes ?? []) this.box.union(_box.set(_min.fromArray(min), _max.fromArray(max)));
   }
 
-  /** Whether a box came to the sphere `s` or left it, as far as is known. */
-  reach(s: Float64Array): boolean {
+  /** Whether a draw in a sphere (the four numbers of `s` from `at` on) that is marked by the decal `by` ({@link HIT_NONE}: by none) may be marked where it was not, or the other way round, as far as is known. */
+  reach(by: number, s: Float64Array, at = 0): boolean {
     if (this.all) return true;
-    const { min, max } = this.box;
-    const r = s[3]!;
-    return s[0]! + r >= min.x && s[0]! - r <= max.x && s[1]! + r >= min.y && s[1]! - r <= max.y && s[2]! + r >= min.z && s[2]! - r <= max.z;
+    if (by >= 0) return this.gone.has(by);
+    const { min, max } = by === HIT_ANY ? this.went : this.came;
+    const x = s[at]!, y = s[at + 1]!, z = s[at + 2]!, r = s[at + 3]!;
+    return x + r >= min.x && x - r <= max.x && y + r >= min.y && y - r <= max.y && z + r >= min.z && z - r <= max.z;
   }
 }
 
+const join = (into: THREE.Box3, { min, max }: DecalHitBox): THREE.Box3 => into.union(_box.set(_min.fromArray(min), _max.fromArray(max)));
+
 const _box = new THREE.Box3();
+const _center = new THREE.Vector3();
 const _min = new THREE.Vector3();
 const _max = new THREE.Vector3();
 const _sphere = new THREE.Sphere();
 const PLANES = 6;
 
-/** What an encoder has set. */
-interface PassSets {
-  pipeline: GpuObject | null;
-  index: GpuObject | null;
-  readonly groups: GpuObject[];
-  readonly vertices: GpuObject[];
-}
-const nothingSet = (): PassSets => ({ pipeline: null, index: null, groups: [], vertices: [] });
+/** So many frames a draw was what it was before it rests. */
+const RESTS_AFTER = 16;
 
 /** The packs of one pass of one render target. */
 class PassPacks {
+  /** Those nothing happens to. */
+  readonly rests = new RestingDraws<Pack, Kept['buffers'], Member>(
+    (m, seen) => this.woken(m, seen),
+    (m) => {
+      boundAgain(m);
+      if (!m.others) m.pack!.others.push(m);
+    },
+    (m) => {
+      boundAgain(m);
+      m.decalsAt = -1;
+      return marksHold(m, this.scene === null ? null : projectedDecalsOf(this.scene));
+    },
+  );
+  private frame = 0;
+  private drawnIn = -1;
   readonly members = new Map<THREE.Object3D, Member>();
   readonly packs = new Set<Pack>();
   private readonly byLook = new WeakMap<object, Pack[]>();
@@ -355,6 +374,11 @@ class PassPacks {
   private target: object | null = null;
   private width = 0;
   private height = 0;
+  /** Where the pass is seen from. */
+  private readonly eye = new THREE.Vector3();
+  /** Draws with a bundle of their own, while a frame puts them in order. */
+  private readonly apart: Member[] = [];
+  private reordered = 0;
 
   constructor(
     readonly context: RenderContext,
@@ -363,8 +387,53 @@ class PassPacks {
     private readonly counts: PackCounts,
   ) {}
 
-  private get backend(): Backend {
-    return this.r.backend as unknown as Backend;
+  private get backend(): RecordingBackend {
+    return this.r.backend as unknown as RecordingBackend;
+  }
+
+  begin(frame: number): void {
+    this.frame = frame;
+    // (What is woken from here on was not seen yet in this frame.)
+    this.rests.nextFrame();
+    // What ended since the last frame takes those that read it out of their recordings: the others stay, and rest.
+    for (const p of [...this.packs]) {
+      if (p.ended.size > 0) this.repair(p);
+      else if (p.renewed && p.recorded > 0) this.encode(p);
+      else p.renewed = false;
+    }
+    this.rests.begin((m) => this.restsOn(m));
+  }
+
+  /** `m` rests no more (`seen`: it is in the picture at hand, and was passed by): it is looked at as those that do not. */
+  private woken(m: Member, seen: boolean): void {
+    m.quiet = 0;
+    m.decalsAt = -1;
+    m.wanted = seen ? this.frame : this.frame - 1;
+    if (seen && this.drawnIn !== this.frame && m.pack !== null) this.wantOf(m.pack).push(m);
+  }
+
+  private wantOf(pack: Pack): Member[] {
+    if (pack.wanted !== this.frame) {
+      pack.wanted = this.frame;
+      pack.want.length = 0;
+    }
+    return pack.want;
+  }
+
+  /** The walk is done: what rests is drawn as far as it is in view of `planes`. Returns how many. */
+  gather(planes: Float64Array): number {
+    const { rests } = this;
+    const n = rests.gather(planes, (m, shown) => this.write(m.pack!, m, shown, m.copies));
+    for (const p of rests.touched) this.wantOf(p);
+    rests.settle();
+    return n;
+  }
+
+  /** What tells nothing of `m`, which rests, is as it was. */
+  private restsOn(m: Member): boolean {
+    const { object, geometry, local } = m;
+    const { center, radius } = geometry.boundingSphere!;
+    return object.visible && object.children.length === 0 && !object.matrixAutoUpdate && !object.matrixWorldAutoUpdate && object.frustumCulled && object.layers.mask === m.layers && this.same(m) && placed(m) && groupsHold(m.groups) && !m.k.stale && (m.others || m.k.columns === null || m.k.columnsVersion === m.k.columns.version) && local[3] === radius && local[0] === center.x && local[1] === center.y && local[2] === center.z;
   }
 
   /** Whether `m`, which the pass would draw, is as it was recorded: it is not to be listed (`seen`: it is in view, and drawn). */
@@ -381,11 +450,8 @@ class PassPacks {
     }
     if (!seen) return true;
     m.wanted = frame;
-    if (pack.wanted !== frame) {
-      pack.wanted = frame;
-      pack.want.length = 0;
-    }
-    pack.want.push(m);
+    this.wantOf(pack).push(m);
+    if (m.quiet >= RESTS_AFTER) this.rests.offer(m);
     return true;
   }
 
@@ -414,7 +480,7 @@ class PassPacks {
     const { decals } = news;
     if (decals === null) return m.k.material === m.worn;
     if (m.decalsAt === news.revision) return true;
-    if ((m.decalsAt !== news.before || m.sphere === null || news.reach(m.sphere)) && (receivesDecals(m.worn) && decals.hits(m.object)) !== (m.k.material !== m.worn)) return false;
+    if ((m.decalsAt !== news.before || m.sphere === null || news.reach(m.by, m.sphere)) && !marksHold(m, decals)) return false;
     m.decalsAt = news.revision;
     return true;
   }
@@ -427,6 +493,7 @@ class PassPacks {
 
   /** `m` is drawn as before from now on. */
   private leave(m: Member): void {
+    this.rests.wake(m);
     this.forget(m);
     const { pack } = m;
     if (pack === null) return;
@@ -442,24 +509,19 @@ class PassPacks {
   private dissolve(pack: Pack): void {
     this.counts.dissolved += 1;
     pack.dissolved = true;
-    pack.bundle = null;
+    pack.bundle = pack.brief = null;
     for (const m of [...pack.members, ...pack.waiting]) {
       if (m === null) continue;
+      this.rests.wake(m);
       m.pack = null;
       this.forget(m);
     }
-    this.unname(pack);
+    unname(pack);
     pack.members.length = pack.waiting.length = 0;
     pack.page.free.push(pack.at);
     this.packs.delete(pack);
     const alike = this.byLook.get(pack.k.look)!;
     alike.splice(alike.indexOf(pack), 1);
-  }
-
-  private unname(pack: Pack): void {
-    for (const n of pack.names) users.get(n)?.delete(pack);
-    pack.names.clear();
-    pack.ended.clear();
   }
 
   /** Something `pack` names was destroyed: it is recorded again without the draws that read it, or dissolved. */
@@ -488,6 +550,8 @@ class PassPacks {
     page.numbers[at + 1] = shown ? copies : 0;
     page.numbers[at + 2] = m.start;
     m.shown = shown;
+    if (shown) m.copies = copies;
+    this.rests.wrote(m, shown);
     if (at < page.from) page.from = at;
     if (at + ARGS > page.to) page.to = at + ARGS;
   }
@@ -507,6 +571,7 @@ class PassPacks {
     if (!here) {
       Object.assign(this, { scene, lightsNode, target, width: this.context.width, height: this.context.height });
     }
+    this.eye.setFromMatrixPosition(camera.matrixWorld);
     const late: Member[] = [];
     const drawnPacks: Pack[] = [];
     const decals = projectedDecalsOf(scene);
@@ -515,8 +580,10 @@ class PassPacks {
     /** Of those, the ones the card counts (three's own numbers leave them out). */
     let counted = 0;
     let indices = 0;
+    this.rests.lookAtGeometries((look) => geometryStamp(look, r, renderId));
     for (const pack of [...this.packs]) {
       if (pack.wanted !== frame) continue;
+      if (pack.resting > 0 && (pack.ended.size > 0 || !here || pack.dissolved || !groupsHold(pack.shared))) this.rests.wakeOf(pack);
       if (pack.ended.size > 0 && here) {
         const taken = [...pack.want];
         this.repair(pack);
@@ -525,11 +592,15 @@ class PassPacks {
         if (pack.dissolved) continue;
       }
       if (!here || pack.dissolved || (!pack.own && pack.bundle === null) || (clipping !== null && clipping.cacheKey !== pack.k.clippingKey) || !this.holds(pack, camera, renderId, mark, decals)) {
+        this.rests.wakeOf(pack);
         late.push(...pack.want);
         this.dissolve(pack);
         continue;
       }
-      let any = false;
+      if (pack.others.length > 0) this.recount(pack, scene, camera, renderId, mark);
+      let any = pack.resting > 0;
+      drawn += pack.resting;
+      indices += pack.restingIndices;
       const { want } = pack;
       for (let i = 0; i < want.length; i += 1) {
         const m = want[i]!;
@@ -549,34 +620,36 @@ class PassPacks {
       }
       if (pack.dissolved || pack.ended.size > 0) {
         // (Its last draw left it, or what one of them sent ended something it names.)
+        this.rests.wakeOf(pack);
         late.push(...want.filter((m) => m.pack === pack));
         if (this.packs.has(pack)) this.dissolve(pack);
         continue;
       }
       if (!any) continue;
-      for (let i = 0; i < pack.recorded; i += 1) {
-        const m = pack.members[i];
-        if (m !== null && m !== undefined && m.shown && m.wanted !== frame) this.write(pack, m, false);
-      }
+      this.settleShown(pack, frame);
       for (let i = 0; i < pack.storage.length; i += 1) this.kept.sendStored(pack.storage[i]!, pack.part.record._geometries.attributes, renderId);
       drawnPacks.push(pack);
     }
     this.send();
-    const data = backend.get(this.context) as RenderData;
+    this.drawnIn = frame;
     // (One sent on the way may have ended what another names.)
-    const bundles = drawnPacks.sort((a, b) => a.order - b.order).flatMap((p) => {
-      if (!p.dissolved && p.ended.size === 0) {
-        if (p.own) return p.want.flatMap((m) => (m.pack === p && m.shown && m.bundle !== null ? [m.bundle] : []));
-        if (p.bundle !== null) return [p.bundle];
-      }
-      late.push(...p.want.filter((m) => m.pack === p));
-      this.dissolve(p);
-      return [];
-    });
+    const bundles: GpuObject[] = [];
+    drawnPacks.sort((a, b) => a.order - b.order);
+    for (let i = 0; i < drawnPacks.length; i += 1) {
+      const p = drawnPacks[i]!;
+      if (p.dissolved || p.ended.size > 0 || (!p.own && p.bundle === null)) {
+        this.drawnIn = -1;
+        this.rests.wakeOf(p);
+        this.drawnIn = frame;
+        late.push(...p.want.filter((m) => m.pack === p));
+        this.dissolve(p);
+      } else if (!p.own) bundles.push(p.enough ? p.brief! : p.bundle!);
+      else for (const m of p.want) if (m.pack === p && m.shown && m.bundle !== null) this.apart.push(m);
+      // Those with a bundle each go near first, whichever pack they are of, after the others of their order.
+      if (this.apart.length > 0 && drawnPacks[i + 1]?.order !== p.order) this.nearApart(bundles);
+    }
     if (bundles.length > 0) {
-      data.currentPass!.executeBundles(bundles);
-      // (A bundle leaves the pass with nothing set.)
-      data.currentSets = { attributes: {}, bindingGroups: [], pipeline: null, index: null };
+      executeRecorded(backend, this.context, bundles);
       const info = r.info as { render: { drawCalls: number; triangles: number } };
       info.render.drawCalls += drawn - counted;
       info.render.triangles += indices / 3;
@@ -584,6 +657,53 @@ class PassPacks {
       this.counts.packs += bundles.length;
     }
     for (const m of late) one(m.object, scene, camera, m.object.geometry, m.object.material as THREE.Material, null, lightsNode, clipping, m.k.passId ?? undefined);
+  }
+
+  /** Those of `pack` nobody asked for in this frame are given no copies; then it is known which of its recordings does. */
+  private settleShown(pack: Pack, frame: number): void {
+    const { members, brief } = pack;
+    let shown = 0;
+    let missed = 0;
+    for (let i = 0; i < pack.recorded; i += 1) {
+      const m = members[i];
+      if (m === null || m === undefined || !m.shown) continue;
+      if (m.wanted !== frame && m.rest < 0) this.write(pack, m, false);
+      else {
+        shown += 1;
+        if (!m.brief) missed += 1;
+      }
+    }
+    pack.enough = brief !== null && missed === 0;
+    const played = pack.enough ? pack.briefly : pack.recorded;
+    const idle = played - shown;
+    pack.idle = !pack.own && idle >= IDLE_DRAWS && idle >= IDLE_SHARE * played ? pack.idle + 1 : 0;
+  }
+
+  /** How many copies the view draws of those of `pack` that rest and said so is asked and written, of each once it is in view. (One that is not as it was besides is woken, and looked at with those that do not rest.) */
+  private recount(pack: Pack, scene: THREE.Scene, camera: THREE.Camera, renderId: number, mark: number): void {
+    const { others } = pack;
+    let left = 0;
+    for (let i = 0; i < others.length; i += 1) {
+      const m = others[i]!;
+      if (!m.others || m.pack !== pack) continue;
+      if (!this.rests.sees(m)) others[left++] = m;
+      else if (this.ready(m, scene, camera, renderId, mark)) m.others = false;
+      else this.rests.wake(m);
+    }
+    others.length = left;
+  }
+
+  /** The bundles of the draws in {@link apart} go to `bundles`, near ones first. */
+  private nearApart(bundles: GpuObject[]): void {
+    const { apart, eye } = this;
+    for (const m of apart) {
+      const c = m.k.geometry.boundingSphere?.center;
+      m.away = c === undefined ? Number.POSITIVE_INFINITY : _center.copy(c).applyMatrix4(m.matrix).distanceToSquared(eye);
+    }
+    // (Infinity less itself is no number.)
+    apart.sort((a, b) => (a.away === b.away ? 0 : a.away < b.away ? -1 : 1));
+    for (const m of apart) bundles.push(m.bundle!);
+    apart.length = 0;
   }
 
   /** What the draws of `pack` share is as it was, and sent for this render. */
@@ -635,14 +755,18 @@ class PassPacks {
     const { inputs } = part;
     const written = k.writes !== k.buffers.writes || (indirect !== null && k.indirectVersion !== indirect.version) || (k.columns !== null && k.columnsVersion !== k.columns.version);
     if (written) kept.send(k);
-    if (inputs !== null && (part.common !== null || written) && ownNumbersChanged(inputs, part.values, object)) return false;
+    if (inputs !== null && (part.common !== null || written) && ownNumbersChanged(inputs, part.values, object)) k.moved = true;
     if (inputs !== null && inputs.own.length > 0 && (part.common !== null || written)) {
       const frame = kept.aim(r._nodes!, part.record, k.material);
       frame.object = object;
-      if (ownInputsChanged(inputs, part.values, frame) || ownBindsChanged(part.binds)) return false;
+      if (ownInputsChanged(inputs, part.values, frame)) k.moved = true;
+      if (ownBindsChanged(part.binds)) return false;
     }
     for (let i = 0; i < part.own.length; i += 1) if (!part.own[i]!()) return false;
-    if (kept.placeDue(k)) kept.place(k, r, camera);
+    if (kept.placeDue(k)) {
+      kept.place(k, r, camera);
+      m.quiet = 0;
+    } else if (m.mayRest) m.quiet += 1;
     if (m.args !== null) {
       if (this.backend.get(m.args.of)['buffer'] !== m.args.buffer) return false;
       if (!readsFrom(geometry, m.args.offsets)) {
@@ -662,6 +786,8 @@ class PassPacks {
       const copies = p === null ? 0 : p.instanceCount;
       const count = p?.vertexCount ?? 0;
       const start = p?.firstVertex ?? 0;
+      // (None of them, where all it has are out of view: it may rest with that.)
+      m.copies = copies;
       const at = (m.pack!.at + m.slot) * ARGS;
       const { numbers } = m.pack!.page;
       if (numbers[at] !== count || numbers[at + 2] !== start || numbers[at + 1] !== copies) {
@@ -702,8 +828,8 @@ class PassPacks {
     const vertices = index === null ? (k.geometry.getAttribute('position')?.count ?? 0) : index.count;
     const indirect = indirectOf(k.geometry);
     const args = indirect === null ? null : { of: indirect, buffer: this.backend.get(indirect)['buffer'] as GpuBuffer, offsets: offsetsOf(k.geometry) };
-    const set = this.drawnWith(part.record);
-    const names = this.namesOf(part.record, set);
+    const set = drawnWith(this.backend, part.record);
+    const names = namesOf(this.backend, part.record, set);
     // (three takes a texture that is disposed out of what a draw is bound to: its bind groups still hold it.)
     if (names === null) return;
     if (args !== null) names.push(args.buffer);
@@ -712,7 +838,8 @@ class PassPacks {
       of: this, sphere: sphere === null ? null : Float64Array.of(sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius), testable: vertices / 3 >= OCCLUSION_MIN_TRIANGLES,
       local: bounds === null ? new Float64Array(4) : Float64Array.of(bounds.center.x, bounds.center.y, bounds.center.z, bounds.radius),
       geometry: k.geometry, receives: k.receives, before: k.before, after: k.after, order: object.renderOrder, matrix: object.matrixWorld, world: Float64Array.from(k.world), now: object.matrixWorld.elements,
-      k, part, object, worn, pack: null, slot: -1, bound: this.boundOf(part.record), groups: [], set, names, wanted: -1, decalsAt: -1, start: drawRange.start, count: drawRange.count, shown: false,
+      k, part, object, worn, pack: null, slot: -1, bound: boundOf(this.backend, part.record), groups: [], set, names, wanted: -1, decalsAt: -1, away: 0, start: drawRange.start, count: drawRange.count, copies: 1, shown: false, brief: false, marks: k.material !== worn, by: k.material !== worn ? HIT_ANY : HIT_NONE,
+      layers: object.layers.mask, mayRest: mayRest(k, part) && args === null && sphere !== null && vertices / 3 < OCCLUSION_MIN_TRIANGLES, quiet: 0, rest: -1, others: false,
     };
     this.members.set(object, m);
     this.known.add(object);
@@ -754,7 +881,7 @@ class PassPacks {
       page = { buffer: this.backend.device.createBuffer({ label: 'draw packs', size: bytes, usage: 0x8 | 0x100 }), numbers: new Uint32Array(bytes / 4), free: Array.from({ length: PACKS_A_PAGE }, (_, i) => i * PACK_DRAWS), from: Number.POSITIVE_INFINITY, to: 0 };
       this.pages.push(page);
     }
-    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, own: m.args !== null, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], dissolved: false, names: new Set(), ended: new Set() };
+    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, own: m.args !== null, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, brief: null, briefly: 0, enough: false, idle: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], resting: 0, restingIndices: 0, others: [], dissolved: false, orderedFrom: new THREE.Vector3(), names: new Set(), ended: new Set(), renewed: false };
     alike.push(pack);
     this.packs.add(pack);
     return pack;
@@ -776,20 +903,67 @@ class PassPacks {
       this.encode(pack);
       if (left <= 0) return;
     }
+    if (left < RECORDED_A_FRAME) return;
+    if (frame - this.reordered >= REORDER_FRAMES) this.reorder(frame);
+    if (this.reordered !== frame) this.shorten(frame);
+  }
+
+  /** One pack many of whose draws have shown nothing for a while has those that do recorded by themselves. */
+  private shorten(frame: number): void {
+    for (const pack of this.packs) {
+      if (pack.idle < IDLE_FRAMES || pack.wanted !== frame || pack.bundle === null || pack.renewed || pack.ended.size > 0) continue;
+      const e = this.backend.pipelineUtils.createBundleEncoder(this.context, 'draw pack, those in view');
+      const sets = nothingSet();
+      pack.briefly = 0;
+      for (const m of pack.members) {
+        if (m === null) continue;
+        m.brief = m.shown;
+        if (!m.brief) continue;
+        this.encodeDraw(e, sets, m, pack);
+        pack.briefly += 1;
+      }
+      pack.brief = e.finish();
+      pack.idle = 0;
+      this.counts.recordings += 1;
+      this.counts.recorded += pack.briefly;
+      return;
+    }
+  }
+
+  /** One pack in which near things come after far ones by now is recorded in the order they are in. */
+  private reorder(frame: number): void {
+    const { eye } = this;
+    for (const pack of this.packs) {
+      const { orderedFrom: from } = pack;
+      if (pack.own || pack.wanted !== frame || pack.want.length + pack.resting < 2 || pack.waiting.length > 0) continue;
+      if (eye.distanceToSquared(from) < REORDER_MOVED_M ** 2) continue;
+      if (!comesLate(pack.members, eye, frame)) {
+        from.copy(eye);
+        continue;
+      }
+      this.reordered = frame;
+      this.encode(pack);
+      return;
+    }
   }
 
   /** Record `pack` with those that wait for it. */
   private encode(pack: Pack): void {
     const { backend } = this;
+    const { renewed } = pack;
+    pack.renewed = false;
     const now = [...pack.members.filter((m) => m !== null), ...pack.waiting].filter((m) => !m.k.stale && !m.part.life.gone && groupsHold(m.bound));
     for (const m of [...pack.members, ...pack.waiting]) {
       if (m === null) continue;
       m.pack = null;
       this.forget(m);
     }
+    for (const m of pack.members) if (m !== null && m.rest >= 0 && !now.includes(m)) this.rests.wake(m);
     pack.members.length = pack.waiting.length = 0;
-    this.unname(pack);
-    pack.gone = pack.recorded = 0;
+    unname(pack);
+    pack.gone = pack.recorded = pack.idle = 0;
+    pack.brief = null;
+    pack.enough = false;
     if (now.length === 0) {
       this.dissolve(pack);
       return;
@@ -797,15 +971,15 @@ class PassPacks {
     const e = pack.own ? null : backend.pipelineUtils.createBundleEncoder(this.context, 'draw pack');
     const sets = nothingSet();
     const stored = new Set<Storage>();
-    // Those of one geometry after another: fewer buffers are set.
-    now.sort((a, b) => a.k.geometry.id - b.k.geometry.id);
+    nearFirst(now, this.eye);
+    pack.orderedFrom.copy(this.eye);
     for (const m of now) {
       m.slot = pack.members.length;
       m.pack = pack;
       for (const n of m.names) watchEnd(n, pack);
-      if (e === null) m.bundle ??= this.alone(m, pack);
+      if (e === null) m.bundle = (renewed ? null : m.bundle) ?? this.alone(m, pack);
       else this.encodeDraw(e, sets, m, pack);
-      m.shown = false;
+      m.shown = m.brief = false;
       pack.members.push(m);
       this.members.set(m.object, m);
       (m.object as Recorded).tlRecorded = m;
@@ -829,59 +1003,14 @@ class PassPacks {
     return e.finish();
   }
 
-  /** One draw, as three's backend makes it (`WebGPUBackend._draw`), from the numbers of its place. */
+  /** One draw, from the numbers of its place. */
   private encodeDraw(e: PassEncoder, sets: PassSets, m: Member, pack: Pack): void {
-    const { pipeline, index, vertices } = m.set;
-    if (sets.pipeline !== pipeline) e.setPipeline((sets.pipeline = pipeline));
-    m.bound.forEach(({ group }, i) => {
-      if (sets.groups[i] !== group) e.setBindGroup(i, (sets.groups[i] = group));
-    });
-    if (index !== null && sets.index !== index.buffer) e.setIndexBuffer((sets.index = index.buffer), index.format);
-    vertices.forEach((buffer, i) => {
-      if (sets.vertices[i] !== buffer) e.setVertexBuffer(i, (sets.vertices[i] = buffer));
-    });
-    const buffer = m.args?.buffer ?? pack.page.buffer;
-    for (const at of m.args?.offsets ?? [(pack.at + m.slot) * ARGS_BYTES]) {
-      if (index !== null) e.drawIndexedIndirect(buffer, at);
-      else e.drawIndirect(buffer, at);
-    }
-  }
-
-  private drawnWith(record: DrawRecord): DrawnWith {
-    const { backend } = this;
-    const buffer = (of: object): GpuObject => backend.get(of)['buffer'] as GpuObject;
-    const index = record.getIndex() as { array: ArrayLike<number> } | null;
-    return {
-      pipeline: backend.get(record.pipeline)['pipeline'] as GpuObject,
-      index: index === null ? null : { buffer: buffer(index), format: index.array instanceof Uint16Array ? 'uint16' : 'uint32' },
-      vertices: record.getVertexBuffers().map(buffer),
-    };
-  }
-
-  private boundOf(record: DrawRecord): BoundGroup[] {
-    return record.getBindings().map((g) => {
-      const data = this.backend.get(g) as { group: GpuObject };
-      return { data, group: data.group };
-    });
-  }
-
-  /** What a draw reads that may be destroyed: its indices and vertices, uniform and storage buffers, and textures (null: one of those is gone). */
-  private namesOf(record: DrawRecord, set: DrawnWith): Named[] | null {
-    const { backend } = this;
-    const things: unknown[] = [set.index?.buffer, ...set.vertices];
-    for (const g of record.getBindings()) {
-      for (const b of g.bindings) {
-        const { texture, attribute } = b as { texture?: object | null; attribute?: object };
-        if (texture === null) return null;
-        things.push(backend.get(b)['buffer'], attribute === undefined ? undefined : backend.get(attribute)['buffer'], texture === undefined ? undefined : backend.get(texture)['texture']);
-      }
-    }
-    return [...new Set(things.filter((t): t is Named => typeof (t as Named | undefined)?.destroy === 'function'))];
+    recordDraw(e, sets, m.set, m.bound, m.args?.buffer ?? pack.page.buffer, m.args?.offsets ?? [(pack.at + m.slot) * ARGS_BYTES]);
   }
 
   /** Draws nobody saw for long give their places up. */
   sweep(frame: number): void {
-    for (const m of [...this.members.values()]) if (m.pack !== null && m.wanted >= 0 && frame - m.wanted > FORGET_FRAMES) this.leave(m);
+    for (const m of [...this.members.values()]) if (m.pack !== null && m.rest < 0 && m.wanted >= 0 && frame - m.wanted > FORGET_FRAMES) this.leave(m);
   }
 }
 
@@ -895,11 +1024,13 @@ export class DrawPacks {
   private readonly view = new THREE.Frustum();
   private readonly planes = new Float64Array(PLANES * 4);
   private elsewhere: ((o: THREE.Object3D) => boolean) | null = null;
-  /** Whether a recorded draw was listed in this frame. */
-  private one = false;
+  /** The draw in view that was listed all the same this frame: the recordings are drawn when its turn comes. (three draws those of a lower order first, and near ones first: one of the usual order lets a player's hands go before it.) */
+  private listed: THREE.Object3D | null = null;
   private due = false;
   private camera: THREE.Camera | null = null;
   private readonly news = new DecalNews();
+  private decals: ProjectedDecals | null = null;
+  private viewMask = 0;
   private readonly kept: KeptDraws | null;
 
   private constructor(private readonly r: RendererParts) {
@@ -918,10 +1049,19 @@ export class DrawPacks {
     this.elsewhere = elsewhere;
     this.frame += 1;
     this.taken = 0;
-    this.one = false;
+    this.listed = null;
     this.camera = camera;
     this.due = !collectsDraws(this.r) && (camera as THREE.ArrayCamera).isArrayCamera !== true;
+    const { revision } = this.news;
     this.news.read(projectedDecalsOf(scene));
+    const now = this.now;
+    if (now !== null) {
+      now.begin(this.frame);
+      if (now.rests.size > 0 && camera.layers.mask !== this.viewMask) now.rests.wakeAll();
+      else if (this.news.revision !== revision || this.news.decals !== this.decals) now.rests.wakeWithin((by, s, at) => this.news.decals === null || this.news.reach(by, s, at), (m) => !marksHold(m, this.news.decals));
+    }
+    this.viewMask = camera.layers.mask;
+    this.decals = this.news.decals;
     if (!this.due) return;
     seenFrustum(camera, this.view);
     this.view.planes.forEach(({ normal, constant }, i) => this.planes.set([normal.x, normal.y, normal.z, constant], i * 4));
@@ -931,16 +1071,35 @@ export class DrawPacks {
   take(o: THREE.Object3D): boolean {
     const m = (o as Recorded).tlRecorded;
     if (m === undefined || m === null || !this.due || m.of !== this.now) return false;
+    if (m.rest >= 0) this.now.rests.wake(m);
     if ((m.testable || m.args !== null) && this.elsewhere?.(o) === true) return false;
     if (!placed(m) && !this.now.follow(m)) return false;
     const seen = this.sees(m);
-    if (seen && !this.one) {
-      this.one = true;
+    if (seen && (this.listed === null || (this.listed.renderOrder < 0 && o.renderOrder >= 0))) {
+      this.listed = o;
       return false;
     }
     if (!this.now.take(m, this.frame, this.news, seen)) return false;
     if (seen) this.taken += 1;
     return true;
+  }
+
+  /** What the walk need not look at (null: it looks at everything). */
+  passedBy(): PassedBy | null {
+    return this.due && this.now !== null ? this.now.rests : null;
+  }
+
+  /** The walk is done: what rests and casts goes to `casters`, and what of it is in view is drawn. Returns one of those to be listed, if no other was (the recordings are drawn at a draw of the pass). */
+  walked(casters: THREE.Object3D[]): THREE.Object3D | null {
+    if (!this.due || this.now === null) return null;
+    const { rests } = this.now;
+    rests.castersTo(casters);
+    this.taken += this.now.gather(this.planes);
+    if (this.listed !== null) return null;
+    const one = rests.wakeOne();
+    if (one === null) return null;
+    this.taken -= 1;
+    return (this.listed = one.object);
   }
 
   /** Whether `m`, if it is where it was recorded, is in view, as three tests it. */
@@ -959,16 +1118,19 @@ export class DrawPacks {
     return true;
   }
 
-  /** Before each draw of the pass (`material`): before the first that is not the sky, the recordings are drawn. */
-  first(scene: THREE.Scene, camera: THREE.Camera, material: THREE.Material, lightsNode: LightsNode, one: DrawOne): void {
+  /** Before each draw of the pass (`material`): before the listed one the recordings are drawn, or before one that goes ahead of it and is farther than a player's hands (`here`: this pass draws it). */
+  first(object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, material: THREE.Material, lightsNode: LightsNode, one: DrawOne, here = true): void {
     // (The background covers all that was drawn before it: it asks no depth.)
     if (!this.due || !material.depthTest) return;
-    this.due = false;
     const context = this.r._currentRenderContext ?? null;
+    // (Of another target's recordings none is drawn: what is drawn from now on is that one's to record.)
+    if (this.taken > 0 && object !== this.listed && !material.transparent && this.now?.context === context && (!here || this.leadsIn(object, camera))) return;
+    this.due = false;
     if (context === null) return;
     const was = this.now;
     if (was !== null && was.context !== context) {
       // Another target than the last frame's: its draws are drawn as before.
+      was.rests.wakeAll();
       const objects = [...was.members.values()].filter((m) => m.wanted === this.frame);
       for (const m of objects) one(m.object, scene, camera, m.object.geometry, m.object.material as THREE.Material, null, lightsNode, context.clippingContext ?? null, m.k.passId ?? undefined);
       this.taken = 0;
@@ -984,6 +1146,13 @@ export class DrawPacks {
       this.now = now;
     }
     if (this.taken > 0) this.now!.draw(this.frame, scene, camera, lightsNode, one);
+  }
+
+  /** Whether `o`, which three has go before the listed draw, tells nothing of how far three is: nearer things may still come. */
+  private leadsIn(o: THREE.Object3D, camera: THREE.Camera): boolean {
+    if (o.renderOrder > this.listed!.renderOrder) return false;
+    // (Copies stand anywhere, whatever the place of their draw is.)
+    return o.renderOrder < 0 || (o as THREE.Mesh<THREE.InstancedBufferGeometry>).geometry.isInstancedBufferGeometry === true || distanceTo(o, camera) < BEFORE_THE_EYE_M;
   }
 
   /** Before a draw of the pass goes to three, and after: one handed on as it was may join a pack. */

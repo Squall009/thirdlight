@@ -27,12 +27,14 @@
  */
 import * as THREE from 'three/webgpu';
 
+import { pageFlagOn } from '@thirdlight/shared';
 import { compileEffect, EffectInstance, type CompiledNode, type EffectMesh, type EffectMover, type EffectOrigin, type EffectProgram, type StepInput, type SystemState } from '@thirdlight/effects';
 
 import { CpuParticleSource, createOutputRenderer, emitsLight, GpuParticleSource, LightPool, outputSorted, placeEffectDraws, type DrawContext, type FrameInfo, type OutputRenderer } from './effects-draw';
 import { cpuSystemReasons, GPU_SORT_LIMIT, gpuUnsupportedReason } from './effects-gpu';
 import { EffectsAhead } from './effects-ahead';
 import { GpuEffectBatches, GpuEffectExecutor } from './effects-gpu-batch';
+import { EFFECTS_JOINT_URL_PARAM } from './effects-gpu-joint';
 import { moversNear } from './effects-movers';
 import { EffectPassBuilds } from './effects-passes';
 import { EffectShapes } from './effects-share';
@@ -41,6 +43,8 @@ import { EffectViews } from './effects-views';
 import { toSeenPlace } from './held-sight';
 import { decodeTexture } from './material-library';
 import { applyVertexColorMode, isDrawnPart, type VertexColorMode } from './pieces';
+import { pageSearch } from './renderer-factory';
+import { SHARED_SORT_URL_PARAM } from './sort-together';
 import type { GlbLoaderPort } from './visual';
 
 /** An effect definition (the manifest's `content.effects[]` rows; project-model `EffectDef`). */
@@ -357,6 +361,8 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
   const playing: Playing[] = [];
   const pool = new Map<string, Playing[]>();
   /** The GPU plays' shared passes on the current renderer. */
+  const joined = pageFlagOn(pageSearch(), EFFECTS_JOINT_URL_PARAM);
+  const sortTogether = new URLSearchParams(pageSearch()).get(SHARED_SORT_URL_PARAM) === 'on';
   let batches = new GpuEffectBatches();
   const attached = new Map<string, { object: THREE.Object3D; component: EffectComponentLike; play: Playing | null }>();
   const lights = new LightPool(scene);
@@ -496,9 +502,8 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       return false;
     }
     if (rec.gpu !== null && !rec.building) {
-      // Every pass once (the step's, then the sort and gather), another play's builds being all there.
+      // Every pass once (the step's, then the sort), another play's builds being all there.
       rec.gpu.resetNow(renderer);
-      rec.gpu.gather(renderer);
       rec.gpu.sort(renderer, NOWHERE);
       batches.flushDraw(renderer, NOWHERE);
     }
@@ -605,7 +610,7 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       pool.clear();
       batches.dispose(renderer);
       shapes.release();
-      batches = new GpuEffectBatches();
+      batches = new GpuEffectBatches(r, false, sortTogether, joined);
       waiting.drop((w) => w.component); // components start again below; scripts' waiting starts are kept
       renderer = r;
       api = backend;
@@ -868,7 +873,7 @@ const filled = (source: CpuParticleSource, sorted: boolean, eye: THREE.Vector3, 
  */
 export function prepareEffectPlay(parts: EffectPlayParts, renderer: THREE.WebGPURenderer, originMatrix: THREE.Matrix4, sight: Pick<FrameInfo, 'visible' | 'leftOut'>, seconds: number): void {
   if (sight.visible) {
-    parts.gpu?.gather(renderer);
+    parts.gpu?.settle(renderer);
     for (const { source, sorted } of parts.fills) if (!sorted) filled(source, false, NOWHERE, originMatrix);
   }
   const inputOf = (system: number) => (block: CompiledNode, key: string): number[] => (parts.cpu ?? parts.gpu!.planner).outputInput(system, block, key);

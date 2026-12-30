@@ -398,6 +398,7 @@ export function createBackend(
   };
   const voxelWorlds = new VoxelWorlds({
     projectDir: (projectId) => service.projectDir(projectId),
+    gameDir: (projectId) => service.gameDir(projectId),
     farJobs,
     onFilesRead: checks.voxelFilesRead,
     // The scenes name each world's bake level: its far cache bakes down to the finest any of them asks.

@@ -874,6 +874,21 @@ function arriveInTurn(arrivals: ModelsRealizationContext['arrivals'], arrived: (
   if (!arrivals.between(now)) now();
 }
 
+/**
+ * The entities of `all` a file that is there is attached to: every one that draws it, or `of`, the one that asked while
+ * it was there already (null: none, a worn part's file or a block look's). The others were attached as they came, and
+ * going through every entity of a level for each one spawned would hold its frame up.
+ */
+function waitingFor<T>(assetId: string, of: string | null | undefined, all: ReadonlyMap<string, T>, assetOf: (row: T) => string): string[] {
+  if (of === null) return [];
+  if (of !== undefined) return all.has(of) && assetOf(all.get(of)!) === assetId ? [of] : [];
+  const out: string[] = [];
+  all.forEach((row, id) => {
+    if (assetOf(row) === assetId) out.push(id);
+  });
+  return out;
+}
+
 export function createModelsRealization(ctx: ModelsRealizationContext): {
   readonly ok: true;
   readonly realization: ModelsRealization;
@@ -970,7 +985,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     ownHolders.delete(holder);
   };
   /** Hold a set's file for it (a tiled set's apart from its entity's, so letting it go leaves the rest). */
-  const holdSet = (id: string, ref: InstanceSetRef): void => holdAsset(ref.assetId, residency.isTiled(id) ? setHolder(id) : entityHolder(id), () => instanceEntities.get(id)?.assetId === ref.assetId && residency.wants(id));
+  const holdSet = (id: string, ref: InstanceSetRef): void => holdAsset(ref.assetId, residency.isTiled(id) ? setHolder(id) : entityHolder(id), () => instanceEntities.get(id)?.assetId === ref.assetId && residency.wants(id), id);
   const liveControllers = new Set<AnimationRoleController>();
   const pendingHandles = new Map<string, VisualResourceHandle>(); // assetId → handle (the dispose cancel path)
   /**
@@ -1086,7 +1101,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   };
   const pooled = ctx.skinPalettes === undefined || ctx.skinPalettes === null ? null : new PooledCharacters(ctx.skinPalettes, ctx.drawOf ?? (() => null), ctx.draws);
   /** The parts objects wear (character-parts.ts). */
-  const parts = createCharacterParts({ hold: holdAsset, release: (h) => void (resources.releaseHolder(h), ownHolders.delete(h)), holderOf: entityHolder, readyResource, partForOf: (a) => rowsByAsset.get(a)?.partFor,
+  const parts = createCharacterParts({ hold: (assetId, holder, wanted) => holdAsset(assetId, holder, wanted, null), release: (h) => void (resources.releaseHolder(h), ownHolders.delete(h)), holderOf: entityHolder, readyResource, partForOf: (a) => rowsByAsset.get(a)?.partFor,
     cloneMaterial: cloneOf, releaseMaterial: releaseClone, applyMaterials, attached: (id, root) => ctx.onAttached?.(id, root), instanceOf: instanceOfEntity,
     lodOf: (id) => modelLods.get(id) ?? rowsByAsset.get(modelEntities.get(id) ?? '')?.lod, ...(ctx.arrivals !== undefined ? { between: (run: () => void) => ctx.arrivals!.between(run) } : {}), pooled, ...(ctx.drawOf !== undefined ? { drawOf: ctx.drawOf } : {}) });
 
@@ -1126,19 +1141,19 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
   };
 
   /**
-   * Hold an asset for `holder` (loading it the first time) and attach the
-   * entities waiting for it once it is ready. `wanted` says whether the holder
-   * still wants it when its row had to be found first.
+   * Hold an asset for `holder` (loading it the first time) and attach the entities waiting for it once it is ready.
+   * `wanted` says whether the holder still wants it when its row had to be found first; `of`: the entity it is held
+   * for ({@link waitingFor}).
    */
-  function holdAsset(assetId: string, holder: string, wanted: () => boolean): void {
+  function holdAsset(assetId: string, holder: string, wanted: () => boolean, of: string | null): void {
     if (disposed) return;
     const row = rowsByAsset.get(assetId);
     if (row === undefined) {
       // A model no row read so far names (a spawned copy's, say): found, then held by everyone who asked meanwhile.
       findRow(assetId, () => {
-        for (const [id, a] of modelEntities) if (a === assetId) holdAsset(assetId, entityHolder(id), () => modelEntities.get(id) === assetId);
+        for (const [id, a] of modelEntities) if (a === assetId) holdAsset(assetId, entityHolder(id), () => modelEntities.get(id) === assetId, id);
         for (const [id, r] of instanceEntities) if (r.assetId === assetId && residency.wants(id)) holdSet(id, r);
-        if (wanted()) holdAsset(assetId, holder, wanted);
+        if (wanted()) holdAsset(assetId, holder, wanted, of);
       });
       return;
     }
@@ -1150,7 +1165,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     const p = resources.acquire(kind, key, holder, loadFile(row));
     const ready = resources.peek<PreparedVisualResource>(kind, key);
     if (ready !== undefined) {
-      if (kind !== 'clip') attachForAsset(assetId, ready);
+      if (kind !== 'clip') attachForAsset(assetId, ready, of);
       return;
     }
     if (loading.has(assetId)) return;
@@ -1197,49 +1212,49 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
     );
   }
 
-  function attachForAsset(assetId: string, resource: PreparedVisualResource): void {
+  /** `assetId`'s file is there: what waits for it is attached (`of`: {@link waitingFor}). */
+  function attachForAsset(assetId: string, resource: PreparedVisualResource, of?: string | null): void {
     if (disposed) return;
     parts.assetReady(assetId);
-    const row = rowsByAsset.get(assetId);
-    if (row === undefined) return;
-    for (const [entityId, entityAssetId] of modelEntities) {
-      if (entityAssetId !== assetId || attached.has(entityId)) continue;
-      // Drawn with its paint from its first frame: attached once its paint is read (its arrival attaches it).
-      if (paintPending(entityId)) continue;
-      const holder = ctx.holderFor(entityId);
-      if (holder === null) continue; // defensive: no holder — skip (bounded)
-      const created = resource.createInstance({ ...instanceOptions(assetId, modelPieces.get(entityId), modelLods.get(entityId)), skeleton: 'shared' });
-      if (created.ok === false) {
-        // A piece the file does not hold, or (defensive: the loader validated the hierarchy) a file that gives no instance.
-        failures.notMade(entityId, assetId, created.error);
-        continue;
-      }
-      failures.forget(entityId);
-      const instance = created.instance;
-      const cloned = cloneInstanceMaterials(instance, cloneOf);
-      const undoPaint = applyModelPaint(instance.root, modelPaint.get(entityId) ?? [], paintBlob);
-      holder.add(instance.root);
-      const rec: AttachedModel = {
-        entityId,
-        instance,
-        clonedMaterials: cloned,
-        controller: null,
-        roleUnresolved: false,
-        diagnosticCode: null,
-        disposed: false,
-        undoPaint,
-      };
-      attached.set(entityId, rec);
-      rec.undoMaterials = applyMaterials(entityId, assetId, instance.root);
-      pooled?.put(entityId, rigSkeletonOf(instance.glbRoot)?.skeleton ?? null, instance.root);
-      ctx.onAttached?.(entityId, instance.root);
-      parts.rigAttached(entityId, assetId, instance);
-      const anim = modelAnimationEntities.get(entityId);
-      if (anim !== undefined && anim.assetId === assetId) attachRoleController(rec, ctx.models.animation.find((a) => a.entityId === entityId), anim.version, () => ctx.viewFor(entityId), ctx.models.crossfadeSeconds, liveControllers);
+    if (!rowsByAsset.has(assetId)) return;
+    for (const id of waitingFor(assetId, of, modelEntities, (a) => a)) attachModel(id, assetId, resource);
+    for (const id of waitingFor(assetId, of, instanceEntities, (r) => r.assetId)) scheduleSetAttach(id, instanceEntities.get(id)!);
+  }
+
+  function attachModel(entityId: string, assetId: string, resource: PreparedVisualResource): void {
+    if (attached.has(entityId)) return;
+    // Drawn with its paint from its first frame: attached once its paint is read (its arrival attaches it).
+    if (paintPending(entityId)) return;
+    const holder = ctx.holderFor(entityId);
+    if (holder === null) return; // defensive: no holder — skip (bounded)
+    const created = resource.createInstance({ ...instanceOptions(assetId, modelPieces.get(entityId), modelLods.get(entityId)), skeleton: 'shared' });
+    if (created.ok === false) {
+      // A piece the file does not hold, or (defensive: the loader validated the hierarchy) a file that gives no instance.
+      failures.notMade(entityId, assetId, created.error);
+      return;
     }
-    for (const [entityId, ref] of instanceEntities) {
-      if (ref.assetId === assetId) scheduleSetAttach(entityId, ref);
-    }
+    failures.forget(entityId);
+    const instance = created.instance;
+    const cloned = cloneInstanceMaterials(instance, cloneOf);
+    const undoPaint = applyModelPaint(instance.root, modelPaint.get(entityId) ?? [], paintBlob);
+    holder.add(instance.root);
+    const rec: AttachedModel = {
+      entityId,
+      instance,
+      clonedMaterials: cloned,
+      controller: null,
+      roleUnresolved: false,
+      diagnosticCode: null,
+      disposed: false,
+      undoPaint,
+    };
+    attached.set(entityId, rec);
+    rec.undoMaterials = applyMaterials(entityId, assetId, instance.root);
+    pooled?.put(entityId, rigSkeletonOf(instance.glbRoot)?.skeleton ?? null, instance.root);
+    ctx.onAttached?.(entityId, instance.root);
+    parts.rigAttached(entityId, assetId, instance);
+    const anim = modelAnimationEntities.get(entityId);
+    if (anim !== undefined && anim.assetId === assetId) attachRoleController(rec, ctx.models.animation.find((a) => a.entityId === entityId), anim.version, () => ctx.viewFor(entityId), ctx.models.crossfadeSeconds, liveControllers);
   }
 
   function scheduleSetAttach(entityId: string, ref: InstanceSetRef): void {
@@ -1384,7 +1399,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       if (attached.has(entityId) || !records.some((r) => r.paint === digest)) continue;
       const assetId = modelEntities.get(entityId);
       const ready = assetId === undefined ? undefined : readyResource(assetId);
-      if (assetId !== undefined && ready !== undefined) attachForAsset(assetId, ready);
+      if (assetId !== undefined && ready !== undefined) attachForAsset(assetId, ready, entityId);
     }
   }
 
@@ -1436,7 +1451,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
 
   /** Hold the files of these entities (each entity holds its own). */
   function holdEntities(models: Iterable<[string, string]>, sets: Iterable<[string, InstanceSetRef]>): void {
-    for (const [id, assetId] of models) holdAsset(assetId, entityHolder(id), () => modelEntities.get(id) === assetId);
+    for (const [id, assetId] of models) holdAsset(assetId, entityHolder(id), () => modelEntities.get(id) === assetId, id);
     for (const [id, ref] of sets) if (residency.wants(id)) holdSet(id, ref);
   }
 
@@ -1466,10 +1481,10 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
         let list = blockWaiters.get(assetId);
         if (list === undefined) blockWaiters.set(assetId, (list = []));
         list.push(onReady);
-        holdAsset(assetId, blocksHolder, () => true);
+        holdAsset(assetId, blocksHolder, () => true, null);
         return null;
       }
-      holdAsset(assetId, blocksHolder, () => true);
+      holdAsset(assetId, blocksHolder, () => true, null);
       const made = resource.createInstance(instanceOptions(assetId, piece, lod));
       if (!made.ok) return null;
       blockInstances.set(key, made.instance);
@@ -1522,7 +1537,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
         clipHolds.record(holder, clipAssetId, row.version);
         const wasInitial = initial;
         initial = false;
-        holdAsset(clipAssetId, holder, () => true);
+        holdAsset(clipAssetId, holder, () => true, null);
         initial = wasInitial;
       }
       return readyResource(clipAssetId)?.animationClips() ?? null;
@@ -1636,7 +1651,7 @@ export function createModelsRealization(ctx: ModelsRealizationContext): {
       const holder = `${tag}/hold:${holdSerial}`;
       let released = false;
       holds.add(h);
-      for (const assetId of h.assets) holdAsset(assetId, holder, () => !released);
+      for (const assetId of h.assets) holdAsset(assetId, holder, () => !released, null);
       for (const digest of h.buffers) ensureBuffer(digest);
       const complete = (): boolean => {
         if (disposed) return true;

@@ -30,7 +30,10 @@
  *   wetness or liquid ({@link COVER_FED_BY}; a gas-only change feeds nothing:
  *   no rule reads gas). A rule reads up to a chunk past its column (a
  *   species' spacing and the distance fields' search), so the eight columns
- *   round a change are made again with it;
+ *   round a change are made again too: once the changes rest
+ *   ({@link COVER_REST_MS}), one after another. What is dug or broken changes
+ *   many times in a row, and a column's job reads all the ground of nine: the
+ *   ground that changed follows at once, beside it plants only shift a little;
  * - a chunk of it or beside it arrived that holds something (a column made at
  *   the load ring's rim read the missing chunk as air);
  * - a chunk of it was drawn or is no longer drawn at level 0 (its own
@@ -83,6 +86,13 @@ export const COVER_POINT_BYTES = 16;
 
 /** ms before a column that could not be asked (the pool's queue full, or work of the near field waiting) is asked again. */
 export const COVER_RETRY_MS = 100;
+
+/**
+ * ms the changes beside a column rest before its cover is made again for them, and the longest it waits for changes
+ * that do not rest.
+ */
+export const COVER_REST_MS = 1000;
+export const COVER_LONGEST_REST_MS = 5000;
 
 /**
  * How near a view (metres) a column's first cover goes in line with the chunks' jobs: about as far as cover is drawn,
@@ -197,6 +207,8 @@ export interface ChunkCoverStreamOptions {
   built?(cx: number, cy: number, cz: number): Uint8Array | null;
   /** Every column's cover is made and sent again after work ({@link ChunkCoverStream.settled} turned true). */
   idle?(): void;
+  /** The clock changes rest by (ms; absent: the page's or the worker's). */
+  now?(): number;
 }
 
 /** What the cover stream holds and did (diagnostics, benches, tests). */
@@ -226,6 +238,9 @@ interface Column {
   /** Its cover is to be made (again), and the order it was asked in. */
   dirty: boolean;
   order: number;
+  /** Only changes beside it are to be followed: from when on (NaN: it is to be made as soon as may be), and since when. */
+  due: number;
+  since: number;
   /** Its cover was made and sent from all it reads: from then on it only follows changes. */
   made: boolean;
   /** What it reads was not all there when last looked at: left alone until the next look round. */
@@ -356,13 +371,17 @@ export class ChunkCoverStream {
     if (this.closed) return;
     const key = columnKey(cx, cz);
     let c = this.columns.get(key);
-    if (c === undefined) this.columns.set(key, (c = { cx, cz, drawn: new Set(), dirty: false, order: 0, made: false, held: false, place: Number.NaN, job: 0, whole: false, stale: false, hash: null, points: 0 }));
+    if (c === undefined) this.columns.set(key, (c = { cx, cz, drawn: new Set(), dirty: false, order: 0, due: Number.NaN, since: 0, made: false, held: false, place: Number.NaN, job: 0, whole: false, stale: false, hash: null, points: 0 }));
     const fresh = !c.drawn.has(cy);
     c.drawn.add(cy);
     // A chunk drawn for the first time changed no cell (the columns beside read it when it loaded): its own column
     // alone is made. A drawn chunk that changed is read by the columns round it too.
-    if (fresh) this.mark(c);
-    else if ((parts & COVER_FED_BY) !== 0) this.touch(cx, cz, 1);
+    const changed = !fresh && (parts & COVER_FED_BY) !== 0;
+    if (fresh || changed) this.mark(c);
+    if (changed) for (let k = 0; k < 9; k++) {
+      const beside = k === 4 ? undefined : this.columns.get(columnKey(cx + (k % 3) - 1, cz + Math.floor(k / 3) - 1));
+      if (beside !== undefined) this.follow(beside);
+    }
     this.pump();
   }
 
@@ -402,11 +421,37 @@ export class ChunkCoverStream {
     if (any) this.pump();
   }
 
+  /** A column's cover is to be made (again) as soon as may be. */
   private mark(c: Column): void {
     if (c.job !== 0) c.stale = true;
+    c.due = Number.NaN;
     if (c.dirty) return;
     c.dirty = true;
     c.order = this.seq++;
+  }
+
+  /**
+   * Something beside a column changed: its cover is made again when that rests. An answer on its way is used all the
+   * same: it is of the column's own ground as it is.
+   */
+  private follow(c: Column): void {
+    if (!c.made) {
+      this.mark(c);
+      return;
+    }
+    // (To be made as soon as may be: it reads the change then.)
+    if (c.dirty && Number.isNaN(c.due)) return;
+    const now = this.now();
+    if (!c.dirty) {
+      c.dirty = true;
+      c.order = this.seq++;
+      c.since = now;
+    }
+    c.due = Math.min(now + COVER_REST_MS, c.since + COVER_LONGEST_REST_MS);
+  }
+
+  private now(): number {
+    return this.o.now?.() ?? performance.now();
   }
 
   /** A column's live job is given up: a queued one never runs, a sent one's answer is not used. */
@@ -436,7 +481,15 @@ export class ChunkCoverStream {
     // The background's share of the workers, as the far field's jobs have: cover never fills the pool.
     const most = Math.max(1, Math.floor(this.o.pool.size * BACKGROUND_WORKER_SHARE));
     if (this.live - this.inLine.size >= most) return;
-    const waiting = [...this.columns.values()].filter((c) => c.dirty && c.job === 0);
+    const now = this.now();
+    const waiting: Column[] = [];
+    let resting = false;
+    for (const c of this.columns.values()) {
+      if (!c.dirty || c.job !== 0) continue;
+      if (c.due > now) resting = true;
+      else waiting.push(c);
+    }
+    if (resting) this.later();
     // Coverage first: while a load or a derive waits for a worker, cover asks for none in the background (it would take
     // one of them); asked again a little later.
     if (waiting.length > 0 && this.table !== null && this.o.pool.waiting > 0) {
@@ -445,6 +498,8 @@ export class ChunkCoverStream {
     }
     for (const c of waiting.sort((a, b) => a.order - b.order)) {
       if (this.live - this.inLine.size >= most) return;
+      // What only follows a change beside it is in no hurry: one worker does it.
+      if (!Number.isNaN(c.due) && this.live > this.inLine.size) continue;
       if (this.table === null) {
         // Nothing grows: a column that held cover lets it go, with no job.
         c.dirty = false;
@@ -522,6 +577,7 @@ export class ChunkCoverStream {
     const { input: fields, transfer } = surfaceFieldsInputOf(store, c.cx, c.cz, low - 1, top, this.o.built);
     const id = s.tracker.beginJob({ grid: s.gridId, key: chunkKey(s.grid, c.cx, high, c.cz) }).id;
     c.dirty = false;
+    c.due = Number.NaN;
     c.stale = false;
     c.job = id;
     c.whole = place !== undefined || s.columns === undefined || !s.columns.coming(c.cx, c.cz, true);

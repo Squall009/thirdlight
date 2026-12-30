@@ -7,6 +7,7 @@
 import * as THREE from 'three/webgpu';
 import { FRAME_SHADOW_RESERVE_MS, frameArbiter } from '@thirdlight/shared';
 
+import type { MapCasters } from './cached-shadow-casters';
 import type { DrawnCasters, StaticChangeSource, StaticShadowRevision } from './shadow-casters';
 
 const _basis = new THREE.Matrix4();
@@ -249,8 +250,8 @@ export class StaticMapSchedule {
  * is in force (`missed`), a held caster changed what it wears (`look`). The holder walk runs only when nothing else
  * already draws the map this frame.
  */
-export function checkStaticCasters(schedule: StaticMapSchedule, revision: StaticShadowRevision, drawnRevision: number, missed: boolean, drawnWith: DrawnCasters): void {
+export function checkStaticCasters(schedule: StaticMapSchedule, revision: StaticShadowRevision, drawnRevision: number, missed: boolean, drawnWith: DrawnCasters, casters: Pick<MapCasters, 'membersOf'>): void {
   if (revision.value !== drawnRevision) schedule.due('anywhere');
   if (missed && !revision.holding) schedule.due('missed');
-  if (!schedule.pending && drawnWith.changed()) schedule.due('look');
+  if (!schedule.pending && drawnWith.changed(casters.membersOf)) schedule.due('look');
 }

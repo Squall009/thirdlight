@@ -50,6 +50,8 @@ export interface RefreshWatch {
   shared?(): number;
   /** For one draw as it was last refreshed: tells whether the rule would still add nothing (the rule's own record is left alone). */
   own?(draw: RefreshDraw): () => boolean;
+  /** What `own` looks at changes only as the draw's copies do, which a draw of copies tells of (`object-news.ts` `TELLS_KEY`): one that rests need not be asked. */
+  readonly told?: boolean;
 }
 
 const watchedBy = new WeakMap<NeedsRefresh, RefreshWatch>();

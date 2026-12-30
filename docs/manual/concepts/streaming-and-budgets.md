@@ -11,7 +11,9 @@ each:
 - **Assets.** Each model, texture, sound and font is held by what uses it
   and freed when the last user goes; scripts load and release extra ones by
   name with [`ctx.assets`](../reference/script-api.md#ctx-assets) — see
-  [assets](assets.md).
+  [assets](assets.md). The textures let go last stay in memory, in up to an
+  eighth of the texture budget: what is drawn now and then, such as a part
+  broken off or a burst's picture, has them in its first frame.
 - **Textures.** Large compressed (KTX2) textures stream their detail inside
   the **texture budget** (512 MiB on the floor machine, more where the machine
   has more memory: below), dropping what is least needed first. Textures that

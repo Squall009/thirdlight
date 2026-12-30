@@ -50,8 +50,9 @@ import { decodeKtx2, type TexelSize } from './ktx2';
 import { planMipLevels, residentBytes, type MipCandidate } from './texture-budget';
 import { updateSceneMatrices } from './scene-matrices';
 import type { TakeTextureRenderer } from './region-texture';
-import { TextureNeeds, type AskedTexture } from './texture-needs';
-import { TextureStages } from './texture-stages';
+import { exchangeable, exchangeGpuTexture } from './texture-exchange';
+import { TextureNeeds, type AskedTexture, type SideBySide } from './texture-needs';
+import { TextureStages, textureLike } from './texture-stages';
 import type { ViewLens } from './view-eyes';
 
 /** One part of a streamed texture's file (the catalog's `mipParts` row). */
@@ -278,9 +279,10 @@ export interface TextureStreamer {
    * towards it (call before drawing a frame). `also`: meshes drawn through a batch outside the
    * scene's children (each is measured where it is; the batch's own mesh,
    * `userData.tlBatch`, is not). `renderer`: what draws the frame; with it
-   * large changes are spread over frames (WebGPU), so call it every frame.
+   * large changes are spread over frames (WebGPU), so call it every frame. `batches`: the scene's batches with where
+   * their members are (those need not be among `also`).
    */
-  update(scene: THREE.Object3D, views: readonly ViewLens[], force?: boolean, also?: Iterable<THREE.Object3D>, renderer?: unknown): void;
+  update(scene: THREE.Object3D, views: readonly ViewLens[], force?: boolean, also?: Iterable<THREE.Object3D>, renderer?: unknown, batches?: SideBySide): void;
   /** The budget (bytes): the quality level's on the page's machine, under the project's bound. */
   setBudget(bytes: number): void;
   observe(): TextureStreamingObservation;
@@ -377,6 +379,13 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
     for (const t of [s.root, ...s.copies]) {
       t.mipmaps = mips as unknown as THREE.CompressedTexture['mipmaps'];
       if (taken?.has(t) === true) continue;
+      if (gpu !== null && !isArray(s) && exchangeable(gpu, t)) {
+        // Sent whole beside it, and exchanged for it: what draws with it stays as it is.
+        const next = textureLike(s, s.resident, t, t.mipmaps as THREE.CompressedTexture['mipmaps']);
+        gpu.initTexture(next);
+        exchangeGpuTexture(gpu, t, next);
+        continue;
+      }
       // Let the GPU texture go (and the bind groups using it); the next draw uploads the new chain.
       t.dispatchEvent({ type: 'dispose' });
       t.needsUpdate = true;
@@ -599,7 +608,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
       return root;
     },
 
-    update(scene, views, force = false, also, renderer) {
+    update(scene, views, force = false, also, renderer, batches) {
       if (disposed) return;
       gpu = fillingRenderer(renderer);
       for (const s of streams) {
@@ -626,7 +635,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
         // update, and a stale one measures it at the wrong distance — a far
         // object placed at the origin asks for a large level it will keep.
         updateSceneMatrices(scene);
-        needs.begin(scene, also);
+        needs.begin(scene, also, batches);
       }
       const through = needs.look(views, share, t);
       if (heed(through) || through) plan();

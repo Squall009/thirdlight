@@ -52,7 +52,7 @@ import { ANSWERS_KEPT, NO_STROKE, refuse, type VoxelCommandApplied, type VoxelCo
 import { replaceFile } from './voxel-world-files';
 import { gridFolder, manifestBytes, readVoxelWorldManifest, VOXEL_WORLD_MANIFEST, VOXEL_WORLDS_FOLDER, type VoxelWorldManifest } from './voxel-world-manifest';
 import type { VoxelWorlds } from './voxel-worlds';
-import { BIOME_LAYER_NAME, biomeLayerPlace, biomeTableId, CITY_LAYER_NAME, cityLayerPlace, emptyBiomeSettings, layerFolder, layerJson, withBiomes, type CityLayerSettings, type VoxelLayer } from './voxel-world-layers';
+import { BIOME_LAYER_NAME, biomeLayerPlace, biomeTableId, CITY_LAYER_NAME, cityLayerPlace, emptyBiomeSettings, layerFolder, layerJson, strokeLayerTarget, withBiomes, type CityLayerSettings, type VoxelLayer } from './voxel-world-layers';
 import { biomeMapBox, parseBiomeMapSpec } from './biome-map';
 import { cityMaterialNames, cityPlan, parseCityMaterials, parseCityOrigin, readCityTable } from './city-maps';
 
@@ -62,6 +62,8 @@ export const IMPORT_BIOME_MAP_OP = 'importBiomeMap';
 
 /** A city's maps imported into a world's city layer (city-maps.ts). */
 export const IMPORT_CITY_OP = 'importCity';
+/** A file of finished blocks written over a world (voxel-boxes.ts). */
+export const IMPORT_VOXELS_OP = 'importVoxels';
 
 /** Where an import's replaced region files wait for its undo, in its project (a folder per process under it). */
 export const IMPORT_UNDO_SEGMENTS = ['cache', 'voxel-import-undo'] as const;
@@ -299,6 +301,36 @@ export class HeightmapImports {
     const { box, cells, report } = written.out.written;
     const made: ImportedHeightmap = { ...written.step, box, cells };
     const result: VoxelCommandApplied = { ...answer(IMPORT_CITY_OP, rid, made, [first, made.after.revision], 'after', performance.now() - t0), city: report, layers: { queued: 0, layer: target.id } };
+    this.keep(rid, result);
+    return { result, made };
+  }
+
+  /**
+   * `importVoxels {world, file, layer?}`: finished blocks written over the world from a file of boxes (voxel-boxes.ts):
+   * into its grid, or in a layered world into the sculpt layer a stroke would land on (`layer`, else its edit layer).
+   */
+  async importVoxels(projectId: string, envelope: Record<string, unknown>): Promise<{ result: VoxelCommandResult; made?: ImportedHeightmap }> {
+    const opened = this.opened(projectId, envelope, 'blocks');
+    if (!opened.ok) return { result: opened.result };
+    const { args, world, projectDir, gameDir, jobs, rid, m } = opened;
+    const extra = Object.keys(args).find((k) => !['world', 'file', 'layer'].includes(k));
+    if (extra !== undefined) return { result: refuse('invalid_request', 'validation', `unknown field ${extra} (importVoxels takes world, file, layer)`, `/args/${extra}`) };
+    const target = strokeLayerTarget(m.layers, args.layer as number | undefined, '/args/layer');
+    if (!target.ok) return { result: target };
+    const layer = target.layer;
+    const t0 = performance.now();
+    const materials = this.deps.materials(projectId);
+    const written = await this.write(projectId, projectDir, world, layer === null ? gridFolder(WORLD_GRID_ID) : layerFolder(layer.id), async (now, to) => {
+      const out = await jobs.run('boxes', { gameDir, file: args.file as string, target: { ...to, listed: layer?.files ?? now.regions }, sculpt: layer !== null, materials });
+      if (!out.ok) return out;
+      const files = out.written.names;
+      return { ok: true, out, files: out.files, next: layer === null ? { ...now, regions: files } : { ...now, layers: now.layers!.map((l) => (l.id === layer.id ? ({ ...l, files } as VoxelLayer) : l)) } };
+    });
+    if (!written.ok) return { result: written };
+    this.deps.written?.(projectId, world);
+    const { box, cells, boxes } = written.out.written;
+    const made: ImportedHeightmap = { ...written.step, box, cells };
+    const result: VoxelCommandApplied = { ...answer(IMPORT_VOXELS_OP, rid, made, [made.before.revision, made.after.revision], 'after', performance.now() - t0), imported: { boxes }, ...(layer !== null ? { layers: { queued: 0, layer: layer.id } } : {}) };
     this.keep(rid, result);
     return { result, made };
   }

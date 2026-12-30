@@ -432,6 +432,38 @@ describe('read order and prefetch', () => {
     expect(m.speed(2000)).toBeGreaterThan(60);
   });
 
+  it('takes a walker put somewhere else for no motion: the ring and the detail round them stay', () => {
+    const base = { loadRadius: 384, unloadRadius: 448, loadHeight: 192, unloadHeight: 256, nearRadius: 192 };
+    const plan = new StreamReadPlan<never>(g, base, 1);
+    let t = 1000;
+    let x = 0;
+    const seen = new Set<string>();
+    /** 120 steps a second at 5 m/s. */
+    const walk = (steps: number): void => {
+      for (let i = 0; i < steps; i++, t += 1000 / 120) {
+        plan.moved([{ x: (x += 10 / 120), y: 100, z: 0 }], t);
+        plan.update(t);
+        seen.add(`${plan.ringChanged} ${plan.detailChanged} ${plan.ring.loadRadius}`);
+      }
+    };
+    walk(120);
+    // 17 m, then 45 m, both nearer than what counts as a jump by its length alone; they walk on from there.
+    x += 34;
+    walk(120);
+    x -= 90;
+    walk(120);
+    expect([...seen]).toEqual([`false false ${base.loadRadius}`]);
+  });
+
+  it('takes travel that begins at once in long steps for motion from its second step on', () => {
+    const m = new FocusMotion(ring.nearRadius);
+    // 150 m/s seen ten times a second: 30 cells a step.
+    let t = 1000;
+    let x = 0;
+    for (let i = 0; i < 10; i++, t += 100) m.move({ x: (x += 30), y: 50, z: 0 }, t);
+    expect(m.speed(t - 100)).toBeGreaterThan(280);
+  });
+
   it('keeps the ring narrowed through a 150 m/s flight whose steps come at uneven ticks, and widens it a while after a stop', () => {
     const base = { loadRadius: 384, unloadRadius: 448, loadHeight: 192, unloadHeight: 256, nearRadius: 192 };
     const plan = new StreamReadPlan<never>(g, base, 1);

@@ -14,7 +14,7 @@ import * as THREE from 'three';
 
 import { columnsGeometry, INSTANCE_MATRIX_FLOATS, makeInstancedMesh, writeRiders, type AttributeInstancedMesh, type ColumnsGeometry } from './attribute-instancing';
 import { disposeSharingGeometry } from './dispose';
-import { setCasterBoundsTest, type CasterRegionTest } from './shadow-casters';
+import { setCasterBoundsTest, type CasterRegionTest, type HeldState } from './shadow-casters';
 
 /** `mesh.userData[PASS_CASTERS_KEY]`: a draw's {@link CastersOfPass}. */
 const PASS_CASTERS_KEY = '__tlPassCasters';
@@ -23,6 +23,8 @@ const PASS_CASTERS_KEY = '__tlPassCasters';
 export interface CastersOfPass {
   /** What the pass draws in the draw's place, as last picked (never picked: what it would draw whole). */
   readonly mesh: THREE.Mesh;
+  /** Whether a map holds every object it draws: `held` says it of each, asked again only where the draw or the `map` changed. */
+  heldWhole?(map: HeldState, held: MemberTest): boolean;
   /**
    * Pick what `camera`'s map takes (and `meets` accepts; null: no more is asked of it) for the pass about to draw;
    * returns how many copies that is (0: the pass leaves the draw out). `meets` is a function of this pass's own:
@@ -32,10 +34,34 @@ export interface CastersOfPass {
   pick(camera: THREE.Camera, meets: CasterRegionTest | null, takes?: MemberTest | null): number;
   /** Every object it draws whose sphere `meets` accepts (absent: what it draws are no objects of the scene). */
   eachMember?(meets: CasterRegionTest, see: (member: THREE.Object3D) => void): void;
+  /** Its copies, for who draws them out of a buffer of others' (absent: they are no copies of 16 numbers each). */
+  readonly copies?: PickedCopies;
 }
 
-/** Whether a pass is for a batch's member. */
-export type MemberTest = (member: THREE.Object3D) => boolean;
+/** What {@link CastersOfPass.pick} picks, not drawn from the draw's own buffer. */
+export interface PickedCopies {
+  /** As {@link CastersOfPass.pick}, by the planes the map's camera sees between ({@link planesOf}): nothing is written. */
+  choose(planes: Float64Array, meets: CasterRegionTest | null, takes: MemberTest | null): number;
+  /** Write the copies chosen last to `target`, from copy `at` on. */
+  copyTo(target: Float32Array, at: number): void;
+}
+
+/** Whether a pass is for a batch's member, the copy `slot` of it. */
+export type MemberTest = (member: THREE.Object3D, slot: number) => boolean;
+
+/** What a map that goes over one that is kept asks of the scene's casters: what the kept one holds casts nothing in it. */
+export interface CastersOver {
+  /** The kept map: what it was found to hold it holds until it lost something. */
+  readonly holding: HeldState | null;
+  /** Whether it holds all of a caster. */
+  readonly holdsWhole: (o: THREE.Object3D) => boolean;
+  /** Whether it holds some members of a batch and others not; and whether it holds one of them. */
+  readonly byMember: boolean;
+  readonly holdsMember: (member: THREE.Object3D) => boolean;
+  /** Whether this map is read within a sphere, and whether it takes a caster that the kept one does not hold. */
+  readonly meetsView: CasterRegionTest;
+  readonly walked: (o: THREE.Object3D) => boolean;
+}
 
 const PLANES = 6;
 const _projection = new THREE.Matrix4();
@@ -70,15 +96,20 @@ export function sphereOutside(planes: Float64Array, x: number, y: number, z: num
   return false;
 }
 
-export class PassCasters implements CastersOfPass {
+export class PassCasters implements CastersOfPass, PickedCopies {
   /** What the pass draws in the batch's place (in no scene: the passes hand it to three themselves). */
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.Material>;
   private readonly own: ColumnsGeometry;
   /** The slots picked for the pass at hand, and those the buffer holds (`held` of them, as the slots stood at `heldVersion`). */
   private readonly picked: Uint32Array;
   private readonly slots: Uint32Array;
+  private chosen = 0;
   private held = 0;
   private heldVersion = -1;
+  /** As the slots stood when it was asked last whether a map holds them all, and what of that map said yes, or no ({@link heldWhole}). */
+  private askedAt = -1;
+  private wholeSince = -1;
+  private partOf = -1;
 
   /** `batch` draws `source`, in each slot the object `memberIn` says; its draw's marks (its light layers, its pool) are this one's. */
   constructor(
@@ -99,46 +130,82 @@ export class PassCasters implements CastersOfPass {
     setCasterBoundsTest(batch.mesh, (meets) => this.anyMeets(meets));
   }
 
+  get copies(): PickedCopies {
+    return this;
+  }
+
+  heldWhole(map: HeldState, held: MemberTest): boolean {
+    const { slotsVersion } = this.batch;
+    const known = this.askedAt === slotsVersion;
+    if (known && this.wholeSince === map.losses) return true;
+    if (known && this.partOf === map.changes) return false;
+    this.askedAt = slotsVersion;
+    this.wholeSince = this.partOf = -1;
+    for (let i = 0; i < this.batch.count; i += 1) {
+      const member = this.memberIn(i);
+      if (member === undefined || held(member, i)) continue;
+      this.partOf = map.changes;
+      return false;
+    }
+    this.wholeSince = map.losses;
+    return true;
+  }
+
   /**
    * Draw the members `camera`'s map takes (and `meets` and `takes` accept; null: no more is asked of them) in the pass
    * about to draw. Returns how many.
    */
   pick(camera: THREE.Camera, meets: CasterRegionTest | null, takes: MemberTest | null = null): number {
-    const { batch, picked, slots } = this;
+    const n = this.choose(planesOf(camera), meets, takes);
+    this.own.geometry.instanceCount = n;
+    this.mesh.material = this.batch.mesh.material as THREE.Material;
+    // The same members as the last pass drew, or fewer of them from the first on: the buffer holds them already.
+    if (!this.holdsChosen()) this.write(n);
+    return n;
+  }
+
+  choose(planes: Float64Array, meets: CasterRegionTest | null, takes: MemberTest | null): number {
+    const { batch, picked } = this;
     const spheres = batch.slotSpheres();
-    const planes = planesOf(camera);
     let n = 0;
-    let same = batch.slotsVersion === this.heldVersion;
     for (let i = 0; i < batch.count; i += 1) {
       const x = spheres[i * 4]!, y = spheres[i * 4 + 1]!, z = spheres[i * 4 + 2]!, r = spheres[i * 4 + 3]!;
       if (sphereOutside(planes, x, y, z, r)) continue;
       if (meets !== null && !meets(sphereAt(x, y, z, r))) continue;
       if (takes !== null) {
         const member = this.memberIn(i);
-        if (member === undefined || !takes(member)) continue;
+        if (member === undefined || !takes(member, i)) continue;
       }
-      if (slots[n] !== i) same = false;
       picked[n] = i;
       n += 1;
     }
-    this.own.geometry.instanceCount = n;
-    this.mesh.material = batch.mesh.material as THREE.Material;
-    // The same members as the last pass drew, or fewer of them from the first on: the buffer holds them already.
-    if (same && n <= this.held) return n;
-    this.write(n);
+    this.chosen = n;
     return n;
+  }
+
+  /** Whether its buffer begins with the copies chosen last, as they are now. */
+  private holdsChosen(): boolean {
+    const { chosen, picked, slots } = this;
+    if (chosen > this.held || this.batch.slotsVersion !== this.heldVersion) return false;
+    for (let i = 0; i < chosen; i += 1) if (slots[i] !== picked[i]) return false;
+    return true;
+  }
+
+  copyTo(target: Float32Array, at: number): void {
+    const { batch, picked, chosen: n } = this;
+    for (let i = 0; i < n; i += 1) {
+      const from = picked[i]! * INSTANCE_MATRIX_FLOATS;
+      const to = (at + i) * INSTANCE_MATRIX_FLOATS;
+      for (let k = 0; k < INSTANCE_MATRIX_FLOATS; k += 1) target[to + k] = batch.array[from + k]!;
+    }
+    writeRiders(target, at, n, batch, picked);
   }
 
   private write(n: number): void {
     const { batch, picked, slots } = this;
     const { drawn, buffer } = this.own;
-    for (let at = 0; at < n; at += 1) {
-      const from = picked[at]! * INSTANCE_MATRIX_FLOATS;
-      const to = at * INSTANCE_MATRIX_FLOATS;
-      for (let k = 0; k < INSTANCE_MATRIX_FLOATS; k += 1) drawn[to + k] = batch.array[from + k]!;
-      slots[at] = picked[at]!;
-    }
-    writeRiders(drawn, 0, n, batch, picked);
+    this.copyTo(drawn, 0);
+    for (let i = 0; i < n; i += 1) slots[i] = picked[i]!;
     this.held = n;
     this.heldVersion = batch.slotsVersion;
     if (n === 0) return;

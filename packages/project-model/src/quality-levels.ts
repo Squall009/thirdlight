@@ -47,6 +47,8 @@
  *   The voxel stream budget is the tier's (`VOXEL_STREAM_BUDGET_BYTES`).
  * - `voxelLight`: whether the voxel worlds are lit by the light volume or by
  *   direct light alone (`VOXEL_LIGHT_MODES`; absent: the tier's).
+ * - `voxelBakedLight`: how much of the voxel worlds' baked light is drawn
+ *   where there is a bake (`VOXEL_BAKED_LIGHT_MODES`; absent: all of it).
  * - `water`, `fog`: how finely liquids and the drifting fog are drawn, each by
  *   a tier's row of its own (`FluidTierSettings`, `FogTierSettings`; absent:
  *   the lighting tier's).
@@ -149,6 +151,15 @@ export type ReflectionQuality = (typeof REFLECTION_QUALITIES)[number];
  */
 export const VOXEL_LIGHT_MODES = ['volume', 'off'] as const;
 export type VoxelLightMode = (typeof VOXEL_LIGHT_MODES)[number];
+
+/**
+ * How much of a world's baked light a level draws (its `voxelBakedLight`; where a bake for the look shown exists):
+ * `near` the near field's too (the light volume holds it and traces only what changed since), `far` the far field's
+ * alone, `off` none.
+ */
+export const VOXEL_BAKED_LIGHT_MODES = ['near', 'far', 'off'] as const;
+export type VoxelBakedLightMode = (typeof VOXEL_BAKED_LIGHT_MODES)[number];
+export const DEFAULT_VOXEL_BAKED_LIGHT: VoxelBakedLightMode = 'near';
 
 /**
  * Lighting tiers, lowest first: how much of the lighting runs live.
@@ -483,6 +494,8 @@ export interface QualityLevelConfig {
   voxelRelief?: number;
   /** What lights voxel worlds beside the direct light, one of `VOXEL_LIGHT_MODES` (absent: the tier's, `voxelLightVolume.enabled`). */
   voxelLight?: VoxelLightMode;
+  /** How much of the voxel worlds' baked light is drawn, one of `VOXEL_BAKED_LIGHT_MODES` (absent: `DEFAULT_VOXEL_BAKED_LIGHT`). */
+  voxelBakedLight?: VoxelBakedLightMode;
   /** How voxel worlds are drawn past their near rings, one of `FAR_FIELD_MODES` (absent: the tier's, `FAR_FIELD_BY_TIER`). */
   voxelFarField?: FarFieldMode;
   /** The on-screen error (pixels) a far node's cell may make before finer nodes are drawn, `FAR_ERROR_PIXELS_RANGE` (absent: the tier's, `FAR_ERROR_PIXELS_BY_TIER`). */

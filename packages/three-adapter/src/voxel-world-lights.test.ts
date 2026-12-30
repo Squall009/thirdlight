@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import type { QualityLevelConfig } from '@thirdlight/project-model';
+import type { ChunkDrawWire } from '@thirdlight/voxel';
 import { attachVoxelWorldDecals, VoxelWorldDecals } from './voxel-world-decals';
+import type { VolumePacing } from './voxel-light-volume-pacing';
 import { VoxelWorldLights } from './voxel-world-lights';
 import type { VoxelWalkGpu } from './voxel-walk-gpu';
 import { VOLUME_INDEX_ROWS } from './voxel-light-volume-layout';
@@ -19,6 +21,8 @@ function page(quality: 'low' | 'medium') {
   const link = new VoxelWorldDecals(null);
   attachVoxelWorldDecals(scene, link);
   const drawn = new Set<string>();
+  /** The worlds that draw a chunk in full detail round the eye. */
+  const round = new Set<string>();
   const warmed: unknown[] = [];
   const level: QualityLevelConfig = { id: quality, lighting: quality };
   const uploads: { texture: unknown; y: number }[] = [];
@@ -27,6 +31,8 @@ function page(quality: 'low' | 'medium') {
   const lights = new VoxelWorldLights({
     opts: { lighting: true, scene: () => scene as never, renderer: () => gpu as never, residency: { level: () => level } as never, warm: (d) => void warmed.push(d) },
     drawn: (n) => (n === undefined ? drawn.size > 0 : drawn.has(n)),
+    eye: () => [700, 2, 40],
+    drawsRound: (n) => round.has(n),
     walks: new Map<string, VoxelWalkGpu>(),
     skies: () => [],
     look: () => ({ colour: 0x808080 }) as never,
@@ -34,11 +40,11 @@ function page(quality: 'low' | 'medium') {
     store: (t) => (store = t.tierOn && t.webgpu ? 'volume' : 'off'),
     volumeMade: () => undefined,
     further: () => [],
-    enter: () => undefined,
+    nearBaked: () => null, enter: () => undefined,
   });
   lights.link();
   const volumes = (): THREE.Object3D[] => scene.children.filter((o) => o.name === 'voxel light volume');
-  return { scene, link, drawn, warmed, uploads, lights, volumes, store: () => store };
+  return { scene, link, drawn, round, warmed, uploads, lights, volumes, store: () => store };
 }
 
 describe('the lights a voxel world brings to its scene', () => {
@@ -143,6 +149,41 @@ describe('the lights a voxel world brings to its scene', () => {
     p.lights.open('b', 32, p.scene as never);
     expect(p.lights.volume).toBe(volume);
     expect(p.lights.volumeWorld).toBe('b');
+    p.lights.dispose();
+  });
+
+  it('light the world drawn round the eye, where another stays open behind it', () => {
+    const p = page('medium');
+    p.link.set('ground', { voxelWorld: { world: 'a' } });
+    p.link.beforePrograms!();
+    p.drawn.add('a').add('b');
+    const [light] = p.volumes();
+    const first = p.lights.volume;
+    /** World `b` shows one chunk, 32 cells (16 m) wide. */
+    const shows = (chunk: Partial<ChunkDrawWire>, place?: object): string | null => {
+      p.lights.comes({ world: 'b', edge: 32, chunks: [{ kind: 'draw', cx: 43, cy: 0, cz: 2, ...chunk }], ...(place !== undefined ? { place: place as never } : {}) });
+      return p.lights.volumeWorld;
+    };
+    // Its own world is there as well.
+    p.round.add('a');
+    expect(shows({})).toBe('a');
+    p.round.clear();
+    // Far from the eye; far nodes; a chunk that goes; a structure's grid.
+    expect([shows({ cx: 40 }), shows({ cz: 5 }), shows({ level: 1 }), shows({ kind: 'remove' }), shows({}, {})]).toEqual(['a', 'a', 'a', 'a', 'a']);
+    expect(p.lights.volume).toBe(first);
+    const costs = (): unknown => p.lights.volume!.diagnostics()['msPerBrick'];
+    const learnt = (first as unknown as { pacing: VolumePacing }).pacing;
+    learnt.read(100, 1.1);
+    learnt.read(200, 2.1);
+    expect(shows({})).toBe('b');
+    expect(p.lights.volume).not.toBe(first);
+    // What an update costs is the card's: it is known from the first one on.
+    expect(costs()).toBeCloseTo(0.01, 6);
+    expect(p.volumes()).toEqual([light]);
+    // The world left behind closes: nothing of it is lit any more.
+    const second = p.lights.volume;
+    p.lights.close('a');
+    expect(p.lights.volume).toBe(second);
     p.lights.dispose();
   });
 

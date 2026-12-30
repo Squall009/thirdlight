@@ -25,6 +25,33 @@ export class TextureArrivals {
   }
 }
 
+/** Puts a texture on a material: `put` has it, `late` runs after it where it came only after the material was built. */
+export type DressMaterial = (m: THREE.Material, assetId: string, put: (t: THREE.Texture) => void, late: () => void) => void;
+
+/**
+ * Textures handed to the materials that draw with them: one that is decoded already (`now`) at once, so that the
+ * material's first program samples it and no frame draws it without; else when it comes (`coming`; null: it cannot be
+ * made), unless the material is `gone` by then.
+ */
+export function textureDresser(o: {
+  now(assetId: string, m: THREE.Material): THREE.Texture | undefined;
+  coming(assetId: string, m: THREE.Material): Promise<THREE.Texture | null>;
+  gone(m: THREE.Material): boolean;
+}): DressMaterial {
+  return (m, assetId, put, late) => {
+    const here = o.now(assetId, m);
+    if (here !== undefined) {
+      put(here);
+      return;
+    }
+    void o.coming(assetId, m).then((t) => {
+      if (t === null || o.gone(m)) return;
+      put(t);
+      late();
+    });
+  };
+}
+
 /** Whether any material worn by a mesh under `root` still `waits`. */
 export function texturesArrivingUnder(root: THREE.Object3D, waits: (m: THREE.Material) => boolean): boolean {
   let waiting = false;

@@ -95,7 +95,7 @@ beforeAll(async () => {
   bodies = SectionBodies.ofWorld(port as unknown as PhysicsPort3D, grid, 'w');
   let key = 0;
   for (const cx of CHUNKS) for (const cy of CHUNKS) for (const cz of CHUNKS) {
-    const sections = streamer.collisionSections(cx, cy, cz);
+    const sections = streamer.sectionResults(cx, cy, cz);
     expect(sections).not.toBeNull();
     bodies.set(key++, cx, cy, cz, sections!);
   }

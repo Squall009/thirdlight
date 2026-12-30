@@ -45,13 +45,14 @@
  * next picture on that page and goes with its material.
  *
  * The key is (draw geometry, material, casts shadow, receives shadow, light
- * layers), plus
- * a coarse cell of the world for detailed geometry (≥ `detailedTriangles`
- * triangles): one group per cell keeps the frustum culling of a large scene
- * for meshes whose off-screen vertices are worth culling, while cheap
- * geometry (boxes) stays one draw for the whole scene. A host may give a
- * mesh a shared draw geometry and a scale (`{ geometry, scale }`): every box
- * draws the one unit box scaled by its size, so boxes of any size batch.
+ * layers), plus, where a group's copies are not culled one by one (no
+ * `viewCull`), a coarse cell of the world for detailed geometry
+ * (≥ `detailedTriangles` triangles): one group per cell keeps the frustum
+ * culling of a large scene for meshes whose off-screen vertices are worth
+ * culling, while cheap geometry (boxes) stays one draw for the whole scene.
+ * A host may give a mesh a shared draw geometry and a scale (`{ geometry,
+ * scale }`): every box draws the one unit box scaled by its size, so boxes of
+ * any size batch.
  *
  * Nothing is re-derived per frame. The host tells the batcher what entered
  * or left the scene (a new object, a LOD level switched in or out, a hidden
@@ -82,7 +83,7 @@ import { createAttributeInstancedMesh, type AttributeInstancedMesh, type Attribu
 import { morphsInBatch, morphTableOf } from './batch-morphs';
 import { LAST_PLACES_KEY, LastPlaces } from './last-places';
 import { motionVectorsInstalled } from './motion-vectors';
-import type { RegionUploadRenderer } from './region-texture';
+import type { RegionBufferRenderer, RegionUploadRenderer } from './region-texture';
 import { updateSceneMatrices } from './scene-matrices';
 import { CUTAWAY_MESH_KEY } from './cutaway-layer';
 import { STAND_INS_KEY } from './first-draws';
@@ -97,12 +98,13 @@ import { OCCLUDER_EARLY_RENDER_ORDER, occluderMarksOf, setOccluderMarks } from '
 import { DECAL_LAYERS_KEY, objectDecalLayers } from './projected-decals';
 import { OWN_DRAW_KEY, OVERRIDES_KEY, RUNTIME_VALUES_KEY } from './material-graph';
 import { OWN_MATERIAL_KEY } from './node-materials';
+import { batchMembersOf, membersAreOthers } from './batch-members';
 import { castByPass } from './pass-casters';
 import { SKIN_DRAW_KEY, type SkinDraw } from './skin-draw';
 import { groupBindOf, SKIN_POOL_KEY, type SkinPalettes } from './skin-palettes';
 import { isStaticCaster, STATIC_CASTER_KEY } from './shadow-casters';
 import { SPRITE_ROW_KEY } from './sprite-rows';
-import { createStaticMerger, MERGE_QUIET_MS, staticScopeOf, type StaticMergeDiagnostics, type StaticMerger } from './static-merge';
+import { createStaticMerger, MERGE_QUIET_MS, mergeRefusal, staticScopeOf, type StaticMergeDiagnostics, type StaticMerger } from './static-merge';
 import { meshPaintOf, paintBaseOf, paintStream, PAINT_PREVIEW_KEY, PAINT_STREAM_KEY, type PaintStream } from './vertex-paint-draw';
 import { VIEW_CULL_KEY, type ViewCuller } from './view-cull';
 
@@ -187,6 +189,7 @@ const drawnForItself = (mesh: THREE.Mesh): boolean => mesh.userData[SUBJECT_DRAW
 function markMembersDraw(inst: AttributeInstancedMesh, staticCaster: boolean, members: readonly { readonly mesh: THREE.Mesh; readonly slot: number }[]): void {
   if (staticCaster) inst.mesh.userData[STATIC_CASTER_KEY] = true;
   else delete inst.mesh.userData[STATIC_CASTER_KEY];
+  membersAreOthers(inst.mesh);
   const slots = inst.surfaceSlots;
   if (slots !== null) for (const m of members) if (m.slot < slots.length) slots[m.slot] = surfaceSlotOf(m.mesh);
   const { paletteBases: bases, morphBases } = inst;
@@ -400,11 +403,18 @@ export function batchCapacity(n: number): number {
 }
 
 /**
- * Fewest members a group needs to be drawn instanced: every instanced mesh
- * costs three a node build once, so a pair or a triple saves too few draws to
- * be worth it.
+ * Fewest members a group needs to be drawn instanced where they merge into
+ * the static cells else (static-merge.ts): a pair or a triple costs nothing
+ * there, and here a draw.
  */
 export const BATCH_MIN_GROUP = 4;
+/**
+ * Fewest members a group needs whose members merge into nothing: they move,
+ * or their material reads the object's own frame (plants in the wind). Drawn
+ * alone, each of a street's trees is a draw a part, in the picture and in
+ * each shadow map; the instanced draws of a material share one program.
+ */
+export const BATCH_MIN_UNMERGED_GROUP = 2;
 /**
  * Fewest members a skinned group (characters' parts on the palette pool)
  * needs: one. A skinned mesh drawn by itself has a program for its rig's bone
@@ -418,20 +428,21 @@ export const BATCH_MIN_SKINNED_GROUP = 1;
 /** Fewest members a group of sprites needs: one, so one program draws every sprite, however many of them show the same page. */
 export const BATCH_MIN_SPRITE_GROUP = 1;
 /**
- * Side of a world cell for detailed geometry and merged static cells, m: a
- * scene is cut into a few cells a view usually sees one or two of, so the
- * rest is culled, while a group still holds many objects.
+ * Side of a world cell for merged static cells, and for detailed geometry
+ * where its copies are not culled one by one (no `viewCull`), m: a scene is
+ * cut into a few cells a view usually sees one or two of, so the rest is
+ * culled, while a group still holds many objects.
  */
 export const BATCH_CELL_SIZE_M = 64;
 /** Triangles from which a geometry is split by cell: below that, off-screen vertices cost less than extra draws. */
 export const BATCH_DETAILED_TRIANGLES = 256;
 
 export interface AutoBatcherOptions {
-  /** Fewest members a group needs to be drawn instanced (default `BATCH_MIN_GROUP`; skinned groups and sprites have their own: `BATCH_MIN_SKINNED_GROUP`, `BATCH_MIN_SPRITE_GROUP`). */
+  /** Fewest members a group needs to be drawn instanced (default `BATCH_MIN_GROUP`; skinned groups, sprites and what merges into nothing have their own: `BATCH_MIN_SKINNED_GROUP`, `BATCH_MIN_SPRITE_GROUP`, `BATCH_MIN_UNMERGED_GROUP`). */
   readonly minGroup?: number;
   /** Side of a world cell for detailed geometry, m (default `BATCH_CELL_SIZE_M`). */
   readonly cellSize?: number;
-  /** Triangles from which a geometry is split by cell (default `BATCH_DETAILED_TRIANGLES`). */
+  /** Triangles from which a geometry is split by cell (default `BATCH_DETAILED_TRIANGLES`; with a `viewCull` none is). */
   readonly detailedTriangles?: number;
   /**
    * Static batching (`static-merge.ts`): the meshes of static objects drawn
@@ -452,16 +463,17 @@ export interface AutoBatcherOptions {
    * per-pass walks skip it) or puts it back. Members keep their layer change
    * too.
    */
-  readonly park?: (o: THREE.Object3D, on: boolean) => void;
+  readonly park?: (o: THREE.Object3D, on: boolean, sideBySide?: boolean) => void;
   /** The entity a mesh draws for (null: none): merged cells of one entity's meshes carry it (`mergedOwnerOf`). */
   readonly drawOwner?: (mesh: THREE.Mesh) => string | null;
   /**
-   * What the static shadow casters draw changed here (the cached static shadow map is drawn again): static
-   * members of a batch drawn into the dynamic map coming back to the static one, a static member touched (its
-   * material or marks: `where` is the member). Entering, leaving and moving are the host's to report; a member
-   * drawn through a batch or a merged cell instead of alone changes no shadow.
+   * What the static shadow casters draw changed here (the cached static shadow map is drawn again): a static member
+   * touched (its material or marks: `where` is the member). Entering, leaving and moving are the host's to report; a
+   * member drawn through a batch or a merged cell instead of alone changes no shadow.
    */
   readonly staticChanged?: (where: THREE.Object3D | null) => void;
+  /** Static members of a batch that others of it move are drawn by themselves, or in a batch that is static, from now on; they cast what they did. */
+  readonly staticApart?: () => void;
   /** The same of a mesh that is no static caster: it was touched where it stands. */
   readonly changedInPlace?: (mesh: THREE.Object3D) => void;
   /** Culls the batches' members and the merged cells' objects against the view (`view-cull.ts`). */
@@ -524,8 +536,8 @@ export interface AutoBatcher extends BatchMembership {
    * repeat the work).
    */
   update(camera: THREE.Camera): void;
-  /** Send where the members that moved were drawn last (after {@link update}, before the frame is drawn). */
-  upload(renderer: RegionUploadRenderer): void;
+  /** Send the members that moved, and where they were drawn last (after {@link update}, before the frame is drawn). */
+  upload(renderer: RegionUploadRenderer & RegionBufferRenderer): void;
   /** The frame prepared by the last {@link update} is on the screen: what moves from now on moves from there. */
   drawn(): void;
   /**
@@ -579,6 +591,8 @@ interface Member {
   paint: Uint8Array | null;
   /** The number of its row among the last places (0: it has not moved since the last drawn frame). */
   lastPlace: number;
+  /** Its copy is to be written this frame. */
+  noted: boolean;
 }
 
 interface Group {
@@ -590,8 +604,6 @@ interface Group {
   inst: AttributeInstancedMesh | null;
   /** Stops listening to the batch material's `dispose`. */
   unlisten: () => void;
-  /** The material's `version` when the members were last grouped (a change may make them unbatchable). */
-  materialVersion: number;
   /** Every member casts into the static shadow map, so the batch does too. */
   staticCaster: boolean;
   /** The batch draws its members' paint (made so: a draw of its own program), and the stream it reads. */
@@ -599,6 +611,51 @@ interface Group {
   stream: PaintStream | null;
   /** A skinned group's character sphere (the batch reads it; null: not skinned). */
   readonly sphere: THREE.Sphere | null;
+  /** The members whose copies are written this frame and nothing else of the batch, and the texture of last places it was sent with ({@link MovedMembers}). */
+  readonly shifted: Member[];
+  places: THREE.Texture | null;
+}
+
+/** The groups by their key, and by the material they wear: one changed in place is found without a look at each group. */
+class Groups extends Map<string, Group> {
+  /** Each material's `version` when its members were last grouped (a change may make them unbatchable), and its groups. */
+  private readonly worn = new Map<THREE.Material, { version: number; readonly groups: Set<Group> }>();
+
+  override set(key: string, g: Group): this {
+    const { material } = g.parts;
+    let of = this.worn.get(material);
+    if (of === undefined) this.worn.set(material, (of = { version: material.version, groups: new Set() }));
+    of.groups.add(g);
+    return super.set(key, g);
+  }
+
+  override delete(key: string): boolean {
+    const g = this.get(key);
+    if (g === undefined) return false;
+    const { material } = g.parts;
+    const { groups } = this.worn.get(material)!;
+    groups.delete(g);
+    if (groups.size === 0) this.worn.delete(material);
+    return super.delete(key);
+  }
+
+  override clear(): void {
+    this.worn.clear();
+    super.clear();
+  }
+
+  /** Each member whose material was changed in place (`needsUpdate`: transparency, visibility, maps) since the last time. */
+  eachChanged(see: (m: Member) => void): void {
+    for (const [material, of] of this.worn) {
+      if (material.version === of.version) continue;
+      of.version = material.version;
+      for (const { inst, members } of of.groups) {
+        // (The lamps that keep its shadow are to see what it looks like now.)
+        if (inst !== null) membersAreOthers(inst.mesh);
+        for (const m of members) see(m);
+      }
+    }
+  }
 }
 
 /** The groups drawn instanced, and the members they draw. */
@@ -613,12 +670,13 @@ function countGroups(groups: Iterable<Group>): { groups: number; batched: number
   return { groups: n, batched, single: 0 };
 }
 
-/** What a group's draw is made with for its kind: a skinned group's character sphere, joined anew from its members, and whether they morph; the rows of sprites; any other's last places. */
-function kindDrawOptions(g: Group): Pick<AttributeInstancingOptions, 'paletteBases' | 'morphBases' | 'sphere' | 'rowNumbers' | 'lastPlaces'> {
+/** What a group's draw is made with for its kind: a skinned group's character sphere, joined anew from its members, and whether they morph; the rows of sprites; any other's last places. All but sprites are culled together. */
+function kindDrawOptions(scene: THREE.Scene, g: Group): Pick<AttributeInstancingOptions, 'paletteBases' | 'morphBases' | 'sphere' | 'rowNumbers' | 'lastPlaces' | 'group'> {
   if (g.parts.sprite !== null) return { rowNumbers: true };
-  if (g.sphere === null) return { lastPlaces: true };
+  const group = batchMembersOf(scene);
+  if (g.sphere === null) return { lastPlaces: true, group };
   characterSphereOf(g.members, g.sphere);
-  return { paletteBases: true, morphBases: morphTableOf(g.parts.geometry) !== null, sphere: g.sphere };
+  return { paletteBases: true, morphBases: morphTableOf(g.parts.geometry) !== null, sphere: g.sphere, group };
 }
 
 /**
@@ -626,13 +684,15 @@ function kindDrawOptions(g: Group): Pick<AttributeInstancingOptions, 'paletteBas
  * their bind and what their morph targets do (they share all three: a member bound otherwise is not one). Each shadow
  * map draws the members it takes, of any but sprites (they say themselves what of their shadows changes).
  */
-function markKindDraw(g: Group, inst: AttributeInstancedMesh, made: Pick<AutoBatcherOptions, 'skinnedMade' | 'spritesMade'>): void {
+function markKindDraw(scene: THREE.Scene, g: Group, inst: AttributeInstancedMesh, made: Pick<AutoBatcherOptions, 'skinnedMade' | 'spritesMade'>): void {
   const { mesh } = inst;
   if (g.parts.sprite !== null) {
     made.spritesMade?.(mesh);
     return;
   }
-  if (mesh.castShadow) castByPass(inst, g.parts.geometry, (slot) => g.members[slot]?.mesh);
+  const memberIn = (slot: number): THREE.Mesh | undefined => g.members[slot]?.mesh;
+  if (mesh.castShadow) castByPass(inst, g.parts.geometry, memberIn);
+  batchMembersOf(scene).add(inst, memberIn);
   if (g.sphere === null) return;
   const first = g.members[0]!.mesh;
   const draw: SkinDraw = { pool: first.userData[SKIN_POOL_KEY] as SkinPalettes, bind: groupBindOf(first.geometry)!, morphs: morphTableOf(g.parts.geometry) };
@@ -640,9 +700,14 @@ function markKindDraw(g: Group, inst: AttributeInstancedMesh, made: Pick<AutoBat
   made.skinnedMade?.(mesh);
 }
 
-/** Fewest members group `g` needs to be drawn instanced (`minGroup`: the batcher's for groups of neither kind). */
-function leastOf(g: Group, minGroup: number): number {
-  return g.parts.sprite !== null ? BATCH_MIN_SPRITE_GROUP : g.sphere !== null ? BATCH_MIN_SKINNED_GROUP : minGroup;
+/** Whether who goes along the scene's list of batches finds `m` in it: figures are asked for themselves (each is as large as it is posed), sprites and what is merged are in none. */
+const isSideBySide = (m: Member): boolean => m.batched && m.group?.sphere === null && m.group.parts.sprite === null;
+
+/** Fewest members group `g` needs to be drawn instanced (`minGroup`: the batcher's for groups of neither kind, `merging`: whether still ones merge into cells). */
+function leastOf(g: Group, minGroup: number, merging: boolean): number {
+  if (g.parts.sprite !== null) return BATCH_MIN_SPRITE_GROUP;
+  if (g.sphere !== null) return BATCH_MIN_SKINNED_GROUP;
+  return merging && g.members.every((m) => m.scope !== null && mergeRefusal(m.mesh) === null) ? minGroup : Math.min(minGroup, BATCH_MIN_UNMERGED_GROUP);
 }
 
 /**
@@ -686,24 +751,44 @@ function writeDrawMatrix(array: Float32Array, m: Member): boolean {
   return changed;
 }
 
+/** The most copies of a batch sent by themselves: past it all of it is. */
+const MOST_SHIFTED = 8;
+
 /**
  * The members that moved since the last drawn frame, listed with where they were drawn then (`last-places.ts`). They
  * are listed before their slots are written, so also one that leaves its batch for another one's keeps its last place.
+ *
+ * Of most batches in which something moves it is one copy, a lamp that swings among the others that hang there. It is
+ * written where it lies and sent by itself: the batch is what it was, and whoever keeps a record of it (the recordings of
+ * its draw, the order its copies were put in for the view, the list of all members) goes on with that. A batch that
+ * changes in any other way, or in which many move, is sent whole and told of.
  */
 class MovedMembers {
   readonly places = new LastPlaces();
   private readonly listed: Member[] = [];
+  /** The groups with a member whose copy is written. */
+  private readonly groups: Group[] = [];
+  /** The batches with a copy to be sent by itself. */
+  private readonly sending: AttributeInstancedMesh[] = [];
   /** A slot as it was before its member's matrix was written. */
   private readonly before = new Float32Array(16);
 
-  /** Before a frame is prepared: those listed for a frame drawn meanwhile stand where they are drawn, and their batches are sent once more to say so. */
-  begin(written: Set<Group>): void {
+  /** Before a frame is prepared: those listed for a frame drawn meanwhile stand where they are drawn, which their copies are to say. */
+  begin(): void {
     if (!this.places.next()) return;
     for (const m of this.listed) {
       m.lastPlace = 0;
-      if (m.group !== null) written.add(m.group);
+      if (m.group !== null) this.note(m.group, m);
     }
     this.listed.length = 0;
+  }
+
+  /** The copy of `m`, one of `g`'s, is to be written. */
+  note(g: Group, m: Member): void {
+    if (m.noted) return;
+    m.noted = true;
+    if (g.shifted.length === 0) this.groups.push(g);
+    g.shifted.push(m);
   }
 
   /** Copy `m`'s draw matrix into its slot of its batch, and list it when that moves it (a skinned batch or one of sprites asks for no list); true when it did. */
@@ -718,17 +803,45 @@ class MovedMembers {
     return true;
   }
 
-  /** A batch is about to be sent: which of its copies moved, and from where. */
-  mark(inst: AttributeInstancedMesh, members: readonly Member[]): void {
-    const rows = inst.lastPlaces;
-    if (rows === null) return;
-    let any = false;
-    for (const m of members) {
-      rows[m.slot] = m.lastPlace;
-      if (m.lastPlace > 0) any = true;
+  /** All that moved is written into its slot: each copy that is all that is another of its batch (`written`: those of which more is) is sent by itself, the other batches join `written`. */
+  settle(written: Set<Group>): void {
+    for (const g of this.groups) {
+      const { inst, shifted } = g;
+      if (inst !== null && !written.has(g)) {
+        // (Once the list outgrew its texture, whatever moves in the batch is looked for in another one than it is drawn with.)
+        const alone = shifted.length <= MOST_SHIFTED && (inst.lastPlaces === null || g.places === this.places.texture) && shifted.every((m) => this.shift(inst, m));
+        if (alone) this.sending.push(inst);
+        else written.add(g);
+      }
+      for (const m of shifted) m.noted = false;
+      shifted.length = 0;
     }
-    if (any) inst.mesh.userData[LAST_PLACES_KEY] = this.places;
-    else delete inst.mesh.userData[LAST_PLACES_KEY];
+    this.groups.length = 0;
+  }
+
+  private shift(inst: AttributeInstancedMesh, m: Member): boolean {
+    if (inst.lastPlaces !== null) inst.lastPlaces[m.slot] = m.lastPlace;
+    return inst.shift(m.slot);
+  }
+
+  /** The batch of `g` (if it has one) is another: all of it is sent, with which of its copies moved, and from where. */
+  sendWhole(g: Group): void {
+    const { inst, members } = g;
+    if (inst === null) return;
+    if (inst.lastPlaces !== null) {
+      for (const m of members) inst.lastPlaces[m.slot] = m.lastPlace;
+      inst.mesh.userData[LAST_PLACES_KEY] = this.places;
+      g.places = this.places.texture;
+    }
+    inst.count = members.length;
+    inst.markChanged();
+  }
+
+  /** Send where those that moved were drawn last, and the copies that go by themselves. */
+  upload(renderer: RegionUploadRenderer & RegionBufferRenderer): void {
+    this.places.upload(renderer);
+    for (const inst of this.sending) inst.sendShifted(renderer);
+    this.sending.length = 0;
   }
 }
 
@@ -744,6 +857,8 @@ function shown(m: Member): boolean {
 /** A batch's draw, and the members drawn in its place until its program is built (first-draws.ts; a sprite drawn by itself has another program to wait for). */
 function markBatch(g: Group, mesh: THREE.Object3D): void {
   mesh.userData['tlBatch'] = true;
+  // (It stands at the scene's origin for good: no walk has anything to work out for it.)
+  mesh.matrixWorldAutoUpdate = false;
   if (g.parts.sprite === null) mesh.userData[STAND_INS_KEY] = () => g.members.map((m) => m.mesh);
 }
 
@@ -752,13 +867,18 @@ function tellShadows(o: THREE.Object3D, { staticChanged, changedInPlace }: AutoB
   if ((o as THREE.Mesh).isMesh === true) (isStaticCaster(o) ? staticChanged : changedInPlace)?.(o);
 }
 
+/** Triangles from which a geometry is split by cell: copies that are culled one by one need no cells, so what one draw can hold of a town is one. */
+function splitFrom(options: AutoBatcherOptions): number {
+  return options.viewCull === undefined ? (options.detailedTriangles ?? BATCH_DETAILED_TRIANGLES) : Number.POSITIVE_INFINITY;
+}
+
 export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOptions = {}): AutoBatcher {
   const minGroup = Math.max(2, options.minGroup ?? BATCH_MIN_GROUP);
   const cellSize = options.cellSize ?? BATCH_CELL_SIZE_M;
-  const detailedTriangles = options.detailedTriangles ?? BATCH_DETAILED_TRIANGLES;
+  const detailedTriangles = splitFrom(options);
   const members = new Map<THREE.Mesh, Member>();
   const byRoot = new Map<THREE.Object3D, Member[]>();
-  const groups = new Map<string, Group>();
+  const groups = new Groups();
   /** Members to group again, members whose matrix was written, groups whose members changed. */
   const dirty = new Set<Member>();
   const movedNow = new Set<Member>();
@@ -777,15 +897,6 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
   let regroupsTotal = 0;
   let copiesTotal = 0;
   let counts = { groups: 0, batched: 0, single: 0 };
-  const triangles = new WeakMap<THREE.BufferGeometry, number>();
-  const trianglesOf = (g: THREE.BufferGeometry): number => {
-    let n = triangles.get(g);
-    if (n === undefined) {
-      n = triangleCount(g);
-      triangles.set(g, n);
-    }
-    return n;
-  };
   const now = options.now ?? (() => performance.now());
   const mergeMode = options.merging ?? 'load';
   /** Members to check against their merged cell after this frame's regroups, and moved ones waiting to rejoin. */
@@ -812,9 +923,9 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
   /** Drawn through a batch or a merged cell: its own draw moves to the batched layer. */
   const relayer = (m: Member): void => {
     const want = m.batched || m.merged;
+    if (m.mesh === m.root) options.park?.(m.mesh, want, isSideBySide(m));
     if (want === m.layered) return;
     m.layered = want;
-    if (m.mesh === m.root) options.park?.(m.mesh, want);
     if (want) {
       m.mesh.userData[LAYERS_KEY] = m.mesh.layers.mask;
       m.mesh.layers.set(BATCHED_LAYER);
@@ -967,7 +1078,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       leave(m);
       return;
     }
-    const detailed = splitsByCell(parts, trianglesOf(parts.geometry), detailedTriangles);
+    const detailed = splitsByCell(parts, triangleCount(parts.geometry), detailedTriangles);
     if (detailed) cellOf(m);
     const e = m.mesh.matrixWorld.elements;
     const key = batchKey(parts, detailed ? [e[12]!, e[13]!, e[14]!] : null, cellSize);
@@ -984,7 +1095,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     leave(m);
     let g = groups.get(key);
     if (g === undefined) {
-      g = { key, parts, detailed, members: [], inst: null, unlisten: () => undefined, materialVersion: parts.material.version, staticCaster: false, painted: false, stream: null, sphere: parts.skinned ? new THREE.Sphere() : null };
+      g = { key, parts, detailed, members: [], inst: null, unlisten: () => undefined, staticCaster: false, painted: false, stream: null, sphere: parts.skinned ? new THREE.Sphere() : null, shifted: [], places: null };
       groups.set(key, g);
     }
     join(g, m, parts.scale);
@@ -996,11 +1107,11 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     const n = g.members.length;
     const dynamicBefore = g.inst !== null && !g.staticCaster;
     g.staticCaster = (n > 0 || g.staticCaster) && g.members.every((m) => isStaticCaster(m.mesh));
-    // Static members of a batch that cast into the dynamic map cast into the static one once it no longer does
-    // (it turned static, or went and they are drawn alone): the static map lacks them. The other way round the
-    // static map still holds their shadow where they are; members joining or leaving are reported where they stand.
-    if (dynamicBefore && (g.staticCaster || n < leastOf(g, minGroup)) && g.members.some((m) => isStaticCaster(m.mesh))) options.staticChanged?.(null);
-    if (n < leastOf(g, minGroup)) {
+    // (It turned static, or went and they are drawn alone. The other way round the static map still holds their
+    // shadow where they are; members joining or leaving are reported where they stand.)
+    const least = leastOf(g, minGroup, merger !== null);
+    if (dynamicBefore && (g.staticCaster || n < least) && g.members.some((m) => isStaticCaster(m.mesh))) options.staticApart?.();
+    if (n < least) {
       if (restsEmpty(g)) writtenGroups.add(g);
       else release(g);
       if (g.inst === null && n === 0) groups.delete(g.key);
@@ -1008,7 +1119,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     }
     // A batch draws paint once a member is painted: made again (its own program) when that changes.
     const painted = g.members.some((m) => m.paint !== null);
-    const kind = kindDrawOptions(g);
+    const kind = kindDrawOptions(scene, g);
     if (g.inst === null || g.inst.capacity < n || painted !== g.painted) {
       release(g);
       g.painted = painted;
@@ -1019,7 +1130,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
       mesh.receiveShadow = g.parts.receiveShadow;
       markGroupDraw(mesh, g.parts);
       markBatch(g, mesh);
-      markKindDraw(g, inst, options);
+      markKindDraw(scene, g, inst, options);
       // A decal group draws in its decal order (its material's and its members' own; mesh-decals.ts).
       mesh.renderOrder = g.parts.decalOrder ?? 0;
       // Picking goes to the members (they keep their entity ids); the batch is drawn only.
@@ -1086,7 +1197,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
         if (mesh.isMesh !== true || mesh.userData['tlBatch'] === true) return;
         let m = members.get(mesh);
         if (m === undefined) {
-          m = { mesh, root: o, group: null, slot: -1, scale: null, cx: 0, cy: 0, cz: 0, marked: false, batched: false, scope: null, parts: null, wanting: false, merged: false, layered: false, movedAt: -Infinity, fresh: true, paint: null, lastPlace: 0 };
+          m = { mesh, root: o, group: null, slot: -1, scale: null, cx: 0, cy: 0, cz: 0, marked: false, batched: false, scope: null, parts: null, wanting: false, merged: false, layered: false, movedAt: -Infinity, fresh: true, paint: null, lastPlace: 0, noted: false };
           members.set(mesh, m);
         } else {
           // Listed again on its own (a node moved out from below a mesh): it belongs to the nearer listing.
@@ -1153,14 +1264,9 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
         return;
       }
       const t = now();
-      moves.begin(writtenGroups);
-      // A material changed in place (`needsUpdate`: transparency, visibility, maps): its members are grouped again.
-      for (const g of groups.values()) {
-        const v = g.parts.material.version;
-        if (v === g.materialVersion) continue;
-        g.materialVersion = v;
-        for (const m of g.members) dirty.add(m);
-      }
+      moves.begin();
+      // Those whose material was changed in place are grouped again.
+      groups.eachChanged((m) => dirty.add(m));
       // Moved members: their matrix, or (detailed geometry leaving its cell) a new group.
       for (const m of movedNow) {
         const g = m.group;
@@ -1182,7 +1288,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
           }
         }
         if (inst !== null) copies += 1;
-        if (moved) writtenGroups.add(g);
+        if (moved) moves.note(g, m);
       }
       movedNow.clear();
       for (const m of dirty) regroup(m);
@@ -1206,16 +1312,12 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
         merger.update();
       }
       mergeCheck.clear();
-      for (const g of writtenGroups) {
-        if (g.inst === null) continue;
-        moves.mark(g.inst, g.members);
-        g.inst.count = g.members.length;
-        g.inst.markChanged();
-      }
+      moves.settle(writtenGroups);
+      for (const g of writtenGroups) moves.sendWhole(g);
       writtenGroups.clear();
       finish();
     },
-    upload: (renderer) => void moves.places.upload(renderer),
+    upload: (renderer) => moves.upload(renderer),
     drawn: () => moves.places.drawn(),
     diagnostics: () => ({
       ...counts,

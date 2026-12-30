@@ -39,7 +39,7 @@ with `bumpX` and `bumpZ`.
 
 ## Through the API
 
-1. The controller ([`setAnimator`](../reference/ops-detail-r-w.md#op-setAnimator),
+1. The controller ([`setAnimator`](../reference/ops-detail-p-w.md#op-setAnimator),
    [`AnimatorController`](../reference/types-a-f.md#type-animator-controller)):
    ```json
    {"controller": {"controllerId": "hero", "name": "Hero",
@@ -63,7 +63,7 @@ with `bumpX` and `bumpZ`.
 3. Play, send input that walks (`move` held), and observe with the model's
    `entityId`: `animators` names each animator's state (`Run` while
    walking, `Idle` after) and `animator` gives the clips and their weights.
-4. Graph changes later go through [`graphEdit`](../reference/ops-detail-a-r.md#op-graphEdit)
+4. Graph changes later go through [`graphEdit`](../reference/ops-detail-a-p.md#op-graphEdit)
    `{"owner": {"kind": "animator", "id": "hero"}, "ops": [...]}`; the node
    ids are the state ids plus `ENTRY` and `ANY`.
 

@@ -5,9 +5,14 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
+import { createAttributeInstancedMesh } from './attribute-instancing';
+import { batchMembersOf, membersAreOthers } from './batch-members';
+import { MapCasters } from './cached-shadow-casters';
 import { LOD_OWNER_KEY } from './lod-switch';
+import { castByPass } from './pass-casters';
 import { PassDrawList, passDrawListOf } from './pass-draw-list';
 import { reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
+import type { ViewFootprint } from './shadow-view-footprint';
 
 const mesh = (name: string, x: number, z: number, o: { transparent?: boolean; casts?: boolean; layer?: number } = {}): THREE.Mesh => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ transparent: o.transparent === true }));
@@ -109,6 +114,117 @@ describe('the frame\'s draw list', () => {
     expect(found(scene, camera)).toEqual(['always@0', 'back in view@0', 'child@0', 'lamp', 'ordered@3', 'parent@0']);
     list.clear();
     expect(tree(scene)).toEqual(before);
+  });
+
+  it('hands the sun\'s map of what moves whatever the kept one has not got where it is read, and asks once what that holds', () => {
+    let s = 3;
+    const below = (n: number): number => Math.floor((((s = (Math.imul(s, 1664525) + 1013904223) | 0) >>> 0) / 2 ** 32) * n);
+    const wood = new THREE.MeshStandardMaterial();
+    const box = new THREE.BoxGeometry();
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+    const put = (o: THREE.Object3D): void => void o.matrixWorld.makeTranslation(below(40), 0, below(40));
+    const thing = (): THREE.Mesh => {
+      const m = new THREE.Mesh(box, wood);
+      m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false;
+      m.castShadow = true;
+      put(m);
+      return m;
+    };
+    /** Each batch's members, and what writes them. */
+    const batches = new Map<THREE.Object3D, { readonly members: THREE.Mesh[]; write(): void; dispose(): void }>();
+    const batch = (): void => {
+      const members = Array.from({ length: 1 + below(4) }, thing);
+      const inst = createAttributeInstancedMesh(box, wood, 16);
+      inst.mesh.castShadow = true;
+      castByPass(inst, box, (slot) => members[slot]);
+      batchMembersOf(scene).add(inst, (slot) => members[slot]);
+      const write = (): void => {
+        members.forEach((m, i) => m.matrixWorld.toArray(inst.array, i * 16));
+        inst.count = members.length;
+        inst.markChanged();
+      };
+      write();
+      scene.add(inst.mesh);
+      batches.set(inst.mesh, { members, write, dispose: () => inst.dispose() });
+    };
+    const held = new Set<THREE.Object3D>();
+    let count = 1;
+    const map = { losses: 1, changes: 1 };
+    const lost = (): void => void (map.losses = map.changes = count += 1);
+    const casters = new MapCasters(false);
+    let asked = 0;
+    casters.held = (o) => ((asked += 1), held.has(o));
+    casters.stands = (o) => held.has(o);
+    casters.holding = map;
+    const read = new THREE.Sphere(new THREE.Vector3(20, 0, 20), 18);
+    casters.views = [{ meetsSphere: (sp: THREE.Sphere) => sp.intersectsSphere(read) } as unknown as ViewFootprint];
+    const isRead = (o: THREE.Object3D): boolean => box.boundingSphere!.clone().applyMatrix4(o.matrixWorld).intersectsSphere(read);
+    box.computeBoundingSphere();
+    for (let i = 0; i < 8; i += 1) scene.add(thing());
+    for (let i = 0; i < 8; i += 1) batch();
+    const list = new PassDrawList();
+    const found = { held: 0, drawn: 0, asked: 0 };
+    for (let step = 0; step < 3000; step += 1) {
+      const all = [...scene.children];
+      const o = all[below(all.length)]!;
+      const b = batches.get(o);
+      const what = below(100);
+      const one = b === undefined ? o : b.members[below(b.members.length)]!;
+      if (what < 40) {
+        // The kept map is drawn with it.
+        held.add(o.userData[STATIC_CASTER_KEY] === true ? o : one);
+        map.changes = count += 1;
+      } else if (what < 43) {
+        // It is drawn again without it.
+        if (held.delete(one)) lost();
+      } else if (what < 46) {
+        if (held.delete(one)) lost();
+        put(one);
+        b?.write();
+      } else if (what < 50 && b !== undefined && b.members.length < 16) {
+        b.members.push(thing());
+        membersAreOthers(o);
+        b.write();
+      } else if (what < 54 && b !== undefined && b.members.length > 1) {
+        b.members.pop();
+        membersAreOthers(o);
+        b.write();
+      } else if (what < 56) o.visible = !o.visible;
+      else if (what < 58) o.castShadow = !o.castShadow;
+      else if (what < 60) {
+        // It is static from now on, or is not any more: the kept map is without it.
+        if (held.delete(o)) lost();
+        if (o.userData[STATIC_CASTER_KEY] === true) delete o.userData[STATIC_CASTER_KEY];
+        else o.userData[STATIC_CASTER_KEY] = true;
+        if (b !== undefined) membersAreOthers(o);
+      } else if (what < 62) scene.children.push(scene.children.splice(below(all.length), 1)[0]!);
+      else if (what < 63) (batches.size < 9 ? batch() : (b?.dispose(), batches.delete(o), o.removeFromParent()));
+      else if (what < 65) read.center.set(below(40), 0, below(40));
+      list.collect(scene, camera);
+      const were = scene.children;
+      asked = 0;
+      list.beginCastersOver(casters);
+      const handed = new Set(scene.children);
+      expect(scene.children).toHaveLength(handed.size);
+      list.clear();
+      expect(scene.children).toBe(were);
+      found.asked += asked;
+      const wanted = were.filter((x) => {
+        if (!x.visible || !x.castShadow) return false;
+        const { members } = batches.get(x) ?? {};
+        // (Of a static batch the kept map holds the batch, or each of its members from before it was static.)
+        if (x.userData[STATIC_CASTER_KEY] === true) return !held.has(x) && members?.every((m) => held.has(m)) !== true;
+        return members === undefined ? !held.has(x) && isRead(x) : members.some((m) => !held.has(m) && isRead(m));
+      });
+      expect(handed, `step ${step}`).toEqual(new Set(wanted));
+      found.drawn += wanted.length;
+      for (const x of were) for (const m of batches.get(x)?.members ?? [x]) if (held.has(m)) found.held += 1;
+    }
+    // (Most of what is held is not asked for.)
+    expect(found.drawn).toBeGreaterThan(3000);
+    expect(found.held).toBeGreaterThan(40000);
+    expect(found.asked - 2 * found.drawn).toBeLessThan(found.held / 3);
   });
 
   it('tells which casters stand near a lamp, and apart from how they are drawn which of them are not marked static', () => {
