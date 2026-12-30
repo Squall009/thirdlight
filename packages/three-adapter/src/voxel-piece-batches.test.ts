@@ -34,7 +34,7 @@ import { InstanceOcclusion } from './occlusion-instances';
 import { passCastersOf } from './pass-casters';
 import { castsNear, type CasterRegionTest } from './shadow-casters';
 import { wgslOf, wgslRenderer, litScene } from './test-wgsl';
-import { isPieceDraw, pieceCopyData as copyDataAt, pieceCopyMatrix as copyMatrixAt, pieceDrawColumns as columnsOf, pieceDrawCopies as copiesOf } from './voxel-piece-draw';
+import { isPieceDraw, PieceDraw, pieceCopyData as copyDataAt, pieceCopyMatrix as copyMatrixAt, pieceDrawColumns as columnsOf, pieceDrawCopies as copiesOf } from './voxel-piece-draw';
 import { VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import { applyChunkDrawBatch } from './voxel-batch-stage';
 import { VoxelKitMeshes, type VoxelKitRecordLike } from './voxel-kit-pieces';
@@ -705,5 +705,22 @@ describe('kit pieces drawn across chunks', () => {
     expect(wet.length).toBeGreaterThan(5);
     for (const w of wet) expect(w).toBeCloseTo(5 / WETNESS_MAX, 6);
     v.dispose();
+  });
+});
+
+describe('a piece draw that goes', () => {
+  it('frees its own buffers and none of the kit mesh\'s, and still has its shape for a program being built for it', () => {
+    const source = new THREE.BoxGeometry();
+    const draw = new PieceDraw(source, new THREE.MeshBasicMaterial(), 2, { viewCount: () => null });
+    const { geometry } = draw.mesh;
+    const has = (): string[] => [...Object.keys(geometry.attributes), ...(geometry.index === null ? [] : ['index'])];
+    const before = has();
+    let freed: string[] = [];
+    geometry.addEventListener('dispose', () => void (freed = has()));
+    draw.dispose();
+    const own = before.filter((name) => name !== 'index' && source.getAttribute(name) === undefined);
+    expect(own.length).toBeGreaterThan(0);
+    expect(freed).toEqual(own);
+    expect(has()).toEqual(before);
   });
 });
