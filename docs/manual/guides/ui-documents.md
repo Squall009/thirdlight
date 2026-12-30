@@ -45,7 +45,7 @@ switch a game mode, or a dialogue input.
 
 ## Through the API
 
-1. [`setUiDocument`](../reference/ops-detail-r-w.md#op-setUiDocument):
+1. [`setUiDocument`](../reference/ops-detail-p-w.md#op-setUiDocument):
    ```json
    {"document": {"uiDocumentId": "hud", "name": "HUD",
      "root": {"type": "panel", "anchor": [0, 0], "pivot": [0, 0], "offset": [12, 12], "size": [260, 44],
@@ -62,7 +62,7 @@ switch a game mode, or a dialogue input.
           "onClick": [{"do": "event", "name": "restart-level"}, {"do": "engine", "action": "resume"}]},
          {"type": "button", "id": "graphics", "size": [220, 48], "text": "Graphics", "onClick": {"do": "engine", "action": "graphics"}}]}}}
    ```
-2. [`setShell`](../reference/ops-detail-r-w.md#op-setShell):
+2. [`setShell`](../reference/ops-detail-p-w.md#op-setShell):
    `{"shell": {"screens": {"pause": "pause"}, "hud": ["hud"]}}`.
 3. Play and observe: `ui.shown` lists the shown documents, `ui.focus` the
    focused widget, `ui.values` the script values and `ui.elements` each

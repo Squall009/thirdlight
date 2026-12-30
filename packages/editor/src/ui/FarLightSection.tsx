@@ -16,7 +16,7 @@ interface Props {
   sceneId: string;
   presets: readonly { readonly presetId: string; readonly name: string }[];
   busy: boolean;
-  onBake: () => void;
+  onBake: (near: boolean) => void;
   onClear: () => Promise<void>;
 }
 
@@ -26,6 +26,8 @@ const READ_MS = 5000;
 export function FarLightSection(p: Props): JSX.Element {
   const [infos, setInfos] = useState<readonly FarLightInfo[] | null>(null);
   const [reads, setReads] = useState(0);
+  /** The near light's tick (null: as the scene's bakes have it). */
+  const [near, setNear] = useState<boolean | null>(null);
   const names = p.worlds.join('\n');
   useEffect(() => {
     let gone = false;
@@ -44,6 +46,7 @@ export function FarLightSection(p: Props): JSX.Element {
   }, [p.clientRef, names, p.busy, reads]);
   const summary = infos === null ? null : farLightSummary(infos, p.sceneId);
   const behind = infos === null || summary === null ? null : farLightBehind(infos, p.sceneId, p.presets.map((x) => ({ id: x.presetId, name: x.name })));
+  const withNear = near ?? infos?.some((i) => i.manifest?.bakes.some((b) => b.sceneId === p.sceneId && b.near !== undefined)) ?? false;
   const made = infos?.flatMap((i) => i.manifest?.bakes ?? []).filter((b) => b.sceneId === p.sceneId).map((b) => b.createdAt).sort()[0];
   return (
     <section className="tl-lighting__far" aria-label="far light">
@@ -53,8 +56,12 @@ export function FarLightSection(p: Props): JSX.Element {
         {infos === null ? 'Reading…' : summary === null ? 'No far light baked for this scene.' : `Far light from ${(made ?? '').replace('T', ' ').slice(0, 16)}: ${summary}.`}
         {behind !== null && <b className="tl-lighting__stale"> — {behind}; bake again</b>}
       </div>
+      <label className="tl-field tl-field--check" title="Bakes the bounced light of near ground, walls and rooms as well, lamps included: right from the first picture, and traced again only where the game changes the world. Takes far longer and more disk.">
+        <input type="checkbox" aria-label="bake near light" checked={withNear} disabled={p.busy} onChange={(e) => setNear(e.target.checked)} />
+        <span>Near light too</span>
+      </label>
       <div className="tl-lighting__actions">
-        <button type="button" className="tl-button" disabled={p.busy} title="Show each look in turn, then bake the light of the far view for all of them (on this computer's processor, in the background)" onClick={p.onBake}>
+        <button type="button" className="tl-button" disabled={p.busy} title="Show each look in turn, then bake the light of the far view for all of them (on this computer's processor, in the background)" onClick={() => p.onBake(withNear)}>
           Bake far light
         </button>
         <button type="button" className="tl-button" disabled={p.busy || summary === null} onClick={() => void p.onClear().then(() => setReads((n) => n + 1))}>

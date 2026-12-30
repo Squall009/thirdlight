@@ -198,7 +198,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/
 ```
 
 (or `tl_content_upload` with `addPack: "guards"`). Then place copies with
-[`instantiatePrefab`](../reference/ops-detail-a-r.md#op-instantiatePrefab); the
+[`instantiatePrefab`](../reference/ops-detail-a-p.md#op-instantiatePrefab); the
 prefabs are `guard`, `guard-ally` and `guard-gun` (and `guard-hole`, the mark
 of a bullet):
 

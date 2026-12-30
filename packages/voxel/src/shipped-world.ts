@@ -23,6 +23,7 @@ import { FAR_BAKED_LEVELS, FAR_GAS_LEVELS, FAR_LIQUID_LEVELS, regionFarSource, t
 import { FAR_MAX_LEVEL } from './far-tree';
 import { SEA_MASK_FILE } from './far-liquid';
 import { FAR_LIGHT_FILE_RE, FAR_LIGHT_FOLDER, FAR_LIGHT_MANIFEST, farLightManifestProblem, type FarLightManifest, type FarLightSource } from './far-light';
+import { NEAR_LIGHT_FILE_RE } from './near-light';
 import { gridBoxProblem } from './grid-place';
 import type { CellBox } from './stroke';
 import { hexToBytes } from '@thirdlight/shared';
@@ -173,7 +174,7 @@ export function shippedSeaMask(w: ShippedVoxelWorld): ShippedVoxelFile | null {
 
 /** Whether a shipped far file is its light's (far-light.ts): read by the page, never by the far source. */
 function isLightFile(name: string): boolean {
-  return name.startsWith(FAR_LIGHT_FOLDER) && (name === `${FAR_LIGHT_FOLDER}${FAR_LIGHT_MANIFEST}` || FAR_LIGHT_FILE_RE.test(name.slice(FAR_LIGHT_FOLDER.length)));
+  return name.startsWith(FAR_LIGHT_FOLDER) && (name === `${FAR_LIGHT_FOLDER}${FAR_LIGHT_MANIFEST}` || FAR_LIGHT_FILE_RE.test(name.slice(FAR_LIGHT_FOLDER.length)) || NEAR_LIGHT_FILE_RE.test(name.slice(FAR_LIGHT_FOLDER.length)));
 }
 
 /** A shipped world's baked far light (null: none ships). */

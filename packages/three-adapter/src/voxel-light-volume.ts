@@ -90,17 +90,19 @@ import { BOUNCE_ALBEDO, SH_E0, SH_E1 } from './surface-probes';
 import { VolumeColourCache, volumeCellColour, volumeCellGlow, volumeColourRgb, volumeGridChange, volumeLookGlow, volumeMaterialBricks, type VolumeBounceMeans } from './voxel-light-volume-colours';
 import { VolumeLookWatch } from './voxel-light-volume-looks';
 import { volumeReferenceFace, volumeRoomCells, type VolumeCheckCell, type VolumeLightWorld, type VolumeReferenceCounts } from './voxel-light-volume-reference';
+import type { NearBakedLight } from './voxel-near-baked-light';
 import type { VoxelMaterialLook } from './voxel-surface';
 import type { VoxelWalkGpu } from './voxel-walk-gpu';
 import { GPU_BUFFER_USAGE, GPU_MAP_READ, grownGpuBuffer, type GpuBuffer, type GpuEncoder, type GpuTexture } from './tracer-gpu';
 import type { ClusterLights } from './cluster-build';
 import { VOLUME_SUN_RECORD_WORDS, VOLUME_SUN_RECORDS } from './voxel-light-volume-sun';
 import { NO_VOLUME_LAMPS, VolumeLampLists, volumeLampSet, volumeLampSetWithGlow, type VolumeBox, type VolumeLampListCounts, type VolumeLampListJob, type VolumeLampSet } from './voxel-light-volume-lamps';
-import { VOLUME_ALBEDO_WIDTH, VOLUME_BLOCK_BRICKS, VOLUME_BLOCK_BRICKS_SHIFT, VOLUME_BRICK_CELLS, VOLUME_CHUNK_EDGE, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBesideKeys, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumePoolTexel, volumeMarkBoxes, volumeStripBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
+import { VOLUME_ALBEDO_WIDTH, VOLUME_BRICK_M, VOLUME_BLOCK_BRICKS, VOLUME_BLOCK_BRICKS_SHIFT, VOLUME_BRICK_CELLS, VOLUME_CHUNK_EDGE, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBesideKeys, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumePoolTexel, volumeMarkBoxes, volumeStripBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
 import { VOLUME_UNSEEN_ROUNDS, VolumePacing, VolumeTurns } from './voxel-light-volume-pacing';
 import { VolumeRefiner } from './voxel-light-volume-refine';
 import { volumeEyeRound, volumeNearSettled } from './voxel-light-volume-eye-round';
 import { volumeFollowingOnly, volumeStaleOrder, volumeStaleWaits } from './voxel-light-volume-following';
+import { VolumeBaked } from './voxel-light-volume-baked';
 import { VolumePendingChanges, volumeWalkChange } from './voxel-light-volume-changes';
 import { VolumeMarks } from './voxel-light-volume-marks';
 import { VOLUME_LIST_SEEDED, VOLUME_SCALE_WORKGROUP, VOLUME_START_BLEND, volumeScaleWgsl } from './voxel-light-volume-start';
@@ -169,6 +171,8 @@ export interface VoxelLightVolumeDeps {
   readonly pacing?: VolumePacing;
   /** The cameras of the pictures drawn beside the first (absent: there is one picture). */
   further?(): readonly THREE.Camera[];
+  /** The world's baked near light (absent or null: none, every brick is traced). */
+  baked?(): NearBakedLight | null;
 }
 
 
@@ -193,6 +197,10 @@ interface Brick {
   target: number;
   /** The volume's dispatch count when it last went stale (the update's order and the settle round a moving eye read it). */
   staleAt: number;
+  /** What the baked light was asked for it, and gave it (voxel-light-volume-baked.ts). */
+  asked?: number;
+  baked?: string;
+  held?: boolean;
 }
 
 /** How far the volume's light has caught up. */
@@ -338,6 +346,9 @@ export class VoxelLightVolume {
   /** A moving sun or sky: followed (every brick refreshed in turn, its history bounded), not restarted. */
   private readonly lightFollow = new VolumeFollow<Brick>(CHANGES_CONTINUE_FRAMES);
 
+  /** The bricks whose light a bake holds: taken from it, not traced. */
+  private readonly baked: VolumeBaked<Brick>;
+
   private hidden = false;
   private readonly gpu: VolumeGpu;
   private readonly offs: Array<() => void> = [];
@@ -376,6 +387,18 @@ export class VoxelLightVolume {
       across,
       ground: (x, z) => deps.ground(x, z),
     });
+    this.baked = new VolumeBaked<Brick>({
+      near: () => deps.baked?.() ?? null,
+      bricks: this.bricks,
+      stale: this.stale,
+      write: (slot, words) => this.gpu.writeLight(slot, words),
+      first: (b) => this.windows.firstUpdate(b),
+      settled: (b) => {
+        this.stale.delete(b);
+        this.marks.history.forget(b);
+      },
+      again: (b) => this.marks.history.restart(b),
+    });
     this.gpu.sunAim = this.tuning.sunAim;
     this.gpu.filterStops = this.tuning.filterStops;
     // What the looks give the volume now: a later record edit is held against it.
@@ -407,7 +430,7 @@ export class VoxelLightVolume {
 
   /** Bytes on the page: the bricks' records, the indexes, the blocks' bits and the grids kept. */
   get pageBytes(): number {
-    let cells = 0;
+    let cells = this.deps.baked?.()?.bytes ?? 0;
     for (const c of this.chunkCells.values()) if (typeof c !== 'number') cells += c.byteLength;
     cells += this.looks.liquid.bytes;
     return this.bricks.size * 48 + this.windows.pageBytes + this.blocks.size * 2 * 64 + cells;
@@ -515,7 +538,10 @@ export class VoxelLightVolume {
         const c0 = [bx, by, bz].map((v) => Math.floor((v * VOLUME_BLOCK_BRICKS) / (1 << level)) - 1);
         for (let x = 0; x < per + 2; x++) for (let y = 0; y < per + 2; y++) for (let z = 0; z < per + 2; z++) this.lookCoarseLater(level, c0[0]! + x, c0[1]! + y, c0[2]! + z);
       }
-      if (box !== null) boxes.push(box);
+      if (box !== null) {
+        boxes.push(box);
+        this.deps.baked?.()?.edited(bx, by, bz);
+      }
     });
     this.marks.edited(boxes, performance.now());
   }
@@ -557,7 +583,7 @@ export class VoxelLightVolume {
       // The light stopped moving: every brick's history cut to the follow's window, so the refining goes on from the
       // last estimates (the sun's old places fade out) and the volume is refined only once that is done.
       const cut = followCutUpdates(this.tuning.at(this.deps.level()).followWindow);
-      for (const b of this.bricks.values()) if (!this.stale.has(b)) b.updates = Math.min(b.updates, cut);
+      for (const b of this.bricks.values()) if (!this.stale.has(b) && b.held !== true) b.updates = Math.min(b.updates, cut);
       this.refiner.changed();
     }
     if (this.albedoDirty.size > 0) {
@@ -565,6 +591,9 @@ export class VoxelLightVolume {
       this.gpu.glowing = this.looks.glowing;
       this.albedoDirty.clear();
     }
+    const near = this.deps.baked?.() ?? null;
+    if (near !== null) near.frame(this.windows.eyes, [VOLUME_WINDOW_BRICKS[0] * VOLUME_BRICK_M / 2, VOLUME_WINDOW_BRICKS[1] * VOLUME_BRICK_M]);
+    this.baked.frame(this.lamps, this.windows.boxes(), this.tuning.at(this.deps.level()).historyUpdates, frameArbiter.unseen);
     this.windows.publish();
     for (const set of this.windows.used) set.index.flush((words, rows) => this.gpu.writeIndex(set.gpu, words, rows));
     // (Between frames lit programs stand before the first picture's.)
@@ -672,6 +701,7 @@ export class VoxelLightVolume {
           if (b !== undefined && b.slot >= 0) this.albedoDirty.add(b);
         }
         this.marks.light(this.frames, [[lo, hi]]);
+        for (let x = lo[0]! >> 3; x <= hi[0]! >> 3; x++) for (let y = lo[1]! >> 3; y <= hi[1]! >> 3; y++) for (let z = lo[2]! >> 3; z <= hi[2]! >> 3; z++) this.deps.baked?.()?.edited(x, y, z);
       });
     }
     let first = true;
@@ -806,6 +836,7 @@ export class VoxelLightVolume {
 
   /** A brick took a slot: its lamp list is built for it and found by it. */
   private slotTaken(b: Brick): void {
+    b.held = false;
     this.windows.put(b);
     this.listJobs.set(b.slot, b);
   }
@@ -991,6 +1022,7 @@ export class VoxelLightVolume {
       if (b.updates === 0) this.windows.firstUpdate(b);
       b.updates++;
       b.samples++;
+      b.held = false;
       b.seen = this.frames;
       if (b.updates >= b.target) this.stale.delete(b);
     }
@@ -1093,6 +1125,7 @@ export class VoxelLightVolume {
       read: { ...this.light.flag },
       refining: this.refiner.ordered,
       lamps: this.lamps.count,
+      baked: this.baked.state,
       // Where a hit has no list (no kept brick of any level holds it with one: it loops over the whole table): past every
       // window (lamps whose reach goes past the windows' box), or a brick waiting for a slot.
       lampLists: { entries: this.gpu.lamps.entries, bytes: this.gpu.lamps.bytes, ...this.gpu.lamps.stats, counts: this.gpu.lamps.lastCounts satisfies VolumeLampListCounts | null, lampsPastWindows: lampsPast(this.lamps, this.windows.boxes()), waitingForSlot: this.waitingSlots.size },
@@ -1288,6 +1321,9 @@ export function keyLight(scene: THREE.Scene): THREE.DirectionalLight | null {
 // ---------------------------------------------------------------------------------------------------------------
 // The GPU side
 
+/** A slot's sun records with none in them. */
+const NO_SUN = new Uint32Array(VOLUME_SUN_RECORDS * VOLUME_SUN_RECORD_WORDS);
+
 const SCALE_LABEL = 'voxel light volume scale';
 
 /** The pool, the colours, the index and the update pass on three's device. */
@@ -1337,7 +1373,7 @@ class VolumeGpu {
     this.lamps = new VolumeLampLists(device, this.capacity, listEntries);
     this.albedo = uintTexture(VOLUME_ALBEDO_WIDTH, Math.ceil(this.capacity / VOLUME_BRICKS_PER_ROW), 'voxel light volume colours');
     this.glow = uintTexture(VOLUME_ALBEDO_WIDTH, Math.ceil(this.capacity / VOLUME_BRICKS_PER_ROW), 'voxel light volume glows');
-    this.sunRecords = device.createBuffer({ size: this.capacity * VOLUME_SUN_RECORDS * VOLUME_SUN_RECORD_WORDS * 4, usage: GPU_BUFFER_USAGE.STORAGE, label: 'voxel light volume sun records' });
+    this.sunRecords = device.createBuffer({ size: this.capacity * VOLUME_SUN_RECORDS * VOLUME_SUN_RECORD_WORDS * 4, usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST, label: 'voxel light volume sun records' });
     this.updates.get(0);
     this.scalePass = new PipelineBuild(device, { layout: 'auto', compute: { module: device.createShaderModule({ code: volumeScaleWgsl(), label: SCALE_LABEL }), entryPoint: 'main' }, label: SCALE_LABEL });
     this.params = device.createBuffer({ size: VOLUME_PARAM_FLOATS * 4, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST, label: 'voxel light volume params' });
@@ -1392,6 +1428,12 @@ class VolumeGpu {
   /** The sky's coefficients the update lights by. */
   get sky(): Float32Array {
     return this.skyCoefficients;
+  }
+
+  /** A slot's light as given (six words a cell), its sun records forgotten: the brick before's lay elsewhere, and none was looked for. */
+  writeLight(slot: number, words: Uint32Array): void {
+    uploadTextureRegion(this.renderer, this.pool, words, { x: (slot % VOLUME_BRICKS_PER_ROW) * VOLUME_BRICK_TEXELS, y: Math.floor(slot / VOLUME_BRICKS_PER_ROW), z: 0, width: VOLUME_BRICK_TEXELS, height: 1, depth: 1 }, 4);
+    this.device.queue.writeBuffer(this.sunRecords, slot * NO_SUN.byteLength, NO_SUN);
   }
 
   writeAlbedo(slot: number, words: Uint32Array): void {

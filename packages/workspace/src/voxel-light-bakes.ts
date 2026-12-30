@@ -5,7 +5,7 @@
  */
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { FAR_LIGHT_FILE_RE, FAR_LIGHT_FOLDER, FAR_LIGHT_MANIFEST, farLightManifestProblem, type FarLightManifest, type GridPlacement } from '@thirdlight/voxel';
+import { FAR_LIGHT_FILE_RE, FAR_LIGHT_FOLDER, FAR_LIGHT_MANIFEST, farLightFiles, farLightManifestProblem, NEAR_LIGHT_FILE_RE, type FarLightManifest, type GridPlacement } from '@thirdlight/voxel';
 import { sha256HexNative } from './digest';
 import { clearFarLight, farLightDir, readFarLightManifest, type FarLightAsk } from './voxel-far-light';
 import type { FarSea } from './voxel-far-cache';
@@ -92,8 +92,8 @@ export class VoxelLightBakes {
     return 'ok' in w ? w : this.answer(w);
   }
 
-  /** Starts a bake of `asks` ({@link farLightAsksProblem} says why not); answers at once, `info` tells its course. */
-  async start(projectId: string, name: string, asks: readonly FarLightAsk[]): Promise<VoxelLightInfo> {
+  /** Starts a bake of `asks`, `near`: with the near light (near-light.ts) ({@link farLightAsksProblem} says why not); answers at once, `info` tells its course. */
+  async start(projectId: string, name: string, asks: readonly FarLightAsk[], near = false): Promise<VoxelLightInfo> {
     const problem = farLightAsksProblem(asks);
     if (problem !== null) return refuse('invalid_request', 'validation', problem, '/looks');
     const w = await this.host.load(projectId, name);
@@ -114,7 +114,7 @@ export class VoxelLightBakes {
         if (farBuildStopped(r.stop)) return set({ state: 'stopped' });
         if (stale !== null) return set({ state: 'failed', why: `its far cache is not current: ${stale}` });
         set({ state: 'baking' });
-        await light({ worldDir: w.dir, farDir: w.farDir, dir, asks, grids: this.host.placements(w), sea: this.host.sea(w), stop: r.stop }, (done, total) => set({ done, total }));
+        await light({ worldDir: w.dir, farDir: w.farDir, dir, asks, grids: this.host.placements(w), sea: this.host.sea(w), near, stop: r.stop }, (done, total) => set({ done, total }));
         set({ state: 'done' });
       } catch (e) {
         set(farBuildStopped(r.stop) ? { state: 'stopped' } : { state: 'failed', why: e instanceof Error ? e.message : String(e) });
@@ -143,7 +143,7 @@ export class VoxelLightBakes {
 
   /** Where a light tile lies and its tag. */
   async file(projectId: string, name: string, file: string): Promise<RegionFileAnswer> {
-    if (!FAR_LIGHT_FILE_RE.test(file)) return refuse('invalid_request', 'validation', 'not a light file name', '/file');
+    if (!FAR_LIGHT_FILE_RE.test(file) && !NEAR_LIGHT_FILE_RE.test(file)) return refuse('invalid_request', 'validation', 'not a light file name', '/file');
     const w = await this.host.load(projectId, name);
     if ('ok' in w) return w;
     const dir = this.dir(w);
@@ -157,7 +157,7 @@ export class VoxelLightBakes {
     const dir = this.dir(w);
     const m = dir === null ? null : readFarLightManifest(dir);
     if (dir === null || m === null || m.worldId !== w.manifest.worldId || farLightManifestProblem(m) !== null) return [];
-    const names = [FAR_LIGHT_MANIFEST, ...new Set(m.bakes.flatMap((b) => b.files.map((f) => f.name)))].filter((f) => existsSync(join(dir, f)));
+    const names = [FAR_LIGHT_MANIFEST, ...new Set(m.bakes.flatMap(farLightFiles))].filter((f) => existsSync(join(dir, f)));
     return names.map((f) => ({ name: `${FAR_LIGHT_FOLDER}${f}`, path: join(dir, f), digest: this.tag(join(dir, f)), byteLength: statSync(join(dir, f)).size }));
   }
 

@@ -42,6 +42,8 @@ export interface FarLightJob {
   readonly asks: readonly FarLightAsk[];
   readonly grids: readonly GridPlacement[];
   readonly sea: FarSea | null;
+  /** The near light too: the bounced light of every cell at a surface (near-light.ts). */
+  readonly near?: boolean;
   readonly stop?: Int32Array;
 }
 

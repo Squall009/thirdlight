@@ -38,6 +38,10 @@ import {
   LightCells,
   NO_TOP,
   roleStopsLight,
+  shaderEntry,
+  isCoverRole,
+  isFillRole,
+  SHAPE_FULL,
   spreadFarLight,
   valueMaterial,
   valueRole,
@@ -51,6 +55,19 @@ import {
   type GridPlacement,
   type LightHeights,
   type MipNode,
+  encodeNearLightTile,
+  farLightFiles,
+  NEAR_LIGHT_EDGE,
+  NEAR_LIGHT_FILE_RE,
+  NEAR_LIGHT_TILE_CHUNKS,
+  nearLightBricks,
+  nearLightFileName,
+  nearLightGridKey,
+  nearLightKey,
+  nearLightLamps,
+  packNearLight,
+  traceNearLight,
+  type NearLightChunk,
 } from '@thirdlight/voxel';
 import { FarCacheReader, FarWorldSource, writeFarCacheFile, type FarSea } from './voxel-far-cache';
 import { farGoOn } from './voxel-far-stop';
@@ -91,6 +108,8 @@ export interface FarLightShared {
   /** The materials told apart, by the byte of a cell less one. */
   readonly materials: readonly number[];
   readonly looks: ReadonlyArray<{ readonly look: FarLightLook; readonly max: number }>;
+  /** The near field's light is baked too (near-light.ts). */
+  readonly near?: boolean;
 }
 
 /** One light job: a square of the world. */
@@ -121,6 +140,8 @@ export interface FarLightTaskResult {
   readonly tz: number;
   readonly nodes: FarLightTask['nodes'];
   readonly parts: readonly FarLightPart[];
+  /** The square's chunks with near light, a look after another (absent: not asked for). */
+  readonly near?: ReadonlyArray<readonly NearLightChunk[]>;
 }
 
 /** Runs light jobs (in workers, or here one after another), answers in any order. */
@@ -182,7 +203,8 @@ function coloursOf(cells: FarCells, byMaterial: ReadonlyMap<number, number>, out
   let last = -1;
   let c = 0;
   for (let i = 0; i < out.length; i++) {
-    if (!roleStopsLight(cells.role[i]!)) {
+    // Ground and stamped objects say how much of a cell they fill: less than half lets light by, as near.
+    if (!roleStopsLight(cells.role[i]!) || (cells.shape[i]! * 2 < SHAPE_FULL && (isCoverRole(cells.role[i]!) || isFillRole(cells.role[i]!)))) {
       out[i] = 0;
       continue;
     }
@@ -227,12 +249,15 @@ export function runFarLightTask(t: FarLightTask): FarLightTaskResult {
     });
     if (part.at.length > 0) parts.push(part);
   });
-  if (parts.length === 0) return { tx: t.tx, tz: t.tz, nodes: t.nodes, parts: [] };
+  if (parts.length === 0 && s.near !== true) return { tx: t.tx, tz: t.tz, nodes: t.nodes, parts: [] };
   const cells = new LightCells(c0, [c1[0]! - c0[0], c1[1]! - c0[1], c1[2]! - c0[2]], edge);
   const byMaterial = new Map(s.materials.map((m, i) => [m, i + 1]));
   const scratch = new Uint8Array(edge ** 3);
+  const keys = new Map<string, number>();
   for (let cx = c0[0]; cx < c1[0]!; cx++) for (let cz = c0[2]; cz < c1[2]!; cz++) for (let cy = c0[1]; cy < c1[1]!; cy++) {
-    const c = coloursOf(world.chunk(cx, cy, cz), byMaterial, scratch);
+    const stored = world.chunk(cx, cy, cz);
+    if (s.near === true && Math.floor(cx / NEAR_LIGHT_TILE_CHUNKS) === t.tx && Math.floor(cz / NEAR_LIGHT_TILE_CHUNKS) === t.tz) keys.set(`${cx},${cy},${cz}`, solidKeyOf(stored));
+    const c = coloursOf(stored, byMaterial, scratch);
     if (typeof c === 'number') cells.setUniform(cx, cy, cz, c);
     else if (c !== null) cells.set(cx, cy, cz, c);
   }
@@ -242,6 +267,7 @@ export function runFarLightTask(t: FarLightTask): FarLightTaskResult {
     s.materials.forEach((m, i) => table.set(look.materials[String(m)] ?? GREY, (i + 1) * 6));
     return { max, tracer: new FarLightTracer(cells, s.heights, look, table) };
   });
+  const near = s.near === true ? nearChunks(t, cells, tracers, keys) : undefined;
   const out = new Float64Array(4);
   const made = parts.map((part): FarLightPart => {
     const n = part.at.length;
@@ -264,7 +290,46 @@ export function runFarLightTask(t: FarLightTask): FarLightTaskResult {
     for (let l = 0; l < tracers.length; l++) lit.set(light.subarray(l * n * FAR_LIGHT_BYTES, (l * n + keep.length) * FAR_LIGHT_BYTES), l * keep.length * FAR_LIGHT_BYTES);
     return { node: part.node, key: part.key, bricks: part.bricks, samples: part.samples, at: Uint32Array.from(keep), light: lit };
   });
-  return { tx: t.tx, tz: t.tz, nodes: t.nodes, parts: made };
+  return { tx: t.tx, tz: t.tz, nodes: t.nodes, parts: made, ...(near !== undefined ? { near } : {}) };
+}
+
+/** What a chunk's near light is made for, as a page finds it from the chunk's shader grid (`nearLightGridKey`). */
+function solidKeyOf(cells: FarCells): number {
+  if (cells === null) return nearLightKey(() => false);
+  if (typeof cells === 'number') {
+    const solid = shaderEntry(valueMaterial(cells), 0, valueRole(cells)) !== 0;
+    return nearLightKey(() => solid);
+  }
+  return nearLightKey((x, y, z) => {
+    const i = (x * NEAR_LIGHT_EDGE + z) * NEAR_LIGHT_EDGE + y;
+    return shaderEntry(cells.material[i]!, 0, cells.role[i]!) !== 0;
+  });
+}
+
+/** The near light of the chunks in a job's square, a look after another. */
+function nearChunks(t: FarLightTask, cells: LightCells, tracers: ReadonlyArray<{ readonly max: number; readonly tracer: FarLightTracer }>, keys: ReadonlyMap<string, number>): NearLightChunk[][] {
+  const E = NEAR_LIGHT_EDGE;
+  const out: NearLightChunk[][] = tracers.map(() => []);
+  const [sx, sy, sz] = cells.size;
+  const plain = new Set([nearLightGridKey(null), nearLightGridKey(null, 1)]);
+  for (let x = 0; x < NEAR_LIGHT_TILE_CHUNKS; x++) for (let z = 0; z < NEAR_LIGHT_TILE_CHUNKS; z++) for (let cy = Math.floor(cells.lo[1] / E); cy * E < cells.lo[1] + sy; cy++) {
+    const [cx, cz] = [t.tx * NEAR_LIGHT_TILE_CHUNKS + x, t.tz * NEAR_LIGHT_TILE_CHUNKS + z];
+    const lo = [cx * E, cy * E, cz * E];
+    const [ox, oy, oz] = lo.map((v, a) => v - cells.lo[a]!) as [number, number, number];
+    const solid = (px: number, py: number, pz: number): boolean => {
+      const [qx, qy, qz] = [ox + px, oy + py, oz + pz];
+      return qx >= 0 && qy >= 0 && qz >= 0 && qx < sx && qy < sy && qz < sz && cells.colour(qx, qy, qz) !== 0;
+    };
+    const bricks = nearLightBricks(solid);
+    const key = keys.get(`${cx},${cy},${cz}`)!;
+    // One with no light of its own is kept where a page could not tell it unchanged otherwise (glass among air).
+    if (bricks.length === 0 && plain.has(key)) continue;
+    tracers.forEach(({ tracer, max }, l) => {
+      const raw = packNearLight(traceNearLight(tracer, lo, bricks), max);
+      out[l]!.push({ cx, cy, cz, key, bytes: raw.length, packed: new Uint8Array(deflateRawSync(raw, { level: 9 })) });
+    });
+  }
+  return out;
 }
 
 /** How a bake runs. */
@@ -272,6 +337,8 @@ export interface FarLightBakeOptions {
   readonly grids?: readonly GridPlacement[];
   readonly sea?: FarSea | null;
   readonly run?: FarLightRunner;
+  /** Bake the near field's light too: far more work (a value each half metre of wall), and files. */
+  readonly near?: boolean;
   readonly stop?: Int32Array;
   readonly progress?: (done: number, total: number) => void;
   /** Now, as an ISO date (tests). */
@@ -304,8 +371,8 @@ export function readFarLightManifest(dir: string): FarLightManifest | null {
 /** Writes the manifest and removes the light files it does not list. */
 function writeManifest(dir: string, m: FarLightManifest): void {
   writeFarCacheFile(dir, FAR_LIGHT_MANIFEST, new TextEncoder().encode(`${JSON.stringify(m, null, 2)}\n`));
-  const listed = new Set(m.bakes.flatMap((b) => b.files.map((f) => f.name)));
-  for (const f of readdirSync(dir)) if (FAR_LIGHT_FILE_RE.test(f) && !listed.has(f)) rmSync(join(dir, f), { force: true });
+  const listed = new Set(m.bakes.flatMap(farLightFiles));
+  for (const f of readdirSync(dir)) if ((FAR_LIGHT_FILE_RE.test(f) || NEAR_LIGHT_FILE_RE.test(f)) && !listed.has(f)) rmSync(join(dir, f), { force: true });
 }
 
 /** Takes a scene's bakes (or one preset's) away; the manifest left (null: nothing left, the folder is gone). */
@@ -356,6 +423,7 @@ export async function bakeFarLight(worldDir: string, farDir: string, dir: string
     rows: [Math.min(...low.map((r) => r[0]), Infinity), Math.max(...low.map((r) => r[1]), -Infinity)],
     materials,
     looks,
+    ...(opts.near === true && edge === NEAR_LIGHT_EDGE ? { near: true } : {}),
   };
   const squares = new Map<string, { tx: number; tz: number; nodes: Array<readonly [number, number, number, number]> }>();
   const pending = new Map<string, Pending>();
@@ -381,6 +449,7 @@ export async function bakeFarLight(worldDir: string, farDir: string, dir: string
   const createdAt = (opts.now ?? (() => new Date().toISOString()))();
   const ids = asks.map((a) => createHash('sha256').update(JSON.stringify([m.worldId, a.sceneId, a.presetId, createdAt])).digest('hex').slice(0, 8));
   const files = asks.map(() => [] as Array<{ name: string; nodes: number; bytes: number }>);
+  const nearFiles = asks.map(() => [] as Array<{ name: string; nodes: number; bytes: number }>);
   mkdirSync(dir, { recursive: true });
   /** Nodes each light tile still waits for, and those it has. */
   const tiles = new Map<string, { level: number; tx: number; tz: number; waits: number; nodes: FarLightNode[][] }>();
@@ -424,6 +493,13 @@ export async function bakeFarLight(worldDir: string, farDir: string, dir: string
           for (let l = 0; l < asks.length; l++) for (let c = 0; c < FAR_LIGHT_BYTES; c++) p.light[l]![s * FAR_LIGHT_BYTES + c] = part.light[(l * part.at.length + i) * FAR_LIGHT_BYTES + c]!;
         }
       }
+      r.near?.forEach((chunks, l) => {
+        if (chunks.length === 0) return;
+        const bytes = encodeNearLightTile(chunks);
+        const name = nearLightFileName(ids[l]!, r.tx, r.tz);
+        writeFarCacheFile(dir, name, bytes);
+        nearFiles[l]!.push({ name, nodes: chunks.length, bytes: bytes.length });
+      });
       for (const n of r.nodes) {
         const p = pending.get(nodeId(n))!;
         if (--p.waits === 0) finish(p);
@@ -432,14 +508,14 @@ export async function bakeFarLight(worldDir: string, farDir: string, dir: string
       farGoOn(opts.stop);
     }
   } catch (e) {
-    for (const f of files.flat()) rmSync(join(dir, f.name), { force: true });
+    for (const f of [...files, ...nearFiles].flat()) rmSync(join(dir, f.name), { force: true });
     throw e;
   }
   const millis = Math.round(performance.now() - t0);
-  for (const f of files) f.sort((x, y) => (x.name < y.name ? -1 : 1));
+  for (const f of [...files, ...nearFiles]) f.sort((x, y) => (x.name < y.name ? -1 : 1));
   const made = wanted.map((a, i): FarLightBake => {
     const l = bakeOf[i]!;
-    return { id: ids[l]!, sceneId: a.sceneId, presetId: a.presetId, sun: a.look.sun === null ? null : (a.look.sun.dir.slice(0, 3) as [number, number, number]), max: looks[l]!.max, createdAt, revision: m.revision, millis, files: files[l]! };
+    return { id: ids[l]!, sceneId: a.sceneId, presetId: a.presetId, sun: a.look.sun === null ? null : (a.look.sun.dir.slice(0, 3) as [number, number, number]), max: looks[l]!.max, createdAt, revision: m.revision, millis, files: files[l]!, ...(shared.near === true ? { near: nearFiles[l]!, nearLamps: nearLightLamps(a.look.lamps) } : {}) };
   });
   const had = readFarLightManifest(dir);
   const stay = had === null || had.worldId !== m.worldId ? [] : had.bakes.filter((b) => !wanted.some((a) => a.sceneId === b.sceneId && a.presetId === b.presetId));

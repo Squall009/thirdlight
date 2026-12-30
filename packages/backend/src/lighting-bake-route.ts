@@ -1,5 +1,5 @@
 /**
- * `POST /api/v1/projects/:projectId/lighting/bake {sceneId, far?}`: "Bake
+ * `POST /api/v1/projects/:projectId/lighting/bake {sceneId, far?, near?}`: "Bake
  * lighting" of a scene (far: "Bake far light", its voxel worlds' far view), asked of the project's editor (an agent's
  * `tl_bake_lighting`; the Lighting window's button runs the same bake in
  * the page).
@@ -98,9 +98,9 @@ export function makeLightingBakeRoute(ctx: LightingBakeRouteContext) {
       return;
     }
     const v = strict.value as Record<string, unknown>;
-    const extra = Object.keys(v).find((k) => k !== 'sceneId' && k !== 'far');
-    if (extra !== undefined || typeof v['sceneId'] !== 'string' || (v['far'] !== undefined && typeof v['far'] !== 'boolean')) {
-      ctx.sendError(res, sessionError('invalid_request', 'validation', extra !== undefined ? `unknown field "${extra}"` : typeof v['sceneId'] !== 'string' ? 'sceneId is required (the scene to bake)' : 'far is true or false'), 400);
+    const extra = Object.keys(v).find((k) => k !== 'sceneId' && k !== 'far' && k !== 'near');
+    if (extra !== undefined || typeof v['sceneId'] !== 'string' || [v['far'], v['near']].some((f) => f !== undefined && typeof f !== 'boolean') || (v['near'] === true && v['far'] !== true)) {
+      ctx.sendError(res, sessionError('invalid_request', 'validation', extra !== undefined ? `unknown field "${extra}"` : typeof v['sceneId'] !== 'string' ? 'sceneId is required (the scene to bake)' : 'far and near are true or false, near only with far: true'), 400);
       return;
     }
     const sceneId = v['sceneId'];
@@ -127,7 +127,7 @@ export function makeLightingBakeRoute(ctx: LightingBakeRouteContext) {
     const limit = ctx.answerMs ?? LIGHTING_BAKE_ANSWER_MS;
     job.timer = setTimeout(() => finish(job, { ok: false, code: 'bake_timeout', message: `the editor did not answer in ${Math.round(limit / 60000)} minutes` }), limit);
     job.timer.unref?.();
-    if (!ctx.sendToOwner(session.sessionId, makeLightingBakeRequest(job.jobId, sceneId, v['far'] === true))) finish(job, { ok: false, code: 'session_unavailable', message: 'the editor could not be reached' });
+    if (!ctx.sendToOwner(session.sessionId, makeLightingBakeRequest(job.jobId, sceneId, v['far'] === true, v['near'] === true))) finish(job, { ok: false, code: 'session_unavailable', message: 'the editor could not be reached' });
     ctx.sendJson(res, 202, { ok: true, ...view(job) });
   };
 

@@ -10,7 +10,7 @@ The project's content blocks and their fields. Paths with `[]` are list items an
 Captured object groups placed as linked copies: a copy follows its prefab except what it overrides.
 
 - In every project: yes
-- Written by: [`createPrefab`](ops-detail-a-r.md#op-createPrefab), [`updatePrefab`](ops-detail-r-w.md#op-updatePrefab), [`instantiatePrefab`](ops-detail-a-r.md#op-instantiatePrefab), [`deletePrefab`](ops-detail-a-r.md#op-deletePrefab), [`createPrefabVariant`](ops-detail-a-r.md#op-createPrefabVariant), [`applyPrefabOverrides`](ops-detail-a-r.md#op-applyPrefabOverrides)
+- Written by: [`createPrefab`](ops-detail-a-p.md#op-createPrefab), [`updatePrefab`](ops-detail-p-w.md#op-updatePrefab), [`instantiatePrefab`](ops-detail-a-p.md#op-instantiatePrefab), [`deletePrefab`](ops-detail-a-p.md#op-deletePrefab), [`createPrefabVariant`](ops-detail-a-p.md#op-createPrefabVariant), [`applyPrefabOverrides`](ops-detail-a-p.md#op-applyPrefabOverrides)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -35,7 +35,7 @@ Captured object groups placed as linked copies: a copy follows its prefab except
 Published scripts and their declared properties.
 
 - In every project: yes
-- Written by: [`publishBehavior`](ops-detail-a-r.md#op-publishBehavior), [`deleteBehavior`](ops-detail-a-r.md#op-deleteBehavior)
+- Written by: [`publishBehavior`](ops-detail-p-w.md#op-publishBehavior), [`deleteBehavior`](ops-detail-a-p.md#op-deleteBehavior)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -70,7 +70,7 @@ Published scripts and their declared properties.
 Which script sources the owner acknowledged.
 
 - In every project: yes
-- Written by: [`acknowledgeBehaviorTrust`](ops-detail-a-r.md#op-acknowledgeBehaviorTrust), [`revokeBehaviorTrust`](ops-detail-r-w.md#op-revokeBehaviorTrust)
+- Written by: [`acknowledgeBehaviorTrust`](ops-detail-a-p.md#op-acknowledgeBehaviorTrust), [`revokeBehaviorTrust`](ops-detail-p-w.md#op-revokeBehaviorTrust)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -82,7 +82,7 @@ Which script sources the owner acknowledged.
 Each scene's saved lighting (written by the lighting bake).
 
 - In every project: no
-- Written by: [`setLighting`](ops-detail-r-w.md#op-setLighting)
+- Written by: [`setLighting`](ops-detail-p-w.md#op-setLighting)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

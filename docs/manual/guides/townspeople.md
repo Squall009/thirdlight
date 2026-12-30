@@ -215,7 +215,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/
 ```
 
 (or `tl_content_upload` with `addPack: "townspeople"`). Then place copies with
-[`instantiatePrefab`](../reference/ops-detail-a-r.md#op-instantiatePrefab), a
+[`instantiatePrefab`](../reference/ops-detail-a-p.md#op-instantiatePrefab), a
 name and values of its own for each; the prefabs are `town-day`,
 `town-person`, `town-sweeper`, `town-lamplighter`, `town-meeting`,
 `town-stroll`, `town-bench`, `town-lamp` and `town-door`:

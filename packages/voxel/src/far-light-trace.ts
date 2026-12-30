@@ -42,6 +42,8 @@ export interface FarLightQuality {
 
 /** What a bake traces: 64 rays leave a filtered far view free of visible noise; past three bounces little light is left. */
 export const FAR_LIGHT_QUALITY: FarLightQuality = Object.freeze({ rays: 64, bounces: 3 });
+/** What a value of the near light is traced with (its neighbours on the same surface smooth it: near-light-bake.ts). */
+export const NEAR_LIGHT_QUALITY: FarLightQuality = Object.freeze({ rays: 32, bounces: 3 });
 
 /** Cells a side a height column spans (4 m). */
 export const LIGHT_HEIGHT_CELLS = 8;
@@ -179,6 +181,7 @@ export class FarLightTracer {
   private readonly e = new Float64Array(3);
   private readonly d = new Float64Array(3);
   private readonly basis = new Float64Array(6);
+  private readonly sum = new Float64Array(3);
 
   /** `colours`: six numbers a colour of the cells' bytes (its colour, its glow). Places are in cells of the world. */
   constructor(
@@ -516,6 +519,38 @@ export class FarLightTracer {
     out[1] = sum[1]! / used;
     out[2] = sum[2]! / used;
     out[3] = suns === 0 ? 0 : lit / suns;
+    return true;
+  }
+
+  /**
+   * The light arriving in the open cells `cells` (x, y, z of the world each, one after another) at a surface facing
+   * unit axis direction `n`: the irradiance but for the sun's own and the lamps' own, into `out` (three numbers);
+   * false when none of them lies in the box. A ray starts anywhere on its cell's middle plane.
+   */
+  air(cells: ArrayLike<number>, n: readonly number[], seed: number, quality: FarLightQuality, out: Float64Array): boolean {
+    const [nx, ny, nz] = [n[0]!, n[1]!, n[2]!];
+    const lo = this.cells.lo;
+    const size = this.cells.size;
+    this.seed = (Math.imul(seed + 1, 0x9e3779b1) ^ 0x5bd1e995) | 1;
+    for (let k = 0; k < 3; k++) this.random();
+    const [sa, sb, sc, sd] = [this.random(), this.random(), this.random(), this.random()];
+    const count = cells.length / 3;
+    const L = this.sum;
+    L[0] = L[1] = L[2] = 0;
+    let used = 0;
+    for (let k = 0; k < quality.rays; k++) {
+      const c = (k % count) * 3;
+      const [cx, cy, cz] = [cells[c]! - lo[0], cells[c + 1]! - lo[1], cells[c + 2]! - lo[2]];
+      if (cx < 0 || cy < 0 || cz < 0 || cx >= size[0] || cy >= size[1] || cz >= size[2]) continue;
+      const u = ((sc + (k + 1) * 0.6287067210378087) % 1) * 0.98 + 0.01;
+      const v = ((sd + (k + 1) * 0.5385972572236101) % 1) * 0.98 + 0.01;
+      this.setBasis(nx, ny, nz);
+      this.aim(nx, ny, nz, (sa + (k + 1) * 0.8566748838545029) % 1, (sb + (k + 1) * 0.733891856627126) % 1);
+      this.radiance(cx + (nx !== 0 ? 0.5 : u), cy + (ny !== 0 ? 0.5 : nx !== 0 ? u : v), cz + (nz !== 0 ? 0.5 : v), quality.bounces, L);
+      used++;
+    }
+    if (used === 0) return false;
+    for (let k = 0; k < 3; k++) out[k] = (L[k]! * Math.PI) / used;
     return true;
   }
 }

@@ -57,7 +57,7 @@ friends will meet it.
 ## Through the API
 
 1. The settings
-   ([`setOnline`](../reference/ops-detail-r-w.md#op-setOnline)):
+   ([`setOnline`](../reference/ops-detail-p-w.md#op-setOnline)):
 
    ```json
    {"online": {"scene": "yard", "mode": "play", "options": [

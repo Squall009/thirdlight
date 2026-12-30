@@ -223,8 +223,8 @@ light at each of them. An agent runs the same with
   look has arrived. A script's change of the picture or the air over a preset
   (a player's brightness, the fog) leaves the bake fitting; a change of its
   sky or lights does not. A sun that turns all day finds no bake.
-- **What stays live.** The sun itself, every lamp's own light, fog, water,
-  and everything near: the baked light is not used within the near field.
+- **What stays live.** The sun itself, every lamp's own light, fog and
+  water, and the near field unless its light is baked too (below).
   Lamps set to **baked** or **mixed** add their bounced light to the bake;
   lamps left **realtime** add nothing to it, since a script may switch them.
   Models placed in the scene cast nothing into the bake.
@@ -245,6 +245,43 @@ Measured on a city of 700 m by 700 m with buildings to 60 m: four looks,
 two of them lit the same, took 4 minutes on four processor cores and 11.4 MB
 (3.6 to 4.5 MB a look). Both grow with the ground covered: a town of 2 km by
 2 km is about eight times that.
+
+### The near light of voxel worlds
+
+Near the camera the light volume traces the bounced light as the game runs:
+it takes seconds to settle after a start, and time of the graphics card
+whenever the camera comes to new ground. Tick **Near light too** beside
+**Bake far light** (an agent: `tl_bake_lighting {sceneId, far: true, near:
+true}`) and the same bake holds that light for every surface of the world,
+rooms included, a value each half metre of wall, floor and ceiling. The
+volume then starts from it: the light is right in the first picture, and
+only what changed since is traced.
+
+- **Where it is drawn.** At every quality level that has the light volume
+  (medium and high, or a level whose `voxelLight` is `volume`). A level's
+  `voxelBakedLight` chooses how much of a bake it draws: `near` (all of it,
+  the default), `far` or `off`.
+- **What is traced all the same**, starting from the baked light: 16 to 32 m
+  round everything the game or an edit changed (a wall blown up, a tree
+  felled), and wherever a lamp that shines otherwise than in the bake tells: a
+  flashlight, a lamp shot out, one that flickers, every lamp left
+  **realtime** (by day a lamp's bounce is lost in the daylight, and the
+  baked light stays). Set lamps that never change to **mixed**: their bounce
+  is baked too. Once such a lamp is off, or as it was, the baked light is
+  taken again. Light in open air away from surfaces is always traced.
+- **What stays live** as with the far light: the sun and its shadows, each
+  lamp's own light, moving things.
+- **What it costs.** Far more work and files than the far light: see below.
+  Worlds stored in chunks of 16 cells have none.
+
+As measured on a city of about 500 by 500 m, baked for three different times of
+day with 4 processor cores: 22 minutes for the far and the near light
+together (the far light alone takes a few), 12 MB of near light a time of
+day, and about 6 MB of it held in memory while the game runs. The page reads
+only the squares near the player and of the time of day it shows. A world of
+2 by 2 km built that densely all over would take some 5 hours on such a
+machine for three times of day, and up to 200 MB each; open land costs far
+less than streets and rooms.
 
 ### Probes
 
