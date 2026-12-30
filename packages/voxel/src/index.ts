@@ -556,6 +556,7 @@ export { WALK_QUERY_WAIT_SERVES, WalkQueries, type WalkPathAnswer, type WalkReac
 export { parseStructureDefinition, ROOF_AXES, ROOF_SHAPES, STAIR_FACINGS, STAIR_WIDTH_CELLS, STRUCTURE_DEFAULTS, StructureDefinitionError, translateDefinition, type FootprintPolygon, type RoofAxis, type RoofShape, type StairFacing, type StructureDefinition, type StructureMaterials, type StructureOpening, type StructureRoof, type StructureStair } from './structures/definition';
 export { boxChunkKeys, boxChunks, type GeneratedDefinition, type StructureGenerator } from './structures/generator';
 export { anchoredDefinition, BUILDING_GENERATOR, BUILDING_GENERATOR_VERSION, buildingChunk, buildingPlan, canonicalStructureDefinition } from './structures/building';
+export { cityStairs, type CityStairColumn, type CityStairsBuilding } from './structures/city-stairs';
 export { NO_ROOF, type BuildingPlan } from './structures/building-plan';
 export { followOpening, OPENING_PROP_FIT_TOLERANCE_M, OPENING_SIZES, openingCells, openingFrame, propFitsOpening, yawQuaternion, type OpeningCells, type OpeningFrame, type OpeningSize } from './structures/openings';
 export { captureOverrides, chunkRecordOf, regenerateAll, regenerateStructure, type RegenerateAllReport, type RegenerateReport, type StructureMisfit, type StructureToRegenerate } from './structures/regenerate';
