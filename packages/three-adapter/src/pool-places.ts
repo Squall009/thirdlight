@@ -3,6 +3,7 @@
  * of the pools' bytes), while a list and a state hold a place for it in every draw that may list it, so the two are
  * allocated apart. `grown` is told after every range asked for: the pools are then made as large as the allocators say.
  */
+import { LARGE_SCENE_COPIES, largeScenePools } from './occlusion-instances-rule';
 import { RangeAllocator } from './range-allocator';
 
 /** A draw's first copy and its first place (-1: none). */
@@ -65,5 +66,29 @@ export class PoolPlaces {
     this.copies.reserve(copies);
     this.places.reserve(places);
     this.grown();
+  }
+
+  /** Both as large as this, in one growth ({@link RangeAllocator.reach}). */
+  reach(copies: number, places: number): void {
+    this.copies.reach(copies);
+    this.places.reach(places);
+    this.grown();
+  }
+}
+
+/** When a scene has proven large, and the room it goes on to need ({@link largeScenePools}): said once. */
+export class LargeSceneRoom {
+  private said = false;
+
+  /** `gameBytes`: the graphics memory a game may take on this machine (null: not known). */
+  constructor(private readonly gameBytes: () => number | null) {}
+
+  /** What pools that hold `copies` and `places` are to hold in one step (null: they grow as they fill). */
+  due(copies: number, places: number): { copies: number; places: number } | null {
+    if (this.said || (copies < LARGE_SCENE_COPIES && places < LARGE_SCENE_COPIES * 2)) return null;
+    const bytes = this.gameBytes();
+    if (bytes === null) return null;
+    this.said = true;
+    return largeScenePools(bytes);
   }
 }

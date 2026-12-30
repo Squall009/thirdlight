@@ -1016,7 +1016,7 @@ export class SessionClient extends SessionClientCore {
    * A voxel world's baked far light (its bakes, the one running), first with `ask` done: a bake of these looks started,
    * the running one stopped, or a scene's bakes taken away. A refusal in words.
    */
-  async farLight(world: string, ask?: { readonly looks: readonly unknown[] } | { readonly cancel: true } | { readonly clear: true; readonly sceneId?: string; readonly presetId?: string }): Promise<FarLightInfo | string> {
+  async farLight(world: string, ask?: { readonly looks: readonly unknown[]; readonly near?: boolean } | { readonly cancel: true } | { readonly clear: true; readonly sceneId?: string; readonly presetId?: string }): Promise<FarLightInfo | string> {
     const path = `/projects/${this.cfg.projectId}/voxels/${encodeURIComponent(world)}/light`;
     try {
       return await this.request<{ ok: true } & FarLightInfo>(path, ask === undefined ? { method: 'GET' } : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ask) });

@@ -139,7 +139,8 @@ export const NODE_SIDE_ALLOWED = {
   // turns a file into a response body; os reads the system's memory and its networks; dgram and crypto find games on the
   // local network. Two parts are Electron-free and exported, for a game's server: `./serve` hands out the web version
   // with the same headers and path rules, `./lan` is the other end of the search.
-  'desktop-shell': { packages: [], external: ['electron'], node: ['crypto', 'dgram', 'fs', 'fs/promises', 'os', 'path', 'stream'] },
+  // + child_process: the operating system's own programs say what memory the graphics card has (card-memory.ts).
+  'desktop-shell': { packages: [], external: ['electron'], node: ['child_process', 'crypto', 'dgram', 'fs', 'fs/promises', 'os', 'path', 'stream'] },
   // The game server: a Node program that runs an exported game's simulation with no page and lets players join it. It
   // composes the game from the packages a page's simulation worker does (the runtime, the host's headless game,
   // physics, the voxel workers' jobs) and adds Node's side: files, sockets, threads. + desktop-shell — the file server
@@ -317,7 +318,8 @@ export const NODE_SIDE_ALLOWED = {
     // host's cores and memory). stream, stream/promises and fs/promises: desktop builds write archives of
     // hundreds of megabytes through zlib streams and async file writes, never holding the event loop.
     // perf_hooks: how long the server's thread has waited, the clock a script's build is timed with (content.ts).
-    node: ['http', 'fs', 'fs/promises', 'path', 'crypto', 'child_process', 'worker_threads', 'zlib', 'os', 'perf_hooks', 'stream', 'stream/promises'],
+    // module: a thread's calls into zlib are guarded for every module that makes them (ending-threads.ts).
+    node: ['http', 'fs', 'fs/promises', 'path', 'crypto', 'child_process', 'worker_threads', 'zlib', 'module', 'os', 'perf_hooks', 'stream', 'stream/promises'],
     typesOnly: { 'project-model': true },
     // Value subpaths (pure code that cannot mutate a project): the backend runs
     // the model's own checks rather than a copy. One reason each:

@@ -20,6 +20,8 @@ export interface WorldPicture {
   /** Its view's name as the simulation gives it (null: its host names none, and it shows the first part there is). */
   readonly name: string | null;
   readonly camera: THREE.Camera;
+  /** The lines it is drawn with (absent: not known). */
+  readonly lines?: number;
 }
 
 /** Of the pictures, what says whose part each shows. */

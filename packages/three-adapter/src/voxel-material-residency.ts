@@ -15,7 +15,11 @@
  * What does not fit draws its not-resident look; when the sets used within the
  * near distance alone pass the slots, the pool is full (`overflow`), which the
  * page reports in diagnostics and Problems instead of failing.
+ *
+ * How sharp a set is seen goes by metres, where which set goes first goes by tens
+ * of them: what lies close is measured to its surfaces in the chunk.
  */
+import { SURFACE_BOX_BYTES, VOXEL_SIZE_M } from '@thirdlight/voxel';
 
 /** A drawn chunk or node: its centre and bounding radius (metres) and the material ids its grid holds. */
 export interface ResidencyUse {
@@ -24,6 +28,10 @@ export interface ResidencyUse {
   readonly z: number;
   readonly radius: number;
   readonly materials: ArrayLike<number>;
+  /** Where in the chunk their surfaces lie: boxes of its cells (`surfaceBoxes`; absent: anywhere within the radius). */
+  readonly boxes?: Uint8Array | undefined;
+  /** Metres from which on it is drawn (absent: 0). Nearer it only stands in, until what is finer has come. */
+  readonly from?: number | undefined;
 }
 
 export interface ResidencyOptions {
@@ -81,86 +89,180 @@ interface SlotState {
 
 /** Each unique material's shortest distance to the eye's look-ahead path, and the use that gave it. */
 export interface MaterialDistances {
-  readonly distances: Map<number, number>;
-  readonly uses: Map<number, ResidencyUse>;
+  readonly distances: ReadonlyMap<number, number>;
+  readonly uses: ReadonlyMap<number, ResidencyUse>;
+  /** Each material's shortest distance to the path asked for close by ({@link CloseBy}), of those that lie within its metres. */
+  readonly close: ReadonlyMap<number, number>;
+}
+
+/** What is measured to its surfaces: all within `metres` of the eye's path over `seconds`. */
+export interface CloseBy {
+  readonly metres: number;
+  readonly seconds: number;
+}
+
+/** Halvings that find where along a path its place nearest to a box lies: to a sixtieth of it. */
+const HALVINGS = 6;
+
+/** The path an eye takes in so many seconds, from where it is along its velocity. */
+class EyePath {
+  private readonly ex: number;
+  private readonly ey: number;
+  private readonly ez: number;
+  private readonly sx: number;
+  private readonly sy: number;
+  private readonly sz: number;
+  private readonly len2: number;
+
+  constructor(eye: readonly number[], velocity: readonly number[], seconds: number) {
+    this.ex = eye[0]!;
+    this.ey = eye[1]!;
+    this.ez = eye[2]!;
+    this.sx = (velocity[0] ?? 0) * seconds;
+    this.sy = (velocity[1] ?? 0) * seconds;
+    this.sz = (velocity[2] ?? 0) * seconds;
+    this.len2 = this.sx * this.sx + this.sy * this.sy + this.sz * this.sz;
+  }
+
+  /** Metres from it to a ball (0: it meets it). */
+  toBall(x: number, y: number, z: number, radius: number): number {
+    let dx = x - this.ex;
+    let dy = y - this.ey;
+    let dz = z - this.ez;
+    if (this.len2 !== 0) {
+      const t = Math.max(0, Math.min(1, (dx * this.sx + dy * this.sy + dz * this.sz) / this.len2));
+      dx -= this.sx * t;
+      dy -= this.sy * t;
+      dz -= this.sz * t;
+    }
+    return Math.max(0, Math.sqrt(dx * dx + dy * dy + dz * dz) - radius);
+  }
+
+  /** Metres from it to an upright box (0: it meets it): its middle, and half of it along each axis. */
+  toBox(x: number, y: number, z: number, hx: number, hy: number, hz: number): number {
+    const rx = x - this.ex;
+    const ry = y - this.ey;
+    const rz = z - this.ez;
+    if (this.len2 === 0 || !this.nears(rx, ry, rz, hx, hy, hz, 0)) return this.awayAt(rx, ry, rz, hx, hy, hz, 0);
+    if (this.nears(rx, ry, rz, hx, hy, hz, 1)) return this.awayAt(rx, ry, rz, hx, hy, hz, 1);
+    // It comes nearer up to `from`, and at `to` no more.
+    let from = 0;
+    let to = 1;
+    for (let i = 0; i < HALVINGS; i++) {
+      const at = (from + to) / 2;
+      if (this.nears(rx, ry, rz, hx, hy, hz, at)) from = at;
+      else to = at;
+    }
+    return Math.min(this.awayAt(rx, ry, rz, hx, hy, hz, from), this.awayAt(rx, ry, rz, hx, hy, hz, to));
+  }
+
+  /** Metres from the path at `t` of it to the box (its middle `rx`, `ry`, `rz` from the path's begin). */
+  private awayAt(rx: number, ry: number, rz: number, hx: number, hy: number, hz: number, t: number): number {
+    const dx = past(rx - this.sx * t, hx);
+    const dy = past(ry - this.sy * t, hy);
+    const dz = past(rz - this.sz * t, hz);
+    return Math.sqrt(dx * dx + dy * dy + dz * dz);
+  }
+
+  /** Whether the path still comes nearer to the box at `t` of it. */
+  private nears(rx: number, ry: number, rz: number, hx: number, hy: number, hz: number, t: number): boolean {
+    return past(rx - this.sx * t, hx) * this.sx + past(ry - this.sy * t, hy) * this.sy + past(rz - this.sz * t, hz) * this.sz > 0;
+  }
+}
+
+/** How far `d` lies past `half` on its side of 0 (0: within it). */
+function past(d: number, half: number): number {
+  return d > half ? d - half : d < -half ? d + half : 0;
+}
+
+function lower(to: Map<number, number>, material: number, metres: number): void {
+  const was = to.get(material);
+  if (was === undefined || metres < was) to.set(material, metres);
+}
+
+/** The materials of a use, `ball` metres from `path` at least, into `close`: each as near as the nearest of its surfaces. */
+function measureClose(path: EyePath, ball: number, u: ResidencyUse, close: Map<number, number>): void {
+  const { materials, boxes } = u;
+  if (boxes === undefined) {
+    // (All of its ball, for it may be turned.)
+    const d = Math.max(ball, u.from ?? 0);
+    for (let i = 0; i < materials.length; i++) lower(close, materials[i]!, d);
+    return;
+  }
+  const half = u.radius / Math.sqrt(3);
+  const [x, y, z] = [u.x - half, u.y - half, u.z - half];
+  const step = VOXEL_SIZE_M / 2;
+  for (let b = 0; b < boxes.length; b += SURFACE_BOX_BYTES) {
+    const m = materials[boxes[b]! + (boxes[b + 1]! << 8)]!;
+    const was = close.get(m);
+    // (Nothing in the ball is nearer than it.)
+    if (was !== undefined && was <= ball) continue;
+    const [x0, y0, z0, x1, y1, z1] = [boxes[b + 2]!, boxes[b + 3]!, boxes[b + 4]!, boxes[b + 5]!, boxes[b + 6]!, boxes[b + 7]!];
+    lower(close, m, path.toBox(x + (x0 + x1) * step, y + (y0 + y1) * step, z + (z0 + z1) * step, (x1 - x0) * step, (y1 - y0) * step, (z1 - z0) * step));
+  }
 }
 
 /**
  * Computes each unique material's shortest distance (metres) from the eye's path along `velocity` over
- * `lookAheadSeconds` in one pass, so multiple map residencies over the same uses do not re-walk every chunk.
+ * `lookAheadSeconds` in one pass, so multiple map residencies over the same uses do not re-walk every chunk; and of
+ * what lies `closeBy` its distance to its surfaces (absent: of nothing).
  */
-export function materialDistances(eye: readonly number[], velocity: readonly number[], lookAheadSeconds: number, uses: Iterable<ResidencyUse>, out?: MaterialDistances): MaterialDistances {
-  const ex = eye[0]!;
-  const ey = eye[1]!;
-  const ez = eye[2]!;
-  const sx = (velocity[0] ?? 0) * lookAheadSeconds;
-  const sy = (velocity[1] ?? 0) * lookAheadSeconds;
-  const sz = (velocity[2] ?? 0) * lookAheadSeconds;
-  const len2 = sx * sx + sy * sy + sz * sz;
-  let distances: Map<number, number>;
-  let nearest: Map<number, ResidencyUse>;
-  if (out !== undefined) {
-    distances = out.distances;
-    nearest = out.uses;
-    distances.clear();
-    nearest.clear();
-  } else {
-    distances = new Map<number, number>();
-    nearest = new Map<number, ResidencyUse>();
-  }
-  if (Array.isArray(uses)) {
-    for (let j = 0; j < uses.length; j++) {
-      const u = uses[j]!;
-      const rx = u.x - ex;
-      const ry = u.y - ey;
-      const rz = u.z - ez;
-      let dx = rx;
-      let dy = ry;
-      let dz = rz;
-      if (len2 !== 0) {
-        const t = Math.max(0, Math.min(1, (rx * sx + ry * sy + rz * sz) / len2));
-        dx -= sx * t;
-        dy -= sy * t;
-        dz -= sz * t;
-      }
-      const d = Math.max(0, Math.sqrt(dx * dx + dy * dy + dz * dz) - u.radius);
-      const mats = u.materials;
-      for (let i = 0; i < mats.length; i++) {
-        const m = mats[i]!;
-        const was = distances.get(m);
-        if (was === undefined || d < was) {
-          distances.set(m, d);
-          nearest.set(m, u);
-        }
+export function materialDistances(eye: readonly number[], velocity: readonly number[], lookAheadSeconds: number, uses: Iterable<ResidencyUse>, closeBy: CloseBy | null = null): MaterialDistances {
+  const path = new EyePath(eye, velocity, lookAheadSeconds);
+  const ahead = closeBy === null ? null : new EyePath(eye, velocity, closeBy.seconds);
+  const distances = new Map<number, number>();
+  const nearest = new Map<number, ResidencyUse>();
+  const close = new Map<number, number>();
+  const measure = (u: ResidencyUse): void => {
+    const { x, y, z, radius, materials: mats } = u;
+    const d = path.toBall(x, y, z, radius);
+    for (let i = 0; i < mats.length; i++) {
+      const m = mats[i]!;
+      const was = distances.get(m);
+      if (was === undefined || d < was) {
+        distances.set(m, d);
+        nearest.set(m, u);
       }
     }
-  } else {
-    for (const u of uses) {
-      const rx = u.x - ex;
-      const ry = u.y - ey;
-      const rz = u.z - ez;
-      let dx = rx;
-      let dy = ry;
-      let dz = rz;
-      if (len2 !== 0) {
-        const t = Math.max(0, Math.min(1, (rx * sx + ry * sy + rz * sz) / len2));
-        dx -= sx * t;
-        dy -= sy * t;
-        dz -= sz * t;
-      }
-      const d = Math.max(0, Math.sqrt(dx * dx + dy * dy + dz * dz) - u.radius);
-      const mats = u.materials;
-      for (let i = 0; i < mats.length; i++) {
-        const m = mats[i]!;
-        const was = distances.get(m);
-        if (was === undefined || d < was) {
-          distances.set(m, d);
-          nearest.set(m, u);
-        }
-      }
+    if (ahead === null) return;
+    const ball = ahead.toBall(x, y, z, radius);
+    if (ball < closeBy!.metres) measureClose(ahead, ball, u, close);
+  };
+  // (An index over the drawn surfaces' list, thousands of them every time: no iterator.)
+  if (Array.isArray(uses)) for (let j = 0; j < uses.length; j++) measure(uses[j] as ResidencyUse);
+  else for (const u of uses) measure(u);
+  return { distances, uses: nearest, close };
+}
+
+/** From this distance on (metres) a material is not drawn any more: past every one that is. */
+export const DRAWN_NO_MORE_METRES = 1e6;
+/** As far away (metres) is one that is asked for ahead of being drawn: past every one that is as well. */
+const AHEAD_METRES = DRAWN_NO_MORE_METRES / 2;
+
+/**
+ * The materials of everything drawn so far. An eye that rises over a city, looks away or drives round a corner is told
+ * of none of the materials it will land among or come back to, and a texture's slot goes once nothing asks for it. So
+ * each stays asked for after all that is drawn, the farther the longer ago that was: its textures keep their slots
+ * while nothing drawn needs the room, and are not read, transcoded and sent again.
+ */
+export class MaterialsDrawn {
+  /** The look each was last drawn at (0: never, and asked for ahead). */
+  private readonly last = new Map<number, number>();
+  private looks = 0;
+
+  /** What is drawn now, and after it what was before. `ahead` (null: none): these are to come as well, drawn before or never; from then on they count as drawn before. */
+  after(now: MaterialDistances, ahead: Iterable<number> | null = null): MaterialDistances {
+    this.looks += 1;
+    for (const m of now.distances.keys()) this.last.set(m, this.looks);
+    for (const m of ahead ?? []) if (!this.last.has(m)) this.last.set(m, 0);
+    if (this.last.size === now.distances.size) return now;
+    const distances = new Map(now.distances);
+    for (const [m, look] of this.last) {
+      const ago = this.looks - look;
+      if (ago > 0) distances.set(m, ahead === null ? DRAWN_NO_MORE_METRES + ago : AHEAD_METRES + ago / this.looks);
     }
+    return { ...now, distances };
   }
-  return out ?? { distances, uses: nearest };
 }
 
 const EMPTY_PLAN: ResidencyPlan = Object.freeze({ load: Object.freeze([]), evicted: Object.freeze([]) });
@@ -186,11 +288,8 @@ export class MaterialResidency {
   /** Each set's nearest use at the last update (where its writes rank by need), and its rank (metres). */
   private placesNow = new Map<number, ResidencyUse>();
   private distancesNow: ReadonlyMap<number, number> = new Map();
-  private readonly rankScratch = new Map<number, number>();
-  private readonly placesScratch = new Map<number, ResidencyUse>();
   private readonly orderScratch: number[] = [];
   private readonly nearScratch: number[] = [];
-  private readonly wantedScratch = new Set<number>();
   private loads = 0;
   private loadedCount = 0;
   private failures = 0;
@@ -272,7 +371,7 @@ export class MaterialResidency {
 
   /** One update from precomputed per-material distances (see {@link materialDistances}). */
   updateFromMaterials(mats: MaterialDistances, setsOf: (material: number) => readonly number[], now: number, limit = Infinity, release = false, inFlight = this.opts.inFlight): ResidencyPlan {
-    return this.updateRanked(this.rankFromMaterialsInto(mats, setsOf), now, limit, release, inFlight);
+    return this.updateRanked(this.rankFromMaterials(mats, setsOf), now, limit, release, inFlight);
   }
 
   /** One update applying a rank map produced by {@link ranking} or {@link rankFromMaterials} on this residency. */
@@ -288,10 +387,11 @@ export class MaterialResidency {
     const nearDist = o.nearMetres;
     const near = this.nearScratch;
     near.length = 0;
-    const wantedNow = this.wantedScratch;
-    wantedNow.clear();
+    const wantedNow = new Set<number>();
+    let used = 0;
     for (let i = 0; i < order.length; i++) {
       const set = order[i]!;
+      if (rank.get(set)! < DRAWN_NO_MORE_METRES) used++;
       if (i < maxWanted) {
         wantedNow.add(set);
         this.lastWanted.set(set, this.updates);
@@ -331,7 +431,7 @@ export class MaterialResidency {
     for (let i = 0; i < maxWanted; i++) {
       if (this.residentSlot(order[i]!) === null) misses++;
     }
-    this.lastUsed = rank.size;
+    this.lastUsed = used;
     this.lastWantedCount = maxWanted;
     this.lastMisses = misses;
     this.lastOverflow = Math.max(0, near.length - this.slots.length);
@@ -416,30 +516,6 @@ export class MaterialResidency {
     return this.rankFromMaterials(materialDistances(eye, velocity, this.opts.lookAheadSeconds, uses), setsOf);
   }
 
-  /** Each set's rank from precomputed per-material distances into reusable scratch maps. */
-  rankFromMaterialsInto(mats: MaterialDistances, setsOf: (material: number) => readonly number[]): Map<number, number> {
-    const rank = this.rankScratch;
-    const places = this.placesScratch;
-    rank.clear();
-    places.clear();
-    for (const [m, d] of mats.distances) {
-      const sets = setsOf(m);
-      if (sets.length === 0) continue;
-      const u = mats.uses.get(m)!;
-      for (let i = 0; i < sets.length; i++) {
-        const set = sets[i]!;
-        if (set < 0) continue;
-        const was = rank.get(set);
-        if (was === undefined || d < was) {
-          rank.set(set, d);
-          places.set(set, u);
-        }
-      }
-    }
-    this.placesNow = places;
-    return rank;
-  }
-
   /** Each set's rank from precomputed per-material distances (see {@link materialDistances}). */
   rankFromMaterials(mats: MaterialDistances, setsOf: (material: number) => readonly number[]): Map<number, number> {
     const rank = new Map<number, number>();
@@ -447,14 +523,14 @@ export class MaterialResidency {
     for (const [m, d] of mats.distances) {
       const sets = setsOf(m);
       if (sets.length === 0) continue;
-      const u = mats.uses.get(m)!;
+      const u = mats.uses.get(m);
       for (let i = 0; i < sets.length; i++) {
         const set = sets[i]!;
         if (set < 0) continue;
         const was = rank.get(set);
         if (was === undefined || d < was) {
           rank.set(set, d);
-          places.set(set, u);
+          if (u !== undefined) places.set(set, u);
         }
       }
     }

@@ -107,7 +107,7 @@ function setup(s: PaletteStore, opts: { gas?: boolean } = {}): { view: VoxelChun
   }, { schedule: (f) => (flush = f), inPlace: true });
   const emit = (cx: number, cy: number, cz: number, changed = ALL_DERIVED_PARTS): void => {
     const whole = changed === ALL_DERIVED_PARTS;
-    listeners.forEach((l) => l({ type: 'chunk', cx, cy, cz, shaderOnly: !whole, reliefOnly: false, parts: changed }));
+    listeners.forEach((l) => l({ type: 'chunk', cx, cy, cz, shaderOnly: !whole, reliefOnly: false, parts: changed, changed, within: { minX: 0, minY: 0, minZ: 0, maxX: 31, maxY: 31, maxZ: 31 }, surfaces: new Map() }));
     flush();
   };
   return { view, surface, batches, parts, emit };

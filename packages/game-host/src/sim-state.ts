@@ -20,7 +20,7 @@
  * (the MCP observation, bots and the determinism tests compare them).
  */
 import { SETTLE_TICK_HZ } from '@thirdlight/voxel';
-import { AUDIO_MAX_QUEUED_COMMANDS, clampAlpha, DEFAULT_FIXED_STEP_HZ, drawnSecondsAt, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, PAD_REQUESTS_MAX, type TransformState } from '@thirdlight/runtime';
+import { AUDIO_MAX_QUEUED_COMMANDS, DEFAULT_FIXED_STEP_HZ, drawnSecondsAt, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, movedAlpha, PAD_REQUESTS_MAX, type TransformState } from '@thirdlight/runtime';
 import { applyUiOutput, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiStateView, type ModeView, type OnlineView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
 import { PosesSent } from './poses-sent';
 import { STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type Requests, type SceneEntities, type SceneSetWire } from './sim-protocol';
@@ -90,8 +90,8 @@ export class FrameEncoder {
   /** The animators' poses the page has. */
   private readonly poses = new PosesSent();
   private countersKey = '';
-  /** The objects' health and the listed scene last sent. */
-  private healthsKey = '';
+  /** The objects' health last sent (the runtime hands out a new object only when one changes), and the listed scene. */
+  private healthsSent: ReturnType<NonNullable<Runtime['healthsView']>> | null = null;
   private listedSent = -2;
   /** The frame-rate cap last sent (undefined: none yet, so the first frame carries it). */
   private capSent: number | null | undefined = undefined;
@@ -345,12 +345,9 @@ export class FrameEncoder {
       }
     }
     const healths = rt.healthsView?.();
-    if (healths !== undefined) {
-      const key = JSON.stringify(healths);
-      if (key !== this.healthsKey) {
-        this.healthsKey = key;
-        out.healths = healths;
-      }
+    if (healths !== undefined && healths !== this.healthsSent) {
+      this.healthsSent = healths;
+      out.healths = healths;
     }
     const listed = rt.listedSceneIndex?.();
     if (listed !== undefined && listed !== this.listedSent) {
@@ -698,12 +695,13 @@ export class FrameMirror {
    * frame's by the wall time from where it stands, at its rate, and stops at
    * the last finished step (the page never draws a step the worker has not
    * finished: the alpha stays below 1, the runtime's invariant). At the
-   * frame's own time it is the worker's alpha exactly.
+   * frame's own time it is the worker's alpha exactly. A draw that comes
+   * sooner than usual after its tick falls before that time, now and then
+   * before the first of the frame's two steps: it shows that one.
    */
   present(now: number): void {
     const { alpha, rate, at } = this.clock;
-    const moved = rate > 0 ? ((now - at) * rate) / this.stepSeconds : 0;
-    this.alpha = clampAlpha(alpha + moved);
+    this.alpha = movedAlpha(alpha, rate > 0 ? ((now - at) * rate) / this.stepSeconds : 0);
   }
 
   /** `Runtime.drawnSeconds` of this draw. */

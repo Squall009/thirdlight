@@ -10,7 +10,7 @@ The project's content blocks and their fields. Paths with `[]` are list items an
 The quality levels, the default level and the environment presets (each scene has its own look).
 
 - In every project: no
-- Written by: [`setEnvironment`](ops-detail-r-w.md#op-setEnvironment)
+- Written by: [`setEnvironment`](ops-detail-p-w.md#op-setEnvironment)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
@@ -58,6 +58,7 @@ The quality levels, the default level and the environment presets (each scene ha
 | `qualityLevels[].voxelTexelDensity` | int (one of 64, 128, 256, 512, 1024, 2048, 4096) |  | step 1 | **Surface textures.** The most texels a metre the voxel surfaces' texture sets keep resident (authored at 1024; the texture budget may keep fewer; absent: the tier's, low 512, medium 512, high 1024). |
 | `qualityLevels[].voxelRelief` | int (one of 0, 2, 4, 8) |  | step 1 | **Surface relief.** How finely each voxel world's walls, floors and ceilings near the camera (within its `levels.relief`) are carved to their materials' heights: points along 16 pixels of the picture (2: one every 8 pixels). The graphics card carves them as it draws (WebGPU); what characters stand on stays flat. 0 draws them flat, their normal maps still shade the heights (absent: the tier's, low 0, medium 0, high 0). |
 | `qualityLevels[].voxelLight` | enum: `volume`, `off` |  |  | **Voxel light.** What lights voxel worlds beside the sun, lamps and their shadows (WebGPU): Light volume keeps sky occlusion, bounce and glow round the camera, settling over seconds after a start or a change; Direct only draws no volume, the sky's flat light taken at a share under a roof, so rooms are evenly dim (absent: the tier's, low off, medium volume, high volume). (choices: `volume` = Light volume, `off` = Direct only) |
+| `qualityLevels[].voxelBakedLight` | enum: `near`, `far`, `off` |  |  | **Voxel baked light.** How much of a bake (Lighting window, Bake far light) is drawn: near, the light volume then traces only what changed since; or past the near field only (absent: Near and far). (choices: `near` = Near and far, `far` = Far only, `off` = Off) |
 | `qualityLevels[].voxelFarField` | enum: `off`, `mesh`, `bricks` |  |  | **Voxel far field.** How each voxel world is drawn past its near rings, as far as the world reaches: bricks ray-marches the far tree's nodes as distance bricks built from their children's cells (the far field); mesh draws them meshed from their voxel mips (the fallback); off draws nothing past the load ring (absent: the tier's, low bricks, medium bricks, high bricks). (choices: `off` = Off, `mesh` = Meshes, `bricks` = Bricks) |
 | `qualityLevels[].voxelFarError` | number |  | 0.5 – 16, step 0.5, px | **Distant detail.** How large a far node's cell may look on screen before finer nodes are drawn; smaller is sharper and costs more nodes (absent: the tier's, low 8, medium 4, high 3). |
 | `qualityLevels[].water` | enum: `low`, `medium`, `high` |  |  | **Water quality.** Which tier's water and other liquids are drawn: refraction and light shafts from medium up, waves (low 4, medium 8, high 8) and how far ripples spread (absent: the lighting tier's). |
@@ -158,7 +159,7 @@ The quality levels, the default level and the environment presets (each scene ha
 Actions and their bindings.
 
 - In every project: no
-- Written by: [`setInput`](ops-detail-r-w.md#op-setInput)
+- Written by: [`setInput`](ops-detail-p-w.md#op-setInput)
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|

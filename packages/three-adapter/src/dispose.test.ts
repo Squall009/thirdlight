@@ -237,18 +237,21 @@ describe('fixes built on the helpers', () => {
     expect(first.geometry).not.toBe(geometry);
     expect(first.geometry.getAttribute('position')).toBe(geometry.getAttribute('position'));
     const w1 = watch(first);
-    // One member hidden: the group falls under four and is released.
-    members[0]!.visible = false;
-    batcher.touch(members[0]!);
-    batcher.update(camera);
+    // All but one hidden: what is left has no partner, and the group is released.
+    const show = (visible: boolean): void => {
+      for (const m of members.slice(1)) {
+        m.visible = visible;
+        batcher.touch(m);
+      }
+      batcher.update(camera);
+    };
+    show(false);
     expect(batcher.diagnostics().groups).toBe(0);
     expect(w1).toEqual({ object: 1, geometry: 1 });
     expect(sourceDisposed).toBe(0);
     // The group forms again; its material disposed before the next frame (the last box went) takes it out at
     // once and disposes it after the material's own listeners ran (the renderer's render objects go by those).
-    members[0]!.visible = true;
-    batcher.touch(members[0]!);
-    batcher.update(camera);
+    show(true);
     expect(batcher.diagnostics().groups).toBe(1);
     const again = batchMesh()!;
     const w2 = watch(again);

@@ -1,5 +1,5 @@
 /**
- * Writing part of a texture three owns, and growing one by copy, in one place
+ * Writing part of a texture or a buffer three owns, and growing one by copy, in one place
  * for every store that keeps a texture on the GPU and changes it a region at a
  * time (the voxel grids and far bricks, probe tiles, spot cookies, the light
  * clusters' rows). three has no public call that writes a sub-box of a texture
@@ -43,6 +43,8 @@ export interface TexelBox {
 type GpuQueue = {
   writeTexture(dst: { texture: unknown; mipLevel?: number; origin: { x: number; y: number; z: number } }, data: ArrayBufferView, layout: { bytesPerRow: number; rowsPerImage: number }, size: { width: number; height: number; depthOrArrayLayers: number }): void;
 };
+
+type BufferQueue = { writeBuffer(to: unknown, at: number, data: ArrayBufferView, from: number, count: number): void };
 
 // Reused synchronously per WebGPU writeTexture call to avoid wrapper allocations on every region upload.
 const writeOrigin = { x: 0, y: 0, z: 0 };
@@ -130,6 +132,28 @@ export function uploadTextureRegion(renderer: RegionUploadRenderer, texture: THR
   return rowBytes * bh * box.depth;
 }
 
+/** What a buffer region's upload calls on three's renderer (either backend). */
+export interface RegionBufferRenderer {
+  readonly backend: { readonly isWebGLBackend?: boolean; readonly device?: unknown; get(object: object): { buffer?: unknown } };
+}
+
+/**
+ * Writes `count` elements of `buffer`'s array from `from` on into the buffer three made of it, at once and without a new
+ * version: a draw that is kept as it is (a recording of it among them) draws them with no word of it. A buffer three has
+ * not made yet is made of the whole array at its first draw, and on WebGL 2 the part goes with the next draw of it.
+ */
+export function uploadBufferRegion(renderer: RegionBufferRenderer, buffer: THREE.InterleavedBuffer, from: number, count: number): void {
+  const { backend } = renderer;
+  if (backend.isWebGLBackend === true) {
+    buffer.addUpdateRange(from, count);
+    buffer.needsUpdate = true;
+    return;
+  }
+  const gpu = backend.get(buffer).buffer;
+  const { array } = buffer;
+  if (gpu !== undefined) (backend.device as { queue: BufferQueue }).queue.writeBuffer(gpu, from * array.BYTES_PER_ELEMENT, array, from, count);
+}
+
 /**
  * The `GPUTexture` three made for `texture` (made now if it was not yet; WebGPU only, else null), for a compute pass
  * of the engine's own that writes a texture lit programs read (the voxel light volume's pool).
@@ -206,10 +230,9 @@ export interface RegionMove {
   readonly to: THREE.Vector3;
 }
 
-type GpuCopyDevice = {
-  createCommandEncoder(): { copyTextureToTexture(src: { texture: unknown; origin: { x: number; y: number; z: number } }, dst: { texture: unknown; origin: { x: number; y: number; z: number } }, size: { width: number; height: number; depthOrArrayLayers: number }): void; finish(): unknown };
-  queue: { submit(buffers: unknown[]): void };
-};
+type GpuCopyPlace = { texture: unknown; mipLevel?: number; origin: { x: number; y: number; z: number } };
+type GpuCopyEncoder = { copyTextureToTexture(src: GpuCopyPlace, dst: GpuCopyPlace, size: { width: number; height: number; depthOrArrayLayers: number }): void; finish(): unknown };
+type GpuCopyDevice = { createCommandEncoder(): GpuCopyEncoder; queue: { submit(buffers: unknown[]): void } };
 
 /**
  * Copies cubes of `side` texels from `from` into `next` (both on the GPU already): on WebGPU in one command
@@ -232,9 +255,34 @@ export function copyTextureCubes(renderer: RegionTextureRenderer, from: THREE.Te
   device.queue.submit([encoder.finish()]);
 }
 
+/**
+ * Copies of mip levels between GPU textures, gathered and sent in one encoder. WebGPU only; three hears nothing of it,
+ * which may be in the middle of making one of them (`THREE.Texture.onUpdate`).
+ */
+export class LevelCopies {
+  private encoder: GpuCopyEncoder | null = null;
+
+  /** `layers` layers from `layer` on of level `level` of `from` into the same layers of level `into` of `to`: `width` by `height` texels, a compressed level's in whole blocks. */
+  add(renderer: RegionUploadRenderer, from: object, level: number, to: object, into: number, width: number, height: number, layer: number, layers: number): void {
+    const origin = { x: 0, y: 0, z: layer };
+    this.encoder ??= (renderer.backend.device as GpuCopyDevice).createCommandEncoder();
+    this.encoder.copyTextureToTexture({ texture: from, mipLevel: level, origin }, { texture: to, mipLevel: into, origin }, { width, height, depthOrArrayLayers: layers });
+  }
+
+  /** What was gathered goes to the GPU: before any texture named in it is let go. */
+  send(renderer: RegionUploadRenderer): void {
+    const { encoder } = this;
+    if (encoder === null) return;
+    this.encoder = null;
+    (renderer.backend.device as GpuCopyDevice).queue.submit([encoder.finish()]);
+  }
+}
+
 /** What {@link takeGpuTexture} reads and writes of three's WebGPU backend: the record it keeps for a texture. */
 export interface TakeTextureRenderer extends LevelCopyRenderer {
   readonly backend: Omit<LevelCopyRenderer['backend'], 'get'> & { has(object: object): boolean; get(object: object): { texture?: unknown; textureDescriptorGPU?: unknown; format?: unknown } };
+  /** three's own record of its textures: the version it has sent. */
+  readonly _textures?: { has(t: THREE.Texture): boolean; get(t: THREE.Texture): { initialized?: boolean; version?: number } } | null;
 }
 
 /** Whether three holds a GPU texture for `t`. */
@@ -244,8 +292,9 @@ export function isOnGpu(renderer: TakeTextureRenderer, t: THREE.Texture): boolea
 
 /**
  * Gives `texture` the GPU texture made for `next` (its size and levels too) and lets both the old one and `next` go:
- * what draws with `texture` draws from the new one from the next frame, with nothing copied or sent. three makes a
- * texture's storage once, so `texture` is let go (its bind groups with it) and made again one block large, and that
+ * what draws with `texture` draws from the new one from the next frame, with nothing copied or sent. Every
+ * one of its draws is made anew (`texture-exchange.ts` spares them that where it can): three makes a texture's storage
+ * once, so `texture` is let go (its bind groups with it) and made again one block large, and that
  * stand-in is exchanged before anything binds it. WebGPU only; the caller gives `texture` its real image and levels
  * afterwards, without marking it changed (three would send them), and its source not ready where nothing backs it.
  */

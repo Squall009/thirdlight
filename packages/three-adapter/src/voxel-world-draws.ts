@@ -84,7 +84,7 @@ import { chunkGrid, FloatingOrigin, MATERIAL_BITS, type FarGlowPalette, SHADER_B
 import { farGlowPalette } from './voxel-far-glow';
 import type { WarmDraw } from './program-warmer';
 import type { FarLooks } from './voxel-far-palette';
-import { landTopsBox, VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
+import { drawsRound, landTopsBox, VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
 import type { VoxelGroundPool } from './voxel-ground-pool';
 import type { VoxelReliefStats } from './voxel-relief-draw';
 import type { FluidEyeAnswer } from './fluid-underwater';
@@ -224,7 +224,7 @@ export interface VoxelWorldDrawsOptions {
  */
 export function volumeChunkArgs(c: Pick<ChunkDrawWire, 'kind' | 'cells' | 'solid' | 'liquid'>): [Uint16Array | null | undefined, number, LiquidPart | null | undefined] {
   if (c.kind === 'remove') return [null, -1, null];
-  const gridless = c.kind === 'liquid' || c.kind === 'gas';
+  const gridless = c.kind === 'liquid' || c.kind === 'gas' || (c.kind === 'surface' && c.solid === undefined);
   const liquid = c.kind === 'draw' || c.kind === 'liquid' ? (c.liquid ?? null) : undefined;
   return [gridless ? undefined : (c.cells ?? null), c.solid ?? (c.cells !== undefined ? -1 : 0), liquid];
 }
@@ -432,7 +432,7 @@ export function drawnLevelsOf(draws: VoxelWorldDraws | (() => VoxelWorldDraws), 
   // A world whose near cover has not been sent yet has no mask (undefined): its models and plants are cut by distance
   // until the first cover, and what that cover finds drawn takes its place at once.
   const cover = (world: string) => ((c) => (c?.sent === true ? c : undefined))(d().farOf(world)?.cover);
-  return { seen: (pictures) => d().pictures.seen(pictures), at: (world, x, y, z) => cover(world)?.levelAt(x, y, z), version: (world) => cover(world)?.version, setDrawEnds: (of, tints) => d().setDrawEnds(of, tints ?? coverTints?.()), nearReach: (x, y, z, slot) => nearReachOf(d().fars(), x, y, z, slot) };
+  return { seen: (pictures) => d().pictures.seen(pictures), at: (world, x, y, z) => cover(world)?.levelAt(x, y, z), version: (world) => cover(world)?.version, setDrawEnds: (of, tints) => d().setDrawEnds(of, tints ?? coverTints?.()), nearReach: (x, y, z, slot) => nearReachOf(d().fars(), x, y, z, slot), arriving: () => d().pictures.any && !d().nearSettled() };
 }
 
 /** Each world's near water handed over to its far water round the eyes as they are now (voxel-fluid-handover.ts). True: a picture changes with it. */
@@ -463,7 +463,7 @@ export class VoxelWorldDraws {
     frameTimes: [] as number[],
     unseen: [] as { e: Omit<VoxelEditToScreen, 'visibleMs' | 'frames'>; editAt: number }[],
     usesScratch: [] as ResidencyUse[],
-    usesResult: { eye: [0, 0, 0], beside: [], uses: [] } as { -readonly [K in keyof Required<LooksUses>]: LooksUses[K] & {} },
+    usesResult: { eye: [0, 0, 0], beside: [], uses: [], sight: null } as { -readonly [K in keyof LooksUses]-?: Exclude<LooksUses[K], undefined> },
   };
   /** The pictures these worlds are shown in. */
   readonly pictures = new WorldPictures(this.worlds, () => this.opts.eye?.() ?? null);
@@ -522,6 +522,7 @@ export class VoxelWorldDraws {
         for (const [name, w] of draws) if (!w.shared) yield [name, w.view.far.light] as const;
       },
       ids: () => this.fluidRecords.flatMap((m) => (m.voxel === undefined ? [] : [m.voxel.id])),
+      mode: () => opts.residency?.level()?.voxelBakedLight,
       again: () => opts.applied?.(),
     });
     const worlds = this.worlds;
@@ -543,6 +544,11 @@ export class VoxelWorldDraws {
     this.lights = new VoxelWorldLights({
       opts,
       drawn: (name) => (name === undefined ? worlds.size > 0 : worlds.has(name)),
+      eye: () => this.opts.eye?.() ?? null,
+      drawsRound: (name, eye, metres) => {
+        const w = worlds.get(name);
+        return w !== undefined && drawsRound(w.view, eye, metres);
+      },
       walks: this.walks,
       skies: () => this.skies.values(),
       look: (m) => this.looks.look(m),
@@ -552,6 +558,7 @@ export class VoxelWorldDraws {
         return this.lightStore.current;
       },
       volumeMade: () => this.volumeBounce(),
+      nearBaked: (name) => worlds.get(name)?.view.far.light.near ?? null,
       further: () => this.pictures.further,
       enter: (camera) => this.pictures.enter(camera),
     });
@@ -846,6 +853,7 @@ export class VoxelWorldDraws {
     const out = this.tickState.usesResult;
     out.eye = eye;
     out.beside = beside;
+    out.sight = this.pictures.sight();
     if (this.worlds.size === 1) {
       for (const w of this.worlds.values()) {
         if (!w.shared) {
@@ -1187,9 +1195,11 @@ export class VoxelWorldDraws {
     }
     if (b.relief !== undefined) this.relief.told(w, b.relief);
     if (b.shut !== undefined) w.casters?.set(b.shut);
+    this.lights.comes(b);
     if (b.world === this.lights.volumeWorld && this.lights.volume !== null) {
       for (const c of b.chunks) if ((c.level ?? 0) === 0) this.lights.volume.chunkGrid(c.cx, c.cy, c.cz, ...volumeChunkArgs(c));
     }
+    if (b.place === undefined) for (const c of b.chunks) if ((c.level ?? 0) === 0 && (c.kind === 'remove' || c.solidKey !== undefined)) w.view.far.light.near.grid(c.cx, c.cy, c.cz, c.kind === 'remove' ? null : c.solidKey!);
     this.applyWalk(b.world, b.walk, b.walkFeed);
     if (b.sky !== undefined) {
       let k = this.skies.get(b.world);

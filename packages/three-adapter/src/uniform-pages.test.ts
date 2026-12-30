@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import { installUniformPages, uniformPageCounts } from './uniform-pages';
 
+/** three's own block of numbers, which notes the ranges that changed. */
+interface UniformsGroup extends Block {
+  readonly updateRanges: readonly unknown[];
+  addUniform(uniform: object): void;
+  update(): boolean;
+}
+const three = <T>(files: Record<string, unknown>): T => Object.values(files)[0] as T;
+const Group = three<new (name: string) => UniformsGroup>(import.meta.glob('../../../node_modules/three/src/renderers/common/UniformsGroup.js', { eager: true, import: 'default' }));
+const NumberUniform = three<new (name: string, value: number) => { value: number }>(import.meta.glob('../../../node_modules/three/src/renderers/common/Uniform.js', { eager: true, import: 'NumberUniform' }));
+
 const UNIT = 256;
 
 interface Block {
@@ -140,6 +150,30 @@ describe('the uniforms of all draws in pages', () => {
     c.queue.submit([]);
     expect(uniformPageCounts(c)).toMatchObject({ pages: 1, blocks: 0 });
     expect(c.made.filter((b) => !b.destroyed)).toHaveLength(1);
+  });
+
+  it('are not noted one by one where they are written whole, and are where a block has a buffer of its own', () => {
+    const c = card();
+    const own = new Group('own');
+    const paged = new Group('paged');
+    const numbers = [own, paged].map((g) => {
+      const [, last] = [1, 2].map((value, i) => {
+        const n = Object.assign(new NumberUniform(`n${i}`, value), { offset: i, index: i, getType: () => 'float' });
+        g.addUniform(n);
+        return n;
+      });
+      return last!;
+    });
+    c.backend.createUniformBuffer(own);
+    installUniformPages(c);
+    c.backend.createUniformBuffer(paged);
+    for (const m of numbers) m.value = 5;
+    expect([own.update(), paged.update()]).toEqual([true, true]);
+    expect([own.updateRanges.length > 0, paged.updateRanges.length]).toEqual([true, 0]);
+    c.backend.updateBinding(paged);
+    c.queue.submit([]);
+    const [r] = c.bind(paged);
+    expect(c.read(r!).slice(0, 2)).toEqual([1, 5]);
   });
 
   it('leave a large block its own buffer', () => {

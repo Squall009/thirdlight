@@ -179,6 +179,28 @@ describe('the decal host changing in place', () => {
     h.dispose();
   });
 
+  it('a level\'s decals keep their buffer when they are laid out in many more cells than at first', async () => {
+    const { h, scene } = await host();
+    // On one spot, some of them twice as large: a few cells hold them all.
+    const nodes = Array.from({ length: 340 }, (_, i) => {
+      const node = new THREE.Object3D();
+      const side = i % 5 < 2 ? 2 : 1;
+      scene.add(node);
+      h.set(`d${i}`, node, { size: [side, side, side], material: 'stain' });
+      return node;
+    });
+    h.beforeFrame(renderer);
+    const { data } = projectedDecalsOf(scene)!;
+    const sent = data.updateRanges[0]!.count;
+    // Each by itself.
+    nodes.forEach((node, i) => node.position.set((i % 20) * 5.5, Math.floor(i / 20) * 5.5, 0.5));
+    h.beforeFrame(renderer);
+    expect(h.observe()).toMatchObject({ drawn: 340, builds: 2 });
+    expect(projectedDecalsOf(scene)!.data).toBe(data);
+    expect(data.updateRanges[0]!.count).toBeGreaterThan(4 * sent);
+    h.dispose();
+  });
+
   it('a lifetime fades a spawn out at its end; a removal fades it now; a pause stops the clock', async () => {
     const { h, tick } = await host();
     h.beforeFrame(renderer, [spawnAt(1, 0, { lifetime: 3 }), spawnAt(2, 2)]);

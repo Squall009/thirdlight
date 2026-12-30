@@ -578,7 +578,7 @@ describe('kit pieces drawn through the real chunk view', () => {
     await roofPiecesFollowThePlanes(0.5);
   });
 
-  it('a box house, a gable house and a damaged wall: one instanced draw a (piece, level), instances by family, one mesh filling three slots on one geometry, every instance staggered within bounds, damage pieces spread over their faces', () => {
+  it('a box house, a gable house and a damaged wall: one instanced draw a (mesh, level), instances by family, one mesh filling three slots in one draw, every instance staggered within bounds, damage pieces spread over their faces', () => {
     const s = createWorldStore(grid);
     boxHouse(s);
     // A gable house beside it (x 20…28, z 2…13) and a damaged wall (x 2…11, y 20…25, z 26: a crack at 12, holes at 8 and 3).
@@ -612,10 +612,10 @@ describe('kit pieces drawn through the real chunk view', () => {
     const total = [...byCase.values()].reduce((a, b) => a + b, 0);
     expect(draws.reduce((n, m) => n + pieceDrawCopies(m), 0)).toBe(total);
     expect(view.instances).toBe(total);
-    // One draw a piece kind, a mirrored one (the gable's second verge) its own.
-    const kinds = new Set(pieces.map((p) => `${p.caseId}${p.mirror ? '*' : ''}`));
-    expect(kinds.has('roof-gable*')).toBe(true);
-    expect(draws.length).toBe(kinds.size);
+    // One draw a mesh, whichever slots it fills, and a mirrored one (the gable's second verge) its own.
+    const shapes = new Set(pieces.map((p) => `${turned[p.caseId] !== undefined ? strip.assetId : p.caseId}${p.mirror ? '*' : ''}`));
+    expect(shapes.has('roof-gable*')).toBe(true);
+    expect(draws.length).toBe(shapes.size);
     const family = (id: string): string => (id.startsWith('edge-') || id.startsWith('corner-') ? 'edge' : id.startsWith('roof-') ? 'roof' : id.startsWith('damage-') ? 'damage' : 'other');
     const families = new Map<string, number>();
     for (const [id, n] of byCase) families.set(family(id), (families.get(family(id)) ?? 0) + n);
@@ -623,11 +623,13 @@ describe('kit pieces drawn through the real chunk view', () => {
     // Each hole's four in-plane neighbour faces: 6 pieces at stage 2, 3 at stage 3 (the crack at 12 none).
     expect(byCase.get('damage-stage-2')).toBe(4 * 6);
     expect(byCase.get('damage-stage-3')).toBe(4 * 3);
-    // The three outer edge slots draw with the one strip geometry, turned.
+    // The three outer edge slots draw with the one strip geometry, turned: together.
     const stripGeometry = meshes.mesh(strip, false);
     const onStrip = draws.filter((m) => sourceOf(m) === stripGeometry);
-    expect(onStrip.length).toBe(['edge-out-top', 'edge-out-vertical', 'edge-out-bottom'].filter((id) => byCase.has(id)).length);
-    expect(onStrip.length).toBeGreaterThanOrEqual(2);
+    const slots = ['edge-out-top', 'edge-out-vertical', 'edge-out-bottom'].filter((id) => byCase.has(id));
+    expect(slots.length).toBeGreaterThanOrEqual(2);
+    expect(onStrip.length).toBe(1);
+    expect(pieceDrawCopies(onStrip[0]!)).toBe(slots.reduce((n, id) => n + byCase.get(id)!, 0));
     // Every staggered instance moved into its solid within bounds; a roof board sits exactly on its cell's grid.
     const m4 = new THREE.Matrix4();
     const CUBE_QUATS = CUBE_ROTATIONS.map((r) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().set(r[0], r[1], r[2], 0, r[3], r[4], r[5], 0, r[6], r[7], r[8], 0, 0, 0, 0, 1)));

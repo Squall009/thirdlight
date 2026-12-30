@@ -184,6 +184,14 @@ function worthInView(kind: OccludeeKind, triangles: number, sphere: THREE.Sphere
 
 const NO_WHOLE_UPDATE = (): void => undefined;
 
+/** The frames in which what each geometry holds is counted once. */
+const SMALL_FRAMES = 32;
+
+/** The triangles `g` holds, of which a view draws a part. */
+function trianglesOf(g: THREE.BufferGeometry): number {
+  return (g.index?.count ?? g.getAttribute('position')?.count ?? 0) / 3;
+}
+
 export class WholeOcclusion {
   private readonly entries = new Map<THREE.Mesh, Entry>();
   private stamp = 0;
@@ -199,11 +207,11 @@ export class WholeOcclusion {
    * `cameras` draw now) are given their places and listed in the instanced copies' table, each for every view in the
    * pass its last answer says. `occluder(o)`: whether `o` fills the depth (the first pass may draw it).
    */
-  update(occludees: readonly Occludee[], cameras: readonly THREE.Camera[], occluder: (o: Occludee) => boolean): (host: InstanceOcclusion) => void {
+  update(occludees: ReadonlySet<Occludee>, cameras: readonly THREE.Camera[], occluder: (o: Occludee) => boolean): (host: InstanceOcclusion) => void {
     this.stamp += 1;
     this.listed = 0;
     this.moved = 0;
-    if (this.entries.size === 0 && occludees.length === 0) return NO_WHOLE_UPDATE;
+    if (this.entries.size === 0 && occludees.size === 0) return NO_WHOLE_UPDATE;
     if (this.entries.size > 0) for (const e of this.entries.values()) e.row = -1;
     return (host) => {
       if (cameras.length === 0) return;
@@ -212,9 +220,12 @@ export class WholeOcclusion {
       const { all, fresh } = this.instances.lateCopies;
       // A view new in this frame has no answers yet (its bit was another's).
       if (fresh !== 0) for (const e of this.entries.values()) e.hidden &= ~fresh;
+      let turn = this.stamp;
       for (const o of occludees) {
         const m = o.object;
-        if (!occlusionMayTestFor(m, cameras)) continue;
+        // (Most are too small whatever a view draws of them. What a geometry holds is counted again in turns: it may be written anew where it is.)
+        if (o.small === undefined || (turn += 1) % SMALL_FRAMES === 0) o.small = trianglesOf(m.geometry) < OCCLUSION_MIN_TRIANGLES;
+        if (o.small || !occlusionMayTestFor(m, cameras)) continue;
         const range = wholeTestOf(o, cameras[0]!, views, _corners);
         if (range === null) continue;
         let e = this.entries.get(m);

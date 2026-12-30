@@ -167,9 +167,13 @@ export function keptFromOcclusion(o: THREE.Object3D): boolean {
  * every path.
  */
 export function occlusionMayTest(o: THREE.Object3D, camera: THREE.Camera): boolean {
-  if (!o.visible || keptFromOcclusion(o) || hiddenFromView(o, HIDDEN_BEFORE_OCCLUSION & ~HIDDEN_BY_OWN_VIEW)) return false;
-  if (hiddenFromView(o, HIDDEN_BY_OWN_VIEW)) return (viewOfCamera(camera) & ~viewsLeftOut(o)) !== 0;
-  return hiddenFromView(o, HIDDEN_BY_OCCLUSION) || camera.layers.test(o.layers);
+  if (!o.visible || keptFromOcclusion(o)) return false;
+  // (Read once: hundreds of draws are asked every frame, and nearly none is hidden.)
+  const why = reasonsOf(o);
+  if (why === 0) return camera.layers.test(o.layers);
+  if ((why & HIDDEN_BEFORE_OCCLUSION & ~HIDDEN_BY_OWN_VIEW) !== 0) return false;
+  if ((why & HIDDEN_BY_OWN_VIEW) !== 0) return (viewOfCamera(camera) & ~viewsLeftOut(o)) !== 0;
+  return (why & HIDDEN_BY_OCCLUSION) !== 0 || camera.layers.test(o.layers);
 }
 
 /** Whether it may be tested for one of `cameras` ({@link occlusionMayTest}). */

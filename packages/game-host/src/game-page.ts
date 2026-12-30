@@ -58,6 +58,7 @@ import {
   type VoxelMaterialSources,
   type VoxelWorldPorts,
   frameRateCapFromUrl,
+  picturesAheadFromUrl,
 } from '@thirdlight/runtime';
 import {
   AssetReadError,
@@ -268,6 +269,13 @@ export interface GamePageHandle {
 
 const sha256Hex = sha256HexAsync;
 
+/**
+ * The share of the texture budget kept for textures nothing draws with right now: what is drawn now and then (a part
+ * broken off, a burst's picture) has its texture in the first frame it is drawn again, not after it was read and
+ * decoded once more. Streamed ones give their larger levels back first when the budget is full, whoever holds them.
+ */
+const UNHELD_TEXTURES_SHARE = 1 / 8;
+
 /** The start scenes' bytes, read before the game composes. */
 const START_HOLDER = 'start';
 /** How long the start's bytes wait for the renderer to start drawing (a device that never does must not keep them). */
@@ -438,7 +446,7 @@ function pageTextureLoader(reader: VerifiedAssetReader, catalog: RuntimeCatalog,
       (row) => {
         if (row === undefined || row.kind !== 'texture') return null;
         const parts = mipPartsOf(row);
-        if (parts !== null) return streamer.open(row.assetId, { parts, read: (index) => reader.part(row, index) }).catch(() => null);
+        if (parts !== null) return streamer.open(row.assetId, partSource(row, parts, reader)).catch(() => null);
         return reader.take(row.assetId, row.version).then((buf) => decodeTexture(buf, true), () => null);
       },
       () => null,
@@ -468,10 +476,13 @@ function voxelTexturesOf(manifest: GamePageManifest, reader: VerifiedAssetReader
   return { file, edge };
 }
 
+/** A texture row's file by its mip parts, each read for whoever asks alone: tens of megabytes that go as soon as their level is decoded. */
+const partSource = (row: Parameters<VerifiedAssetReader['takePart']>[0], parts: StreamSource['parts'], reader: VerifiedAssetReader): StreamSource => ({ parts, own: true, read: (index) => reader.takePart(row, index) });
+
 /** A texture row's file as a stream source: by its mip parts (the head with the smallest levels first), else whole. */
 async function textureFileOf(row: Parameters<VerifiedAssetReader['part']>[0], reader: VerifiedAssetReader): Promise<StreamSource | null> {
   const parts = mipPartsOf(row);
-  if (parts !== null) return { parts, read: (index) => reader.part(row, index) };
+  if (parts !== null) return partSource(row, parts, reader);
   return wholeFileSource(new Uint8Array(await reader.bytes(row.assetId, row.version)));
 }
 
@@ -734,6 +745,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   // The project's render settings; the page's flags pin theirs over a quality level and a player's choices.
   const graphicsBase = graphicsBaseOf(settings);
   const pinnedRender = renderSettingsFromUrl(pageSearch());
+  // ?picturesAhead= (a diagnostic comparison): how far the page may get ahead of the GPU.
+  const ahead = picturesAheadFromUrl(pageSearch());
   const qualityLevels = voxelReliefFromUrl(qualityLevelsOf(manifest.environment), pageSearch());
   const pinnedQuality = qualityFromUrl(pageSearch());
   // KTX2 textures (and GLBs with KHR_texture_basisu) transcode with three's Basis files there.
@@ -762,7 +775,8 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
 
   // Everything this page loads from assets is held in one resource manager (the host settles it after
   // each frame): the reader's bytes, the adapter's models and textures, the decoded sounds, the UI's images.
-  const resources = createResourceManager();
+  const textureBudget = textureBudgetBytesOf(settings as unknown as Readonly<Record<string, unknown>>);
+  const resources = createResourceManager({ keepUnheld: { texture: textureBudget * UNHELD_TEXTURES_SHARE } });
   const { files: modelFiles, loader } = pageModelLoader(o);
   // Every declared asset is read through this reader, checked against its catalog row.
   const assetReader = createVerifiedAssetReader(manifest.assets, { ...io, readDigested: (path) => modelFiles.file(path), digestFile: (bytes) => modelFiles.digest(bytes) }, { catalog: content.catalog, resources });
@@ -770,7 +784,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   // (the manager's texture entries follow their resident size). The images model files carry inside
   // them are textures on the GPU like any other: the budget counts them, so they press on the streamed ones.
   const textureStreamer = createTextureStreamer({
-    budgetBytes: textureBudgetBytesOf(settings as unknown as Readonly<Record<string, unknown>>), boundBytes: textureBudgetBoundOf(settings as unknown as Readonly<Record<string, unknown>>),
+    budgetBytes: textureBudget, boundBytes: textureBudgetBoundOf(settings as unknown as Readonly<Record<string, unknown>>),
     textureBytes: () => {
       const o = resources.observe();
       return (o.resident.texture?.bytes ?? 0) + embeddedTextureBytes(o);
@@ -954,7 +968,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
             // settings fields apply over them), the page's ?ao=, ?renderScale=, ?dynamicResolution=, ?sharpPixels= (over all of them),
             // ?upscale=bilinear and ?slowFrames= diagnostics, and the pacing both ways: the frame budget from the cap the
             // frames are paced by (a page pin included, never under the display's refresh), what the GPU needs back to it.
-            render: { ...graphicsBase.render, pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), pacing: (gpu) => host.runtime?.framePacing?.(gpu) },
+            render: { ...graphicsBase.render, pinned: pinnedRender, upscale: upscaleFilterFromUrl(pageSearch()), slowFramesMs: slowFramesFromUrl(pageSearch()), pacing: (gpu) => host.runtime?.framePacing?.(ahead === undefined ? gpu : { ...gpu, ahead }) },
             // The page's ?quality= pins a level (a diagnostic comparison).
             qualityPinned: pinnedQuality,
             // Repeated objects, characters' parts from the palette pool and instance sets of one model drawn shared, sets in the static shadow map, unless the page says ?batching=off, ?skinBatching=off, ?shareRows=off or ?setShadows=dynamic (diagnostic comparisons).

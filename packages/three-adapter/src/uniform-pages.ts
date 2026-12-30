@@ -51,6 +51,7 @@ interface GpuDevice {
 interface UniformBinding {
   readonly byteLength: number;
   readonly buffer: ArrayBufferView;
+  addUniformUpdateRange?: (uniform: never) => void;
 }
 
 /** What is used of three's WebGPU backend: it has no public way in. */
@@ -154,6 +155,8 @@ class UniformPages {
   private sent = 0;
   readonly groups = SharedBindGroups.wanted() ? new SharedBindGroups() : null;
 
+  private readonly makeGroup: (d: BindGroupDescriptor) => object;
+
   constructor(private readonly device: GpuDevice) {
     const { queue } = device;
     const { submit } = queue;
@@ -164,6 +167,7 @@ class UniformPages {
     };
     const { groups } = this;
     const { createBindGroup, createBindGroupLayout } = device;
+    this.makeGroup = (d) => createBindGroup.call(device, d);
     device.createBindGroup = (d) => {
       for (const e of d.entries) {
         const buffer = (e.resource as { buffer?: unknown } | null)?.buffer;
@@ -178,6 +182,11 @@ class UniformPages {
       groups.madeLayout(layout, d.entries);
       return layout;
     };
+  }
+
+  /** Whatever binds one of `was` binds `now` from here on. */
+  exchange(was: ReadonlySet<unknown>, now: object): void {
+    this.groups!.exchange(was, now, this.makeGroup);
   }
 
   /** A place for `size` bytes, all zero as a new buffer is. */
@@ -233,6 +242,9 @@ class UniformPages {
   }
 }
 
+/** Which of a block's numbers changed: three notes them in a Set it fills and clears for every draw, and a block in a page is written whole. */
+const noRange = (): void => undefined;
+
 const pagesOf = new WeakMap<object, UniformPages>();
 
 function pagesFor(device: GpuDevice): UniformPages {
@@ -250,6 +262,13 @@ export function uniformPageCounts(renderer: { readonly backend?: unknown }): Uni
   return (device === null || device === undefined ? undefined : pagesOf.get(device))?.counts() ?? null;
 }
 
+/** What has every bind group three made that binds one of `was` bind `now` in its place (null: `renderer`'s groups are each object's own). */
+export function groupExchangeOf(renderer: { readonly backend?: unknown }): ((was: ReadonlySet<unknown>, now: object) => void) | null {
+  const { device } = renderer.backend as BackendParts;
+  const pages = device === null || device === undefined ? undefined : pagesOf.get(device);
+  return pages === undefined || pages.groups === null ? null : (was, now) => pages.exchange(was, now);
+}
+
 /** Have `renderer` keep its uniforms in pages (see the module's header), where it draws by WebGPU. */
 export function installUniformPages(renderer: { readonly backend?: unknown }): void {
   if (new URLSearchParams(pageSearch()).get(UNIFORM_PAGES_URL_PARAM) === 'off') return;
@@ -265,6 +284,7 @@ export function installUniformPages(renderer: { readonly backend?: unknown }): v
       return;
     }
     data.buffer = pagesFor(device).take(size);
+    if (binding.addUniformUpdateRange !== undefined) binding.addUniformUpdateRange = noRange;
   };
   backend.updateBinding = function updatePlace(this: BackendParts, binding): void {
     const { buffer } = this.get(binding);

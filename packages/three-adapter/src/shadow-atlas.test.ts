@@ -395,6 +395,26 @@ describe('the shadow atlas plan', () => {
     expect(newcomerShown).toBeLessThanOrEqual(310);
   });
 
+  it('draws the views of one light together where two lights\' are about as due, and those of both in the end', () => {
+    const plan = new ShadowAtlasPlan(8192);
+    const lamps = [cube(0, 0.9), cube(1, 0.8), cube(2, 0.7)];
+    settle(plan, lamps, 120);
+    const strayed = Array(6).fill(0.03) as number[];
+    const drawn = lamps.map(() => 0);
+    let lights = 0;
+    const frames = 90;
+    for (let f = 0; f < frames; f += 1) {
+      const g = plan.update(lamps.map((r) => ({ ...r, strayed, moving: ALL })), 1 / 60);
+      const views = lamps.map((r) => viewsOf(g.get(r.key)));
+      expect(viewsDrawn(g)).toBe(atlasViewsAFrame(8192));
+      views.forEach((v, i) => { for (let b = v; b !== 0; b &= b - 1) drawn[i]! += 1; });
+      lights += views.filter((v) => v !== 0).length;
+    }
+    // Four views a frame are mostly one light's or two's, and each light has its share of them.
+    expect(lights / frames).toBeLessThan(1.8);
+    for (const n of drawn) expect(n).toBeGreaterThan((frames * atlasViewsAFrame(8192)) / 3 * 0.75);
+  });
+
   it('draws a view whose casters are all drawn anew beside fewer others, so no frame draws much more than the next', () => {
     const plan = new ShadowAtlasPlan(8192);
     const lamps = [cube(0, 1), cube(1, 0.8)];

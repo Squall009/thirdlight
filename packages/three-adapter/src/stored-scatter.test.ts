@@ -59,6 +59,9 @@ const chunk = (cx: number, cz: number, size: number): readonly [string, ScatterC
 /** The copies set a draw belongs to. */
 const setOf = (m: THREE.Object3D): GpuCopySet => (m.userData[GPU_COPIES_KEY] as { set: GpuCopySet }).set;
 
+/** The same draws (compared by identity: a deep comparison walks three's objects, whose node materials differ run to run). */
+const same = (a: readonly THREE.Mesh[], b: readonly THREE.Mesh[]): boolean => a.length === b.length && a.every((m, i) => m === b[i]);
+
 /** Cull every draw under the listed roots for `view` (the adapter's view culler, once a frame). */
 function cullAll(roots: Iterable<THREE.Object3D>, view: CullView): void {
   const done = new Set<ViewCullable>();
@@ -72,6 +75,45 @@ function cullAll(roots: Iterable<THREE.Object3D>, view: CullView): void {
       }
     });
   }
+}
+
+/** A worker on the page: the scatter worker's own code behind a message port pair, answering later as a worker does. */
+function pagedWorker(): { factory: () => MeshWorkerPort; jobs: () => number } {
+  let jobs = 0;
+  const factory = (): MeshWorkerPort => {
+    const toPage = new Set<(m: unknown) => void>();
+    const toWorker = new Set<(m: unknown) => void>();
+    runScatterWorker({ post: (m) => setTimeout(() => toPage.forEach((l) => l(m)), 0), listen: (l) => void toWorker.add(l) });
+    return {
+      post: (m) => {
+        jobs += 1;
+        // A worker gets a copy (the page's buffers move): structured clone stands in for the transfer.
+        const copy = structuredClone(m);
+        setTimeout(() => toWorker.forEach((l) => l(copy)), 0);
+      },
+      listen: (l) => void toPage.add(l),
+      onError: () => undefined,
+      terminate: () => undefined,
+    };
+  };
+  return { factory, jobs: () => jobs };
+}
+
+/** A cell's copies by rule: each at its own address in the cell, on the ground at (x, z), of a size and a presence. */
+function cellOf(copies: Readonly<Record<string, readonly { readonly at: number; readonly x: number; readonly z?: number; readonly size?: number; readonly presence?: number }[]>>): ScatterCell {
+  return new Map(Object.entries(copies).map(([rule, of]) => [rule, {
+    copies: Float32Array.from(of.flatMap(({ x, z = 0, size = 1 }) => [x, 0, z, 0, 0, 0, 1, size, size, size])),
+    cells: Int32Array.from(of.flatMap(({ at }) => [at, 0])),
+    added: new Int32Array(0),
+    erased: new Int32Array(0),
+    presence: Float32Array.from(of.map(({ presence = 0 }) => presence)),
+  }]));
+}
+
+/** Where the copies of a rule that are there are drawn (x), least first. */
+function drawnAt(view: StoredScatter, rule: string): number[] {
+  const sets = new Set(view.meshes().map(setOf).filter((s) => s.name.endsWith(`:${rule}`) && s.name.startsWith('scatter:')));
+  return [...sets].flatMap((s) => Array.from({ length: s.count }, (_, i) => s.copyTransform(i)!)).filter((t) => t[7]! > 0).map((t) => t[0]!).sort((a, b) => a - b);
 }
 
 describe('stored scatter', () => {
@@ -102,6 +144,29 @@ describe('stored scatter', () => {
     expect(listed.size).toBe(0);
     view.remove('layer');
     expect(view.ids()).toEqual([]);
+  });
+
+  it('a cell that changed makes the sets of the rules whose copies are others in it, and takes nothing else out of the scene', () => {
+    const moved: string[] = [];
+    const t = template();
+    const view = new StoredScatter({ template: () => t, place: (root, shown) => moved.push(`${shown ? 'in' : 'out'} ${root.name.slice(root.name.lastIndexOf(':') + 1)}`) });
+    const of = (id: string): ScatterRule => ({ ...RULE, id });
+    const some = [of('oaks'), of('rocks'), of('nowhere')];
+    view.setCells('layer', some, 16, [['0,0', cellOf({ oaks: [{ at: 0, x: 1 }, { at: 1, x: 2 }], rocks: [{ at: 0, x: 5 }] })]]);
+    view.update();
+    expect(moved.splice(0)).toEqual(['in oaks', 'in rocks']);
+    const rocks = view.meshes().filter((m) => setOf(m).name.endsWith(':rocks'));
+    view.setCells('layer', some, 16, [['0,0', cellOf({ oaks: [{ at: 0, x: 1 }], rocks: [{ at: 0, x: 5 }] })]]);
+    expect(view.update()).toBe(true);
+    expect(moved.splice(0)).toEqual(['out oaks', 'in oaks']);
+    expect(same(view.meshes().filter((m) => setOf(m).name.endsWith(':rocks')), rocks)).toBe(true);
+    expect([drawnAt(view, 'oaks'), drawnAt(view, 'rocks')]).toEqual([[1], [5]]);
+    // The last of a rule goes: its set goes, and no other comes.
+    view.setCells('layer', some, 16, [['0,0', cellOf({ oaks: [{ at: 0, x: 1 }] })]]);
+    view.update();
+    expect(moved).toEqual(['out rocks']);
+    expect(view.diagnostics().sets).toBe(1);
+    view.dispose();
   });
 
   it('a rule with switch points of its own asks for a template of its own; a rule without asks for the model\'s', () => {
@@ -221,30 +286,208 @@ describe('stored scatter', () => {
   });
 });
 
+describe('stored scatter: copies that come and go in place', () => {
+  const NEAR: ScatterRule = { ...RULE, castShadow: true, shadowDistance: 40, blobShadow: 0.5 };
+  const OTHER: ScatterRule = { id: 'rocks', asset: { assetId: 'rock' }, density: 0.25 };
+
+  function coming(worker?: () => MeshWorkerPort) {
+    const told: number[][] = [];
+    const seen = { moves: 0, shapes: 0, rebound: 0 };
+    const ready = new Map<string, () => void>();
+    const asked: string[] = [];
+    const models = new Map([['tree', template()], ['rock', template()]]);
+    const view = new StoredScatter({
+      template: (assetId, _piece, onReady) => (asked.push(assetId), ready.set(assetId, onReady), models.get(assetId) ?? null),
+      place: () => void (seen.moves += 1),
+      shapeChanged: () => void (seen.shapes += 1),
+      copiesMoved: (spheres) => void told.push([...spheres]),
+      rebound: () => void (seen.rebound += 1),
+      ...(worker !== undefined ? { worker } : {}),
+    });
+    /** The copies of a cell from now on. */
+    const set = (key: string, cell: ScatterCell | null, rules: readonly ScatterRule[] = [NEAR, OTHER]): void => view.setCells('world', rules, 16, [[key, cell]], null, true);
+    return { view, set, told, seen, asked, ready, models };
+  }
+  it('one that comes, goes or moves is written into the set that is drawn, and only its places are told of', () => {
+    const { view, set, told, seen } = coming();
+    set('0,0', cellOf({ trees: [{ at: 0, x: 1 }, { at: 1, x: 30 }] }));
+    // Far off, and in another cell: one set for all of them.
+    set('200,0', cellOf({ trees: [{ at: 0, x: 3205 }] }));
+    expect(view.update()).toBe(true);
+    const drawn = view.meshes();
+    const before = { ...seen };
+    expect(view.diagnostics()).toMatchObject({ groups: 1, copies: 6, preparedSets: 2 });
+    told.length = 0;
+    set('0,0', cellOf({ trees: [{ at: 1, x: 30 }, { at: 2, x: 12 }] }));
+    // At once: nothing is prepared for it, and nothing leaves the scene or comes into it.
+    expect(drawnAt(view, 'trees')).toEqual([12, 30, 3205]);
+    expect(view.update()).toBe(false);
+    expect(same(view.meshes(), drawn)).toBe(true);
+    expect(view.diagnostics()).toMatchObject({ copies: 6, preparedSets: 2, pending: 0 });
+    expect(seen).toEqual(before);
+    // The blobs under them are where they are.
+    const blob = [...new Set(drawn.map(setOf))].find((s) => s.name.startsWith('scatter-blob:'))!;
+    expect(Array.from({ length: blob.count }, (_, i) => blob.copyTransform(i)!).filter((t) => t[7]! > 0).map((t) => t[0]).sort((a, b) => a! - b!)).toEqual([12, 30, 3205]);
+    // A lamp's shadow is drawn again where one went and where one came, not where the others stand.
+    const near = (x: number): boolean => told.flat().some((v, i) => i % 4 === 0 && Math.abs(v - x) < 0.01);
+    expect([near(1), near(12), near(30), near(3205)]).toEqual([true, true, false, false]);
+    // One that fades is neither made nor moved.
+    told.length = 0;
+    set('200,0', cellOf({ trees: [{ at: 0, x: 3205, presence: -4 }] }));
+    expect(view.update()).toBe(false);
+    expect(drawnAt(view, 'trees')).toEqual([12, 30, 3205]);
+    expect([told, seen]).toEqual([[], before]);
+    view.dispose();
+  });
+
+  it('one that comes outside of what the set spans is told of to what keeps its bounds', () => {
+    const { view, set, seen } = coming();
+    set('0,0', cellOf({ trees: [{ at: 0, x: 1 }] }));
+    view.update();
+    const was = seen.rebound;
+    set('10,0', cellOf({ trees: [{ at: 0, x: 165 }] }));
+    expect(seen.rebound).toBe(was + 1);
+    // And one within them is not.
+    set('5,0', cellOf({ trees: [{ at: 0, x: 80 }] }));
+    expect(seen.rebound).toBe(was + 1);
+    view.dispose();
+  });
+
+  it('more than there is room for makes the set again, larger, and the old one is drawn until then', async () => {
+    const { view, set } = coming(pagedWorker().factory);
+    const line = (n: number): ScatterCell => cellOf({ rocks: Array.from({ length: n }, (_, i) => ({ at: i, x: i })) });
+    set('0,0', line(3));
+    view.update();
+    await answered(view);
+    view.update();
+    const first = view.meshes();
+    const room = setOf(first[0]!).count;
+    set('0,0', line(room));
+    expect(same(view.meshes(), first)).toBe(true);
+    expect(drawnAt(view, 'rocks')).toHaveLength(room);
+    set('0,0', line(room + 1));
+    view.update();
+    expect(same(view.meshes(), first)).toBe(true);
+    // What changes while it is prepared is in it too.
+    set('0,0', line(room + 2));
+    await answered(view);
+    view.update();
+    expect(same(view.meshes(), first)).toBe(false);
+    expect(drawnAt(view, 'rocks')).toEqual(Array.from({ length: room + 2 }, (_, i) => i));
+    expect(setOf(view.meshes()[0]!).count).toBeGreaterThan(room + 2);
+    expect(view.diagnostics()).toMatchObject({ copies: room + 2, pending: 0, preparing: 0, preparedSets: 2 });
+    view.dispose();
+  });
+
+  it('a set stays when its last copy goes, and takes the next that comes', () => {
+    const { view, set } = coming();
+    set('0,0', cellOf({ rocks: [{ at: 0, x: 4 }] }));
+    view.update();
+    const drawn = view.meshes();
+    set('0,0', null);
+    expect([drawnAt(view, 'rocks'), view.diagnostics().copies, view.update()]).toEqual([[], 0, false]);
+    set('3,0', cellOf({ rocks: [{ at: 7, x: 50 }] }));
+    expect(view.update()).toBe(false);
+    expect([drawnAt(view, 'rocks'), same(view.meshes(), drawn)]).toEqual([[50], true]);
+    view.dispose();
+  });
+
+  it('a model that is ready anew makes the sets of the rules that draw it, and no others', () => {
+    const { view, set, ready, models } = coming();
+    set('0,0', cellOf({ trees: [{ at: 0, x: 1 }], rocks: [{ at: 0, x: 4 }] }));
+    view.update();
+    const of = (rule: string): THREE.Mesh[] => view.meshes().filter((m) => setOf(m).name.endsWith(`:${rule}`));
+    const [trees, rocks] = [of('trees'), of('rocks')];
+    models.set('rock', template());
+    ready.get('rock')!();
+    expect(view.update()).toBe(true);
+    expect([same(of('trees'), trees), same(of('rocks'), rocks)]).toEqual([true, false]);
+    expect([drawnAt(view, 'trees'), drawnAt(view, 'rocks')]).toEqual([[1], [4]]);
+    view.dispose();
+  });
+
+  it('the models of all kinds that stand here are asked for at once, each once, and each kind is drawn as soon as its own is there', () => {
+    const { view, set, asked, ready, models } = coming();
+    const [tree, rock] = [models.get('tree')!, models.get('rock')!];
+    models.clear();
+    set('0,0', cellOf({ trees: [{ at: 0, x: 1 }], rocks: [{ at: 0, x: 4 }] }));
+    view.update();
+    view.update();
+    expect([asked, view.diagnostics().pending, view.meshes()]).toEqual([['tree', 'rock'], 1, []]);
+    // Copies that come meanwhile are drawn with the others.
+    set('1,0', cellOf({ rocks: [{ at: 0, x: 20 }] }));
+    view.update();
+    expect(asked).toEqual(['tree', 'rock']);
+    models.set('rock', rock);
+    ready.get('rock')!();
+    expect(view.update()).toBe(true);
+    expect([drawnAt(view, 'rocks'), drawnAt(view, 'trees'), view.diagnostics().pending]).toEqual([[4, 20], [], 1]);
+    models.set('tree', tree);
+    ready.get('tree')!();
+    expect(view.update()).toBe(true);
+    expect([drawnAt(view, 'rocks'), drawnAt(view, 'trees'), view.diagnostics().pending]).toEqual([[4, 20], [1], 0]);
+    view.dispose();
+  });
+
+  it('the model of a kind that stands nowhere here is asked for once a copy of it comes', () => {
+    const { view, set, asked } = coming();
+    set('0,0', cellOf({ trees: [{ at: 0, x: 1 }] }));
+    view.update();
+    const thicker: ScatterRule[] = [NEAR, { ...OTHER, density: 0.5 }];
+    set('0,0', cellOf({ trees: [{ at: 0, x: 1 }] }), thicker);
+    view.update();
+    expect([...new Set(asked)]).toEqual(['tree']);
+    set('1,0', cellOf({ rocks: [{ at: 0, x: 20 }] }), thicker);
+    expect(view.update()).toBe(true);
+    expect([[...new Set(asked)], drawnAt(view, 'rocks')]).toEqual([['tree', 'rock'], [20]]);
+    view.dispose();
+  });
+
+  it('rules that change while a model is on its way ask for theirs', () => {
+    const { view, set, asked, ready, models } = coming();
+    const tree = models.get('tree')!;
+    models.delete('tree');
+    set('0,0', cellOf({ trees: [{ at: 0, x: 1 }] }));
+    view.update();
+    // The kind is drawn with another model from now on, and that one is there.
+    set('0,0', cellOf({ trees: [{ at: 0, x: 1 }] }), [{ ...NEAR, asset: { assetId: 'rock' } }, OTHER]);
+    expect(view.update()).toBe(true);
+    expect([[...new Set(asked)], drawnAt(view, 'trees')]).toEqual([['tree', 'rock'], [1]]);
+    // The first one arrives after all: the set drawn is still that of the rules as they are.
+    models.set('tree', tree);
+    ready.get('tree')!();
+    view.update();
+    expect([asked.at(-1), drawnAt(view, 'trees')]).toEqual(['rock', [1]]);
+    view.dispose();
+  });
+
+  it('a model that is given while it is asked for is not waited for', () => {
+    const tree = template();
+    let given = false;
+    const early = new StoredScatter({ template: (_id, _piece, onReady) => (given ? tree : ((given = true), onReady(), null)), place: () => undefined });
+    early.setCells('world', [NEAR], 16, [['0,0', cellOf({ trees: [{ at: 0, x: 1 }] })]], null, true);
+    early.update();
+    early.update();
+    expect(drawnAt(early, 'trees')).toEqual([1]);
+    early.dispose();
+  });
+
+  it('one that a game hides or removes is gone from its place, wherever that is', () => {
+    const { view, set } = coming();
+    set('0,0', cellOf({ rocks: [{ at: 0, x: 1 }, { at: 1, x: 2 }] }));
+    set('1,0', cellOf({ rocks: [{ at: 0, x: 17 }] }));
+    view.update();
+    view.setCopyStates([{ entityId: 'world', key: '1,0', rule: 'rocks', cell: [0, 0], state: 'removed' }]);
+    expect(drawnAt(view, 'rocks')).toEqual([1, 2]);
+    // Its cell changed: it does not come back with it.
+    set('1,0', cellOf({ rocks: [{ at: 0, x: 17 }, { at: 1, x: 18 }] }));
+    expect(drawnAt(view, 'rocks')).toEqual([1, 2, 18]);
+    view.dispose();
+  });
+});
+
 describe('stored scatter: sets prepared on a worker, copies a game hides', () => {
   const rules: ScatterRule[] = [{ ...RULE, blobShadow: 0.5 }];
-
-  /** A worker on the page: the scatter worker's own code behind a message port pair, answering later as a worker does. */
-  function pagedWorker(): { factory: () => MeshWorkerPort; jobs: () => number } {
-    let jobs = 0;
-    const factory = (): MeshWorkerPort => {
-      const toPage = new Set<(m: unknown) => void>();
-      const toWorker = new Set<(m: unknown) => void>();
-      runScatterWorker({ post: (m) => setTimeout(() => toPage.forEach((l) => l(m)), 0), listen: (l) => void toWorker.add(l) });
-      return {
-        post: (m) => {
-          jobs += 1;
-          // A worker gets a copy (the page's buffers move): structured clone stands in for the transfer.
-          const copy = structuredClone(m);
-          setTimeout(() => toWorker.forEach((l) => l(copy)), 0);
-        },
-        listen: (l) => void toPage.add(l),
-        onError: () => undefined,
-        terminate: () => undefined,
-      };
-    };
-    return { factory, jobs: () => jobs };
-  }
 
   it('prepares each rule\'s set and its blobs on the worker; the old set stays drawn until the new one replaces it', async () => {
     const listed = new Set<THREE.Object3D>();
@@ -264,8 +507,6 @@ describe('stored scatter: sets prepared on a worker, copies a game hides', () =>
     // A chunk changed: prepared again; until the answer the old set is still drawn.
     view.setCells('layer', rules, 16, [['1,0', null]]);
     view.update();
-    // The same draws (compared by identity: a deep comparison walks three's objects, whose node materials differ run to run).
-    const same = (a: readonly THREE.Mesh[], b: readonly THREE.Mesh[]): boolean => a.length === b.length && a.every((m, i) => m === b[i]);
     expect(same(view.meshes(), before)).toBe(true);
     await answered(view);
     view.update();

@@ -12,7 +12,8 @@
  * entry by entry, for as long as its caller's budget allows
  * ({@link VoxelBatchStage.prepare}), and shows them all in one task once
  * every one is made ({@link VoxelBatchStage.commit}): removals, shader-only
- * liquid-only and gas-only changes, the draws, then the seams and the far field's change, in the
+ * liquid-only and gas-only changes, sections' surfaces (written into the draw that shows the rest of
+ * the chunk), the draws, then the seams and the far field's change, in the
  * batch's order. Until then the view draws what it drew before, so a big
  * swap is late by a few frames instead of one frame being long.
  */
@@ -68,8 +69,8 @@ export class VoxelBatchStage {
 
   /**
    * Makes the next entries' draws, hidden, at least one, then more while
-   * `more()` is true; true once every one is made. Shader-only changes and
-   * removals change what is drawn, so they wait for the commit. The far
+   * `more()` is true; true once every one is made. Shader-only changes,
+   * sections' surfaces and removals change what is drawn, so they wait for the commit. The far
    * change's brick nodes are uploaded after the chunks, by the same rule
    * (hidden too: the commit swaps them in).
    */
@@ -82,7 +83,7 @@ export class VoxelBatchStage {
       const c = chunks[this.next]!;
       if (c.kind === 'draw') {
         if (c.cells !== undefined) this.view.cells.set(c.cells);
-        this.made[this.next] = this.view.prepare(c.cx, c.cy, c.cz, { ground: c.ground!, base: c.base!, ...(c.relief !== undefined ? { relief: c.relief } : {}), ...(c.liquid !== undefined ? { liquid: c.liquid } : {}), ...(c.gas !== undefined ? { gas: c.gas } : {}), instances: c.instances!, solid: c.solid ?? 0, ...(c.materials !== undefined ? { materials: c.materials } : {}) }, c.level ?? 0);
+        this.made[this.next] = this.view.prepare(c.cx, c.cy, c.cz, { ground: c.ground!, base: c.base!, ...(c.sections !== undefined ? { sections: c.sections } : {}), ...(c.relief !== undefined ? { relief: c.relief } : {}), ...(c.liquid !== undefined ? { liquid: c.liquid } : {}), ...(c.gas !== undefined ? { gas: c.gas } : {}), instances: c.instances!, solid: c.solid ?? 0, ...(c.materials !== undefined ? { materials: c.materials } : {}), ...(c.boxes !== undefined ? { boxes: c.boxes } : {}) }, c.level ?? 0);
       }
       this.next++;
       if (!more()) break;
@@ -110,10 +111,13 @@ export class VoxelBatchStage {
         let n: number;
         if (c.kind === 'shader') {
           if (c.cells !== undefined) view.cells.set(c.cells);
-          n = view.setShader(c.cx, c.cy, c.cz, c.solid ?? 0, level, c.materials);
+          n = view.setShader(c.cx, c.cy, c.cz, c.solid ?? 0, level, c.materials, c.boxes);
+        } else if (c.kind === 'surface') {
+          if (c.cells !== undefined) view.cells.set(c.cells);
+          n = view.setSurfaces(c.cx, c.cy, c.cz, c.surfaces ?? [], c.solid === undefined ? undefined : { solid: c.solid, materials: c.materials, boxes: c.boxes }, c.within);
         } else if (c.kind === 'liquid') n = view.liquids.set(c.cx, c.cy, c.cz, c.liquid);
         else if (c.kind === 'gas') n = view.gases.set(c.cx, c.cy, c.cz, c.gas);
-        else n = view.commit(this.made[i]!);
+        else n = view.commit(this.made[i]!, c.within);
         if (level === 0) chunkBytes.push(c.cx, c.cy, c.cz, n);
       });
       this.made.length = 0;

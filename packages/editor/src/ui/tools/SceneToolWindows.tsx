@@ -155,7 +155,7 @@ export function SceneToolWindows(p: SceneToolWindowsProps): JSX.Element | null {
         onClear={() => void b.clearBake()}
         onBakeLighting={() => void b.bakeLighting()}
         lightingUnavailable={b.lightingUnavailable}
-        far={farWorlds.length === 0 ? null : <FarLightSection clientRef={p.clientRef} worlds={farWorlds} sceneId={active.sceneId} presets={environment?.presets ?? []} busy={b.bakeBusy !== null} onBake={() => void b.bakeFarLight()} onClear={b.clearFar} />}
+        far={farWorlds.length === 0 ? null : <FarLightSection clientRef={p.clientRef} worlds={farWorlds} sceneId={active.sceneId} presets={environment?.presets ?? []} busy={b.bakeBusy !== null} onBake={(near) => void b.bakeFarLight(near)} onClear={b.clearFar} />}
         preview={b.sceneLighting}
         onPreview={b.setSceneLighting}
         drawn={drawn}

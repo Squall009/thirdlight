@@ -19,6 +19,7 @@
  * would not have it), casts no shadow (it is a few centimetres from the
  * player's eyes, where nobody carries it), and is drawn on its own.
  */
+import { emptied } from '@thirdlight/shared';
 import type { HeldObject, WorldMatrices } from '@thirdlight/runtime';
 import * as THREE from 'three';
 
@@ -54,12 +55,12 @@ interface Seen extends HeldSight {
 export class HeldObjects {
   private readonly sights = new Map<string, Seen>();
   /** What the runtime shows of them this frame, by whose view it is in: its camera. */
-  private readonly shown = new Map<string, THREE.PerspectiveCamera>();
+  private shown = new Map<string, THREE.PerspectiveCamera>();
   /** The meshes marked now, and by the last frame. */
   private now = new Map<THREE.Object3D, Before>();
   private last = new Map<THREE.Object3D, Before>();
   /** Placed since the world was composed. */
-  private readonly placed = new Set<string>();
+  private placed = new Set<string>();
   private frame = 0;
   private readonly at = new THREE.Vector3();
   private readonly to = new THREE.Vector3();
@@ -72,7 +73,7 @@ export class HeldObjects {
 
   /** A frame begins: nothing is held until its views say so ({@link place}). */
   begin(): void {
-    this.shown.clear();
+    this.shown = emptied(this.shown);
     this.frame += 1;
   }
 
@@ -82,20 +83,20 @@ export class HeldObjects {
    */
   place(camera: THREE.PerspectiveCamera, held: readonly HeldObject[] | undefined, between: number): void {
     if (held === undefined || held.length === 0) return;
-    const { host, placed } = this;
+    const { host } = this;
     camera.updateMatrixWorld();
     const wide = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom;
-    placed.clear();
+    this.placed = emptied(this.placed);
     for (const h of held) {
       if (this.shown.has(h.id)) continue;
       this.shown.set(h.id, camera);
       // Below another held one: under it as it stands now.
       if (this.belowPlaced(h.id)) {
         host.update();
-        placed.clear();
+        this.placed = emptied(this.placed);
       }
       host.world.setWorld(h.id, this.inWorld(camera, h, between).elements);
-      placed.add(h.id);
+      this.placed.add(h.id);
       const s = this.sightOf(h.id);
       const across = h.fovY === undefined ? 1 : wide / Math.tan((h.fovY * Math.PI) / 360);
       // One that comes into the picture has no last place in it.
@@ -120,13 +121,12 @@ export class HeldObjects {
       if (this.last.size > 0 || this.now.size > 0) this.letGoAll();
       return;
     }
-    [this.now, this.last] = [this.last, this.now];
-    this.now.clear();
+    [this.now, this.last] = [emptied(this.last), this.now];
     // The objects themselves, then what rides on them: one below another has a sight of its own.
     for (const id of ids) this.hold(id, this.shown.get(id) ?? camera);
     for (const [id, own] of this.shown) if (!ids.has(id)) this.hold(id, own);
     for (const [o, before] of this.last) if (!this.now.has(o)) this.letGo(o, before);
-    this.last.clear();
+    this.last = emptied(this.last);
     for (const id of sights.keys()) if (!ids.has(id) && !this.shown.has(id)) sights.delete(id);
   }
 

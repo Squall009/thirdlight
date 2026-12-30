@@ -283,6 +283,42 @@ export function volumeMaterialBricks(grid: VolumeChunkGrid, chunk: readonly numb
   return [box[0].map((v, a) => Math.floor((v + chunk[a]! * EDGE) / 4)), box[1].map((v, a) => Math.floor((v + chunk[a]! * EDGE) / 4))];
 }
 
+/** A chunk's grid with all of its cells (one entry: every cell holds it). */
+const cellsOf = (grid: VolumeChunkGrid): Uint16Array => (typeof grid === 'number' ? new Uint16Array(SIDE ** 3).fill(grid) : grid);
+
+/** Whether two entries give the light something else: one of them is open, or their materials bounce or glow otherwise. */
+function otherToLight(a: number, b: number, colours: VolumeColourCache): boolean {
+  if (a === 0 || b === 0) return a !== b;
+  if (((a ^ b) & ((1 << MATERIAL_BITS) - 1)) === 0) return false;
+  for (let at = 0; at < 3; at++) if (colours.word(a, at) !== colours.word(b, at)) return true;
+  return String(colours.glow(a)) !== String(colours.glow(b));
+}
+
+/**
+ * The cells of a chunk (0 … 31 a side) that two of its grids give the light differently, as a box (null: none). A cell
+ * that got wet, or a wall cracked into a look that bounces what the whole one does, changes nothing.
+ */
+export function volumeGridChange(was: VolumeChunkGrid, next: VolumeChunkGrid, colours: VolumeColourCache): [number[], number[]] | null {
+  if (typeof was === 'number' && typeof next === 'number') return otherToLight(was, next, colours) ? [[0, 0, 0], [EDGE - 1, EDGE - 1, EDGE - 1]] : null;
+  const a = cellsOf(was);
+  const b = cellsOf(next);
+  const lo = [EDGE, EDGE, EDGE];
+  const hi = [-1, -1, -1];
+  for (let x = 0; x < EDGE; x++) for (let z = 0; z < EDGE; z++) {
+    const row = gridStep(x + 1, 1, z + 1);
+    for (let y = 0; y < EDGE; y++) {
+      if (a[row + y] === b[row + y] || !otherToLight(a[row + y]!, b[row + y]!, colours)) continue;
+      lo[0] = Math.min(lo[0]!, x);
+      lo[1] = Math.min(lo[1]!, y);
+      lo[2] = Math.min(lo[2]!, z);
+      hi[0] = Math.max(hi[0]!, x);
+      hi[1] = Math.max(hi[1]!, y);
+      hi[2] = Math.max(hi[2]!, z);
+    }
+  }
+  return hi[0]! < 0 ? null : [lo, hi];
+}
+
 /** A packed colour as linear rgb (0: none, the default grey, as the update reads it). */
 export function volumeColourRgb(word: number): [number, number, number] {
   if (word === 0) return [BOUNCE_ALBEDO, BOUNCE_ALBEDO, BOUNCE_ALBEDO];

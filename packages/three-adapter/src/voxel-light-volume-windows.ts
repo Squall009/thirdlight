@@ -13,6 +13,7 @@
  *   has room for one player's bricks and some more; where there are more sets than it has room for, level 0 reaches less
  *   far in each.
  */
+import { emptied } from '@thirdlight/shared';
 import * as THREE from 'three';
 import type { StorageTexture } from 'three/webgpu';
 
@@ -45,7 +46,7 @@ export interface PlacedBrick {
 /** An index of a set of windows as the page keeps it: a word a brick of every level (its slot + 1, or 0), and its rows to upload. */
 export class VolumeIndexRows {
   readonly words = new Uint32Array(VOLUME_INDEX_WIDTH * VOLUME_INDEX_ROWS);
-  private readonly dirty = new Set<number>();
+  private dirty = new Set<number>();
 
   /** A brick's word in the index (every level's window, wrapped, stacked by rows). */
   place(level: number, bx: number, by: number, bz: number): number {
@@ -74,7 +75,7 @@ export class VolumeIndexRows {
   flush(write: (words: Uint32Array, rows: ReadonlySet<number>) => void): void {
     if (this.dirty.size === 0) return;
     write(this.words, this.dirty);
-    this.dirty.clear();
+    this.dirty = emptied(this.dirty);
   }
 }
 
@@ -205,7 +206,7 @@ export class VolumeWindowSets<B extends PlacedBrick> {
   readonly eyes: number[] = [];
   readonly forwards: number[] = [];
   /** Bricks updated for the first time, whose light is read from the next {@link publish} on. */
-  private readonly fresh = new Set<B>();
+  private fresh = new Set<B>();
   /** Stands where the first picture is seen from. */
   private readonly first = new THREE.Camera();
   private readonly view = new THREE.Vector3();
@@ -273,6 +274,11 @@ export class VolumeWindowSets<B extends PlacedBrick> {
     return Math.min(this.o.across, Math.max(LEAST_ACROSS, 2 * Math.floor(room / 2)));
   }
 
+  /** What each set of windows covers (metres). */
+  boxes(): ReturnType<VolumeWindows<B>['box']>[] {
+    return this.used.map((set) => set.box());
+  }
+
   /** Whether a brick lies in its level's window of any set. */
   hold(level: number, bx: number, by: number, bz: number): boolean {
     for (const set of this.used) if (set.holds(level, bx, by, bz)) return true;
@@ -313,7 +319,7 @@ export class VolumeWindowSets<B extends PlacedBrick> {
       b.published = true;
       this.put(b);
     }
-    this.fresh.clear();
+    this.fresh = emptied(this.fresh);
   }
 
   /** The place in {@link used} of the set in whose windows brick `b` is updated. */

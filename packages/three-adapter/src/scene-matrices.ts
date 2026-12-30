@@ -13,6 +13,8 @@
  */
 import * as THREE from 'three';
 
+import { restingIn } from './flat-scene';
+
 /** `object.userData[OWN_MATRICES_KEY] = true`: owner updates this subtree's world matrices on change. */
 export const OWN_MATRICES_KEY = '__tlOwnMatrices';
 
@@ -27,17 +29,19 @@ export function markOwnMatrices(root: THREE.Object3D): void {
  * Below `root`, as far as something is left to do there. What draws nothing below it and has both of its matrices
  * written by its owner (each part of a model, by the render graph: most of a scene) takes nothing from a walk, forced or
  * not, so it is not entered. (The scene's own matrix is composed every frame, which forces all of its children.)
+ * `resting`: those of which that is known, by their places.
  */
-function walkChildren(children: readonly THREE.Object3D[], force: boolean, ancestorChanged: boolean): void {
+function walkChildren(children: readonly THREE.Object3D[], force: boolean, ancestorChanged: boolean, resting: readonly (THREE.Object3D | undefined)[] | null = null): void {
   for (let i = 0, l = children.length; i < l; i += 1) {
     const c = children[i]!;
+    if (resting !== null && resting[i] === c) continue;
     if (!c.matrixAutoUpdate && !c.matrixWorldAutoUpdate && c.children.length === 0 && c.updateMatrixWorld === baseUpdateMatrixWorld) {
       if (c.matrixWorldNeedsUpdate) c.matrixWorldNeedsUpdate = false;
     } else walkSceneMatrices(c, force, ancestorChanged);
   }
 }
 
-function walkSceneMatrices(root: THREE.Object3D, force: boolean, ancestorChanged: boolean): void {
+function walkSceneMatrices(root: THREE.Object3D, force: boolean, ancestorChanged: boolean, resting: readonly (THREE.Object3D | undefined)[] | null = null): void {
   if (root.updateMatrixWorld !== baseUpdateMatrixWorld) {
     root.updateMatrixWorld(force);
     return;
@@ -46,7 +50,7 @@ function walkSceneMatrices(root: THREE.Object3D, force: boolean, ancestorChanged
   // At rest (its place set by hand and not since, nothing above it moved): only what is below it may have.
   if (!force && !ancestorChanged && !root.matrixAutoUpdate && !root.matrixWorldNeedsUpdate) {
     if (children.length === 0 || root.userData[OWN_MATRICES_KEY] === true) return;
-    walkChildren(children, false, false);
+    walkChildren(children, false, false, resting);
     return;
   }
   if (root.userData[OWN_MATRICES_KEY] === true) {
@@ -107,10 +111,10 @@ function walkSceneMatrices(root: THREE.Object3D, force: boolean, ancestorChanged
       nextAncestorChanged = true;
     }
   }
-  walkChildren(children, force, nextAncestorChanged);
+  walkChildren(children, force, nextAncestorChanged, resting);
 }
 
 /** Update world matrices matching `Object3D.updateMatrixWorld(force)`, skipping unchanged self-managed subtrees when `!force`. */
 export function updateSceneMatrices(root: THREE.Object3D, force = false): void {
-  walkSceneMatrices(root, force, force);
+  walkSceneMatrices(root, force, force, restingIn(root));
 }

@@ -26,6 +26,12 @@ const { float, floor, fract, int, mix, select, storage, uint, uintBitsToFloat } 
 /** Entries (16 bytes) a crack layer takes. */
 const CRACK_LAYER_ENTRIES = (CRACK_TEXELS * CRACK_TEXELS) / 16;
 
+function tableOf(words: Uint32Array): THREE.StorageBufferAttribute {
+  const table = new THREE.StorageBufferAttribute(words, 4);
+  table.name = 'tl-voxel-materials';
+  return table;
+}
+
 export class VoxelMaterialTable {
   /** The table's texels, four floats each, as the surface writes them (uploaded with {@link upload}). */
   readonly data: Float32Array;
@@ -42,7 +48,7 @@ export class VoxelMaterialTable {
     this.entries = entries;
     this.data = new Float32Array(entries * 4);
     this.words = this.buffer([]);
-    this.attribute = new THREE.StorageBufferAttribute(this.words, 4);
+    this.attribute = tableOf(this.words);
     this.node = storage(this.attribute, 'uvec4', this.words.length / 4).toReadOnly();
   }
 
@@ -96,7 +102,7 @@ export class VoxelMaterialTable {
   setCracks(layers: readonly Uint8Array[]): void {
     const old = this.attribute;
     this.words = this.buffer(layers);
-    this.attribute = new THREE.StorageBufferAttribute(this.words, 4);
+    this.attribute = tableOf(this.words);
     (this.node as unknown as { value: THREE.StorageBufferAttribute }).value = this.attribute;
     old.dispose();
     this.versionCount += 1;

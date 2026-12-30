@@ -213,6 +213,11 @@ export class WorldMatrices {
     return this.ids[this.changed[k]!]!;
   }
 
+  /** That row's place in {@link world}. */
+  changedRow(k: number): number {
+    return this.changed[k]!;
+  }
+
   /** World matrices composed since the table was made (diagnostics). */
   get composed(): number {
     return this.composedTotal;

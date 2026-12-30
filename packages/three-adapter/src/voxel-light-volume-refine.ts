@@ -27,6 +27,12 @@ export interface RefineBrick {
 const REFINE_UPDATES_A_BRICK = 2;
 /** Updates more a brick behind the camera waits for. */
 const REFINE_BEHIND_UPDATES = 16;
+/**
+ * Up to this place in the order (a brick's updates and what it waits for) bricks are refined at the refining's whole
+ * share of a frame. The noise left falls with the root of a brick's updates, each does less than the one before, and
+ * past this the share falls as they do.
+ */
+const REFINE_WHOLE_SHARE_UPDATES = 32;
 /** Frames' worth of bricks the refining orders at a time. */
 const REFINE_LOOKAHEAD = 4;
 
@@ -77,14 +83,22 @@ export class VolumeRefiner<B extends RefineBrick> {
   private refinedAt = -1;
   private queue: B[] = [];
   private at = 0;
+  /** How many times more the bricks ordered last are gone through before they are ordered anew. */
+  private again = 0;
+  /** Where the first of the bricks ordered last stood in the order (its updates and what it waits for). */
+  private first = 0;
   /** Frames' worth of the idle share saved toward a dispatch of its own. */
   private saved = 0;
-  private readonly taken = new Set<B>();
   private readonly buckets: B[][] = [];
 
   /** A brick was made stale (nothing is refined while it waits; the refining starts again after). */
   changed(): void {
     this.changes++;
+  }
+
+  /** The part of refining's share of a frame that the bricks next in turn are worth: all of it, or less the more light they have had. */
+  get worth(): number {
+    return Math.min(1, REFINE_WHOLE_SHARE_UPDATES / Math.max(1, this.first));
   }
 
   /** Every brick has had its history since the last change. */
@@ -93,14 +107,23 @@ export class VolumeRefiner<B extends RefineBrick> {
   }
 
   /**
-   * Whether this frame's update, with nothing stale, refines (call once a frame): a dispatch of the live light's size on
-   * a share of the frames (`idleShare` of the live light's), so the update's own ms a brick are read from dispatches of
-   * one size (a small one a frame would hold the pass's fixed cost a dispatch over few bricks, and the pacing would cut
-   * the stale work that follows).
+   * How many bricks refining adds to a frame's update of `listed` others (call once a frame), of which `live` is the
+   * most it takes. `own`: what refining's own share of a frame holds; it is filled every frame, beside the others or
+   * without any, so one frame takes as long as the next. Null: a dispatch's fixed time is a good part of that share,
+   * and refining goes with the live light instead: it fills the dispatch the others need anyway, and without any it
+   * takes one of that size on a share of the frames (`idleShare` of the live light's).
    */
-  idleFrame(idleShare: number): boolean {
+  room(listed: number, live: number, own: number | null, idleShare: number): number {
+    if (this.refined) return 0;
+    if (own !== null) return Math.max(0, Math.min(live, own) - listed);
+    if (listed > 0) return live - listed;
+    return this.idleFrame(idleShare) ? live : 0;
+  }
+
+  /** Whether a frame with nothing else to update has a dispatch of its own (see {@link room}). */
+  private idleFrame(idleShare: number): boolean {
     this.saved = Math.min(1, this.saved + idleShare);
-    if (this.refined || this.saved < 1) return false;
+    if (this.saved < 1) return false;
     this.saved -= 1;
     return true;
   }
@@ -117,29 +140,32 @@ export class VolumeRefiner<B extends RefineBrick> {
    */
   take(bricks: () => Iterable<B>, idle: (b: B) => boolean, eyes: readonly number[], forwards: readonly number[], count: number, list: B[], history: number): void {
     if (this.refined) return;
+    const from = list.length;
+    // A brick once a call: the order gone through again, or made again, may hold one that this call has already.
+    let taken: ReadonlySet<B> | null = null;
     let left = count;
-    // A brick once a call: the order made again partway may hold one the last order gave this call.
-    const taken = this.taken;
-    taken.clear();
-    try {
-      for (let pass = 0; pass < 2 && left > 0; pass++) {
-        while (this.at < this.queue.length && left > 0) {
-          const b = this.queue[this.at++]!;
-          if (!idle(b) || taken.has(b)) continue;
-          taken.add(b);
-          list.push(b);
-          left--;
-        }
-        if (left === 0) return;
-        this.queue = this.order(bricks(), idle, eyes, forwards, REFINE_LOOKAHEAD * count, history);
-        this.at = 0;
-        if (this.queue.length === 0) {
-          this.refinedAt = this.changes;
-          return;
-        }
+    const next = (): void => {
+      while (this.at < this.queue.length && left > 0) {
+        const b = this.queue[this.at++]!;
+        if (!idle(b) || taken?.has(b) === true) continue;
+        list.push(b);
+        left--;
       }
-    } finally {
-      taken.clear();
+    };
+    next();
+    if (left > 0) {
+      if (this.again > 0) this.again--;
+      else {
+        const want = REFINE_LOOKAHEAD * count;
+        this.queue = this.order(bricks(), idle, eyes, forwards, want, history);
+        const found = this.queue.length;
+        if (found === 0) this.refinedAt = this.changes;
+        // They were all there are: the same ones again, for the frames an order is made for. (Finding them looks at every brick.)
+        this.again = found > 0 && found < want ? REFINE_LOOKAHEAD - 1 : 0;
+      }
+      this.at = 0;
+      if (list.length > from) taken = new Set(list.slice(from));
+      next();
     }
   }
 
@@ -159,6 +185,7 @@ export class VolumeRefiner<B extends RefineBrick> {
     for (let k = 0; k <= maxKey; k++) {
       const bucket = buckets[k];
       if (bucket === undefined || bucket.length === 0) continue;
+      if (out.length === 0) this.first = k;
       if (out.length < want) {
         for (let i = 0; i < bucket.length; i++) {
           out.push(bucket[i]!);

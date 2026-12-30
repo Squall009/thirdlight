@@ -13,8 +13,9 @@ export interface GpuDeviceLike {
 }
 export interface GpuAdapterLike {
   readonly features?: Iterable<string>;
+  readonly limits?: Readonly<Record<string, number | undefined>>;
   readonly info?: { vendor?: string; architecture?: string; description?: string; isFallbackAdapter?: boolean };
-  requestDevice(descriptor?: { requiredFeatures?: string[] }): Promise<GpuDeviceLike>;
+  requestDevice(descriptor?: { requiredFeatures?: string[]; requiredLimits?: Record<string, number> }): Promise<GpuDeviceLike>;
 }
 export interface GpuLike {
   requestAdapter(options?: Record<string, unknown>): Promise<GpuAdapterLike | null>;
@@ -46,6 +47,19 @@ export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise
 export const requestPageAdapter = (gpu: GpuLike, timeoutMs: number): Promise<GpuAdapterLike | null> =>
   withTimeout(gpu.requestAdapter({ powerPreference: 'high-performance', featureLevel: 'compatibility' }), timeoutMs, 'requestAdapter');
 
+/** The limits a device is asked for as high as its card has them: unasked it has what every card has. */
+const RAISED_LIMITS = ['maxInterStageShaderVariables'] as const;
+
+/** The device of `adapter` that the page draws with: all its features, and more than every card has where the engine can do with more. */
+export function requestPageDevice(adapter: GpuAdapterLike): Promise<GpuDeviceLike> {
+  const requiredLimits: Record<string, number> = {};
+  for (const name of RAISED_LIMITS) {
+    const most = adapter.limits?.[name];
+    if (typeof most === 'number') requiredLimits[name] = most;
+  }
+  return adapter.requestDevice({ requiredFeatures: adapter.features !== undefined ? [...adapter.features] : [], requiredLimits });
+}
+
 /** The WebGPU feature of a device that takes compressed textures of any size. */
 const UNALIGNED_COMPRESSION = 'texture-compression-unaligned';
 
@@ -75,4 +89,27 @@ async function adapterTakesPartBlocks(): Promise<boolean> {
 export async function takesPartBlocks(): Promise<boolean> {
   unaligned ??= adapterTakesPartBlocks();
   return (await unaligned) && !webgl2;
+}
+
+interface NamingContext {
+  getExtension(name: string): { UNMASKED_RENDERER_WEBGL?: number; loseContext?(): void } | null;
+  getParameter(name: number): unknown;
+}
+
+/**
+ * The graphics card as the browser names it (null: it does not). WebGPU keeps the name to itself, WebGL gives it to
+ * every page: a context of one pixel is made for the question and given back. The name is for the page's own use: it
+ * goes into no save, message, report or script.
+ */
+export function pageCardName(): string | null {
+  try {
+    const canvas = typeof OffscreenCanvas === 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(1, 1);
+    const gl = canvas.getContext('webgl', { powerPreference: 'high-performance', antialias: false, depth: false }) as unknown as NamingContext | null;
+    const naming = gl?.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL;
+    const name = naming === undefined ? null : gl!.getParameter(naming);
+    gl?.getExtension('WEBGL_lose_context')?.loseContext?.();
+    return typeof name === 'string' && name !== '' ? name : null;
+  } catch {
+    return null;
+  }
 }

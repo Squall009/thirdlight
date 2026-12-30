@@ -116,6 +116,8 @@ export interface VerifiedAssetReader {
    * read once while anyone holds them; without a `holder` handed over.
    */
   part(row: DeclaredAssetRow, index: number, holder?: string): Promise<Uint8Array>;
+  /** The same for the caller alone, to change or give back: read for it, or copied from what someone holds. */
+  takePart(row: DeclaredAssetRow, index: number): Promise<Uint8Array>;
   /**
    * The verified bytes of one declared asset for the caller alone, to change or give away (a decoder's worker takes
    * them without a copy): read for it, or copied from what someone holds.
@@ -215,11 +217,14 @@ export function createVerifiedAssetReader(rows: readonly DeclaredAssetRow[], io:
     if (away.hex !== row.sourceDigest) throw new AssetReadError(row.assetId, `${row.assetId}: digest ${away.hex} !== manifest ${row.sourceDigest}`);
     return { value: away.bytes, bytes: away.bytes.byteLength };
   };
-  /** A streamed texture's part, held by digest (two textures with the same file share it). */
+  /** What names a streamed texture's part among the bytes held: its digest (two textures with the same file share it). */
+  const partKey = (digest: string): string => `sha256:${digest}`;
+  const noPart = (row: DeclaredAssetRow, index: number): AssetReadError => new AssetReadError(row.assetId, `${row.assetId} has no streaming part ${index}`);
+  /** A streamed texture's part, held by digest. */
   const readPart = (row: DeclaredAssetRow, index: number, holder: string | undefined): Promise<Uint8Array> => {
     const p = mipPartsOf(row)?.[index];
-    if (p === undefined) return Promise.reject(new AssetReadError(row.assetId, `${row.assetId} has no streaming part ${index}`));
-    const key = `sha256:${p.digest}`;
+    if (p === undefined) return Promise.reject(noPart(row, index));
+    const key = partKey(p.digest);
     const load = async (): Promise<LoadedResource<ArrayBuffer>> => {
       const buf = await verifiedFile(row.assetId, p.path, p.byteLength, p.digest);
       return { value: buf, bytes: buf.byteLength };
@@ -267,6 +272,12 @@ export function createVerifiedAssetReader(rows: readonly DeclaredAssetRow[], io:
     },
     part(row, index, holder) {
       return readPart(row, index, holder);
+    },
+    async takePart(row, index) {
+      const p = mipPartsOf(row)?.[index];
+      if (p === undefined) throw noPart(row, index);
+      if (resources.has('bytes', partKey(p.digest))) return (await readPart(row, index, undefined)).slice();
+      return new Uint8Array(await verifiedFile(row.assetId, p.path, p.byteLength, p.digest));
     },
     bricks(row) {
       const b = modelBricksOf(row);

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { ClusterGpu } from './cluster-gpu';
 import { CLUSTER_TEXTURE_WIDTH, type ClusterTextures } from './cluster-pack';
 import { cpuRenderer, texel } from './region-renderer-fixture';
-import { copyTextureInto, freshTexture, uploadTextureRegion } from './region-texture';
+import { copyTextureInto, freshTexture, uploadBufferRegion, uploadTextureRegion } from './region-texture';
 
 describe('region uploads and grows by copy', () => {
   for (const webgl of [false, true]) {
@@ -69,6 +69,23 @@ describe('region uploads and grows by copy', () => {
     const grown = new Uint32Array(data.length * 2);
     expect(lists.upload(grown, 1)).toEqual({ remade: true, bytes: grown.byteLength });
     expect(lists.attribute.array).toBe(grown);
+  });
+
+  it('writes part of a buffer into what three made of it, which stays the version it was; on WebGL 2 as a range of its next upload', () => {
+    const buffer = new THREE.InterleavedBuffer(new Float32Array(16).map((_, i) => i), 4);
+    const written: unknown[][] = [];
+    const gpu = {};
+    let made = false;
+    const card = { backend: { device: { queue: { writeBuffer: (...a: unknown[]) => void written.push(a) } }, get: () => (made ? { buffer: gpu } : {}) } };
+    // (One that three has not made yet is made of the whole array.)
+    uploadBufferRegion(card, buffer, 4, 8);
+    expect(written).toEqual([]);
+    made = true;
+    uploadBufferRegion(card, buffer, 4, 8);
+    expect(written).toEqual([[gpu, 16, buffer.array, 4, 8]]);
+    expect([buffer.version, buffer.updateRanges]).toEqual([0, []]);
+    uploadBufferRegion({ backend: { isWebGLBackend: true, get: () => ({}) } }, buffer, 4, 8);
+    expect([buffer.version, buffer.updateRanges]).toEqual([1, [{ start: 4, count: 8 }]]);
   });
 
   it('calls initTexture on WebGPU only before the texture exists on the GPU and writes exact texels across reused descriptors', () => {

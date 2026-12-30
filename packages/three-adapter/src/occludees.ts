@@ -232,6 +232,15 @@ export interface Occludee {
   readonly kind: OccludeeKind;
   /** What it is among the occluders (`occluderRoleOf`). */
   readonly role: OccluderRole;
+  /** Its geometry was found to hold too little to be worth a test of the whole draw (`occlusion-whole.ts`). */
+  small?: boolean;
+}
+
+/** Who keeps a list of occludees. */
+export interface OccludeeReader {
+  /** `o` is one from now on, or was classified again (the one it was before left). */
+  came(o: Occludee): void;
+  left(o: Occludee): void;
 }
 
 interface Entry extends Occludee {
@@ -260,6 +269,8 @@ interface RejectedEntry {
 
 /** The draws in the scene that occlusion culling may leave out of the view. */
 export class OccludeeRegistry {
+  /** Hears of each that comes and goes (null: nobody does). */
+  reader: OccludeeReader | null = null;
   private readonly entries = new Map<THREE.Object3D, Entry>();
   private rejected = new WeakMap<THREE.Object3D, RejectedEntry>();
   private stamp = 0;
@@ -316,6 +327,7 @@ export class OccludeeRegistry {
     this.entries.delete(e.object);
     this.kinds[e.kind] -= 1;
     this.roles[e.role] -= 1;
+    this.reader?.left(e);
   }
 
   /** Follow one drawable, classified when it is new or wears something else; true when that changed anything. */
@@ -361,10 +373,12 @@ export class OccludeeRegistry {
     }
     this.rejected.delete(o);
     const role = occluderRoleOfDraw(m, kind);
-    this.entries.set(o, { object: m, kind, role, material: mat, geometry: geo, optedOut, seen: this.stamp });
+    const e: Entry = { object: m, kind, role, material: mat, geometry: geo, optedOut, seen: this.stamp };
+    this.entries.set(o, e);
     this.kinds[kind] += 1;
     this.roles[role] += 1;
     this.seen += 1;
+    this.reader?.came(e);
     return true;
   }
 
@@ -394,6 +408,7 @@ export class OccludeeRegistry {
 
   clear(): void {
     this.revision += 1;
+    for (const e of this.entries.values()) this.reader?.left(e);
     this.entries.clear();
     this.rejected = new WeakMap();
     this.hasStandins = false;

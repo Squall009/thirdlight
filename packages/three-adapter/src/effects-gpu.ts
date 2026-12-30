@@ -42,26 +42,22 @@
 import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
-import {
-  CRUISE_GRAVITY,
-  CRUISE_LEAN_MAX,
-  CRUISE_LEAN_RATE,
-  CRUISE_REST,
-  MIN_PARTICLE_LIFETIME,
-  type CompiledNode,
-  type EffectProgram,
-  type SystemProgram,
-  type WireSource,
-} from '@thirdlight/effects';
+import { MIN_PARTICLE_LIFETIME, POST_INTEGRATION_BLOCKS, type EffectProgram, type SystemProgram } from '@thirdlight/effects';
+import { emptied } from '@thirdlight/shared';
 
 import { releaseStorage } from './dispose';
+import { applyInit, applyPost, applyUpdate, worldPointOf, type SharedUniforms, type Space, type ValueCtx } from './effects-gpu-blocks';
 import { GpuFlock } from './effects-gpu-flock';
+import type { JointPlace, JointSystem } from './effects-gpu-joint';
+import { bearParticle, clearParticle, GPU_STATE_FIELDS, moveOn, stepParticle, storedField, type Births, type PlayParticles } from './effects-gpu-particle';
+import { blockNumber, type PlayParameter } from './effects-play-values';
+import { hash32, type N, type OriginNodes } from './effects-tsl';
 import { listSort, type ListSort } from './list-sort';
-import { curveNode, gradientNode, hash32, hashFloat, hexLinear, normalize0, permutationTable, rotate, toLocalPoint, toLocalVector, toWorldDirection, toWorldPoint, toWorldVector, TslNoise, TslRng, type N, type OriginNodes } from './effects-tsl';
+import type { SharedStorage, StorageRun } from './shared-storage';
 
 /** TSL untyped (see effects-tsl.ts). */
 const TSL: N = TSLTyped;
-const { Fn, If, Loop, float, int, uint, vec2, vec3, vec4, select, instanceIndex, uniform, instancedArray } = TSL;
+const { Fn, If, float, uint, vec3, select, instanceIndex, uniform } = TSL;
 
 /** Engine limit: slots sorted for alpha blending (a power of two); beyond it alpha particles draw unsorted. */
 export const GPU_SORT_LIMIT = 65536;
@@ -118,42 +114,14 @@ export function cpuSystemsOf(program: EffectProgram): number[] {
   return cpuSystemReasons(program).flatMap((r, i) => (r !== null ? [i] : []));
 }
 
-/** What every system of an effect reads of its play: its slot's values (vars in the pass) and the batch's uniforms. */
-export interface GpuDepthUniforms {
-  viewProj: N;
-  view: N;
-  near: N;
-  far: N;
-  texture: THREE.Texture | null;
-  size: N;
-  enabled: boolean;
-}
-
-export interface SharedUniforms {
-  dt: N;
-  time: N;
-  duration: N;
-  worldTime: N;
-  origin: OriginNodes;
-  prevPosition: N;
-  wind: { dir: N; strength: N; gust: N; freq: N; turb: N };
-  params: Map<string, { node: N; type: string }>;
-  /** 1 while the play spawns (its held particles do not age), 0 once it stopped. */
-  playing: N;
-  /** What moves about the scene near the play (Flee characters): how many, and each one's place in world space with its reach in w. */
-  movers: { count: N; at(i: N): N };
-  /** Scene depth (collide.depth): the view-projection of the frame it was drawn with, its texture and size. */
-  depth: GpuDepthUniforms;
-  perm: N;
-}
-
 /**
  * Particle state of one system. The six vec4 fields live interleaved in one
- * storage buffer (`state`, 6 vec4 per slot: WebGPU guarantees only 8 storage
- * buffers per shader stage) — each field is a view with `.element(i)`.
+ * storage buffer (6 vec4 per slot: WebGPU guarantees only 8 storage buffers
+ * per shader stage), the same for every system of every effect: what draws
+ * them binds one buffer (`GpuParticleMemory`). Each field is a view of this
+ * system's run in it, with `.element(i)`.
  */
 export interface GpuParticleBuffers {
-  state: N;
   posAge: N;
   velLife: N;
   color: N;
@@ -164,222 +132,30 @@ export interface GpuParticleBuffers {
   dead: N;
   deadCount: N;
 }
-/** vec4s per slot in `state`, and each field's index. */
-export const GPU_STATE_STRIDE = 6;
-export const GPU_STATE_FIELDS = { posAge: 0, velLife: 1, color: 2, baseColor: 3, sizeRot: 4, massRand: 5 } as const;
-
-interface ParticleVars {
-  pos: N;
-  vel: N;
-  age: N;
-  life: N;
-  color: N;
-  baseColor: N;
-  size: N;
-  baseSize: N;
-  rot: N;
-  spin: N;
-  mass: N;
-  random: N;
-  /** Initialize only: the direction the position block chose. */
-  dir: N | null;
-  /** Update only: its velocity as the step began (what its flock counted, and what a turn is measured from). */
-  from: N | null;
+/** Where the particles of every system lie, and the order those are drawn in that blend. */
+export interface GpuParticleMemory {
+  readonly state: SharedStorage;
+  readonly order: SharedStorage;
+  /** Each system's free lists and, behind them, its particles' serial numbers. */
+  readonly lists: SharedStorage;
+  /** How many places are free in each slot of each system. */
+  readonly counts: SharedStorage;
+  /** The system among those one pass moves (null: it needs passes of its own). */
+  join(program: SystemProgram, seed: number, slots: number, place: JointPlace): JointSystem | null;
+  /** The systems of all effects are sorted together (`effects-sort.ts`): none has a sort of its own. */
+  readonly sortedTogether: boolean;
 }
 
-interface ValueCtx {
-  sys: SystemProgram;
-  shared: SharedUniforms;
-  seed: N;
-  p: ParticleVars | null;
-  world: boolean;
+/** How much longer than its last particle can live a system is thought to have one (seconds): the graphics card adds a life up in rounded steps. */
+const LIFE_MARGIN = 0.25;
+
+/** The longest a particle of `sys` stays in a play with these parameters, in seconds (Infinity: not known). */
+export function longestLife(sys: SystemProgram, parameter: PlayParameter): number {
+  const longest = sys.chains.initialize.filter((b) => b.type === 'init.lifetime').flatMap((b) => ['min', 'max'].map((k) => blockNumber(sys, b, k, parameter) ?? Infinity));
+  // (One no block gives a life has a second.)
+  return longest.length === 0 ? 1 : Math.max(MIN_PARTICLE_LIFETIME, ...longest);
 }
 
-const WIDTH: Record<string, number> = { float: 1, vec3: 3, color: 4 };
-
-/** A var declared at this point of the shader (TSL declares a var where it is first used, which may be inside a branch). */
-function declare(zero: N, init: N): N {
-  const v = zero.toVar();
-  v.assign(init);
-  return v;
-}
-
-function splatConst(d: unknown, type: string): N {
-  const w = WIDTH[type] ?? 1;
-  if (Array.isArray(d)) {
-    if (w === 4) return d.length === 3 ? vec4(d[0], d[1], d[2], 1) : vec4(d[0], d[1], d[2], d[3] ?? 1);
-    if (w === 3) return vec3(d[0], d[1], d[2]);
-    return float(d[0] ?? 0);
-  }
-  const n = typeof d === 'number' ? d : 0;
-  return w === 1 ? float(n) : w === 3 ? vec3(n) : vec4(n, n, n, 1);
-}
-
-/** Convert between port types (float → vec3/colour splat, vec3 ↔ colour) — `convertValue`. */
-function convert(v: N, from: string, to: string): N {
-  if (from === to) return v;
-  if (from === 'float') return to === 'color' ? vec4(v, v, v, 1) : vec3(v);
-  if (from === 'vec3' && to === 'color') return vec4(v, 1);
-  if (from === 'color' && to === 'vec3') return v.xyz;
-  return v;
-}
-
-function normalizedAge(p: ParticleVars): N {
-  return select(p.life.greaterThan(0), TSL.min(float(1), p.age.div(p.life)), float(1));
-}
-
-function cycleNormalized(s: SharedUniforms): N {
-  return s.time.div(s.duration);
-}
-
-/** A value node's output as TSL (a fresh expression per use: attribute reads see the particle as it is now). */
-function valueOf(ctx: ValueCtx, nodeId: string, portId: string): N {
-  const n = ctx.sys.nodes.get(nodeId);
-  if (n === undefined) return float(0);
-  const out = n.ports.outputs.find((p) => p.id === portId);
-  const type = out?.type ?? 'float';
-  const f = n.fields;
-  const input = (id: string): N => {
-    const port = n.ports.inputs.find((p) => p.id === id);
-    const w = n.wired[id];
-    return w !== undefined ? wireValue(ctx, w) : splatConst(port?.default, port?.type ?? 'float');
-  };
-  const p = ctx.p;
-  switch (n.type) {
-    case 'value.float':
-      return float(Number(f['value']));
-    case 'value.vec3': {
-      const v = f['value'] as number[];
-      return vec3(v[0]!, v[1]!, v[2]!);
-    }
-    case 'value.color': {
-      const c = hexLinear(String(f['color']), Number(f['alpha']));
-      return vec4(c[0], c[1], c[2], c[3]);
-    }
-    case 'value.parameter': {
-      const u = ctx.shared.params.get(String(f['key']));
-      return u !== undefined ? u.node : splatConst(0, type);
-    }
-    case 'value.random':
-      return float(Number(f['min'])).add(float(Number(f['max']) - Number(f['min'])).mul(hashFloat(ctx.seed, n.key)));
-    case 'value.randomVec3': {
-      const lo = f['min'] as number[];
-      const hi = f['max'] as number[];
-      const c = (a: number): N => float(lo[a]!).add(float(hi[a]! - lo[a]!).mul(hashFloat(ctx.seed, n.key, a + 1)));
-      return vec3(c(0), c(1), c(2));
-    }
-    case 'value.curve':
-    case 'value.gradient': {
-      const src = f['input'];
-      const t = src === 'random' ? hashFloat(ctx.seed, n.key) : src === 'effectTime' || p === null ? cycleNormalized(ctx.shared) : normalizedAge(p);
-      return n.type === 'value.curve' ? curveNode(f['curve'] as number[], t) : gradientNode(f['gradient'] as number[], t);
-    }
-    case 'value.attribute': {
-      if (p === null) return splatConst(0, type);
-      switch (f['attribute']) {
-        case 'position':
-          return p.pos;
-        case 'velocity':
-          return p.vel;
-        case 'age':
-          return p.age;
-        case 'normalizedAge':
-          return normalizedAge(p);
-        case 'lifetime':
-          return p.life;
-        case 'size':
-          return p.size;
-        case 'color':
-          return p.color;
-        case 'mass':
-          return p.mass;
-        case 'speed':
-          return TSL.length(p.vel);
-        default:
-          return p.random;
-      }
-    }
-    case 'value.time':
-      return portId === 'normalized' ? cycleNormalized(ctx.shared) : ctx.shared.time;
-    case 'math.add':
-      return input('a').add(input('b'));
-    case 'math.subtract':
-      return input('a').sub(input('b'));
-    case 'math.multiply':
-      return input('a').mul(input('b'));
-    case 'math.divide': {
-      const a = input('a');
-      const b = input('b');
-      const w = WIDTH[type] ?? 1;
-      const one = (x: N, y: N): N => select(y.equal(0), float(0), x.div(y));
-      if (w === 1) return one(a, b);
-      if (w === 3) return vec3(one(a.x, b.x), one(a.y, b.y), one(a.z, b.z));
-      return vec4(one(a.x, b.x), one(a.y, b.y), one(a.z, b.z), one(a.w, b.w));
-    }
-    case 'math.min':
-      return TSL.min(input('a'), input('b'));
-    case 'math.max':
-      return TSL.max(input('a'), input('b'));
-    case 'math.lerp':
-      return TSL.mix(input('a'), input('b'), input('t'));
-    case 'math.oneMinus':
-      return float(1).sub(input('in'));
-    case 'math.sine':
-      return TSL.sin(input('in'));
-    case 'math.length':
-      return TSL.length(input('in'));
-    case 'math.normalize':
-      return normalize0(input('in'));
-    case 'math.combine':
-      return vec3(input('x'), input('y'), input('z'));
-    case 'math.split': {
-      const v = input('in');
-      return portId === 'x' ? v.x : portId === 'y' ? v.y : v.z;
-    }
-    default:
-      return splatConst(0, type);
-  }
-}
-
-function wireValue(ctx: ValueCtx, w: WireSource): N {
-  return convert(valueOf(ctx, w.nodeId, w.portId), w.fromType, w.toType);
-}
-
-/** A block parameter: its wired input or its field. */
-function num(ctx: ValueCtx, b: CompiledNode, key: string): N {
-  const w = b.wired[key];
-  if (w !== undefined) {
-    const v = wireValue(ctx, w);
-    return w.toType === 'float' ? v : v.x;
-  }
-  return float(Number(b.fields[key]));
-}
-function vecOf(ctx: ValueCtx, b: CompiledNode, key: string): N {
-  const w = b.wired[key];
-  if (w !== undefined) {
-    const v = wireValue(ctx, w);
-    return w.toType === 'color' ? v.xyz : w.toType === 'float' ? vec3(v) : v;
-  }
-  const v = b.fields[key] as number[];
-  return vec3(v[0]!, v[1]!, v[2]!);
-}
-function colOf(ctx: ValueCtx, b: CompiledNode, key: string): N {
-  const w = b.wired[key];
-  if (w !== undefined) {
-    const v = wireValue(ctx, w);
-    return w.toType === 'color' ? v : w.toType === 'vec3' ? vec4(v, 1) : vec4(v, v, v, 1);
-  }
-  const c = hexLinear(String(b.fields[key]), b.fields['alpha'] !== undefined ? Number(b.fields['alpha']) : 1);
-  return vec4(c[0], c[1], c[2], c[3]);
-}
-
-function axisBasis(axis: string): [N, N, N] {
-  if (axis === 'x') return [vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1)];
-  if (axis === 'z') return [vec3(0, 0, 1), vec3(1, 0, 0), vec3(0, 1, 0)];
-  return [vec3(0, 1, 0), vec3(1, 0, 0), vec3(0, 0, 1)];
-}
-
-/** One system on the GPU: its buffers, passes and uniforms. */
 /**
  * What a batch's systems read of each slot (a play): its effect-wide values
  * (`shared(slot)`, as vars declared where it is called) and this system's
@@ -413,17 +189,25 @@ export class GpuSystem {
   readonly slots: number;
   readonly buffers: GpuParticleBuffers;
   readonly sorted: boolean;
-  /** The pass that moves its particles on, and the first of a step that reads their plays' slots for certain. */
-  readonly updatePass: N;
-  private readonly spawnPass: N;
+  /** The passes that move its particles on and give birth to them (null: the ones all systems share do, as `joint` tells them). */
+  private readonly own: { readonly update: N; readonly spawn: N } | null;
+  readonly joint: JointSystem | null;
+  /** Its particles' run of the shared state, slot after slot, and that of the order they are drawn in (null: they have none), `sortSize` a slot. */
+  readonly state: StorageRun;
+  readonly order: StorageRun | null;
+  private readonly lists: StorageRun;
+  /** Its slots' run of the shared counts of free places. */
+  readonly counts: StorageRun;
+  /** Each slot's longest life of a particle, and for how much longer one of its particles may live (seconds). */
+  private readonly longest: Float64Array;
+  private readonly left: Float64Array;
+  /** The slots whose particles the next step moves on or clears. */
+  private moving = new Set<number>();
   /** What puts each slot's particles into the order they are drawn in (null: they have none). */
   private readonly sort: ListSort | null;
-  private readonly sortSize: number;
+  readonly sortSize: number;
   /** What its particles read of those near them (its Flock block; null: none). */
   private readonly flock: GpuFlock | null;
-  /** The slot and its values in the pass being built (set at the start of each pass's function). */
-  private slot!: N;
-  private shared!: SharedUniforms;
 
   constructor(
     readonly program: SystemProgram,
@@ -435,30 +219,34 @@ export class GpuSystem {
     slots: number,
     /** Where the particles are seen from that are sorted next (a buffer of one vec4). */
     eye: N,
+    private readonly memory: GpuParticleMemory,
   ) {
     const C = program.capacity;
     this.capacity = C;
     this.slots = slots;
     const T = C * slots;
-    const dead = new Uint32Array(T);
-    for (let s = 0; s < slots; s++) for (let i = 0; i < C; i++) dead[s * C + i] = C - 1 - i;
-    const deadCount = new Int32Array(slots).fill(C);
-    const stateArray = new Float32Array(T * GPU_STATE_STRIDE * 4);
-    // Every slot starts dead (massRand = mass 1, random 0, alive 0).
-    for (let i = 0; i < T; i++) stateArray[(i * GPU_STATE_STRIDE + GPU_STATE_FIELDS.massRand) * 4] = 1;
-    const state = instancedArray(stateArray, 'vec4');
-    const field = (k: number): N => ({ element: (i: N): N => state.element(uint(i).mul(GPU_STATE_STRIDE).add(k)) });
+    this.longest = new Float64Array(slots).fill(Infinity);
+    this.left = new Float64Array(slots);
+    // (Each slot is cleared by its play's first step: its run may hold what another system left.)
+    this.state = memory.state.take(T);
+    this.lists = memory.lists.take(2 * T);
+    this.counts = memory.counts.take(slots);
+    const first = uniform(this.state.at, 'uint');
+    const behind = (run: StorageRun, at: number): N => {
+      const from = uniform(at, 'uint');
+      return { element: (i: N): N => run.part.node.element(from.add(uint(i))) };
+    };
+    const field = (k: number): N => ({ element: (i: N): N => storedField(this.state.part.node, first.add(uint(i)), k) });
     this.buffers = {
-      state,
       posAge: field(GPU_STATE_FIELDS.posAge),
       velLife: field(GPU_STATE_FIELDS.velLife),
       color: field(GPU_STATE_FIELDS.color),
       baseColor: field(GPU_STATE_FIELDS.baseColor),
       sizeRot: field(GPU_STATE_FIELDS.sizeRot),
       massRand: field(GPU_STATE_FIELDS.massRand),
-      serial: instancedArray(T, 'uint'),
-      dead: instancedArray(dead, 'uint'),
-      deadCount: instancedArray(deadCount, 'int').toAtomic(),
+      serial: behind(this.lists, this.lists.at + T),
+      dead: behind(this.lists, this.lists.at),
+      deadCount: behind(this.counts, this.counts.at),
     };
     this.sorted = sorted && C <= GPU_SORT_LIMIT;
     this.sortSize = this.sorted ? 2 ** Math.ceil(Math.log2(Math.max(2, C))) : 0;
@@ -467,9 +255,10 @@ export class GpuSystem {
       program.flock === null
         ? null
         : new GpuFlock(program.flock, C, slots, { alive: (i) => b.massRand.element(i).z.greaterThan(0.5), position: (i) => b.posAge.element(i).xyz, velocity: (i) => b.velLife.element(i).xyz }, { stepping: (slot) => this.stepping(reader.flags(slot).toVar()), step: (slot) => reader.step(slot) });
-    this.updatePass = this.buildUpdate(effectSeed)().compute(T);
-    this.spawnPass = this.buildSpawn(effectSeed)().compute(T);
-    this.sort = this.sorted ? listSort(this.sortSize, slots, (slot, local) => this.nearness(slot, local, eye)) : null;
+    this.joint = memory.join(program, effectSeed, slots, { state: this.state, lists: this.lists, counts: this.counts });
+    this.own = this.joint !== null ? null : { update: this.buildUpdate(effectSeed)().compute(T), spawn: this.buildSpawn(effectSeed)().compute(T) };
+    this.order = this.sorted ? memory.order.take(this.sortSize * slots) : null;
+    this.sort = this.order === null || memory.sortedTogether ? null : listSort(this.sortSize, slots, (slot, local) => this.nearness(slot, local, eye), { node: this.order.part.node, at: uniform(this.order.at, 'uint') });
   }
 
   /** A pass's thread → its slot and the particle's index in the slot (`per` threads a slot). */
@@ -478,592 +267,129 @@ export class GpuSystem {
     return { slot, local: instanceIndex.sub(slot.mul(uint(per))).toVar() };
   }
 
-  /**
-   * A play's copy of its slot into draw buffers (in sorted order when sorted;
-   * dead slots get size 0), as a pass of its own: each play draws from its
-   * own buffers.
-   */
-  gatherInto(draw: { posAge: N; velLife: N; color: N; sizeRot: N }, slot: number): N {
-    const b = this.buffers;
-    const idx = this.sort?.order ?? null;
-    const C = this.capacity;
-    const base = uniform(slot * C, 'uint');
-    const sortBase = uniform(slot * this.sortSize, 'uint');
-    return Fn(() => {
-      const i = instanceIndex;
-      const g = base.add(idx !== null ? idx.element(sortBase.add(i)) : i).toVar();
-      const mr = b.massRand.element(g).toVar();
-      const alive = mr.z.greaterThan(0.5);
-      const sr = b.sizeRot.element(g).toVar();
-      draw.posAge.element(i).assign(b.posAge.element(g));
-      draw.velLife.element(i).assign(b.velLife.element(g));
-      draw.color.element(i).assign(b.color.element(g));
-      draw.sizeRot.element(i).assign(vec4(select(alive, sr.x, float(0)), sr.y, sr.z, mr.y));
-    })().compute(C);
-  }
-
-  private world(): boolean {
-    return this.program.space === 'world';
-  }
-
   /** Whether a slot with these flags steps its particles (not idle, not cleared). */
   private stepping(flags: N): N {
     return flags.greaterThan(0.5).and(flags.lessThan(SLOT_FLAG_STEP + 0.5));
   }
 
-  /** Clear one slot (thread `local` of it): every particle dead, the free list full. */
-  private resetSlot(g: N, slot: N, local: N): void {
-    const C = this.capacity;
-    const b = this.buffers;
-    b.massRand.element(g).assign(vec4(1, 0, 0, 0));
-    b.dead.element(g).assign(uint(C - 1).sub(local));
-    If(local.equal(uint(0)), () => {
-      TSL.atomicStore(b.deadCount.element(slot), int(C));
-    });
+  /** Where the particles move of the slot whose values these are. */
+  private space(origin: OriginNodes): Space {
+    return this.program.space === 'world' ? { effect: origin, inWorld: null } : { effect: null, inWorld: origin };
   }
 
-  /** The world-space version of an effect-space point for this system (`simPoint`). */
-  private simPoint(v: N): N {
-    return this.world() ? toWorldPoint(this.shared.origin, v) : v;
-  }
-  private simDirection(d: N): N {
-    return this.world() ? toWorldDirection(this.shared.origin, d) : normalize0(d);
-  }
-  private fromWorldVector(v: N): N {
-    return this.world() ? v : toLocalVector(this.shared.origin, v);
-  }
-  /** A point of the simulation space in the world. */
-  private worldPointOf(p: N): N {
-    return this.world() ? p : toWorldPoint(this.shared.origin, p);
+  /** The particles of a slot. */
+  private particles(slot: N): PlayParticles {
+    const b = this.buffers;
+    const first = slot.mul(uint(this.capacity)).toVar();
+    const of = (buffer: N) => (i: N): N => buffer.element(first.add(i));
+    return { capacity: this.capacity, field: (name, i) => of(b[name])(i), serial: of(b.serial), dead: of(b.dead), deadCount: b.deadCount.element(slot) };
   }
 
   private buildUpdate(effectSeed: number): N {
-    const b = this.buffers;
     const sys = this.program;
     const chain = sys.chains.update;
-    const POST = new Set(['update.collide.plane', 'update.collide.depth', 'update.kill.plane', 'update.kill.sphere', 'update.kill.box', 'update.kill.speed']);
+    const { flock } = this;
     return Fn(() => {
-      const i = instanceIndex;
       const { slot, local } = this.slotOf(this.capacity);
-      this.slot = slot;
-      const sh = (this.shared = this.reader.shared(slot));
+      const sh = this.reader.shared(slot);
       const flags = this.reader.flags(slot).toVar();
+      const of = this.particles(slot);
       If(flags.greaterThan(SLOT_FLAG_STEP + 0.5), () => {
-        this.resetSlot(i, slot, local);
+        clearParticle(of, local);
       });
-      const mr = b.massRand.element(i).toVar();
-      If(this.stepping(flags).and(mr.z.greaterThan(0.5)), () => {
-        const pa = b.posAge.element(i).toVar();
-        const vl = b.velLife.element(i).toVar();
-        const sr = b.sizeRot.element(i).toVar();
-        // Declared here (not where first used, which may be inside a branch): the writes below read them.
-        const bc = b.baseColor.element(i).toVar();
-        const older = pa.w.add(sh.dt);
-        const p: ParticleVars = {
-          pos: declare(vec3(0), pa.xyz),
-          vel: declare(vec3(0), vl.xyz),
-          age: declare(float(0), sys.held ? select(sh.playing.greaterThan(0.5), float(0), older) : older),
-          life: declare(float(0), vl.w),
-          baseColor: declare(vec4(0), bc),
-          color: declare(vec4(0), bc),
-          baseSize: declare(float(0), sr.y),
-          size: declare(float(0), sr.y),
-          rot: declare(float(0), sr.z),
-          spin: declare(float(0), sr.w),
-          mass: declare(float(0), mr.x),
-          random: declare(float(0), mr.y),
-          dir: null,
-          from: vl.xyz,
-        };
-        const killed = TSL.bool(false).toVar();
-        If(p.age.greaterThanEqual(p.life), () => {
-          killed.assign(true);
-        }).Else(() => {
-          const seed = hash32(uint(effectSeed >>> 0), uint(sys.index), b.serial.element(i)).toVar();
-          const ctx: ValueCtx = { sys, shared: sh, seed, p, world: this.world() };
-          const m = TSL.max(float(1e-4), p.mass);
-          for (const blk of chain) if (!POST.has(blk.type)) this.applyUpdate(blk, ctx, m);
-          p.pos.assign(p.pos.add(p.vel.mul(sh.dt)));
-          p.rot.assign(p.rot.add(p.spin.mul(sh.dt)));
-          for (const blk of chain) {
-            if (!POST.has(blk.type)) continue;
-            If(killed.not(), () => {
-              this.applyPost(blk, ctx, killed);
-            });
-          }
-          If(p.age.greaterThanEqual(p.life), () => {
-            killed.assign(true);
+      const age = (older: N): N => (sys.held ? select(sh.playing.greaterThan(0.5), float(0), older) : older);
+      stepParticle(of, local, this.stepping(flags), sh.dt, age, (p, serial, killed) => {
+        const seed = hash32(uint(effectSeed >>> 0), uint(sys.index), serial).toVar();
+        const ctx: ValueCtx = { sys, shared: sh, seed, p, space: this.space(sh.origin), flock: flock === null ? null : { view: (q) => flock.read(slot, q.pos, q.from), radius: flock.spec.radius } };
+        const m = TSL.max(float(1e-4), p.mass);
+        for (const blk of chain) if (!POST_INTEGRATION_BLOCKS.has(blk.type)) applyUpdate(blk, ctx, m);
+        moveOn(p, sh.dt);
+        for (const blk of chain) {
+          if (!POST_INTEGRATION_BLOCKS.has(blk.type)) continue;
+          If(killed.not(), () => {
+            applyPost(blk, ctx, killed);
           });
-        });
-        If(killed, () => {
-          b.massRand.element(i).assign(vec4(p.mass, p.random, 0, 0));
-          // The old count as a var: an atomic's result used inside another expression is evaluated again.
-          const at = TSL.atomicAdd(b.deadCount.element(slot), int(1)).toVar();
-          b.dead.element(slot.mul(uint(this.capacity)).add(uint(at))).assign(local);
-        }).Else(() => {
-          b.posAge.element(i).assign(vec4(p.pos, p.age));
-          b.velLife.element(i).assign(vec4(p.vel, p.life));
-          b.color.element(i).assign(p.color);
-          b.sizeRot.element(i).assign(vec4(p.size, p.baseSize, p.rot, p.spin));
-        });
-      });
-    });
-  }
-
-  private applyUpdate(blk: CompiledNode, ctx: ValueCtx, m: N): void {
-    const p = ctx.p!;
-    const sh = this.shared;
-    const dt = sh.dt;
-    switch (blk.type) {
-      case 'update.gravity':
-        p.vel.assign(p.vel.add(this.fromWorldVector(vecOf(ctx, blk, 'acceleration')).mul(dt)));
-        return;
-      case 'update.drag':
-        p.vel.assign(p.vel.mul(TSL.exp(num(ctx, blk, 'coefficient').negate().mul(dt).div(m))));
-        return;
-      case 'update.wind': {
-        const worldPos = this.worldPointOf(p.pos);
-        const w = sh.wind;
-        const gust = float(0.5).add(float(0.5).mul(TSL.sin(sh.worldTime.mul(w.freq).mul(6.2831853).sub(worldPos.x.mul(0.08).mul(float(1).add(w.turb.mul(3)))))));
-        const windV = this.fromWorldVector(w.dir.mul(w.strength.add(w.gust.mul(gust))));
-        const f = float(1).sub(TSL.exp(num(ctx, blk, 'influence').negate().mul(dt).div(m)));
-        p.vel.assign(p.vel.add(windV.sub(p.vel).mul(f)));
-        return;
-      }
-      case 'update.vortex': {
-        const c = this.simPoint(vecOf(ctx, blk, 'center'));
-        const axis = this.simDirection(vecOf(ctx, blk, 'axis')).toVar();
-        const r = p.pos.sub(c).toVar();
-        const radial = r.sub(axis.mul(TSL.dot(r, axis))).toVar();
-        const tangent = normalize0(TSL.cross(axis, radial));
-        const inward = normalize0(radial).negate();
-        const a = tangent.mul(num(ctx, blk, 'strength')).add(inward.mul(num(ctx, blk, 'pull')));
-        p.vel.assign(p.vel.add(a.mul(dt.div(m))));
-        return;
-      }
-      case 'update.turbulence': {
-        const freq = num(ctx, blk, 'frequency');
-        const scroll = sh.time.mul(num(ctx, blk, 'speed'));
-        const q = vec3(p.pos.x.mul(freq), p.pos.y.mul(freq).add(scroll), p.pos.z.mul(freq)).toVar();
-        const c = new TslNoise(sh.perm).curl(q, Math.round(Number(blk.fields['octaves'])));
-        p.vel.assign(p.vel.add(c.mul(num(ctx, blk, 'strength').mul(dt).div(m))));
-        return;
-      }
-      case 'update.attractor': {
-        const target = this.simPoint(vecOf(ctx, blk, 'position'));
-        const d = target.sub(p.pos).toVar();
-        const dist = TSL.length(d).toVar();
-        const radius = num(ctx, blk, 'radius').toVar();
-        If(dist.greaterThanEqual(1e-6).and(radius.lessThanEqual(0).or(dist.lessThanEqual(radius))), () => {
-          p.vel.assign(p.vel.add(d.mul(num(ctx, blk, 'strength').mul(dt).div(m.mul(dist)))));
-        });
-        return;
-      }
-      case 'update.flock': {
-        const f = this.flock!.read(this.slot, p.pos, p.from);
-        const near = TSL.min(float(1), f.near).toVar();
-        const turn = f.velocity.sub(p.vel).mul(float(1).sub(TSL.exp(num(ctx, blk, 'align').negate().mul(near).mul(dt).div(m))));
-        const close = f.middle.mul(num(ctx, blk, 'cohere').mul(near).mul(dt).div(m.mul(this.flock!.spec.radius)));
-        p.vel.assign(p.vel.add(turn).add(close).add(f.push.mul(num(ctx, blk, 'separate').mul(dt).div(m))));
-        return;
-      }
-      case 'update.contain': {
-        const local = this.world() ? toLocalPoint(sh.origin, p.pos) : p.pos;
-        const d = local.sub(vecOf(ctx, blk, 'center')).toVar();
-        const margin = TSL.max(float(1e-3), num(ctx, blk, 'margin'));
-        const depth = TSL.clamp(TSL.abs(d).sub(vecOf(ctx, blk, 'size').mul(0.5)).div(margin).add(1), 0, 2);
-        const back = TSL.sign(d).negate().mul(depth).mul(num(ctx, blk, 'strength')).toVar();
-        p.vel.assign(p.vel.add((this.world() ? toWorldVector(sh.origin, back) : back).mul(dt.div(m))));
-        return;
-      }
-      case 'update.flee':
-        this.flee(blk, ctx, m);
-        return;
-      case 'update.cruise':
-        this.cruise(blk, ctx);
-        return;
-      case 'update.size.curve':
-        p.size.assign(p.baseSize.mul(curveNode(blk.fields['curve'] as number[], normalizedAge(p))));
-        return;
-      case 'update.color.gradient': {
-        const g = gradientNode(blk.fields['gradient'] as number[], normalizedAge(p));
-        p.color.assign(blk.fields['mode'] === 'set' ? g : p.color.mul(g));
-        return;
-      }
-      case 'update.velocity.curve': {
-        const cap = curveNode(blk.fields['curve'] as number[], normalizedAge(p)).toVar();
-        const s = TSL.length(p.vel).toVar();
-        If(s.greaterThan(cap), () => {
-          p.vel.assign(p.vel.mul(cap.div(s)));
-        });
-        return;
-      }
-      default:
-        return;
-    }
-  }
-
-  /** The Flee characters block, mover by mover. */
-  private flee(blk: CompiledNode, ctx: ValueCtx, m: N): void {
-    const p = ctx.p!;
-    const sh = this.shared;
-    // In the world, where the characters are: the size of the effect does not change how near one may come.
-    const at = this.worldPointOf(p.pos).toVar();
-    const radius = num(ctx, blk, 'radius').toVar();
-    const away = vec3(0).toVar();
-    Loop({ start: int(0), end: sh.movers.count, type: 'int', condition: '<', name: 'mover' }, ({ mover }: Record<string, N>) => {
-      const body = sh.movers.at(mover).toVar();
-      const d = at.sub(body.xyz).toVar();
-      const dist = TSL.length(d).toVar();
-      const reach = radius.add(body.w).toVar();
-      If(dist.greaterThanEqual(1e-6).and(dist.lessThan(reach)), () => {
-        away.addAssign(d.mul(float(1).sub(dist.div(reach)).div(dist)));
-      });
-    });
-    p.vel.assign(p.vel.add(this.fromWorldVector(away).mul(num(ctx, blk, 'strength').mul(sh.dt).div(m))));
-  }
-
-  /** The Cruise block: the path flattened to its steepest, the speed brought within its range, the lean the turn needs. */
-  private cruise(blk: CompiledNode, ctx: ValueCtx): void {
-    const p = ctx.p!;
-    const dt = this.shared.dt;
-    const up = normalize0(this.fromWorldVector(vec3(0, 1, 0))).toVar();
-    const flat = (a: N): N => a.sub(up.mul(TSL.dot(a, up)));
-    const keep = TSL.exp(num(ctx, blk, 'response').negate().mul(dt)).toVar();
-    const speed = TSL.length(p.vel).toVar();
-    const way = p.vel.toVar();
-    If(speed.lessThan(CRUISE_REST), () => {
-      const e1 = normalize0(TSL.cross(up, select(TSL.abs(up.x).lessThan(0.9), vec3(1, 0, 0), vec3(0, 0, 1)))).toVar();
-      const a = p.random.mul(Math.PI * 2);
-      way.assign(e1.mul(TSL.cos(a)).add(TSL.cross(up, e1).mul(TSL.sin(a))));
-    }).Else(() => {
-      const rise = TSL.dot(p.vel, up).toVar();
-      const most = speed.mul(TSL.sin(num(ctx, blk, 'climb').mul(Math.PI / 180))).toVar();
-      const level = flat(p.vel).toVar();
-      If(TSL.abs(rise).greaterThan(most).and(TSL.length(level).greaterThan(1e-6)), () => {
-        const r = TSL.sign(rise).mul(most.add(TSL.abs(rise).sub(most).mul(keep))).toVar();
-        way.assign(normalize0(level).mul(TSL.sqrt(TSL.max(float(0), speed.mul(speed).sub(r.mul(r))))).add(up.mul(r)));
-      });
-    });
-    const wanted = TSL.max(num(ctx, blk, 'speedMin'), TSL.min(num(ctx, blk, 'speedMax'), speed)).toVar();
-    const now = wanted.add(speed.sub(wanted).mul(keep)).toVar();
-    p.vel.assign(normalize0(way).mul(now));
-    const lean = num(ctx, blk, 'lean').toVar();
-    If(lean.greaterThan(0), () => {
-      const before = flat(p.from).toVar();
-      const after = flat(p.vel).toVar();
-      const l = TSL.length(before).mul(TSL.length(after)).toVar();
-      const turn = select(l.greaterThan(1e-8), TSL.dot(TSL.cross(before, after), up).div(l.mul(dt)), float(0));
-      const roll = TSL.atan(now.mul(turn).div(CRUISE_GRAVITY)).mul(lean).mul(180 / Math.PI);
-      const wantedRoll = TSL.clamp(roll, -CRUISE_LEAN_MAX, CRUISE_LEAN_MAX).negate();
-      p.rot.addAssign(wantedRoll.sub(p.rot).mul(float(1).sub(TSL.exp(dt.mul(-CRUISE_LEAN_RATE)))));
-    });
-  }
-
-  private applyPost(blk: CompiledNode, ctx: ValueCtx, killed: N): void {
-    const p = ctx.p!;
-    switch (blk.type) {
-      case 'update.collide.plane': {
-        const point = this.simPoint(vecOf(ctx, blk, 'point'));
-        const n = this.simDirection(vecOf(ctx, blk, 'normal')).toVar();
-        const d = TSL.dot(p.pos.sub(point), n).toVar();
-        If(d.lessThan(0), () => {
-          p.pos.assign(p.pos.sub(n.mul(d)));
-          const vn = TSL.dot(p.vel, n).toVar();
-          If(vn.lessThan(0), () => {
-            const tangential = p.vel.sub(n.mul(vn));
-            p.vel.assign(tangential.mul(float(1).sub(num(ctx, blk, 'friction'))).add(n.mul(vn.negate().mul(num(ctx, blk, 'bounce')))));
-          });
-          if (blk.fields['kill'] === true) killed.assign(true);
-          const loss = Number(blk.fields['lifetimeLoss']);
-          if (loss > 0) p.age.assign(p.age.add(p.life.mul(loss)));
-        });
-        return;
-      }
-      case 'update.collide.depth':
-        this.depthCollision(blk, ctx, killed);
-        return;
-      case 'update.kill.plane': {
-        const point = this.simPoint(vecOf(ctx, blk, 'point'));
-        const n = this.simDirection(vecOf(ctx, blk, 'normal'));
-        If(TSL.dot(p.pos.sub(point), n).lessThan(0), () => {
-          killed.assign(true);
-        });
-        return;
-      }
-      case 'update.kill.sphere': {
-        const c = this.simPoint(vecOf(ctx, blk, 'center'));
-        const inside = TSL.length(p.pos.sub(c)).lessThan(num(ctx, blk, 'radius'));
-        If(blk.fields['mode'] === 'outside' ? inside.not() : inside, () => {
-          killed.assign(true);
-        });
-        return;
-      }
-      case 'update.kill.box': {
-        const local = this.world() ? toLocalPoint(this.shared.origin, p.pos) : p.pos;
-        const c = vecOf(ctx, blk, 'center');
-        const half = vecOf(ctx, blk, 'size').mul(0.5);
-        const q = TSL.abs(local.sub(c)).toVar();
-        const inside = q.x.lessThanEqual(half.x).and(q.y.lessThanEqual(half.y)).and(q.z.lessThanEqual(half.z));
-        If(blk.fields['mode'] === 'inside' ? inside : inside.not(), () => {
-          killed.assign(true);
-        });
-        return;
-      }
-      case 'update.kill.speed':
-        If(TSL.length(p.vel).lessThan(num(ctx, blk, 'speed')), () => {
-          killed.assign(true);
-        });
-        return;
-      default:
-        return;
-    }
-  }
-
-  /**
-   * Scene-depth collision: the particle's world position projected with the
-   * view-projection of the last depth pre-pass; a particle behind the
-   * visible surface by less than `thickness` is pushed back onto it along the
-   * view ray and bounces off the surface normal rebuilt from neighbouring
-   * depth samples.
-   */
-  private depthCollision(blk: CompiledNode, ctx: ValueCtx, killed: N): void {
-    const d = this.shared.depth;
-    if (!d.enabled || d.texture === null) return;
-    const p = ctx.p!;
-    const world = this.worldPointOf(p.pos).toVar();
-    const clip = d.viewProj.mul(vec4(world, 1)).toVar();
-    If(clip.w.greaterThan(0), () => {
-      const ndc = clip.xyz.div(clip.w).toVar();
-      If(TSL.abs(ndc.x).lessThan(1).and(TSL.abs(ndc.y).lessThan(1)), () => {
-        const uv = vec2(ndc.x.mul(0.5).add(0.5), ndc.y.mul(-0.5).add(0.5)).toVar();
-        const px = TSL.ivec2(uv.mul(d.size)).toVar();
-        const viewZAt = (q: N): N => TSL.perspectiveDepthToViewZ(float(TSL.textureLoad(d.texture, q).x), d.near, d.far);
-        const sceneZ = viewZAt(px).toVar();
-        const partZ = d.view.mul(vec4(world, 1)).z.toVar();
-        const thickness = Number(blk.fields['thickness']);
-        // Behind the surface (further from the camera) by less than the thickness.
-        If(partZ.lessThan(sceneZ).and(partZ.greaterThan(sceneZ.sub(thickness))), () => {
-          const vx = viewZAt(px.add(TSL.ivec2(1, 0))).sub(sceneZ);
-          const vy = viewZAt(px.add(TSL.ivec2(0, 1))).sub(sceneZ);
-          // A view-space normal from the depth gradient, then world space (the view matrix's inverse rotation).
-          const nView = normalize0(vec3(vx.negate(), vy, float(0.02)));
-          const nWorld = normalize0(TSL.transpose(TSL.mat3(d.view)).mul(nView));
-          const n = this.world() ? nWorld : normalize0(toLocalVector(this.shared.origin, nWorld));
-          p.pos.assign(p.pos.add(n.mul(sceneZ.sub(partZ))));
-          const vn = TSL.dot(p.vel, n).toVar();
-          If(vn.lessThan(0), () => {
-            const tangential = p.vel.sub(n.mul(vn));
-            p.vel.assign(tangential.mul(float(1).sub(num(ctx, blk, 'friction'))).add(n.mul(vn.negate().mul(num(ctx, blk, 'bounce')))));
-          });
-          if (blk.fields['kill'] === true) killed.assign(true);
-        });
+        }
       });
     });
   }
 
   private buildSpawn(effectSeed: number): N {
-    const b = this.buffers;
     const sys = this.program;
-    const world = this.world();
-    const C = this.capacity;
     return Fn(() => {
-      const { slot: at, local: k } = this.slotOf(C);
-      const sh = (this.shared = this.reader.shared(at));
-      const plan = this.reader.spawn(at, this.gpuIndex);
+      const { slot, local: k } = this.slotOf(this.capacity);
+      const sh = this.reader.shared(slot);
+      const plan = this.reader.spawn(slot, this.gpuIndex);
       If(float(k).lessThan(plan.count), () => {
-        const old = TSL.atomicSub(b.deadCount.element(at), int(1)).toVar();
-        If(old.lessThanEqual(int(0)), () => {
-          TSL.atomicAdd(b.deadCount.element(at), int(1));
-        }).Else(() => {
-          const slot = at.mul(uint(C)).add(b.dead.element(at.mul(uint(C)).add(uint(old.sub(int(1)))))).toVar();
-          const serial = plan.serialBase.add(k).toVar();
-          const seed = hash32(uint(effectSeed >>> 0), uint(sys.index), serial).toVar();
-          // Where along the path moved this step the birth is (distance runs), else at the origin.
-          const t = float(1).toVar();
-          for (const r of plan.runs) {
-            If(r.z.greaterThan(0.5).and(float(k).greaterThanEqual(r.x)).and(float(k).lessThan(r.x.add(r.y))), () => {
-              t.assign(float(k).sub(r.x).add(1).div(r.y));
-            });
-          }
-          const base = world ? TSL.mix(sh.prevPosition, sh.origin.position, t) : vec3(0);
-          const p: ParticleVars = {
-            pos: declare(vec3(0), base),
-            vel: declare(vec3(0), vec3(0)),
-            age: declare(float(0), float(0)),
-            life: declare(float(0), float(1)),
-            baseColor: declare(vec4(0), vec4(1, 1, 1, 1)),
-            color: declare(vec4(0), vec4(1, 1, 1, 1)),
-            baseSize: declare(float(0), float(0.1)),
-            size: declare(float(0), float(0.1)),
-            rot: declare(float(0), float(0)),
-            spin: declare(float(0), float(0)),
-            mass: declare(float(0), float(1)),
-            random: declare(float(0), hashFloat(seed, 0x51)),
-            dir: declare(vec3(0), vec3(0, 1, 0)),
-            from: null,
-          };
-          const rng = new TslRng(seed);
-          const ctx: ValueCtx = { sys, shared: sh, seed, p, world };
-          for (const blk of sys.chains.initialize) this.applyInit(blk, ctx, rng);
-          b.posAge.element(slot).assign(vec4(p.pos, 0));
-          b.velLife.element(slot).assign(vec4(p.vel, p.life));
-          b.color.element(slot).assign(p.baseColor);
-          b.baseColor.element(slot).assign(p.baseColor);
-          b.sizeRot.element(slot).assign(vec4(p.baseSize, p.baseSize, p.rot, p.spin));
-          b.massRand.element(slot).assign(vec4(p.mass, p.random, 1, 0));
-          b.serial.element(slot).assign(serial);
+        const births: Births = {
+          serialBase: plan.serialBase,
+          runs: plan.runs,
+          seed: (serial) => hash32(uint(effectSeed >>> 0), uint(sys.index), serial),
+          at: (t) => (sys.space === 'world' ? TSL.mix(sh.prevPosition, sh.origin.position, t) : vec3(0)),
+        };
+        bearParticle(this.particles(slot), k, births, (p, seed, rng) => {
+          const ctx: ValueCtx = { sys, shared: sh, seed, p, space: this.space(sh.origin), flock: null };
+          for (const blk of sys.chains.initialize) applyInit(blk, ctx, rng);
         });
       });
     });
-  }
-
-  private applyInit(blk: CompiledNode, ctx: ValueCtx, rng: TslRng): void {
-    const p = ctx.p!;
-    const o = this.shared.origin;
-    const offset = (v: N): void => {
-      p.pos.assign(p.pos.add(ctx.world ? toWorldVector(o, v) : v));
-    };
-    const addVelocity = (v: N): void => {
-      p.vel.assign(p.vel.add(ctx.world ? toWorldVector(o, v) : v));
-    };
-    const TAU = Math.PI * 2;
-    switch (blk.type) {
-      case 'init.position.point':
-        offset(vecOf(ctx, blk, 'offset'));
-        p.dir!.assign(vec3(0, 1, 0));
-        return;
-      case 'init.position.sphere': {
-        const z = rng.next().mul(2).sub(1).toVar();
-        const phi = rng.next().mul(TAU).toVar();
-        const rr = TSL.sqrt(TSL.max(float(0), float(1).sub(z.mul(z))));
-        const d = vec3(rr.mul(TSL.cos(phi)), z, rr.mul(TSL.sin(phi))).toVar();
-        const r = blk.fields['surface'] === true ? num(ctx, blk, 'radius') : num(ctx, blk, 'radius').mul(TSL.pow(rng.next(), 1 / 3));
-        offset(vecOf(ctx, blk, 'center').add(d.mul(r)));
-        p.dir!.assign(d);
-        return;
-      }
-      case 'init.position.box': {
-        const c = vecOf(ctx, blk, 'center');
-        const s = vecOf(ctx, blk, 'size').toVar();
-        const ux = rng.next().sub(0.5).toVar();
-        const uy = rng.next().sub(0.5).toVar();
-        const uz = rng.next().sub(0.5).toVar();
-        if (blk.fields['surface'] === true) {
-          // A face picked by its area (the reference's order: −x, +x, −y, +y, −z, +z), then the point on it.
-          const areas = [s.y.mul(s.z), s.y.mul(s.z), s.x.mul(s.z), s.x.mul(s.z), s.x.mul(s.y), s.x.mul(s.y)];
-          const total = areas.reduce((a: N, x: N) => a.add(x));
-          const pick = rng.next().mul(total).toVar();
-          const face = int(0).toVar();
-          for (let f = 0; f < 5; f++) {
-            If(face.equal(f).and(pick.greaterThanEqual(areas[f])), () => {
-              pick.assign(pick.sub(areas[f]));
-              face.assign(f + 1);
-            });
-          }
-          const side = select(face.bitAnd(1).equal(0), float(-0.5), float(0.5));
-          const axis = face.shiftRight(1);
-          ux.assign(select(axis.equal(0), side, ux));
-          uy.assign(select(axis.equal(1), side, uy));
-          uz.assign(select(axis.equal(2), side, uz));
-        }
-        offset(vec3(c.x.add(ux.mul(s.x)), c.y.add(uy.mul(s.y)), c.z.add(uz.mul(s.z))));
-        p.dir!.assign(vec3(0, 1, 0));
-        return;
-      }
-      case 'init.position.circle': {
-        const [, e1, e2] = axisBasis(String(blk.fields['axis']));
-        const th = rng.next().mul(TAU).toVar();
-        const r = blk.fields['edge'] === true ? num(ctx, blk, 'radius') : num(ctx, blk, 'radius').mul(TSL.sqrt(rng.next()));
-        const radial = e1.mul(TSL.cos(th)).add(e2.mul(TSL.sin(th))).toVar();
-        offset(vecOf(ctx, blk, 'center').add(radial.mul(r)));
-        p.dir!.assign(radial);
-        return;
-      }
-      case 'init.position.cone': {
-        const [a, e1, e2] = axisBasis(String(blk.fields['axis']));
-        const th = rng.next().mul(TAU).toVar();
-        const r = num(ctx, blk, 'radius').mul(TSL.sqrt(rng.next())).toVar();
-        offset(vecOf(ctx, blk, 'center').add(e1.mul(r.mul(TSL.cos(th))).add(e2.mul(r.mul(TSL.sin(th))))));
-        const angle = num(ctx, blk, 'angle').mul(Math.PI / 180);
-        const cosT = float(1).sub(rng.next().mul(float(1).sub(TSL.cos(angle)))).toVar();
-        const sinT = TSL.sqrt(TSL.max(float(0), float(1).sub(cosT.mul(cosT)))).toVar();
-        const phi = rng.next().mul(TAU).toVar();
-        p.dir!.assign(a.mul(cosT).add(e1.mul(sinT.mul(TSL.cos(phi))).add(e2.mul(sinT.mul(TSL.sin(phi))))));
-        return;
-      }
-      case 'init.position.line': {
-        const s = vecOf(ctx, blk, 'start');
-        offset(TSL.mix(s, vecOf(ctx, blk, 'end'), rng.next()));
-        p.dir!.assign(vec3(0, 1, 0));
-        return;
-      }
-      case 'init.velocity': {
-        const lo = vecOf(ctx, blk, 'min').toVar();
-        const hi = vecOf(ctx, blk, 'max').toVar();
-        const x = rng.range(lo.x, hi.x).toVar();
-        const y = rng.range(lo.y, hi.y).toVar();
-        const z = rng.range(lo.z, hi.z).toVar();
-        addVelocity(vec3(x, y, z));
-        return;
-      }
-      case 'init.velocity.direction':
-        addVelocity(normalize0(p.dir!).mul(rng.range(num(ctx, blk, 'speedMin'), num(ctx, blk, 'speedMax'))));
-        return;
-      case 'init.lifetime':
-        p.life.assign(TSL.max(float(MIN_PARTICLE_LIFETIME), rng.range(num(ctx, blk, 'min'), num(ctx, blk, 'max'))));
-        return;
-      case 'init.size': {
-        const s = TSL.max(float(0), rng.range(num(ctx, blk, 'min'), num(ctx, blk, 'max'))).toVar();
-        p.baseSize.assign(s);
-        p.size.assign(s);
-        return;
-      }
-      case 'init.color': {
-        const c = colOf(ctx, blk, 'color').toVar();
-        p.baseColor.assign(c);
-        p.color.assign(c);
-        return;
-      }
-      case 'init.color.gradient': {
-        const c = gradientNode(blk.fields['gradient'] as number[], rng.next()).toVar();
-        p.baseColor.assign(c);
-        p.color.assign(c);
-        return;
-      }
-      case 'init.rotation': {
-        const angle = rng.range(num(ctx, blk, 'angleMin'), num(ctx, blk, 'angleMax')).toVar();
-        const spin = rng.range(num(ctx, blk, 'spinMin'), num(ctx, blk, 'spinMax')).toVar();
-        p.rot.assign(angle);
-        p.spin.assign(spin);
-        return;
-      }
-      case 'init.mass':
-        p.mass.assign(TSL.max(float(1e-4), rng.range(num(ctx, blk, 'min'), num(ctx, blk, 'max'))));
-        return;
-      default:
-        return;
-    }
   }
 
   /** What particle `local` of a slot is sorted by: how far it is from the eye, the farthest first, and dead ones last. */
   private nearness(slot: N, local: N, eye: N): N {
     const b = this.buffers;
     const C = this.capacity;
-    this.shared = this.reader.shared(slot);
+    const space = this.space(this.reader.shared(slot).origin);
     const key = float(3.4e38).toVar();
     If(local.lessThan(uint(C)), () => {
       const g = slot.mul(uint(C)).add(local);
       const alive = b.massRand.element(g).z.greaterThan(0.5);
-      const world = this.worldPointOf(b.posAge.element(g).xyz);
+      const world = worldPointOf(space, b.posAge.element(g).xyz);
       key.assign(select(alive, TSL.length(world.sub(eye.element(uint(0)).xyz)).negate(), float(3.0e38)));
     });
     return key;
   }
 
-  /** The step's passes over the first `slots` slots: the flock's neighbours added up, update (and clears), then the planned births (none are planned: `births` false). */
+  /** The play in `slot` has these parameters from now on. */
+  setPlay(slot: number, parameter: PlayParameter): void {
+    this.longest[slot] = longestLife(this.program, parameter);
+    this.joint?.setPlay(slot, parameter);
+  }
+
+  /** The next step of `slot`: its particles are cleared or grow `dt` older (unless they are `held`), then so many are born. */
+  plan(slot: number, step: { clear: boolean; dt: number; held: boolean; births: number }): void {
+    const left = this.left[slot]!;
+    if (step.clear || left > 0) this.moving.add(slot);
+    this.left[slot] = step.clear ? 0 : step.held && this.program.held ? left : left - step.dt;
+    if (step.births > 0) this.left[slot] = Math.max(this.left[slot]!, this.longest[slot]! + LIFE_MARGIN);
+  }
+
+  /** Whether a particle of the play in `slot` may be alive once the planned step is done. */
+  mayLive(slot: number): boolean {
+    return this.left[slot]! > 0;
+  }
+
+  /** Whether the planned step has particles of `slot` to move on or to clear. */
+  moves(slot: number): boolean {
+    return this.moving.has(slot);
+  }
+
+  /** The planned step is done. */
+  stepDone(): void {
+    this.moving = emptied(this.moving);
+  }
+
+  /** The planned step's own passes over the first `slots` slots: the flock's neighbours added up, update (and clears), then the births (none are planned: `births` false). */
   stepPasses(slots: number, births: boolean): N[] {
-    return [...(this.flock?.stepPasses(slots) ?? []), ...over(births ? [this.updatePass, this.spawnPass] : [this.updatePass], slots * this.capacity)];
+    if (this.own === null) return [];
+    const { update, spawn } = this.own;
+    const moves = this.moving.size > 0;
+    return [...(moves ? (this.flock?.stepPasses(slots) ?? []) : []), ...over([...(moves ? [update] : []), ...(births ? [spawn] : [])], slots * this.capacity)];
+  }
+
+  /** It reads the slot table: its passes of its own do, or its sort. */
+  get readsTable(): boolean {
+    return this.own !== null || this.sort !== null;
   }
 
   /** The passes that sort the first `slots` slots back to front (alpha-blended outputs; none: unsorted), in order. */
@@ -1072,16 +398,22 @@ export class GpuSystem {
     return this.sort?.passes ?? NONE;
   }
 
-  /** Every pass the system can run (its draws' gathers aside). */
+  /** Every pass of its own the system can run. */
   passes(): N[] {
-    return [...(this.flock?.passes() ?? []), this.updatePass, this.spawnPass, ...(this.sort?.passes ?? NONE)];
+    return [...(this.flock?.passes() ?? []), ...(this.own === null ? NONE : [this.own.update, this.own.spawn]), ...(this.sort?.passes ?? NONE)];
   }
 
   dispose(renderer?: THREE.WebGPURenderer | null): void {
     for (const n of this.passes()) n.dispose?.();
     this.flock?.dispose(renderer);
-    const buffers = [this.buffers.state, this.buffers.serial, this.buffers.dead, this.buffers.deadCount, ...(this.sort?.buffers ?? NONE)].map((b) => (b as N | null)?.value ?? null);
+    const buffers = [...(this.sort?.buffers ?? NONE)].map((b) => (b as N | null)?.value ?? null);
     for (const b of buffers) b?.dispose?.();
     releaseStorage(renderer, buffers);
+    this.joint?.dispose();
+    const T = this.capacity * this.slots;
+    this.memory.state.give(this.state, T);
+    this.memory.lists.give(this.lists, 2 * T);
+    this.memory.counts.give(this.counts, this.slots);
+    if (this.order !== null) this.memory.order.give(this.order, this.sortSize * this.slots);
   }
 }

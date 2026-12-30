@@ -1,4 +1,4 @@
-# Command op arguments (acknowledgeBehaviorTrust to renameFolder)
+# Command op arguments (acknowledgeBehaviorTrust to publishAsset)
 
 _Generated from the engine source by `node tools/gen-reference.mjs`; do not edit by hand._
 
@@ -674,6 +674,17 @@ Arguments (`args`):
 type ImportResourcesArgs = Record<string, never>;
 ```
 
+<a id="op-importVoxels"></a>
+## importVoxels
+
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. Finished blocks from one file of the game folder written over a world ([Finished blocks from a file](../features/voxel/edits.md#finished-blocks-from-a-file-importvoxels)). Into a world that is no stack they go straight into its cells, into a layered one into the sculpt layer `layer` names (refused `layer_wrong_kind` or `layer_not_manual` for another kind), else its Hand edits layer; the compile follows. A file that is not one, or a box that is none, is refused with `boxes_unreadable`, naming the box; a voxel id no material has with `material_not_found`; a file that changes no block with `no_change`. Nothing is written then. Water and fog bodies it meets are not made again until the next edit near them. It is refused `world_in_play` while a Play reads the world. One undo puts the world's files back as they were. The answer's `imported.boxes` counts the file's boxes, `cells` the cells changed.
+
+Arguments (`args`):
+
+```ts
+{ world: string; file: string; layer?: number }
+```
+
 <a id="op-instantiatePrefab"></a>
 ## instantiatePrefab
 
@@ -801,12 +812,12 @@ Also `sceneId?: string` (read before validation): The scene the copies go into. 
 <a id="op-plantsAdd"></a>
 ## plantsAdd
 
-A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A large plant of species `species` of dressing `dressing` added where the rules put none (named `+<n>` by its place among the added). Every add is a change: a plant more. The editor sends it from the Plants rail's Add (a click on the ground). As a brush, `radius` (metres, at most 64) in place of `yaw` and `scale`: the species' own candidates within `radius` of `at` (its density, spacing, size and turn ranges) on ground whose material names `dressing`, its conditions not asked, none within its spacing of a plant of its species or within the larger `clearOthers` of another's, each added as one added plant, one step; nothing to add is refused with `no_change`, a species no material grows as large with `invalid_args`. The Plants rail's Grow sends it.
+A voxel world op: it rides the same command route and envelope (the editor and MCP send it alike) but changes the voxel world `args.world` (its files under `voxels/<world>/`), not the project: its optional `expectedRevision` is the world's revision (a stale one is refused with `revision_conflict`), and the project's one `undo` / `redo` take it back and apply it again in order with the scene edits. It answers the world's new revision, the changed chunks, the box of cells it can have touched and the derived parts made stale; the connected editor gets the same as a `voxelsChanged` event. A large plant of species `species` of dressing `dressing` added where the rules put none (named `+<n>` by its place among the added). Every add is a change: a plant more. The editor sends it from the Plants rail's Add (a click on the ground). As a brush, `radius` (metres, at most 64) in place of `yaw` and `scale`: the species' own candidates within `radius` of `at` (its density, spacing, size and turn ranges) on ground whose material names `dressing`, its conditions not asked, none within its spacing of a plant of its species or within the larger `clearOthers` of another's, each added as one added plant, one step; nothing to add is refused with `no_change`, a species no material grows as large with `invalid_args`. The Plants rail's Grow sends it. As a list, `plants` alone: each `{dressing, species, at, yaw, scale}`, as many as one request holds (64 KiB: some 600), one step. Or `file` alone, that list as a JSON file of the game folder: any number, one step (`plants_unreadable` where it is not there or not JSON). One that is no plant, or whose species no material grows, refuses the whole list, its place named.
 
 Arguments (`args`):
 
 ```ts
-{ world: string; dressing: string; species: number; at: [number, number, number]; yaw: number; scale: number } | { world: string; dressing: string; species: number; at: [number, number, number]; radius: number }
+{ world: string; dressing: string; species: number; at: [number, number, number]; yaw: number; scale: number } | { world: string; dressing: string; species: number; at: [number, number, number]; radius: number } | { world: string; plants: Array<{ dressing: string; species: number; at: [number, number, number]; yaw: number; scale: number }> } | { world: string; file: string }
 ```
 
 <a id="op-plantsErase"></a>
@@ -897,73 +908,5 @@ interface PublishAssetArgs {
    * this asset. Refused unless the object carries a clipped decal and no model.
    */
   bakeDecal?: { entityId: string };
-}
-```
-
-<a id="op-publishBehavior"></a>
-## publishBehavior
-
-Writes: [`content.behaviors`](content-blocks-prefabs.md#content-behaviors).
-
-Arguments (`args`):
-
-```ts
-/** `publishBehavior` args. */
-interface PublishBehaviorArgs {
-  behaviorId: string;
-  displayName: string;
-  mode: 'declaration-create' | 'declaration-update' | 'source';
-  declaration: PropertyDeclaration;
-  /** Only with `mode: "source"`. */
-  source?: { sourceDigest: string; sourceByteLength: number };
-  /** Only with `mode: "declaration-create"` — the new behavior is a visual script with this graph. */
-  graph?: GraphData;
-}
-```
-
-<a id="op-redo"></a>
-## redo
-
-Arguments (`args`):
-
-```ts
-/** undo/redo args: exactly the empty object (strictly enforced at runtime). */
-interface EmptyArgs {
-  // intentionally empty — any field is rejected (field_unexpected)
-}
-```
-
-<a id="op-regenerateStructures"></a>
-## regenerateStructures
-
-A structure op: it rides the same command route and envelope (`expectedRevision` the project's) and the backend runs it as a project command on structure objects (`voxelStructure`), writing their voxels with it: the scene edit and the voxel strokes are one undo step. It answers the project result with `voxels` (each world's stroke: cells, kept and absorbed overrides, misfits). Nothing to regenerate is refused with `no_change`.
-
-Arguments (`args`):
-
-```ts
-Record<string, never>
-```
-
-<a id="op-renameEffect"></a>
-## renameEffect
-
-Writes: [`content.effects`](content-blocks-animators.md#content-effects).
-
-Arguments (`args`):
-
-```ts
-{ effectId: string; name: string }
-```
-
-<a id="op-renameFolder"></a>
-## renameFolder
-
-Arguments (`args`):
-
-```ts
-/** `renameFolder` args: a folder and its new name (one path segment). */
-interface RenameFolderArgs {
-  folder: string;
-  name: string;
 }
 ```

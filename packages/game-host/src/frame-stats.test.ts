@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { engineStatsOf, engineStatsReportOf, farGpuBytesOfReport, graphicsOfReport, programsStateOfReport, type BehaviorStats, type BehaviorStatsLighting, type ProgramsState } from '@thirdlight/runtime';
+import { engineStatsOf, engineStatsReportOf, worldBudgetsOfReport, graphicsOfReport, programsStateOfReport, type BehaviorStats, type BehaviorStatsLighting, type ProgramsState } from '@thirdlight/runtime';
 import type { GraphicsChoices } from '@thirdlight/project-model';
 
 import { createFrameStats, createHostStats, geometryBytesOf, withNearLight } from './frame-stats';
@@ -224,24 +224,25 @@ describe('frame stats', () => {
   });
 });
 
-describe("the far field's GPU bytes beside the quality id", () => {
+describe("the voxel worlds' budgets beside the quality id", () => {
   it('ride the page’s report to the simulation (worker or page), never into scripts’ stats; none told: absent, the floor', () => {
     const GIB = 2 ** 30;
-    let far: number | null = 3 * GIB;
-    const stats = createFrameStats({ ...sources(null), farGpuBudgetBytes: () => far }, 10);
+    const told = { farGpu: 3 * GIB, stream: 4 * GIB };
+    let budgets: typeof told | null = told;
+    const stats = createFrameStats({ ...sources(null), worldBudgets: () => budgets }, 10);
     stats.frame(1, 0);
     stats.frame(1, 20);
     const report = stats.snapshot()!;
-    expect([report.quality, report.farGpuBudgetBytes]).toEqual(['low', 3 * GIB]);
-    expect('farGpuBudgetBytes' in engineStatsOf(report)!).toBe(false);
+    expect([report.quality, report.worldBudgets]).toEqual(['low', told]);
+    expect('worldBudgets' in engineStatsOf(report)!).toBe(false);
     // What a worker is sent (structured clone), and what its runtime reads of it.
     const sent = structuredClone(engineStatsReportOf(report)!);
-    expect(farGpuBytesOfReport(sent)).toBe(3 * GIB);
-    far = null;
+    expect(worldBudgetsOfReport(sent)).toEqual(told);
+    budgets = null;
     stats.frame(1, 40);
     const none = stats.snapshot()!;
-    expect('farGpuBudgetBytes' in none).toBe(false);
-    expect(farGpuBytesOfReport(engineStatsReportOf(none))).toBeNull();
+    expect('worldBudgets' in none).toBe(false);
+    expect(worldBudgetsOfReport(engineStatsReportOf(none))).toBeNull();
   });
 });
 

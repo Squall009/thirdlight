@@ -38,6 +38,7 @@ import { makeLibraryRoutes } from './library-routes';
 import { makeStudioRoutes } from './studio-routes';
 import { makeSkillRefresh } from './skill-refresh';
 import { makeProjectRoutes } from './project-routes';
+import { threadsEnded } from './ending-threads';
 import { createExternalEdits } from './external-edits';
 import { makeDecalAtlasRoutes } from './decal-atlas';
 import { createFarCacheJobs } from './far-cache-runner';
@@ -398,6 +399,7 @@ export function createBackend(
   };
   const voxelWorlds = new VoxelWorlds({
     projectDir: (projectId) => service.projectDir(projectId),
+    gameDir: (projectId) => service.gameDir(projectId),
     farJobs,
     onFilesRead: checks.voxelFilesRead,
     // The scenes name each world's bake level: its far cache bakes down to the finest any of them asks.
@@ -544,7 +546,7 @@ export function createBackend(
       voxelWorlds.close();
       farJobs.close();
       for (const part of [channel, authoringServer, previewServer]) await new Promise<void>((ok) => void part.close(() => ok()));
-      await putBack;
+      await putBack.then(threadsEnded); // A process that exits with a thread still ending may abort.
       service.close();
     },
     _test: { sessions, plays, startupLog, service, contentRoutes, playContent, textureSlots, decalPages, modelBricks, voxelWorlds, voxelQueries, seams: checks.seams, plantsIdle: (projectId) => structureCommands!.plantsIdle(projectId), plantFollowUps: (projectId) => structureCommands!.plantFollowUps(projectId), holdPlantRun: (projectId) => structureCommands!.holdPlantRun(projectId) },

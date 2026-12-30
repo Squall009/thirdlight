@@ -8,6 +8,8 @@ import { gpuPassHides } from './gpu-pass-hides';
 import type { WarmDraw } from './program-warmer';
 import { VoxelChunkView } from './voxel-chunk-view';
 import type { VoxelGridRenderer } from './voxel-grid-store';
+import { VoxelMaterialPool } from './voxel-material-pool';
+import { pictureSight } from './voxel-material-sight';
 import { drawnLevelsOf, VoxelWorldDraws } from './voxel-world-draws';
 
 const FRAME_MS = 1000 / 60;
@@ -26,18 +28,19 @@ describe('a page that shows its worlds in several pictures', () => {
     const reach = (slot: number): number | null => levels.nearReach!(0, 0, 0, slot);
     const main = { slot: 0, name: 'main', camera: new THREE.PerspectiveCamera() };
     const second = { slot: 1, name: 'player-2', camera: new THREE.PerspectiveCamera() };
+    expect(levels.arriving!(), 'no world: nothing is on its way').toBe(false);
     draws.receive(batch({ nearCover: cover(0) }));
     // A structure grid beside the first player: it never hears of a view that is far from it.
     draws.receive(batch({ place: { world: 'w', grid: 7, position: [4, 0, 2], yawRad: 0, box: { minX: 0, minY: 0, minZ: 0, maxX: 15, maxY: 15, maxZ: 15 } } }, 'w#7'));
     levels.seen!([main]);
     expect(draws.nearSettled()).toBe(true);
     levels.seen!([main, second]);
-    expect(draws.nearSettled(), 'nobody has looked from there yet').toBe(false);
+    expect([draws.nearSettled(), levels.arriving!()], 'nobody has looked from there yet').toEqual([false, true]);
     const part = { view: 'player-2', at: [600, 0], reach: 200 } as const;
     draws.receive(batch({ parts: [{ view: 'main', at: [0, 0], reach: 200, nearCover: cover(0) }, part] }));
     expect(draws.nearSettled(), 'its ground is still being read').toBe(false);
     draws.receive(batch({ parts: [{ view: 'main', at: [0, 0], reach: 200 }, { ...part, nearCover: cover(20) }] }));
-    expect(draws.nearSettled()).toBe(true);
+    expect([draws.nearSettled(), levels.arriving!()]).toEqual([true, false]);
     // The farthest corner of each one's own cover.
     expect([reach(0), reach(1)]).toEqual([expect.closeTo(Math.hypot(1, 1, 1) * chunkM, 6), expect.closeTo(Math.hypot(21, 1, 1) * chunkM, 6)]);
     draws.dispose();
@@ -104,6 +107,20 @@ describe('voxel batches on a page whose frames are shown', () => {
     expect(draws.stats()).toMatchObject({ applied: 1, waiting: 1 });
     frame();
     expect(draws.stats()).toMatchObject({ applied: 2, waiting: 0 });
+  });
+
+  it('tells its texture pool how sharp its pictures show what is near', () => {
+    const scene = new THREE.Scene();
+    const materials = [{ materialId: 'a', shader: 'standard', params: {}, voxel: { id: 15, use: 'construction', surfaces: { wall: { albedo: 'a' } } } }] as unknown as NonNullable<ConstructorParameters<typeof VoxelWorldDraws>[0]['materials']>;
+    const textured = new VoxelWorldDraws({ scene: () => scene, renderer: () => null, report: () => undefined, eye: () => [1, 1, 1], materials, mapFile: () => Promise.resolve(null) });
+    textured.receive(batch());
+    const pool = vi.spyOn(VoxelMaterialPool.prototype, 'frame').mockReturnValue(undefined);
+    frame();
+    const camera = new THREE.PerspectiveCamera();
+    textured.pictures.seen([{ slot: 0, name: null, camera, lines: 1440 }]);
+    frame();
+    expect(pool.mock.calls.map((c) => c[6])).toEqual([null, pictureSight(camera.projectionMatrix.elements, 1440)]);
+    textured.dispose();
   });
 
   it('shows what the player edited in the same frame all the same, and what came before it', () => {

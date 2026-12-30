@@ -27,6 +27,7 @@
 import * as THREE from 'three';
 
 import { CULLABLE_COPIES_KEY, CULLED_COPIES_ATTRIBUTE, INSTANCE_CULLER_KEY, type CullableCopies, type InstanceCullerHost, type InstanceIndirect, type InstanceViewDraw } from './attribute-instancing';
+import { BEFORE_PROGRAM_KEY } from './draw-hooks';
 import { COPY_BOX_FLOAT, COPY_FLOATS, COPY_LEFT_OUT_FLOAT } from './occlusion-instances-rule';
 import { AFTER_PYRAMID_KEY, wantPyramidPath } from './occlusion-passes';
 import { EVERY_VIEW } from './view-hidden';
@@ -47,6 +48,10 @@ const MARKER_FLOAT = COPY_BOX_FLOAT + 7;
 /** A marched box's corners are on quarter cells from −1 up: packed a byte an axis (x lowest), exact in a float. */
 export const FAR_BOX_STEPS = 4;
 export const FAR_BOX_FROM = -1;
+
+/** The box at hand (metres), for what a pack asks of each node. */
+const boxLo = [0, 0, 0];
+const boxHi = [0, 0, 0];
 
 /** A marched box corner (node cells, three axes) as one float: a byte an axis, quarter cells from −1. */
 export function packFarBoxCorner(c: readonly number[]): number {
@@ -75,7 +80,8 @@ export class FarNodeCopies implements CullableCopies {
   readonly nested = true;
   readonly fragmentBound = true;
   readonly farDepth = true;
-  private drawnOnce = false;
+  /** A program of it was looked for: three may keep one from here on. */
+  private asked = false;
   private version = 0;
   private packedFor = -1;
   private readonly world = new Float64Array(16);
@@ -104,16 +110,21 @@ export class FarNodeCopies implements CullableCopies {
     this.view = { version: 0, count: capacity, drawn: this.drawn, order: this.order, spheres: this.spheres };
     mesh.userData[CULLABLE_COPIES_KEY] = this;
     mesh.userData[AFTER_PYRAMID_KEY] = true;
+    mesh.userData[BEFORE_PROGRAM_KEY] = (scene: THREE.Object3D) => this.meetCuller(scene);
   }
 
   /** Right before a draw (the group mesh's `onBeforeRender`): `view` is the view's draw. */
   beforeDraw(scene: THREE.Object3D, view: boolean): void {
     // The view's march is what the pyramid path saves: occlusion `auto` turns it on for the scene.
     if (view) wantPyramidPath(scene);
-    // A culler on the GPU takes the draw before its first render object is made (its build reads nodes by list).
-    if (this.indirect === null) (scene.userData[INSTANCE_CULLER_KEY] as InstanceCullerHost | undefined)?.adopt(this);
-    this.drawnOnce = true;
+    this.meetCuller(scene);
     this.indirect?.draw(this.mesh.geometry as THREE.InstancedBufferGeometry, view);
+  }
+
+  /** A culler on the GPU takes the draw before a program is looked for (its build reads nodes by list). */
+  private meetCuller(scene: THREE.Object3D): void {
+    if (this.indirect === null) (scene.userData[INSTANCE_CULLER_KEY] as InstanceCullerHost | undefined)?.adopt(this);
+    this.asked = true;
   }
 
   viewDraw(): InstanceViewDraw | null {
@@ -139,7 +150,7 @@ export class FarNodeCopies implements CullableCopies {
       (g as THREE.InstancedBufferGeometry & { indirect: unknown }).indirect = null;
     }
     // three keeps a render object's program until its material's version changes.
-    if (this.drawnOnce) for (const mat of Array.isArray(this.mesh.material) ? this.mesh.material : [this.mesh.material]) mat.needsUpdate = true;
+    if (this.asked) for (const mat of Array.isArray(this.mesh.material) ? this.mesh.material : [this.mesh.material]) mat.needsUpdate = true;
   }
 
   /** The group's draw is gone: the culler lets go. */
@@ -147,6 +158,7 @@ export class FarNodeCopies implements CullableCopies {
     this.indirect?.release();
     this.indirect = null;
     if (this.mesh.userData[CULLABLE_COPIES_KEY] === this) delete this.mesh.userData[CULLABLE_COPIES_KEY];
+    delete this.mesh.userData[BEFORE_PROGRAM_KEY];
   }
 
   /**
@@ -186,11 +198,15 @@ export class FarNodeCopies implements CullableCopies {
     let last = this.capacity;
     for (let p = 0; p < this.capacity; p++) {
       const o = p * FAR_NODE_FLOATS + COPY_BOX_FLOAT;
-      const leftOut = this.cover?.hides(d.subarray(o, o + 3), d.subarray(o + 4, o + 7)) ?? 0;
+      for (let a = 0; a < 3; a++) {
+        boxLo[a] = d[o + a]!;
+        boxHi[a] = d[o + 4 + a]!;
+      }
+      const leftOut = this.cover?.hides(boxLo, boxHi) ?? 0;
       d[p * FAR_NODE_FLOATS + COPY_LEFT_OUT_FLOAT] = leftOut;
       const place = leftOut === EVERY_VIEW ? --last : n++;
       this.order[place] = p;
-      this.drawn.set(d.subarray(p * FAR_NODE_FLOATS, (p + 1) * FAR_NODE_FLOATS), place * FAR_NODE_FLOATS);
+      for (let f = 0; f < FAR_NODE_FLOATS; f++) this.drawn[place * FAR_NODE_FLOATS + f] = d[p * FAR_NODE_FLOATS + f]!;
     }
     this.covered = this.capacity - n;
     this.view.count = n;

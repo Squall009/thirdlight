@@ -8,7 +8,8 @@ import { MeshStandardNodeMaterial, Node, NodeUpdateType, RenderObjectRefreshType
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { setInputRefresh } from './node-inputs';
-import { installInputRefresh, staticDrawsFrame } from './static-draws';
+import { staticDrawsFrame } from './material-looks';
+import { installInputRefresh } from './static-draws';
 import { programRenderer, type ProgramRenderer } from './test-programs';
 
 const { FULL } = RenderObjectRefreshType;

@@ -371,6 +371,36 @@ describe('the page draws one frame behind the worker (animation frames by hand)'
     }
   }, 60_000);
 
+  it('a picture that waited for the graphics card is begun once the frame of the last tick is here, not a moment before it', async () => {
+    const raf = rafByHand();
+    const remote = await start();
+    try {
+      /** What tells that the card is done with a picture, one after the other. */
+      const done: (() => void)[] = [];
+      remote.runtimeFactory(() => {
+        remote.runtime.framePacing!({ nowMs: null, leastMs: null, ahead: 0, done: { then: (over: () => void) => done.push(over) } as unknown as PromiseLike<unknown> });
+      });
+      // (Until it knows how long an answer usually takes: the first is the slowest.)
+      for (let i = 0; i < 100; i += 1) {
+        raf.frame();
+        await settle(5);
+        done.shift()?.();
+      }
+      // Drawn, with a tick for the next; that one is asked for, and the card is done with this one at once.
+      raf.frame();
+      const { frames, framesWithoutWorkerFrame } = remote.pipeline();
+      raf.frame();
+      done.shift()!();
+      expect(remote.pipeline().frames).toBe(frames);
+      for (let i = 0; i < 100 && remote.pipeline().frames === frames; i += 1) await settle(1);
+      expect(remote.pipeline()).toMatchObject({ frames: frames + 1, framesWithoutWorkerFrame });
+      expect(remote.runtime.framePacing!().ahead!.forAnswer).toBe(1);
+    } finally {
+      raf.restore();
+      await remote.dispose();
+    }
+  }, 60_000);
+
   it('the frame of the last tick before a stop is applied: its steps and digests are not lost', async () => {
     const raf = rafByHand();
     const remote = await start();

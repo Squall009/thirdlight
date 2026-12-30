@@ -49,7 +49,7 @@ function device(): { gpu: object; asked: { label: string; give(): void; refuse()
   return { gpu, asked, atOnce, ran };
 }
 
-/** A burst drawn back to front: a step's two passes, the sort's and a gather of each play's own. */
+/** A burst drawn back to front: a step's two passes and the sort's. */
 const SMOKE = {
   effectId: 'smoke',
   name: 'smoke',
@@ -162,11 +162,10 @@ describe('effect passes built while frames are drawn', () => {
     const others = await s.giveAll();
     expect(s.d.ran).toEqual([]);
     slow.give();
-    expect(1 + others + (await s.giveAll()), 'each built once').toBe(SHARED + 2);
+    expect(1 + others + (await s.giveAll()), 'each built once').toBe(SHARED);
     s.d.ran.length = 0;
     s.frame();
-    // The shared ones once, and both plays' gathers.
-    expect(s.d.ran.length).toBeGreaterThanOrEqual(5);
+    expect(s.d.ran.length, 'once for both').toBe(SHARED);
     expect(s.d.atOnce, 'no frame waited for one').toEqual([]);
     s.player.dispose();
   });
@@ -180,8 +179,8 @@ describe('effect passes built while frames are drawn', () => {
     s.d.ran.length = 0;
     s.looked.passes = 0;
     s.frame();
-    // The step's, the order's and both gathers run as they were.
-    expect({ ran: s.d.ran.length, looked: s.looked.passes }).toEqual({ ran: SHARED + 2, looked: 0 });
+    // The step's and the order's run as they were.
+    expect({ ran: s.d.ran.length, looked: s.looked.passes }).toEqual({ ran: SHARED, looked: 0 });
     s.player.dispose();
   });
 
@@ -242,7 +241,7 @@ describe('effect passes built while frames are drawn', () => {
     const s = await stage();
     s.live = false;
     expect(s.player.prepareNext()).toBe(true);
-    expect(await s.giveAll(), 'each once').toBe(SHARED + 1);
+    expect(await s.giveAll(), 'each once').toBe(SHARED);
     expect(s.d.ran, 'nor run').toEqual([]);
     s.start(1);
     s.frame();
@@ -261,7 +260,7 @@ describe('effect passes built while frames are drawn', () => {
     s.frame();
     expect(s.player.diagnostics().playing).toBe(plays);
     await s.settle();
-    expect(s.d.asked.length, 'the shared ones once, and every gather').toBe(SHARED + plays);
+    expect(s.d.asked.length, 'once for all of them').toBe(SHARED);
     const [last, ...others] = s.d.asked.splice(0);
     for (const o of others) o.give();
     await s.settle();
@@ -271,13 +270,13 @@ describe('effect passes built while frames are drawn', () => {
     await s.settle();
     expect(s.player.building).toBe(false);
     s.frame();
-    expect(s.d.ran.length).toBeGreaterThanOrEqual(5);
-    // The picture is out: what begins now is built by its first step again where no frames are drawn.
+    expect(s.d.ran.length).toBe(SHARED);
+    // The picture is out: another play finds all it needs, though no frames are drawn.
     s.player.opening = false;
     s.start(plays + 1);
     s.frame();
     expect(s.player.building).toBe(false);
-    expect(s.d.atOnce.length, 'the gather of its own').toBe(1);
+    expect(s.d.atOnce).toEqual([]);
     s.player.dispose();
   });
 

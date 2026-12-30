@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { VOLUME_NEAR_BRICKS, volumeNearSettled } from './voxel-light-volume-eye-round';
 import { VOLUME_BLOCK_BRICKS, VOLUME_BRICK_CELLS, volumeBrickKey, volumeCellM } from './voxel-light-volume-layout';
-import { VoxelWorldDraws } from './voxel-world-draws';
+import { drawnLevelsOf, VoxelWorldDraws } from './voxel-world-draws';
 
 /** A brick of the shape the volume keeps (the measure reads only the map's keys and the stale set). */
 interface B {
@@ -33,16 +33,22 @@ describe('the light round the camera (a scene ready waits for it)', () => {
   };
   const none = (): boolean => false;
 
-  it('is false while a kept brick within the reach of the eye is stale or a block beside the eye waits to be looked at, true once neither, whatever is stale farther off', () => {
+  it.each([
+    ['thousands of bricks', (): boolean => true],
+    ['a few', (b: B): boolean => b.bx === 3],
+  ])('is false while a kept brick within the reach of the eye is stale or a block beside the eye waits to be looked at, true once neither, whatever is stale farther off (%s)', (_, farOff) => {
     const { bricks, eye } = room();
     const stale = new Set<B>(bricks.values());
     expect(volumeNearSettled(eye, none, bricks, stale)).toBe(false);
+    // Nothing waits to be looked at, which the volume may say at once.
+    expect(volumeNearSettled(eye, null, bricks, stale)).toBe(false);
     // Every brick within the reach lit to its settle count: settled round the eye, though the rest of the window is stale.
     const e = eye.map((v) => Math.floor(v / BRICK_M));
     const near = (b: B): boolean => b.level === 0 && [b.bx, b.by, b.bz].every((v, a) => Math.abs(v - e[a]!) <= VOLUME_NEAR_BRICKS);
-    for (const b of [...stale]) if (near(b)) stale.delete(b);
-    expect(stale.size).toBeGreaterThan(1000);
+    for (const b of [...stale]) if (near(b) || !farOff(b)) stale.delete(b);
+    expect(stale.size).toBeGreaterThan(100);
     expect(volumeNearSettled(eye, none, bricks, stale)).toBe(true);
+    expect(volumeNearSettled(eye, null, bricks, stale)).toBe(true);
     // One brick at the reach's corner stale again: not settled; one just past it: settled.
     const corner = bricks.get(volumeBrickKey(e[0]! + VOLUME_NEAR_BRICKS, e[1]! + 3, e[2]! - VOLUME_NEAR_BRICKS, 0))!;
     stale.add(corner);
@@ -68,7 +74,7 @@ describe('the light round the camera (a scene ready waits for it)', () => {
     expect(volumeNearSettled(eye, none, bricks, stale)).toBe(false);
     stale.delete(slotless);
     // No eye yet (the volume has not followed the camera): not settled.
-    expect(volumeNearSettled([NaN, 0, 0], none, bricks, new Set())).toBe(false);
+    expect(volumeNearSettled([NaN, 0, 0], null, bricks, new Set())).toBe(false);
     // Nothing kept round the eye (open air) and nothing queued: settled.
     expect(volumeNearSettled([1000, 1000, 1000], none, bricks, stale)).toBe(true);
   });
@@ -84,6 +90,8 @@ describe('the light round the camera (a scene ready waits for it)', () => {
     lit.setLightStore('volume');
     expect(lit.lightVolume()).toBeNull();
     expect(lit.nearLightSettled()).toBe(false);
+    // With no world there is no light on its way either: the frames of a scene that comes in rest for none.
+    expect(drawnLevelsOf(lit).arriving!()).toBe(false);
     // The light volume off (`?voxelLight=off`, a tier that draws none): nothing to wait for.
     lit.setLightStore('off');
     expect(lit.nearLightSettled()).toBe(true);

@@ -204,7 +204,7 @@ describe('a two-pass frame', () => {
 
   it('is tested by a program that tests more while the one for just its rows is built', async () => {
     const { occ, frame, programs, draw } = stage();
-    const whole: WholeRow = { whole: true, base: 0, second: 0, count: 3, first: 0, row: -1, answer: () => undefined };
+    const whole: WholeRow = { whole: true, base: occ.placeWhole(), second: 0, count: 3, first: 0, row: -1, answer: () => undefined };
     const boxes = (host: InstanceOcclusion): void => host.addWhole(whole);
     draw(boxes);
     await programs.built();

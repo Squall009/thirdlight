@@ -213,7 +213,7 @@ describe('the static map redraws counted by part', () => {
       schedule.follow(point, sun, 8);
       const hits = new Set<StaticChangeSource>();
       if (revision.drain(reach, hits)) schedule.dueWithin(hits);
-      checkStaticCasters(schedule, revision, drawnAt, missed, drawnWith);
+      checkStaticCasters(schedule, revision, drawnAt, missed, drawnWith, { membersOf: () => null });
       if (!schedule.pending) return;
       draws += 1;
       drawnWith.clear();

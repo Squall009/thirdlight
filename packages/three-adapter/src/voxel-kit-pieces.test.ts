@@ -1,9 +1,9 @@
 /**
  * Kit pieces in the voxel chunk view, from the real derive with a real piece
  * table and a real GLB parsed by the engine's loader port: one instanced
- * mesh a (kit piece, slot mesh, mirror) a chunk, each instance at its cell,
- * turned by its case transform (+x to +z a quarter turn) and mirrored by a
- * mirrored copy of the mesh, never by its matrix; the kit found from the
+ * mesh a (slot mesh, mirror), each instance at its cell, turned by its case
+ * transform (+x to +z a quarter turn) and mirrored by a mirrored copy of
+ * the mesh, never by its matrix; the kit found from the
  * cell's material in the shader data; a chunk drawn before its kit's GLB has
  * loaded builds those pieces when it arrives; a kit swap draws the chunks
  * derived again with the new kit's meshes while the others keep theirs; no
@@ -341,6 +341,41 @@ describe('kit pieces in the chunk view', () => {
     meshes.dispose();
   });
 
+  it('counts the bytes of what it holds again once it holds more or lets go of something, and only then', () => {
+    const arrays = (g: THREE.BufferGeometry): number => Object.values(g.attributes).reduce((n, x) => n + (x as THREE.BufferAttribute).array.byteLength, g.index?.array.byteLength ?? 0);
+    const meshes = new VoxelKitMeshes({ debug: true });
+    const ref = { assetId: 'jamb', digest: DIGEST_A };
+    let held = 0;
+    // Asked for with every batch of a world's draws: what it counted last stands until then.
+    const holds = (more: number): void => {
+      held += more;
+      const b = meshes.bytes();
+      expect(b.meshes).toBe(held);
+      expect(meshes.bytes()).toBe(b);
+      expect(meshes.gpuBytes()).toBe(b.meshes + b.textures);
+    };
+    holds(0);
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    meshes.add(ref, box);
+    holds(arrays(box));
+    holds(arrays(meshes.mesh(ref, true) as THREE.BufferGeometry));
+    meshes.mesh(ref, true);
+    holds(0);
+    holds(arrays(meshes.trimGeometry(box, DRAFT_TRIM_LAYOUT)));
+    holds(arrays(meshes.flushGeometry(box, 0, 1)));
+    const { textures } = meshes.bytes();
+    meshes.material('stone', DRAFT_TRIM_LAYOUT);
+    holds(0);
+    expect(meshes.bytes().textures).toBeGreaterThan(textures);
+    // Another mesh in its place: it and its mirrored copy go.
+    const mirrored = arrays(meshes.mesh(ref, true) as THREE.BufferGeometry);
+    const ball = new THREE.SphereGeometry(1, 8, 6);
+    meshes.add(ref, ball);
+    holds(arrays(ball) - arrays(box) - mirrored);
+    meshes.dispose();
+    expect(meshes.bytes().meshes).toBe(0);
+  });
+
   it('draws the pieces beside an opening cut flush at its faces (nothing in the doorway), a dug hole\'s pieces whole', () => {
     // A stone wall with a door three cells high at x 13; its vertical edges dressed by a box sticking 0.2 m past both faces.
     const build = (role: number): { inDoor: number; cut: number } => {
@@ -547,8 +582,9 @@ describe('kit pieces in the chunk view', () => {
     const v = view(meshes.set(table, [kit]));
     draw(v, derive(s, table));
     const perM = DRAFT_TRIM_LAYOUT.pxPerMetre / DRAFT_TRIM_LAYOUT.size;
+    // Both slots' pieces are one draw: the turns and the U are the copies' own.
     const trim = pieceMeshes(v).filter((x) => x.userData['voxelTrimGeometry'] === true);
-    expect(trim.length).toBe(2);
+    expect(trim.length).toBe(1);
     let vertical = 0;
     let horizontal = 0;
     const m4 = new THREE.Matrix4();

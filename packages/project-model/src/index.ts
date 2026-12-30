@@ -750,7 +750,7 @@ export { canonicalVoxelDamage, DAMAGE_EDGES, damageLooksOf, validateVoxelDamage,
 export { canonicalVoxelFluid, FLUID_DEFAULTS, FLUID_FIELDS, FLUID_GROUPS, FLUID_PRESET_MAX_LENGTH, mergeVoxelFluid, resolveVoxelFluid, validateVoxelFluid, voxelFluidRefs, waterParamsAsFluid, type FluidGroup, type ResolvedVoxelFluid, type VoxelFluid } from './voxel-fluid';
 export { FLUID_PRESET_NAMES, FLUID_PRESETS, fluidPreset, liquidPresetMaterial, presetIsFull, type FluidPreset, type FluidPresetName } from './fluid-presets';
 export { flowFieldOf, flowScales, fluidSettleRates, fluidSoundsById, fluidWavesById, riverCourse, sceneFlowGuides, sourceWaterBodies, splineFlowGuide, type FlowMaterial, type SettleMaterial, type SourceBodyMetres } from './fluid-flow';
-export { hasVoxelSurfaceTextures, VOXEL_AUTHORED_TEXEL_DENSITY, VOXEL_NO_LAYER, VOXEL_ORM_ABSENT, VOXEL_POOL_MAX_LAYERS, voxelPoolSetBytes, voxelPoolSlotEdge, voxelPoolSlots, voxelMapAbsentLayer, voxelMaterialFaces, voxelSurfaceTextures, type VoxelMaterialFaces, type VoxelSurfaceTextures, type VoxelTexturedMaterial } from './voxel-surface-textures';
+export { hasVoxelSurfaceTextures, VOXEL_AUTHORED_TEXEL_DENSITY, VOXEL_NO_LAYER, VOXEL_ORM_ABSENT, VOXEL_ARRAY_MAX_BYTES, VOXEL_POOL_MAX_LAYERS, voxelArrayLayers, voxelPoolSetBytes, voxelPoolSlotEdge, voxelPoolSlots, voxelMapAbsentLayer, voxelMaterialFaces, voxelSurfaceTextures, type VoxelMaterialFaces, type VoxelSurfaceTextures, type VoxelTexturedMaterial } from './voxel-surface-textures';
 export { canonicalVoxelMaterialMaps, VOXEL_MAP_ENCODINGS, VOXEL_MAP_ID_PREFIX, voxelMaterialMapIndex, voxelMaterialMapKey, voxelMaterialMapsProblem, type VoxelMapEncoding, type VoxelMaterialMapRow } from './voxel-material-maps';
 export { ktx2FullChainLevels, VOXEL_SET_KTX2_HOW, voxelSetFileProblemLine, voxelSetFileProblems, voxelSetShapeProblemLine, voxelSetShapeProblems, voxelSetTextureRefusal, voxelSetTextureShape, voxelSetTextures, type VoxelSetFileProblem, type VoxelSetTextureRecord } from './voxel-set-files';
 export { seamOverlapPairs, type SeamOverlapPair, type SeamPairKit } from './voxel-seam-pairs';
@@ -1347,6 +1347,9 @@ export {
   DEFAULT_REFLECTIONS,
   REFLECTION_QUALITIES,
   VOXEL_LIGHT_MODES,
+  VOXEL_BAKED_LIGHT_MODES,
+  DEFAULT_VOXEL_BAKED_LIGHT,
+  type VoxelBakedLightMode,
   SURFACE_LIGHT_MS_MAX,
   SURFACE_LIGHT_MS_MIN,
   type MsaaSamples,
@@ -1379,6 +1382,12 @@ export {
   largestTransientBytes,
   MEMORY_SCALED_IDS,
   MEMORY_SCALE_MAX,
+  SYSTEM_MEMORY_SCALE_MAX,
+  systemMemoryScale,
+  voxelWorldBudgets,
+  type VoxelWorldBudgets,
+  PLAYER_MEMORY_SCALE_MAX,
+  SHARED_MEMORY_SCALE_MAX,
   DISCRETE_ASSUMED_GIB,
   type MachineMemory,
   type MemoryScaledId,
@@ -1455,6 +1464,7 @@ export {
 } from './graphics-settings';
 export { type GraphicsMenuConfig } from './graphics-menu';
 // The quality level a device starts at (its lighting tier from its renderer and GPU).
+export { graphicsCardMemory, graphicsCardVendor, type GraphicsCardMemory } from './graphics-cards';
 export { deviceGpuClassOf, deviceLightingTier, deviceQualityLevel, type DeviceGpuClass, type DeviceGpuInfo, type DeviceLightingTier } from './quality-device';
 // Dialogue (content.dialogues / speakers / dialogueSettings), its graph kind, expressions and the runtime form.
 export {

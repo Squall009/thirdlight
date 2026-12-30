@@ -50,7 +50,7 @@
  * stamp read again, its links and body following its swap), and saves
  * holding every grid's changes, restored into each grid by its id.
  */
-import { canonicalVoxelWorldRings, decodeBase64, encodeBase64, resolveVoxelWorld, validateVoxelWorldRings, type DrawnQualityLevel, type ModelErrorV2, type QualityLevelConfig, type ResolvedVoxelWorld, type VoxelWorldComponent, type VoxelWorldRings, type VoxelMaterialInfo, voxelMaterialInfos, type VoxelCoverTable, VOXEL_FAR_CACHE_BUILDING_PROBLEM, type WindConfig } from '@thirdlight/project-model';
+import { canonicalVoxelWorldRings, decodeBase64, encodeBase64, resolveVoxelWorld, validateVoxelWorldRings, type DrawnQualityLevel, type ModelErrorV2, type QualityLevelConfig, type ResolvedVoxelWorld, type VoxelWorldBudgets, type VoxelWorldComponent, type VoxelWorldRings, type VoxelMaterialInfo, voxelMaterialInfos, type VoxelCoverTable, VOXEL_FAR_CACHE_BUILDING_PROBLEM, type WindConfig } from '@thirdlight/project-model';
 import {
   COLUMN_BODY_SIDE_CELLS,
   applyWorldRings,
@@ -59,6 +59,7 @@ import {
   CollisionRing,
   collisionLeadPoints,
   collisionRingBounds,
+  DERIVED_PART,
   FarGround,
   isBodyRole,
   MATERIAL_AIR,
@@ -446,8 +447,8 @@ export class VoxelWorldHost {
   settings: ResolvedVoxelWorld;
   /** The scene's ring distances as a script set them (the object's own until `setRings`). */
   private rings0: VoxelWorldRings;
-  /** The quality level the page draws at (null: none known) and the far field's GPU bytes it told (null: the tier's floor). */
-  private quality: { readonly level: DrawnQualityLevel | null; readonly farGpuBytes: number | null };
+  /** The quality level the page draws at (null: none known) and the budgets it told (null: the tier's floor). */
+  private quality: { readonly level: DrawnQualityLevel | null; readonly budgets: VoxelWorldBudgets | null };
   private conn: VoxelWorldConnection | null = null;
   private streamer: VoxelStreamer | null = null;
   /** The flow records last given ({@link setFlow}), handed to the streamer once it is made. */
@@ -507,7 +508,7 @@ export class VoxelWorldHost {
     private readonly materials: ReadonlyMap<number, VoxelMaterialInfo> = new Map(),
   ) {
     this.rings0 = component;
-    this.quality = { level, farGpuBytes: null };
+    this.quality = { level, budgets: null };
     const settings = resolveVoxelWorld(component, level);
     this.name = settings.world;
     this.settings = settings;
@@ -674,17 +675,17 @@ export class VoxelWorldHost {
   }
 
   /**
-   * The quality level the page draws at (null: none known) and the far field's GPU bytes the page holds to (null: the
+   * The quality level the page draws at (null: none known) and the budgets the page holds to on its machine (null: the
    * tier's floor): the distances and budgets follow them, without a reload.
    */
-  setQuality(level: DrawnQualityLevel | null, farGpuBytes: number | null = null): void {
-    this.quality = { level, farGpuBytes };
+  setQuality(level: DrawnQualityLevel | null, budgets: VoxelWorldBudgets | null = null): void {
+    this.quality = { level, budgets };
     this.applyRings();
   }
 
   /** Resolves the distances again and hands them to the running streamer and collision ring. */
   private applyRings(): void {
-    this.settings = withPropCells(resolveVoxelWorld({ ...this.component, ...this.rings0 }, this.quality.level, this.quality.farGpuBytes), this.conn);
+    this.settings = withPropCells(resolveVoxelWorld({ ...this.component, ...this.rings0 }, this.quality.level, this.quality.budgets), this.conn);
     if (this.streamer === null || this.disposed) return;
     applyWorldRings(this.streamer, this.settings);
     const fine = this.conn?.fineBricks ?? this.settings.fineBricks;
@@ -722,7 +723,7 @@ export class VoxelWorldHost {
   private onStream(e: StreamEvent): void {
     if (this.disposed) return;
     // The stamp channel, the open regions and the walk graph, as the editor's Scene view follows them too.
-    const touched = followStream(e, this.props.channel, this.regions, this.walk);
+    followStream(e, this.props.channel, this.regions, this.walk);
     if (e.type === 'loaded' || e.type === 'unloaded') this.changes.residency(0, e.type === 'loaded', e.cx, e.cy, e.cz, (cx, cy, cz) => chunkBoxOf(this.conn!.grid, cx, cy, cz));
     if (e.type === 'loaded') {
       this.settler?.settle.resident(e.cx, e.cy, e.cz);
@@ -733,8 +734,8 @@ export class VoxelWorldHost {
     } else if (e.type === 'chunk') {
       this.derived.add(chunkKey(this.conn!.grid, e.cx, e.cy, e.cz));
       // The bodies follow the chunk's new results in this task, so they swap with the draw and the shader data; where
-      // only the patches its surfaces are carved from came, what collides is as it was.
-      if (touched) this.ring?.changed(e.cx, e.cy, e.cz);
+      // what collides came out as it was, they stand.
+      if ((e.changed & DERIVED_PART.collision) !== 0) this.ring?.changed(e.cx, e.cy, e.cz);
       this.floors?.groundChanged(e.cx, e.cz);
     } else if (e.type === 'collision') {
       // A collision-only result: its bodies are the chunk's ground; its full result has the same surfaces and leaves them.
@@ -784,7 +785,9 @@ export class VoxelWorldHost {
       const v = foci.collideVelocity?.[i];
       return v === undefined ? [] : collisionLeadPoints(b, toCells(v), radius);
     });
-    const collide = [...views.filter((_, i) => !s.detail.fastAt(i)), ...bodies, ...ahead];
+    const still = views.filter((_, i) => !s.detail.fastAt(i));
+    const standing = [...bodies, ...ahead];
+    const collide = [...still, ...standing];
     s.collision?.setFoci(collide);
     const round = (): void => {
       if (this.disposed || this.streamer !== s) return;
@@ -801,9 +804,9 @@ export class VoxelWorldHost {
         const b = collisionBoundsOf(this.settings);
         const ring = this.ring;
         const floors = this.floors;
-        // The rows a body can touch: the bodies and the points ahead of them, not the views.
-        const standing = [...bodies, ...ahead];
-        floors.step(collide, b.radius, b.keepRadius, (cx, cz) => ring.columnSettled(cx, cz, (x, y, z, lo, hi) => this.chunkCollides(x, y, z, lo, hi), undefined, columnSpans(s.grid.shift, floors.band(cx, cz), cx, cz, standing)));
+        // A view asks from any height (a script's rays go down from it). The rows a body can touch: the bodies' and the
+        // points' ahead of them, not the views'.
+        floors.step([...still.map(({ x, z }) => ({ x, z })), ...standing], b.radius, b.keepRadius, (cx, cz) => ring.columnSettled(cx, cz, (x, y, z, lo, hi) => this.chunkCollides(x, y, z, lo, hi), undefined, columnSpans(s.grid.shift, floors.band(cx, cz), cx, cz, standing)));
       }
     }
     for (let i = 0; i < this.waits.length; ) {

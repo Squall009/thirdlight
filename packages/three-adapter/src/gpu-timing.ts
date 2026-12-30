@@ -13,8 +13,14 @@
  */
 import { readbackOwner } from './frame-parts';
 
+/** What three notes of the passes it times: where each one's queries are, and how long those of the last resolve took. */
+interface QueryNotes {
+  queryOffsets?: Map<string, number>;
+  timestamps?: Map<string, number>;
+}
+
 interface TimestampRenderer {
-  readonly backend?: { readonly trackTimestamp?: boolean; readonly disjoint?: unknown };
+  readonly backend?: { readonly trackTimestamp?: boolean; readonly disjoint?: unknown; readonly timestampQueryPool?: Readonly<Record<string, QueryNotes | null | undefined>> };
   resolveTimestampsAsync?(type?: string): Promise<number | undefined>;
 }
 
@@ -40,6 +46,16 @@ export function measuresGpuTime(renderer: unknown): boolean {
   return b?.trackTimestamp === true && (b.disjoint === undefined || b.disjoint !== null);
 }
 
+/** The time of the passes in `r`'s pool of `type`. three clears what it notes of them with every resolve: it gets new Maps to go on with (see `emptied`). */
+function resolve(r: TimestampRenderer, type: string): Promise<number | undefined> {
+  const notes = r.backend?.timestampQueryPool?.[type];
+  if (notes?.timestamps !== undefined) notes.timestamps = new Map(notes.timestamps);
+  const total = readbackOwner('timestamps', () => r.resolveTimestampsAsync!(type));
+  // (It has read them by now, unless the last ones are still on their way.)
+  if (notes?.queryOffsets?.size === 0) notes.queryOffsets = new Map();
+  return total;
+}
+
 export function createGpuTiming(): GpuTiming {
   let measuring = false;
   let resolving = false;
@@ -61,7 +77,7 @@ export function createGpuTiming(): GpuTiming {
       resolving = true;
       const covered = unresolved;
       unresolved = 0;
-      readbackOwner('timestamps', () => r.resolveTimestampsAsync!('render'))
+      resolve(r, 'render')
         .then((total) => {
           const t = Number(total ?? 0);
           if (Number.isFinite(t) && t >= 0) {
@@ -73,7 +89,7 @@ export function createGpuTiming(): GpuTiming {
             lastRender = t;
           }
           // The compute passes of the same frames (none recorded: three answers nothing).
-          return readbackOwner('timestamps', () => r.resolveTimestampsAsync!('compute'));
+          return resolve(r, 'compute');
         })
         .then(
           (total) => {

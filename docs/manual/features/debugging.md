@@ -185,12 +185,28 @@ more than a fifth of its frames miss even that one, each is drawn as soon as it 
 often while it does not hold. A display of 95 Hz and more is another matter: a frame a refresh late is hardly told
 from the others there, and waiting costs a page that makes 90 frames a second a third of them. So frames are drawn as
 they come (`free`: how often, and what the page's own work takes of it, ms), and wait only where 60 even ones or more
-cost at most one in eight. With the simulation in its worker the
+cost at most one in eight.
+
+A page that is quicker than its GPU does not get far ahead of it. Left alone it hands over frame after frame, four or
+five wait in line, and what the player does is seen that much later at the same rate. So a frame is begun once the GPU
+has one before it at most, on a display slower than 95 Hz two. One that has to wait for that is drawn the moment the GPU
+is done with another, between two animation frames, and is shown with the next (`ahead`: how many the GPU may have before
+it, how many frames waited and for how long). Where the page needs about as long for a frame as the GPU does, one before
+it is too few: the GPU is done with that before the next has made its way through the browser, and stands idle. On a
+display of 95 Hz and more a frame is therefore begun with two before it once the GPU will need it, by what the last
+frames took (`ahead.ahead` counts those). `?picturesAhead=1|2|3|off` in the page's address pins the number for a
+comparison, and none is begun sooner then. WebGPU only: WebGL 2 does not say what it is done with. Such a frame is often
+begun right behind the last, before the simulation's worker has answered with the steps it is to show. It then waits for
+them too, 4 ms at most (`forAnswer` counts those), and not where the answers usually take longer than that. One begun
+for a GPU that will need it waits the same way: mostly its answer came while the page drew the last frame and is only
+read first, and without that the view would stand still for a frame and take two steps with the next.
+
+With the simulation in its worker the
 tick for a drawn frame goes out on the animation frame just before it, so the
 worker computes one frame per drawn frame and the input it samples reaches the
 screen a display refresh later. Play diagnostics report `framePacing`
 (`frameRateCap`, `drawnFrames`, `skippedFrames`, `displayMs`, `callbackMs`
-(the last intervals' least, median and most), `steadyEvery`, `steadyMissed`, `free` and `pinned`),
+(the last intervals' least, median and most), `steadyEvery`, `steadyMissed`, `free`, `ahead` and `pinned`),
 the stats overlay shows the cap. The page URL flag `?frameRateCap=none|30|60|120`
 pins the pacing whatever the game sets (Play takes the editor's); the
 performance harness always runs with `none`.

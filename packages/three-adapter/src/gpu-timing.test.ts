@@ -4,6 +4,8 @@ import { createGpuTiming } from './gpu-timing';
 
 /** three's own query pool: what a resolve answers is its contract, not this test's. */
 interface QueryPool {
+  readonly queryOffsets: ReadonlyMap<string, number>;
+  readonly timestamps: ReadonlyMap<string, number>;
   allocateQueriesForContext(uid: string): number;
   resolveQueriesAsync(): Promise<number>;
 }
@@ -37,7 +39,8 @@ function rig() {
   const pool = new Pool(device, 'render', 64);
   let frame = 0;
   return {
-    renderer: { backend: { trackTimestamp: true }, resolveTimestampsAsync: (type?: string) => (type === 'render' ? pool.resolveQueriesAsync() : Promise.resolve(0)) },
+    pool,
+    renderer: { backend: { trackTimestamp: true, timestampQueryPool: { render: pool as object } }, resolveTimestampsAsync: (type?: string) => (type === 'render' ? pool.resolveQueriesAsync() : Promise.resolve(0)) },
     /** One frame of passes, in ms each. */
     draw(...passes: number[]) {
       frame += 1;
@@ -91,6 +94,27 @@ describe('GPU timing', () => {
     expect(taken.frames).toBe(7);
     expect(taken.ms).toBeCloseTo(210, 6);
     expect(taken.worst).toBeCloseTo(30, 6);
+  });
+
+  it('has three note the passes that follow a resolve in a Map of their own, and forgets none of them while that is on its way', async () => {
+    const r = rig();
+    const timing = createGpuTiming();
+    r.draw(3);
+    const first = r.pool.queryOffsets;
+    timing.afterFrame(r.renderer);
+    expect(r.pool.queryOffsets).not.toBe(first);
+    r.draw(5);
+    timing.afterFrame(r.renderer);
+    expect([...r.pool.queryOffsets.keys()]).toEqual(['r:0:0:f2']);
+    await r.answer();
+    expect(r.pool.timestamps.get('r:0:0:f1')).toBeCloseTo(3, 6);
+    const known = r.pool.timestamps;
+    timing.afterFrame(r.renderer);
+    expect(r.pool.timestamps).not.toBe(known);
+    expect(r.pool.timestamps.get('r:0:0:f1')).toBeCloseTo(3, 6);
+    await r.answer();
+    expect([...r.pool.timestamps.keys()]).toEqual(['r:0:0:f2']);
+    expect(timing.lastPasses()?.renderMs).toBeCloseTo(5, 6);
   });
 
   it('lets dynamic resolution step down on a GPU that falls behind', async () => {

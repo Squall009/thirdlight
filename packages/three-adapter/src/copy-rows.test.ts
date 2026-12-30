@@ -147,12 +147,15 @@ function source(count: number, levels: number, near: boolean): CopyRowsSource {
 function host(): CopyRowsHost {
   const alloc = new RangeAllocator(4096);
   const copies = new RangeAllocator(4096);
+  const rows = new RangeAllocator(64);
   const u32 = (n: number): StorageBufferAttribute => new StorageBufferAttribute(new Uint32Array(n), 1);
   return {
     alloc: (n) => alloc.alloc(n),
     release: (b, n) => alloc.release(b, n),
     allocCopies: (n) => copies.alloc(n),
     releaseCopies: (b, n) => copies.release(b, n),
+    takeRows: (n) => rows.alloc(n),
+    giveRows: (at, n) => rows.release(at, n),
     matrices: new StorageBufferAttribute(new Float32Array(4096 * 16), 4),
     spheres: new StorageBufferAttribute(new Float32Array(4096 * 4), 4),
     visible: u32(4096),
@@ -249,39 +252,37 @@ describe('a set of copies as the table rows', () => {
     table.adopt(a);
     table.adopt(b);
     let late: THREE.Object3D | null = null;
-    const list = (before = 0): { rows: CopyRow[]; statics: CopyRow[]; still: boolean } => {
-      const rows: unknown[] = Array.from({ length: before }, () => ({}));
+    const list = (): { rows: CopyRow[]; statics: CopyRow[]; still: boolean } => {
+      const rows: unknown[] = [];
       const statics: CopyRow[] = [];
       table.list(rows, (o) => o !== late, statics);
-      return { rows: rows.slice(before) as CopyRow[], statics, still: table.held.still };
+      return { rows: rows as CopyRow[], statics, still: table.held.still };
     };
     const first = list();
     expect(first.still).toBe(false);
     const again = list();
     expect(again.still).toBe(true);
     expect(again.rows).toEqual(first.rows);
-    // A mesh drawn in the other pass now, then rows further down the table.
+    // A mesh drawn in the other pass now.
     late = first.rows[0]!.mesh;
     expect([list().still, first.rows[0]!.firstPass, list().still]).toEqual([false, false, true]);
-    const moved = list(3);
-    expect([moved.still, moved.rows[0]!.row, list(3).still]).toEqual([false, 3, true]);
     // Wanted by the static shadow map alone: its rows leave the list and are named apart, frame after frame.
     b.drawn = () => false;
     b.castsStatic = () => true;
     for (const still of [false, true]) {
-      const s = list(3);
+      const s = list();
       expect([s.still, s.rows.length, s.statics.length]).toEqual([still, first.rows.length - 4, 2]);
       expect(s.statics.every((r) => r.row === -1 && r.staticAll)).toBe(true);
     }
     // Out of the scene (its places go), back, and let go of.
     b.shown = () => false;
-    expect([list(3).still, list(3).rows.length]).toEqual([false, first.rows.length - 4]);
+    expect([list().still, list().rows.length]).toEqual([false, first.rows.length - 4]);
     b.shown = () => true;
     delete b.drawn;
-    const back = list(3);
-    expect([back.still, back.rows.length, back.rows.every((r, i) => r.row === 3 + i && r.base >= 0 && r.copies >= 0)]).toEqual([false, first.rows.length, true]);
+    const back = list();
+    expect([back.still, back.rows.length, back.rows.every((r, i) => r.row === i && r.base >= 0 && r.copies >= 0)]).toEqual([false, first.rows.length, true]);
     table.forget(b);
-    expect([list(3).still, list(3).rows.length]).toEqual([false, first.rows.length - 4]);
+    expect([list().still, list().rows.length]).toEqual([false, first.rows.length - 4]);
   });
 
   it('asks the rows\' pass in turns while the passes stand, and every one again when they moved', () => {

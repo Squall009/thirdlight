@@ -7,9 +7,13 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
 import { CharacterSkeleton, PLACE_FLOATS, placeOf } from './character-skeleton';
+import { INTERACTION_REACH_M } from './interaction-field';
 import { LOD_OWNER_KEY } from './lod-switch';
+import type { MoveHearer } from './object-news';
 import { SceneMovers } from './scene-movers';
 import { HANGING_CASTER_KEY, MOVING_CASTER_KEY, reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
+import type { EyeList } from './view-eyes';
+import { WIND_REACH_KEY } from './wind-reach';
 
 /** The lamps asked about: one at the origin reaching 10 m. */
 const LAMP = [0, 0, 0, 10];
@@ -272,9 +276,18 @@ describe('what moves near the lamps', () => {
     wait(60);
     const second = m.standsSince(crate);
     expect(second).toBeGreaterThan(first);
-    // Its vertices are written again in place, or it is another shape now.
+    // Its vertices are written again in place, or it is another shape now: nobody says so, and it is found within four frames.
+    const found = (): number => {
+      let at = 0;
+      for (let n = 1; n <= 8 && at === 0; n += 1) {
+        m.update();
+        if (m.standsSince(crate) === 0) at = n;
+      }
+      return at;
+    };
     crate.geometry.getAttribute('position').needsUpdate = true;
-    expect(m.standsSince(crate)).toBe(0);
+    const at1 = found();
+    expect([at1 > 0, at1 <= 4]).toEqual([true, true]);
     wait(90);
     expect(m.standsSince(crate)).toBe(0);
     wait(300);
@@ -291,9 +304,152 @@ describe('what moves near the lamps', () => {
     }
     expect(stood).toBe(2);
     crate.geometry = new THREE.SphereGeometry();
-    expect(m.standsSince(crate)).toBe(0);
+    const at2 = found();
+    expect([at2 > 0, at2 <= 4]).toEqual([true, true]);
     m.unlisted(crate);
     wait(30);
+    expect(m.standsSince(crate)).toBe(0);
+  });
+
+  it('what moved just now is not looked at for more; what it became meanwhile counts once it has rested', () => {
+    const m = new SceneMovers();
+    const crate = box(1);
+    const { geometry } = crate;
+    let looks = 0;
+    Object.defineProperty(crate, 'geometry', { get: () => ((looks += 1), geometry) });
+    m.listed(crate);
+    const asked = (): [number, number] => {
+      looks = 0;
+      const since = m.standsSince(crate);
+      return [since, looks];
+    };
+    for (let i = 0; i < 10; i += 1) {
+      at(crate, i);
+      m.moved(crate);
+      expect(asked()).toEqual([0, 0]);
+      m.update();
+    }
+    for (let i = 0; i < 100 && asked()[1] === 0; i += 1) m.update();
+    // It is looked at every fourth frame from then on, however often it is asked for.
+    const seen = Array.from({ length: 12 }, () => {
+      m.update();
+      const [since, looked] = asked();
+      expect([since > 0, asked()[1]]).toEqual([true, 0]);
+      return looked;
+    });
+    expect(seen.reduce((n, x) => n + x, 0)).toBe(3);
+    // Moved, and written over while it does: it stood long enough, and has to stand as it is now for as long again.
+    m.moved(crate);
+    m.update();
+    geometry.getAttribute('position').needsUpdate = true;
+    let rested = 0;
+    let stood = 0;
+    for (let n = 1; stood === 0 && n < 1000; n += 1, m.update()) {
+      const [answer, seenNow] = asked();
+      if (seenNow > 0 && rested === 0) rested = n;
+      if (answer !== 0) stood = n;
+    }
+    expect(rested).toBeGreaterThan(5);
+    expect(stood).toBeGreaterThan(2 * rested - 2);
+  });
+
+  it('a plant stands while every eye is past its wind\'s reach, and sways from when one comes within it; one the wind reaches everywhere never stands', () => {
+    /** A plant's material, its wind ending `reach` metres from the eye (0: nowhere). */
+    const plant = (x: number, reach: number): THREE.Mesh => {
+      const o = box(x);
+      Object.assign(o.material, { positionNode: {} });
+      (o.material as THREE.Material).userData[WIND_REACH_KEY] = reach;
+      return o;
+    };
+    const m = new SceneMovers();
+    const [tree, everywhere, mixed] = [plant(100, 60), plant(100, 0), plant(100, 60)];
+    // Bark that the wind bends, and leaves that something else moves too.
+    mixed.material = [mixed.material as THREE.Material, Object.assign(new THREE.MeshBasicMaterial(), { positionNode: {} })];
+    for (const o of [tree, everywhere, mixed]) m.listed(o);
+    const eyes = (...x: number[]): EyeList => ({ eyes: x.flatMap((v) => [v, 0, 0]), count: x.length });
+    /** `frames` drawn frames seen from there, the plants asked about in each as the maps do. */
+    const seen = (from: EyeList | null, frames = 30): boolean[] => {
+      for (let i = 0; i < frames; i += 1) {
+        m.update(from);
+        for (const o of [tree, everywhere, mixed]) m.stands(o);
+      }
+      return [tree, everywhere, mixed].map((o) => m.stands(o));
+    };
+    expect(seen(eyes(0))).toEqual([true, false, false]);
+    // Its nearest branch is 0.9 m from its middle.
+    expect(seen(eyes(39), 1)).toEqual([true, false, false]);
+    expect(seen(eyes(39.5), 1)).toEqual([false, false, false]);
+    // An eye at the edge does not have it come and go.
+    expect(seen(eyes(38.5), 200)).toEqual([false, false, false]);
+    expect(seen(eyes(30), 1)).toEqual([false, false, false]);
+    expect(seen(eyes(30), 100)).toEqual([true, false, false]);
+    // The other player stands beside it.
+    expect(seen(eyes(30, 95), 1)).toEqual([false, false, false]);
+    // Nobody says where it is seen from.
+    expect(seen(null, 2000)).toEqual([false, false, false]);
+  });
+
+  it('a mesh that draws many tells when they reach further: the wind is asked by where they are now, and no lamp hears of it', () => {
+    const m = new SceneMovers();
+    const o = box(100);
+    Object.assign(o.material, { positionNode: {} });
+    (o.material as THREE.Material).userData[WIND_REACH_KEY] = 60;
+    m.listed(o);
+    const seen = (x: number, frames: number): boolean => {
+      for (let i = 0; i < frames; i += 1) {
+        m.update({ eyes: [x, 0, 0], count: 1 });
+        m.stands(o);
+      }
+      return m.stands(o);
+    };
+    expect(seen(0, 100)).toBe(true);
+    m.movers(LAMP);
+    // One came 50 m nearer to the eye.
+    o.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(-25, 0, 0), 26);
+    m.rebound(o);
+    expect(m.stands(o)).toBe(false);
+    expect(changes(m)).toEqual([]);
+    // What the scene does not draw is nobody's.
+    expect(() => m.rebound(box(3))).not.toThrow();
+  });
+
+  it('a plant is left standing no nearer to an eye than something there may press it down', () => {
+    const m = new SceneMovers();
+    const o = box(100);
+    Object.assign(o.material, { positionNode: {} });
+    (o.material as THREE.Material).userData[WIND_REACH_KEY] = 5;
+    m.listed(o);
+    const at_ = (x: number): boolean => {
+      for (let i = 0; i < 2000; i += 1) m.update({ eyes: [x, 0, 0], count: 1 });
+      return m.stands(o);
+    };
+    expect([at_(100 - INTERACTION_REACH_M - 4), at_(100 - INTERACTION_REACH_M)]).toEqual([true, false]);
+  });
+
+  it('whoever places it in every frame tells what is kept of it; the kept maps hear of it when it sets off, not again while it is under way', () => {
+    const strayed: THREE.Object3D[] = [];
+    const m = new SceneMovers({ strayed: (o) => void strayed.push(o), relevelled: () => undefined });
+    const crate = box(4);
+    m.listed(crate);
+    const kept: MoveHearer[] = [];
+    m.hears(crate, kept);
+    m.hears(box(4), kept);
+    expect(kept.length, 'nothing is kept of what is not listed').toBe(1);
+    /** A frame in which the crate is placed at `x` (null: nothing places it): how often the kept maps hear of it. */
+    const heardIn = (x: number | null): number => {
+      strayed.length = 0;
+      if (x !== null) {
+        at(crate, x);
+        kept[0]!.moved();
+      }
+      m.update();
+      return strayed.length;
+    };
+    expect([null, null, 4.1, 4.2, 4.3, null, 4.4, 4.5].map(heardIn)).toEqual([0, 0, 1, 0, 0, 0, 1, 0]);
+    // The lamps hear of each step: where it was, and where it is.
+    at(crate, 4.6);
+    kept[0]!.moved();
+    expect(steps(m)).toEqual({ changed: [100, 100], moved: [] });
     expect(m.standsSince(crate)).toBe(0);
   });
 
@@ -354,10 +510,13 @@ describe('what moves near the lamps', () => {
     wait();
     const since = m.standsSince(near);
     expect(since).toBeGreaterThan(0);
+    expect([...m.levelsOf(near)]).toEqual([near, glass]);
     // Whichever comes first, the one that goes or the one that takes its place.
     for (const o of [near, glass]) m.unlisted(o);
     m.listed(far);
     expect(told()).toEqual([[], [1, 1.125, 1.25]]);
+    expect([...m.levelsOf(far)]).toEqual([far]);
+    expect([...m.levelsOf(box(3))]).toEqual([]);
     expect(m.standsSince(far)).toBe(since);
     for (const o of [near, glass]) m.listed(o);
     m.unlisted(far);

@@ -5,7 +5,7 @@
  * once, the pool kept (retargeted, never made again). A counting renderer stands for the GPU, with error scopes.
  */
 import { describe, expect, it } from 'vitest';
-import { MEMORY_SCALE_MAX, memoryBudgetBytes, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, type QualityLevelConfig } from '@thirdlight/project-model';
+import { PLAYER_MEMORY_SCALE_MAX, memoryBudgetBytes, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, type QualityLevelConfig } from '@thirdlight/project-model';
 
 import { MEMORY_FLOOR_SESSION_KEY, PageMemory, type SessionLike } from './page-memory-machine';
 import { createQualityControl } from './quality-control';
@@ -26,7 +26,7 @@ describe("the page's machine figure", () => {
     const told = new PageMemory({ search: '?sysmem=24&gpumem=12', deviceMemory: 8 });
     told.fix('discrete');
     told.fix('intel-integrated');
-    expect(told.machine()).toEqual({ systemGiB: 16, gpuGiB: 8, gpuClass: 'discrete', systemReported: true });
+    expect(told.machine()).toEqual({ systemGiB: 16, gpuGiB: 12, gpuClass: 'discrete', systemReported: true });
     const hint = new PageMemory({ search: '?sysmem=lots', deviceMemory: 4 });
     hint.fix('intel-integrated');
     expect(hint.machine()).toEqual({ systemGiB: 4, gpuClass: 'intel-integrated' });
@@ -36,19 +36,50 @@ describe("the page's machine figure", () => {
     expect(none.scale('low')).toBe(1);
   });
 
+  it("takes a card's memory by the name the browser gives where none was told, and never more than the named card has", () => {
+    const CARD = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 5090 (0x00002B85) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+    const RADEON = 'ANGLE (AMD, AMD Radeon RX 7900 XTX (0x0000744C) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+    const APU = 'ANGLE (AMD, AMD Radeon(TM) Graphics (0x0000164E) Direct3D11 vs_5_0 ps_5_0, D3D11)';
+    const at = (search: string, name: string | null, gpuClass: Parameters<PageMemory['fix']>[0], vendor?: string): PageMemory => {
+      const m = new PageMemory({ search, deviceMemory: 8, cardName: () => name });
+      m.fix(gpuClass, vendor);
+      return m;
+    };
+    const web = at('', CARD, 'discrete', 'nvidia');
+    expect(web.machine()).toEqual({ systemGiB: 8, gpuGiB: 32, gpuByName: true, gpuClass: 'discrete' });
+    expect(web.scale('high')).toBeGreaterThan(PLAYER_MEMORY_SCALE_MAX);
+    // The name can be of a card sold with more: a player may raise it, unlike a figure that was told.
+    const small = at('', CARD.replace('5090', '4060 Ti'), 'discrete', 'nvidia');
+    expect(small.machine()!.gpuGiB).toBe(8);
+    small.setPlayer(PLAYER_MEMORY_SCALE_MAX);
+    expect(small.scale('high')).toBe(PLAYER_MEMORY_SCALE_MAX);
+    // WebGPU does not tell a Radeon card from an integrated Radeon; the name does.
+    expect(at('', RADEON, 'unknown', 'amd').machine()).toEqual({ systemGiB: 8, gpuGiB: 24, gpuByName: true, gpuClass: 'discrete' });
+    expect(at('?gpumem=4', APU, 'unknown', 'amd').machine()).toMatchObject({ gpuClass: 'unknown' });
+    // Told: the figure stands, but a second, larger card in the machine does not count for the one drawn on.
+    expect(at('?gpumem=16', CARD.replace('5090', '4060 Ti'), 'discrete', 'nvidia').machine()).toEqual({ systemGiB: 8, gpuGiB: 16, gpuClass: 'discrete' });
+    expect(at('?gpumem=32', CARD.replace('5090', '3060'), 'discrete', 'nvidia').machine()!.gpuGiB).toBe(12);
+    // No name, a stand-in, a card not known, or another GPU's name: as before.
+    for (const name of [null, 'NVIDIA GeForce GTX 980, or similar', CARD.replace('5090', '9990'), RADEON]) expect(at('', name, 'discrete', 'nvidia').machine()).toEqual({ systemGiB: 8, gpuClass: 'discrete' });
+    // A GPU without memory of its own is not asked for.
+    let asked = 0;
+    new PageMemory({ search: '', cardName: () => (asked++, CARD) }).fix('intel-integrated', 'intel');
+    expect(asked).toBe(0);
+  });
+
   it("lets a player's texture memory raise the scale only where the GPU's own figure was not told (per figure)", () => {
     // The desktop shell's case: system memory told, no GPU memory: a discrete card's player may raise to the most.
     const shell = new PageMemory({ search: '?sysmem=64' });
     shell.fix('discrete');
     expect(shell.machine()).toEqual({ systemGiB: 64, gpuClass: 'discrete', systemReported: true });
     expect(shell.scale('high')).toBeCloseTo(1.4019, 3);
-    shell.setPlayer(MEMORY_SCALE_MAX);
-    expect(shell.scale('high')).toBe(MEMORY_SCALE_MAX);
+    shell.setPlayer(PLAYER_MEMORY_SCALE_MAX);
+    expect(shell.scale('high')).toBe(PLAYER_MEMORY_SCALE_MAX);
     // Its GPU memory told: the player only lowers.
     const card = new PageMemory({ search: '?sysmem=64&gpumem=8' });
     card.fix('discrete');
     const own = card.scale('high');
-    card.setPlayer(MEMORY_SCALE_MAX);
+    card.setPlayer(PLAYER_MEMORY_SCALE_MAX);
     expect(card.scale('high')).toBe(own);
     card.setPlayer(1);
     expect(card.scale('high')).toBe(1);
@@ -56,7 +87,7 @@ describe("the page's machine figure", () => {
     const laptop = new PageMemory({ search: '?sysmem=16' });
     laptop.fix('intel-integrated');
     const lap = laptop.scale('low');
-    laptop.setPlayer(MEMORY_SCALE_MAX);
+    laptop.setPlayer(PLAYER_MEMORY_SCALE_MAX);
     expect(laptop.scale('low')).toBe(lap);
   });
 
@@ -92,7 +123,7 @@ describe("the page's machine figure", () => {
     expect(budgets).toEqual([floor, memoryBudgetBytes({ lighting: 'high' }, 'textures', control.memory.machine())]);
     expect(budgets[1]).toBeGreaterThan(floor);
     expect(control.diagnostics().memory.scale).toBeGreaterThan(1);
-    // The far field's bytes the page tells the simulation (the adapter's farGpuBudgetBytes): scaled, then the floor after a stop.
+    // The far field's bytes the page tells the simulation (the adapter's worldBudgets): scaled, then the floor after a stop.
     const farOf = (): number => memoryBudgetBytes(control.level(), 'farGpu', control.memory.machine());
     expect(farOf()).toBeGreaterThan(FAR_GPU_FLOOR);
     control.memory.stop('out-of-memory');
@@ -114,7 +145,7 @@ describe('the voxel material pool on the machine', () => {
       surfaces: () => [],
       renderer: () => renderer,
       maxLayers: () => 2048,
-      uses: () => ({ eye: [0, 0, 0], uses: Array.from({ length: n }, (_, i) => ({ x: (i + 1) * 2, y: 0, z: 0, radius: 0, materials: [i + 1] })) }),
+      uses: () => ({ eye: [0, 0, 0], uses: Array.from({ length: n }, (_, i) => ({ x: (i + 1) * 0.4, y: 0, z: 0, radius: 0, materials: [i + 1] })) }),
       meansGiven: () => undefined,
       applied: () => undefined,
     };

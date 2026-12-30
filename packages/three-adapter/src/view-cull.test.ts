@@ -10,8 +10,9 @@ import { describe, expect, it } from 'vitest';
 
 import { createAttributeInstancedMesh } from './attribute-instancing';
 import { BATCH_KEY, createAutoBatcher } from './batching';
+import { hearObject, TELLS_KEY, type MoveHearer } from './object-news';
 import { STATIC_KEY } from './static-merge';
-import { acrossLight, SphereSide, VIEW_CULL_KEY, VIEW_REST_TURNS, ViewCuller, type CullView, type ShadowCover, type ViewCullable } from './view-cull';
+import { acrossLight, bothMemberships, SphereSide, VIEW_CULL_KEY, VIEW_REST_TURNS, ViewCuller, type CullView, type ShadowCover, type ViewCullable } from './view-cull';
 
 /** A camera at the origin looking down −Z. */
 const viewCamera = (): THREE.PerspectiveCamera => {
@@ -61,6 +62,57 @@ describe('view culling inside a draw', () => {
     // A matrix written since the cull: all are drawn until the next cull.
     inst.markChanged();
     expect(drawnFor(inst.mesh, cam)).toBe(4);
+  });
+
+  it('a draw of many copies tells of itself when the view draws others of it, and only then', () => {
+    const inst = createAttributeInstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 8);
+    [at(0, -50), at(0, -5), at(200, -10)].forEach((m, i) => m.toArray(inst.array, i * 16));
+    inst.count = 3;
+    inst.markChanged();
+    inst.mesh.updateMatrixWorld();
+    const culler = new ViewCuller();
+    culler.add(inst);
+    const cam = viewCamera();
+    let told = 0;
+    expect(inst.mesh.userData[TELLS_KEY]).toBe(true);
+    let stirs = 0;
+    hearObject(inst.mesh, { recounted: () => void (told += 1), stirred: () => void ((told += 1), (stirs += 1)), shifted: () => undefined });
+    const columns = (inst.mesh.geometry.getAttribute('tlInstanceMatrix0') as THREE.InterleavedBufferAttribute).data;
+    let drawn = -1;
+    let version = -1;
+    /** The view as it is now: whether another count or other copies than in the last picture were told of. */
+    const picture = (): { told: boolean; other: boolean } => {
+      told = 0;
+      culler.update(cam);
+      const n = drawnFor(inst.mesh, cam);
+      const other = n !== drawn || columns.version !== version;
+      drawn = n;
+      ({ version } = columns);
+      return { told: told > 0, other };
+    };
+    expect(picture()).toEqual({ told: true, other: true });
+    // Still, then a small step, then a turn that no copy comes into view or leaves it by.
+    expect(picture()).toEqual({ told: false, other: false });
+    cam.position.x = 0.5;
+    cam.updateMatrixWorld();
+    expect(picture()).toEqual({ told: false, other: false });
+    cam.rotation.y = 0.05;
+    cam.updateMatrixWorld();
+    expect(picture()).toEqual({ told: false, other: false });
+    // Round to the one at the side, then to where none is.
+    cam.rotation.y = -Math.PI / 2;
+    cam.updateMatrixWorld();
+    expect(picture()).toEqual({ told: true, other: true });
+    cam.rotation.y = Math.PI;
+    cam.updateMatrixWorld();
+    expect(picture()).toEqual({ told: true, other: true });
+    expect(drawn).toBe(0);
+    expect(picture()).toEqual({ told: false, other: false });
+    // (It is where it was, and what: that others are drawn is all it said.)
+    expect(stirs).toBe(0);
+    // A copy that is written where it stands.
+    inst.markChanged();
+    expect(told).toBe(1);
   });
 
   it('a draw the view had copies of draws none once its last copy is gone, though it is shown', () => {
@@ -364,5 +416,31 @@ describe('the guarded view', () => {
     cam.updateMatrixWorld();
     culler.update(cam);
     expect(culls).toBe(6);
+    // Whoever places it time and again says so to what is kept of it.
+    const kept: MoveHearer[] = [];
+    culler.hears(o, kept);
+    culler.hears(new THREE.Object3D(), kept);
+    expect(kept.length).toBe(1);
+    for (const k of kept) k.moved();
+    culler.update(cam);
+    expect(culls).toBe(7);
+  });
+
+  it('of two that are told of what the scene holds, each is told of a move once, whether it hands out what it keeps or not', () => {
+    const heard: string[] = [];
+    const none = { listed: () => undefined, unlisted: () => undefined, dropped: () => undefined };
+    const both = bothMemberships(
+      { ...none, moved: () => void heard.push('looked for'), hears: (_, into) => void into.push({ moved: () => void heard.push('kept') }) },
+      { ...none, moved: (o) => void heard.push(o.name) },
+    )!;
+    const o = new THREE.Object3D();
+    o.name = 'o';
+    const kept: MoveHearer[] = [];
+    both.hears!(o, kept);
+    for (const k of kept) k.moved();
+    expect(heard).toEqual(['kept', 'o']);
+    heard.length = 0;
+    both.moved(o);
+    expect(heard).toEqual(['looked for', 'o']);
   });
 });

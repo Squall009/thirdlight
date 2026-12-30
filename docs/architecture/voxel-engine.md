@@ -263,7 +263,7 @@ page in the same commit.
   region tile column at a time from a window of rows (the region writer, the fill rule `fillShapeAt`, the far cache's
   build after); an import closes the world, keeps the files it replaces aside and swaps them for its undo
   (`heightmap-import.ts`). The image work is a job of plain data (`landscape-jobs.ts`: a new world's folder, a
-  heightmap or a biome map over a world's files, a look at an image) and runs on a thread of its own
+  heightmap, a biome map or a file of finished blocks (`importVoxels`, `voxel-boxes.ts`) over a world's files, a look at an image) and runs on a thread of its own
   (`backend/landscape-worker.ts`), which spreads the tiles over more threads of the same script
   (`landscapeTileThreads`: by the cores and by the memory a tile holds) and writes them in the tiles' order, so the
   files are the same however many there are. The command holds the world closed meanwhile (`VoxelWorlds.release`,
@@ -834,11 +834,14 @@ page in the same commit.
   the workers, and is not asked while a load or a derive waits for a worker. **Carried by the chunk draw batch**
   (`ChunkDrawBatch.cover`, applied after the batch's chunks): a column's cover comes after its chunks' draws and
   goes in the batch that removes the last of them. **Made again** when a drawn chunk of the column or of the eight
-  round it changes in shape, material, wetness or liquid (`COVER_FED_BY`; never for a gas-only change), when a
+  round it changes in shape, material, wetness or liquid (`COVER_FED_BY`; never for a gas-only change), the column
+  that changed at once and the eight round it when the changes have rested a second (`COVER_REST_MS`; five at most
+  while they don't, `COVER_LONGEST_REST_MS`), one after another: what is broken or dug changes many times in a row,
+  each job reads the ground of nine columns, and beside the change plants only shift a little. Also when a
   chunk beside it loads that holds something (one of air changes nothing), when one of its chunks is drawn or no longer drawn, when a structure's stamp lands or
   leaves, when the table changes (a dressing, a material's dressing: every column, no chunk derived) and when a
   keep-clear box comes, goes or moves (the columns within 8 m); an answer equal to the one sent last is not sent.
-  An edit inside one chunk is nine jobs of about 13–24 ms of a worker each. **Drawn** by `three-adapter`
+  An edit inside one chunk is a job of about 13–24 ms of a worker, and eight more once it rests. **Drawn** by `three-adapter`
   `voxel-cover.ts` (`VoxelCover`, the scene's `CoverView`): each species of a world is a point source of
   `CoverGpu`, its columns' sets stored in the rule's point atlas and written as rows by `CoverRows`
   (`cover-row-writer.ts`: as many blocks of 256 points a frame as its slice has time for, the rest in the next ones,
@@ -889,6 +892,12 @@ page in the same commit.
   stamped objects' rule, `modelDrawnAt`, decided on the CPU a plant at a time: the copies' selection pass serves every
   set and has no binding to a world's mask), a 256 m tile's cell at a time, so a tile whose drawn plants did not change
   is not touched and a forest holds rows only round the camera; where the levels draw them, their cells are drawn.
+  **They come and go in place** (`copy-places.ts`): a species' plants are one set, made with half as many places again as
+  it has plants. A tile that changed writes those that are others: one that comes takes a place another left, one that
+  goes leaves a copy of no size, one that fades has another presence word. So what is kept of a set holds (its programs,
+  its rows, what is recorded of it), and only the lamps by a place that was written hear of it. A set is made for a
+  species' first plant, for more than it has room for, and when its model or its impostor is ready; a species with no
+  plant here has none.
   **Model, impostor, far voxels** (52.3): a plant's copies keep the model's levels by screen size with its own cull
   level left out (`keepLastLevel`: its last level, or the impostor where the species asks, kept), and end by the
   model's size (its level-0 box's height times the copy's scale, `objectDrawEndM` within the detail ring and the
@@ -1029,16 +1038,27 @@ page in the same commit.
   a mesh of its own (picking, decals, occlusion), but the view draws them from shared geometry buffers, one
   draw a program and buffer: a list of indirect draws, nearest first, each surface's own values in a storage row its
   first instance names (read in the vertex stage, so the fragment stage binds no more). A city's ground is about ten
-  draws in place of over a hundred. The shared draw comes after every other opaque draw but the kit pieces: it has no
-  place of its own by distance, and drawn first or among the props it shades what they hide (a quarter more GPU time
-  in the first pass). A surface draws alone where a decal reaches it, where a see-through subject fades it, and until
-  the shared programs are built in the background. A live frame
+  draws in place of over a hundred: the buffers grow with the world, each later one as large as all before it, up to
+  four times the first. The shared draws come after every other opaque draw but the kit pieces: each holds near and far
+  surfaces, and drawn first or among the props they shade what the props hide (a quarter more GPU time
+  in the first pass). Among themselves they go by how far off their surfaces in view are (the centre of the sphere a
+  draw is sorted by lies there): in the order they were made, the far surfaces of one were shaded before the near ones
+  of the next covered them, up a street 1.3 to 2.2 times a pixel, now 1.1 to 1.6 (each surface by itself in order: 1.1
+  to 1.4). Surfaces that decals reach have a shared draw beside it, a program and buffer too, which wears the
+  decals: only their pixels look for any. A surface draws alone where a see-through subject fades it, and until
+  the shared programs are built in the background (the one with the decals is asked for with the first surface that
+  one reaches). A live frame
   leaves out a draw without its program (`first-draws.ts`), never the ground: the surfaces are drawn in place of their
   shared draw until it has one, and that goes on drawing a surface that is to draw alone and has none yet. They cast
   from the same buffers (`voxel-ground-casters.ts`): one static caster a buffer, of which each pass picks the surfaces
   its map takes, in place of over a thousand casters every lamp and every place of the key light's map asks about; one
   program does for all, since a shadow asks of a surface only where it stands. A frame follows the surfaces that came or
-  changed, not the others: a player who walks toward a city gets a few of them in every other frame.
+  changed, not the others: a player who walks toward a city gets a few of them in every other frame. What changed of a
+  chunk's surface alone (a section's ground after an edit: `voxel-surface-geometry.ts`) is written into its place in the
+  shared buffers and sent as those bytes (`CopyGeometryPools.rewrite`); a new buffer's room, tens of megabytes, is made by the
+  graphics card and not sent at all (`storage-growth.ts` `makeRoomEmpty`). And no pass walks
+  them: a surface the shared draws draw and cast stands aside (`standAside`, `flat-scene.ts`: in no render's list)
+  until it draws alone again.
 - **Near walls, floors and ceilings carved** to their materials' heights (on trial since 2026-12-27, WebGPU, off on every
   tier until the owner's verdict: a quality level's `voxelRelief`, a page's `?voxelRelief=`;
   [render spec §3](voxel-render-spec.md#3-relief-part)). A section's derive hands its bodies' faces out as patches
@@ -1055,7 +1075,13 @@ page in the same commit.
   inner face shades the floor at its foot from within the shadow's bias, a lit line inside a shut room): each chunk, node or seam shown, replaced or taken away is reported where it stands (its sphere, and the box of its drawn meshes, which the cached map tests), and only that place of the cached map
   (`cached-shadow-patch.ts`) and the lamp faces it reaches are drawn again (the cached map once the followed square takes texels there: a change under the static map's rim waits for the square or the next drawing; one place at a time, the nearest to the eye first, and not in a frame that has no time left; the whole map where a place is a good part of it or many wait), once a frame whatever the count (a part that casts no shadow reports
   nothing); a lamp's view keeps the depth of the casters that stand in a second layer at its place in the atlas and
-  draws only those that move over it (`shadow-atlas-draw.ts`, `scene-movers.ts`); a moving sun draws the cached map again each time it has turned past the lighting tier's
+  draws only those that move over it (`shadow-atlas-draw.ts`, `scene-movers.ts`; a plant past its wind's reach and
+  the interaction field's, `INTERACTION_REACH_M`, stands like any mesh, in the cached map as well), and of that layer
+  only the rectangle in which something changed or stands no more is wiped and drawn again (`shadow-patch.ts`), while
+  what comes to stand goes over it by itself (`stood-in-view.ts`; `?lampPatches=off` draws the layer whole each time,
+  to compare); which copies of the batches a lamp reaches, and which of those stand, it reads from one list of all of
+  them (`batch-members.ts`: a batch says which were written, and a copy that stands is not asked again until then); a
+  moving sun draws the cached map again each time it has turned past the lighting tier's
   `staticShadowTurnDeg` (0.25° at low, where a fast day's far shadows move in small steps; 0.05° at medium and high);
   on a step across the light with no turn past `staticShadowTurnDeg`, the same depth window (across-the-light steps
   keep the current window while the followed point stays inside its pad so shifting never moves the near/far planes
@@ -1072,7 +1098,10 @@ page in the same commit.
   centred on the voxel ground under the camera
   (sky heights), and its maps take what stands up to 100 m from there toward the sun (`SUN_CASTER_REACH_M`: the houses
   farther up the street; `?sunReach=near`, a comparison: 20 m). What stands still for now is in the static map as well,
-  and what that map holds from before the dynamic one's near end is pressed onto that end. Past the square, and in the far field, the **sun heights** shade: the top of what is solid in each
+  and what that map holds from before the dynamic one's near end is pressed onto that end. What came to stand
+  goes over the static map by itself, found by what draws each thing (`batch-members.ts` `eachCastingOf`), not by a walk
+  over all that casts; and of a strip, a patch or an addition the draws that are as they were the last time they were
+  drawn into the map are recorded past three, a buffer of copies for all of them (`casters-at-once.ts` `forKept`). Past the square, and in the far field, the **sun heights** shade: the top of what is solid in each
   column round the camera (the sky heights, 0.5 m columns over 512 m; the far field's drawn bricks, 4 m columns over
   4 km), marched toward the sun in compute into two shade lines a column (every caster's; those past the map's reach),
   read by the key light's shadow node (near draws at their vertices, the far field's one shade at its pixels), the map
@@ -1117,16 +1146,26 @@ page in the same commit.
   `voxel-world-lights.ts`): they join as soon as an object names a voxel world, before the scene's programs are built,
   and stay between worlds with their windows set where nothing reads, since every light that joins or leaves rebuilds
   every lit program,
+  the volume itself is one world's: the first one named or drawn, until it closes, or until another shows its first
+  chunk in full detail within 32 m of the eye where the volume's own draws none (`VoxelWorldLights.comes`: a world kept
+  open behind the one that is played in is not what is lit), and what a brick costs on the card is known from one
+  volume to the next,
   `__tlVoxelPlay.light.setStore` changes it at run time, `?surfaceRead=0` lights it without reading it. WebGPU only
   (WebGL 2 never runs it): it
   keeps light in the open cells beside surfaces (a solid across a face or an edge: by a turned wall's staircase the notch cells hold light too, so a surface's read reaches four to six of its eight cells; `voxel-light-volume.ts`): six values a cell (an ambient cube), 2 m
   bricks in a pool texture round the camera, updated in compute by walk rays (the sky past 24 m; at a surface its
   colour (the look's tint times its albedo texture's mean for the side seen, read once from the texture's file by the material pool) times the sun and lamps seen by walks, the lamps from a list per kept brick built in compute from the clustered lights' record (the hit's level-0 brick, else its finest coarse one, else the whole table) and lit as the per-pixel light lights them: points by three's falloff, spots within their cone (no cookie), area lights (rect and line) by their diffuse form factor on their facing side, walked toward a point of them each ray picks; the ambient and hemisphere lights are in its sky term; glowing materials' glow (each open cell keeps the mean glow of the solid faces it borders, a material's glow × the mean of what it draws, its colour × the glow mask in its ORM map's alpha (the mask draws per pixel; the volume takes its mean, read with the texture means); and each kept brick's glowing faces are emitters in the lamp table that the cells of the bricks they reach aim at, each glow counted once); and the volume's own light there; the sun's first bounce under cover aimed at too: each kept level-0 brick keeps a record an axis of its sun-lit faces under cover (one plane, a mask and a power, written by its own update), each brick's face picks four from the bricks two round it, a cell under cover casts one ray more aimed at them and its rays take no sun on a face a pick counts, `voxel-light-volume-sun.ts`), and three coarse levels of 1, 2 and
   4 m cells for open air (a clipmap to ±24, ±48 and ±96 m), all in one pool made once (as many slots as the tier's
-  `lightVolume` memory row holds); an edit, a lamp's change or a jump of the sun or sky (a look switched) restarts the
+  `lightVolume` memory row holds); a lamp's change or a jump of the sun or sky (a look switched) restarts the
   bricks a ray can reach it from (half history while changes continue; past a changed lamp's reach, which saw only
-  its bounce, to fewer updates; a walk block arriving or leaving, the world streaming or a near node splitting and
-  merging, restarts only its own bricks), and a start shows as a blend: a brick's first update after it blends its
+  its bounce, to fewer updates); an edit restarts the two bricks round it as it comes, and a brick farther off keeps the
+  more of its history the less of all directions round it the edits cover, up to three quarters, and is refined on, not
+  lit again (`volumeEditKeeps`). Those are told of the first edit at once and of the ones after it together, once a
+  second, and are refined to half their history until two seconds after the last (`VolumeEdits`), so a wall under fire
+  does not keep the light of a whole street at work. An edit is what the walk sees change, and what a chunk made again
+  gives the light otherwise (`volumeGridChange`): a cell open or closed, another bounce or glow; a wall that cracks into
+  a look which bounces what the whole one does is none. A walk block arriving or leaving (the world streaming or a near
+  node splitting and merging) restarts only its own bricks, and a start shows as a blend: a brick's first update after it blends its
   estimate in by ½ over its own light from before, a new brick's over the first coarser level's light at the cell (coarse
   bricks first in each nearest bucket), and a jump (or a followed darkening past 10 %) of the sun or sky scales every
   slot's light at once by what the known terms give now over then, only darker (`voxel-light-volume-start.ts`), while a sun or sky that moves (a day: no faster than 10° a second) is **followed**:
@@ -1136,7 +1175,10 @@ page in the same commit.
   face: the cells holding light listed, a face's rays dealt round four lanes of each and summed in the workgroup,
   `voxel-light-volume-lanes.ts` and its CPU twin) and paced to the live light's share of the GPU frame
   (`gpuPassBudgetMs`) by a fixed time a dispatch plus a cost a brick fitted to its own timestamps, never shrunk below
-  the floor's worth, one dispatch a drawn frame however many refreshes the picture is held for (`VolumeTurns`), its time
+  the floor's worth, one dispatch a drawn frame however many refreshes the picture is held for, and less of the share a
+  frame where they come faster than the budget plans for, so that it works as much a second (`VolumeTurns`;
+  while a scene comes in unseen a turn at every refresh, with up to `VOLUME_UNSEEN_ROUNDS` updates of the same bricks:
+  the scene is shown once the light round the eye has settled), its time
   counted into dynamic resolution's load (`gpu-pass-times.ts`: its encoder is outside the renderer's timed passes),
   batches' work in its frame slice, stale bricks nearest the eye first but those stale for half the
   tier's history count take up to half of each dispatch first, the longest waiting first (never starved while a moving
@@ -1144,8 +1186,11 @@ page in the same commit.
   waits that long within a second); round a moving eye (its
   windows moved within that count) it counts as settled once only bricks in its windows' edge rows (an eighth of a
   window at each side across) are stale (`voxel-light-volume-following.ts`); while nothing is
-  stale it keeps refining settled bricks (the view in front first) within its idle share (`gpuPassIdleBudgetMs`) until
-  each has had the tier's history of updates, a face's light the mean of about the last quarter of them, and each write filtered with
+  stale it keeps refining settled bricks (the view in front first) within its idle share (`gpuPassIdleBudgetMs`: that
+  much of every drawn frame, beside stale work too, where a small dispatch is worth its fixed time, so that one frame
+  takes as long as the next; else in dispatches of the live share's size on a part of the frames,
+  `VolumeRefiner.room`; an order looks at every brick, so one made serves four dispatches, also where it holds all that are left), all of that share for bricks short of 32 updates and less of it the more they have had
+  (`VolumeRefiner.worth`), until each has had the tier's history of updates, a face's light the mean of about the last quarter of them, and each write filtered with
   the same face of the four cells beside it along the surface, at every level (`voxel-light-volume-filter.ts`): by a
   share of 1 / √(the rays its faces hold: the brick's rays an update over the variance of its blended mean, about 19 at
   the settle and 117 refined at low), so it keeps smoothing while the cells are noisy, and only from cells with a solid
@@ -1200,21 +1245,27 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   light volume (`lightVolume`) and ground cover's resident points (`voxelCover`, page: 32 MiB at low, 64 at
   medium, 96 at high).
 - **Machine-scaled budgets:** the table is the floor. Above it, the four cache-like GPU rows (`textures`,
-  `voxelMaterials`, `farGpu`, `impostors`) take `memoryScale(tier, machine)` (1 to `MEMORY_SCALE_MAX` = 4) from the
+  `voxelMaterials`, `farGpu`, `impostors`) take `memoryScale(tier, machine)` (1 to `MEMORY_SCALE_MAX` = 8 on a card whose memory is known, else to 4) from the
   machine's reported memory by the floor's own share (shared GPUs: system GiB / 8 of the low floor's GPU sum; discrete:
   three quarters of the reported dedicated memory, else of the larger of 4 GiB and an eighth of the system's), with
-  half the floor `voxelMaterials` kept for a transient array; fixed windows, page rows and undo never scale. At high a
-  discrete card the shell reports only `sysmem` for gets 1 at 16 and 32 GB, 1.40 at 64, 2.90 at 128. The figures come
-  from the desktop shell's `?sysmem` (`os.totalmem()` × 1.25 rounded down to a power of two, so 15.8 GiB reads 16;
-  Electron reports no GPU memory), a page's `?gpumem`/`?sysmem` (strictly rounded down) or `navigator.deviceMemory`; a
+  half the floor `voxelMaterials` kept for a transient array; fixed windows and undo never scale, and of the page's rows only `voxelStream` does, by the system's memory
+  (`systemMemoryScale`: system GiB / 8, 1 to 4), so that a dense world or a player's further detail distance is not
+  loaded short of its ring. At high a card with 24 GB gets 4.4, 32 GB 5.9 (14.6 GiB of budgets in all: `voxelMaterials` ends at 8.3 GiB, 128 full sets of 4096², because one array may hold `VOXEL_ARRAY_MAX_BYTES`; a 32 GB card made 128 layers and refused 192 with 28 GB free), 48 GB 8; one whose memory nothing tells 1 at 16 and 32 GB of system memory, 1.40 at
+  64, 2.90 at 128. The figures come from the desktop shell's `?sysmem` (`os.totalmem()` × 1.25 rounded down to a power
+  of two, so 15.8 GiB reads 16) and `?gpumem` (the operating system's answer, `card-memory.ts`, as the size the card is
+  sold with: 31.4 GiB reads 32), else from `navigator.deviceMemory` and the card's name as WebGL gives it
+  (`graphics-cards.ts`: the least the card is sold with; a told figure is never taken past the named card's most). The
+  name stays in the page and is not kept. A
   player's "texture memory" setting lowers it, and sets it where the figure the GPU is judged by was not reported (a
   discrete card's `gpumem`, a shared GPU's `sysmem`); `texture_budget_mb` is an upper bound. A WebGPU `out-of-memory`
   on a pool grow or a device loss (remembered for the tab in `sessionStorage`) drops the scale to 1; nothing grows by
   allocating until refusal. The simulation never gets the machine's figure: the page's frame stats carry the scaled
-  `farGpu` bytes beside the quality id (`farGpuBudgetBytes`, absent: the floor), which `resolveVoxelWorld` gives the
-  far field.
+  `farGpu` and `voxelStream` bytes beside the quality id (`worldBudgets`, absent: the floor), which `resolveVoxelWorld`
+  gives the far field and the streamer.
 - **At speed:** no level 0 is built, stale queued work is dropped, the far field carries the view; level 0
-  returns from the camera outward when the focus stops.
+  returns from the camera outward when the focus stops. A view put somewhere else (a player back at a start, another
+  camera) has no speed: a step far longer than the way before it explains counts for nothing (`FocusMotion`), so what is
+  drawn round both places stays.
 - **Several views** (a split screen has one a player: `VoxelStreamer.setViews`, `stream-reads.ts`): each view has the
   load ring, the levels, the lead point and the narrowing at speed it would have alone. A chunk is read, a level drawn
   and a far node chosen for the nearest of them; the budget is one, and drops what is farthest from all. A page holds
@@ -1327,7 +1378,9 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   level 0 is drawn), so no chunk is derived twice. The ring of bodies looks through the chunks round a focus once that has
   gone 4 m (`COLLISION_RING_LOOK_CELLS`), and is told what comes and goes in between; the columns' floors are gone
   through every eighth step (`FLOOR_LOOK_STEPS`), one whose ground came in the next. A **coarse floor** from the 2 m data
-  stops anything falling through when fine collision is late. Each floor corner is the mean of the four coarse tops round it where
+  stops anything falling through when fine collision is late; a column has one once a body is within 32 m over it
+  (`FLOOR_BELOW_M`), so whoever flies over the world asks for none, and what a look puts in and takes out is one change
+  of the physics engine's world. Each floor corner is the mean of the four coarse tops round it where
   they span at most a coarse cell (2 m), else the highest (a cliff's edge). A column hands its floor over when the
   rows a body there can touch are in: from the floor's lowest corner (and each body's feet) less 4 m
   (`COLUMN_GROUND_DEPTH_CELLS`) to its top plus 4 m of reach, never the rows round a camera high over the ground; a
@@ -1427,6 +1480,11 @@ what a frame asks holds until something it reads changed:
 - *One walk for all renders* (`pass-draw-list.ts`): the two passes and the key light's moving map look through flat
   lists found in one walk, handed to three as the scene's children until the render's first draw. Three still tests and
   sorts what it is handed, so a list may hold too much, never too little.
+- *Kept draws* (`kept-draws.ts`): a draw three worked out is handed to the GPU again as it was, from the refresh on that
+  worked it out, for as long as nothing it reads is another. On a walk that matters most: what comes into view is new or
+  another once, and would otherwise go through three two or three times. A value all draws of its material are given
+  alike (one a script sets, one counted up with the frames) is written into each draw's own copy of it; only another
+  texture, buffer, light or setting has three work the draw out again.
 - *Recorded draws* (`draw-packs.ts`, WebGPU): an opaque draw of either pass that was handed on unchanged for 10 frames
   joins a pack: up to 128 draws with one material, program, set of lights and render order, recorded once in a render
   bundle. From then on it is not listed, sorted or handed to three: the walk of the scene asks its record, which holds
@@ -1437,21 +1495,164 @@ what a frame asks holds until something it reads changed:
   that draw it, and recorded anew when its place in the GPU's buffer is another. One that moved stays: only what its program works
   out from its place is written, and once more in the frame after where motion is drawn. A draw that changed otherwise
   leaves its pack and is worked out anew by three; a pack whose shared state changed is dissolved, and one that names a destroyed buffer or
-  texture is recorded again at once without the draws that read it. Not recorded: meshes the GPU tests whole, rows of
-  copy sets, draws both passes make, see-through ones, skinned ones and the shadow maps. `?drawPacks=off` leaves
-  them out, to compare.
+  texture is recorded again at once without the draws that read it. Where many
+  of a pack's draws have been out of view for a while, those in view are recorded once more by themselves and that is
+  executed, for as long as no other is seen (the whole one stays). A decal that comes or goes asks only the draws it can
+  change: one that comes those it reaches that have no marks, one that goes those that are known to be marked by it. The one draw made for
+  many rows of copy sets (`copy-merged-draws.ts`) is no object of the scene: the first pass hands it to its recordings in
+  its rows' place, and they set it up once more as that pass has it, because a shadow map drawn between draws it from other
+  numbers. Not recorded: meshes the GPU tests whole, rows of copy sets drawn by themselves, draws both passes make,
+  see-through ones, skinned ones and the shadow maps. `?drawPacks=off` leaves them out, to compare.
+- *Recorded casters* (`caster-draws.ts`, `caster-packs.ts`, where the card draws from a first copy on in an indirect
+  draw): the key light's moving map is drawn in every frame, most of it batches of which a member or two move. A caster
+  drawn there as it was for 10 frames joins a recording of up to 64 whose program, sides and source are the same (plain
+  casters share one, and so do cut-outs: `shadow-source.ts`). In each frame the copies the map takes are picked as before
+  (`pass-casters.ts`), but written one behind the other into one buffer for all, and how many each batch has and from
+  where on into another: two writes and a few recordings in the place of a draw and a buffer for each. An object by
+  itself is one copy, where it stands. What a caster's program reads of its material and of itself is asked as for any
+  kept draw: another texture takes it out of its recording, a number is sent. Casters the map took nothing of for 240
+  frames leave, and thin recordings are put together. Skinned casters, those the GPU counts and those whose program
+  counts its copies go one by one.
+- *Casters of lamps' views* (`casters-at-once.ts`): a view of a lamp takes other casters than the one drawn before it, so
+  they are not recorded: a recording of all would have the card go through every one of them for each view. Those three
+  drew twice as they were are set and drawn straight into the pass, after the tile's quad, their copies out of one buffer
+  for all of them. `?casterPacks=off` leaves both out, to compare.
+- *Panes that show both sides* (`transparent-runs.ts`): three draws a see-through object twice where its material shows
+  both sides, first the triangles turned away and then the others. Here each pane's triangles are sorted that way as seen
+  from the eye, on the page and only when one turned, so a run, and a pane by itself, is one draw. Materials that move
+  their vertices on the card, and copy sets, are still drawn twice.
+- *One encoder for many passes* (`shared-encoder.ts`; `?sharedEncoder=off`: a comparison): three gives every pass, group
+  of compute steps and copy an encoder and a submit of its own, some forty a picture. What is asked of them is written
+  down, a few words a call, and played into one real encoder when it is submitted, which takes on what is submitted after
+  it: about five a picture. It goes to the card when the picture is done, once it waited 2 ms, or before what must not
+  pass it (a texture written, a buffer read). A buffer written meanwhile is a copy at its place between the passes. The
+  order is the queue's, so the picture is the same. (Forty submits had one use: the browser's graphics process lets
+  thirty-two wait for the card and then stops, so a page that is quicker than the card did not get far ahead of it. With
+  five a picture nothing stops it any more, so the pacing does: `picture-line.ts`, `@thirdlight/runtime`.)
+- *Rows that keep their places* (`table-rows.ts`, `occlusion-instances.ts`, `copy-merged-draws.ts`): the GPU writes the
+  arguments of each draw it culls into a row of a table, and a recording names the row. A row has its place from the first
+  frame that lists it until its draw is gone, so a draw that comes into view or leaves it moves none of the others: with
+  rows numbered frame by frame, every recording that named one behind it had to be made again. A place this frame does not
+  list is emptied and draws nothing, so the one draw made for many rows may go on naming those that left the view. Its list
+  is made anew for a row in view that it lacks, and when most of what it names is out of view.
+- *What a picture leaves behind* is cleared by the browser in one go: about once a minute it stops the page for some
+  15 ms, and for the second after it lets go of every encoder, pass, recording and binding made since, on the page and in
+  its graphics process, both of which then fall behind. So a picture makes as few of those as it can, and its lists leave
+  nothing: a `Map` or `Set` that lives long and is cleared and filled again leaves a table behind each time which only
+  such a clean-up takes, so it is replaced by a new one instead (`emptied`, `@thirdlight/shared`). What is read back from
+  the card every few frames is read where it is mapped, in one kept buffer (`voxel-far-feedback.ts`,
+  `occlusion-instances.ts`). And what goes to the card once, a texture's levels and the part of its file they were
+  decoded from, lies outside the script's heap, where the browser counts it all the same until it looks who still holds
+  it: it is given back as soon as it was sent (`giveBack`, `@thirdlight/shared`; whose reads are for one caller alone,
+  `StreamSource.own`).
+- *Effects drawn together* (`effect-runs.ts`; `?effectRuns=off`: a comparison): one program (`effect-run-nodes.ts`) draws the
+  pictures of every effect system, each particle by its system's row: how it stands, its texture (up to six a program),
+  lit or not, its blend written as one. Which of them are one draw, and when it is drawn, is the see-through runs'
+  answer (`transparent-runs.ts`). A run is a part of one index buffer, so all of them read the same things. Lighting is
+  worked out only for pixels whose row asks for it. Mesh particles, strips and project materials draw themselves.
+- *Particles sorted together* (`effects-sort.ts`, only with `?sharedSort=on`): the systems of all playing effects whose
+  particles blend are sorted by the same passes (`sort-together.ts`): a table names the list and the block each workgroup
+  sorts, so lists of any length are one pass, and only rounds past 128 entries are more, over the longer lists alone.
+- *Packed vertices* (`vertex-packs.ts`, only with `?vertexPacks=on`; `__tlPacks` counts them and the time they take): the card has a geometry's attributes side by side
+  in one buffer, so a draw names one in place of up to seven. The page's attributes stay as they are; what is written
+  into them is sent for the vertices written, whichever of its buffers three sent an attribute to before. Copies' columns, storage and dynamic
+  attributes stay apart. The vertex layout is part of a pipeline, so a program can need one more of them for each layout.
+- *Resting draws* (`resting-draws.ts`): a recorded draw, of either pass, that was what it was for 16 frames is not looked
+  for in the scene any more, nor by the lamps' list of casters: both walks pass its place among the scene's children by.
+  Its few own values (shown, material, geometry, order, shadows) are read once a frame; its sphere is tested against the
+  view in one list with all others. The render graph wakes it when it places it, its geometry's buffers when they are
+  written (`geometry-news.ts`; each is read once in 128 frames besides), a decal that comes to it, and the end of its
+  recording. Only an object with no children whose matrices its
+  owner writes can rest, and only with a program that reads nothing else of it. The walk that brings the scene's world
+  matrices up to date passes it by as well (`flat-scene.ts` `restingIn`).
+  A batch rests as well: it says when the view draws others of its copies (`object-news.ts` `TELLS_KEY`, `recounted`),
+  and until then its hook and its columns are not asked. It rests on when it says so: how many there are is asked and
+  written once it is in view. What a recording reads and ends takes the draws that read it out as the next frame begins;
+  the others of that recording rest on. One whose copies the GPU may cull rests for as long as it is drawn whole
+  (nearly all of small groups are: too few triangles in view to be worth the test); the culler says so when it lists it.
+  The sun's moving map asks once whether the kept one holds a caster or a batch's copy: that it does stands until
+  something left the kept map, that it does not until something came to it (`shadow-casters.ts` `HeldState`,
+  `pass-draw-list.ts` `KnownHeld`, `batch-members.ts` `eachOver`), and who then draws the batch asks for no copy again
+  (`pass-casters.ts` `KnownSlots`). What only stands for now in the kept map, thousands of things in a town, lies side
+  by side with its spheres (`standing-list.ts`): a part of that map which is drawn again rules nearly all of them out by
+  those.
+  The kept map takes the static members of a batch that is not static as a whole as well (`cached-shadow-casters.ts`):
+  what changes of them is reported as of any static caster. So something moving may join a batch or leave it, and no
+  part of that map is drawn for it. A number of a draw's own that changed (`place-nodes.ts`
+  `objectNumber`), or a value a node works out for it, is written as its new place is; the draw stays kept, and
+  recorded, as long as its nodes bind the same textures and buffers: a batch binds the list of last places
+  (`last-places.ts`) whether any of its copies moves or not.
+- *Children no walk need come to* (`quiet-children.ts`): of what is in no recording most stands where it is and shows
+  nothing in most pictures: panes behind the viewer, hidden levels of detail, plants of the ground that cull themselves,
+  things no view has come to yet. One that kept its place among the scene's children for 32 walks (moving or not) is
+  passed by like one that rests (`resting-draws.ts` `RestingChildren`). Where it is, is kept beside the others and
+  worked out anew when the render graph says it placed it (`object-news.ts` `tellsMoves`); one of whose moves nobody
+  tells is kept as long as no view culls it. Its own values (shown, casts, culled, geometry) are read once a look, and
+  what is in view goes on as from the walk. What comes below one, or other bounds of its geometry, is noticed within 16
+  frames. One a pass records is given to the walk again, where it may come to rest.
+- *Asked where something changed*: what many draws wear is looked at once a frame, the material itself
+  (`material-looks.ts`). A variant of it (`material-variant.ts`: decals, held things, local lights) is given its values
+  again only where one is another, and once in 32 frames besides; until then the variant is not looked at. A pane in a
+  see-through run is asked for what marks it (decals) when it was written into the run and where a decal came or went
+  near it (`transparent-runs.ts` `lookAtOwn`). The sun's list looks at the casters nobody moves in rounds of 8 frames
+  (`shadow-casters.ts` `STATIC_LOOKS_ROUND`): what is another of one is reported as it is found. A thing that stands where
+  the graph put it is looked at once in 4 frames for what it wears and draws, however many maps ask whether it stands
+  (`scene-movers.ts` `LOOKS_APART`): who changes either says so. Which draws of copies are
+  worth the card's tests is asked of each that came (`occlusion.ts`), and of all once a walk of the scene finds that
+  something changed in place; a draw that holds too few triangles to be tested whole is asked nothing more
+  (`occlusion-whole.ts` `SMALL_FRAMES`). A draw that is taken out of the scene has the last child put in its place
+  (`take-out.ts`): every other one is still where the walks know it.
+- *What is kept of a thing that moves* (`object-news.ts` `MoveHearer`): its batch, the list of what moves near the lamps
+  and the view's culling each keep something of it. The render graph asks for that once, as it first places the thing
+  after it came into the scene (`batching.ts` `BatchMembership.hears`), and tells it at each placing; nothing is looked
+  for by the thing itself, some ten times a frame for each. One of its levels of detail that is not in the scene is
+  placed, and nobody is told until it comes in. The kept shadow maps hear that a thing sets off, not of every frame it
+  is under way (`scene-movers.ts`).
+- *A copy that moves* (`batching.ts` `MovedMembers`): in a scene of many moving things most of them are one of a batch,
+  and what is another of that batch is this copy's matrix and its number in the list of last places. The copy is
+  written where it lies in the drawn buffer and those 64 bytes are sent by themselves (`attribute-instancing.ts` `shift`,
+  `region-texture.ts` `uploadBufferRegion`), with no new version of the buffer. The batch rests on, in its recordings
+  and in the order its copies were put in for the view; the list of all members takes over that one row
+  (`batch-members.ts`), so the shadow maps, the lamps and the view ask about it alone. Its bounds only grow so (`shifted`
+  tells of it). A batch of which more is another (a member came or went, more than 8 of them moved, the copies wait to be
+  put in order, or the card picks them) is sent whole, as before.
+- *A sharper texture* (`texture-exchange.ts`): a streamed texture that comes in another size is another texture to the
+  card, but not to its draws. The bind groups that name it are few, as draws of one material share them
+  (`shared-bind-groups.ts`): those are made again for all who hold them, and the recordings that name it are recorded
+  again with the draws they have. None of its draws goes to three for it (a town's atlas: 2,000 of them, for each of
+  three pictures in five sizes). With `?sharedGroups=off` every one does, as before.
 - *The guarded view* (`view-cull.ts` `GuardedView`): what only decides whether a draw may be needed (a table row whose
   copies the GPU culls exactly) asks a copy of the view held while the camera stays within 0.75 m and 0.06 rad of it,
   its tests grown by that much; the far plane, which follows the near field's reach with every step, has its own part
   of the band and does not end the hold. A draw whose own list is what the view sees asks the exact view. A set with nothing
   to do rests (one waiting for the shared table too): it is looked at one frame in four, at once when it moved, changed
   or the guard was taken again.
+- *An answer that stands while the view goes on* (`view-slack.ts`): a draw whose own list is what the view sees (a set's
+  copies, a merged draw's parts, the wall pieces' chunks, a batch's copies) is culled by the exact view, but its members are not asked on
+  every frame. The view counts how far its eye went and its planes turned (`CullView.gone`), each member is noted with how
+  much of both its answer can bear, and it is asked again once that is used up: the same lists as with every member asked
+  each frame, and no band. Only for one perspective camera; after a cut, or for another set of cameras, all are asked.
+- *The copies of all batches in one list* (`batch-members.ts`): the view goes through the copies of all of a scene's
+  batches in one go, and only a batch in which one came into the view or left it, or was written, is put in order again
+  (nearest first) and sent to the GPU, once a frame. A batch in which nothing changed is not touched: that the list was
+  gone through for this view (`CullView.settled`) says for all of them that their order holds. Which batches are worth
+  testing copy by copy for what hides them is asked when the scene's draws change, and a material changed in place is
+  found by the materials worn, not by the groups that wear them (`batching.ts` `Groups`). The lamps read the same list,
+  and so do the sun's maps: the one of what moves takes the batches with a copy that is read there and that the kept one
+  has not got (`eachOver`), a strip of the kept one those with a copy in it (`eachCasting`).
+  How sharp a batch's textures have to be is asked of it as well: the copy that is largest on screen asks for all of
+  them (`texture-needs.ts`).
 - *Levels of detail* are picked again only once the camera has come far enough to reach an object's nearest switch
   (`lodSwitchGap`): exact, nothing changes level later than it did. All of them are gone through once every 2 m of
   travel; between, only those that come due before the next time.
 - *The copy sets' rows* (`copy-rows-held.ts` `HeldListing`): each set is asked every frame whether it is in the scene
   and wanted; its lists, places and table rows are gone through again only when an answer changed, and its selection
   data only when what it is made from did (`CopyRowsSource.changes`, its world, the tuning, the zoom, its vertices' reach).
+- *Room for a large scene* (`occlusion-instances.ts`, `largeScenePools`): the copies of all culled draws lie in a few
+  buffers they share, and a buffer that grows is another one, which each of those draws is bound to anew: 600 to 700 in a
+  city, a tenth of a second in one picture. Buffers that double as the city streams in did that twice more after its
+  loading screen had gone. A scene past 65,536 copies therefore gets its room in one step while it loads, a 48th of the
+  graphics memory a game may take (`gpuTarget`) and at most 256 MiB; so do its rows' tables.
 - *Documents* (`game-host` `ui-reads.ts`): a widget knows the view model's paths it and all below it read, so an
   output visits only the widgets it reaches. Anything else that changes a document (an asset, a glyph, `$flow`)
   visits them all.
@@ -1497,10 +1698,11 @@ entry (scaled by the machine's memory, §4: the planner is given more bytes, nev
 (`voxel-material-writes.ts`: every set's levels up to 128² before any larger level, then nearest first, on the
 residency's places and the shared `FocusQueue`; in row bands within the arbiter's `voxelMaterialUpload` slice times the
 tier's `VOXEL_POOL_UPLOAD_BYTES_PER_MS`, at least one band a frame, a slot's detail limit moved only with a level's last
-band; `bands` in its stats), its arrays grown ahead at three quarters in use and filled by GPU copies of
+band; `bands` in its stats), a full slot holding the quarter class's levels and finer ones only as far as the pictures show
+its nearest surface (`voxel-material-sight.ts`; `levels`, `sharpened`; render spec §2), its arrays grown ahead at three quarters in use and filled by GPU copies of
 `VOXEL_POOL_GROW_LAYERS_A_FRAME` (8) layers a frame while the old array draws, swapped when whole, both counted in
 `voxelMaterials` meanwhile (`growSteps`); where the edges are known (Play, exports) one array at the count named, never
-grown ahead, each array no deeper than its class's planned sets; two slot classes for the albedo, the quarter class the base (`voxel-material-levels.ts` `MaterialClasses`: one `planMipLevels` over the ranked albedos, two steps a set: mean → quarter-edge slot, quarter → full slots of the three maps; every set in reach a quarter slot, the nearest under `voxelMaterials` promoted, a held one ranked as if 1.5 × nearer; quarter slots capped by the device's array layers (`VOXEL_POOL_MAX_LAYERS`, 256), past that means); normal and ORM one class, full only; a promotion loads the full slots and the table points at the full albedo only once it is whole, a demotion frees them at once (no copy, no transient bytes; `promotions`, `demotions`, `quarterPlanned`, `fullPlanned`); each side's ORM mean in the table (read with the albedo mean); the near surface reads one class a pixel in a branch by explicit gradients (full within the fade's end, else the quarter albedo, the side's ORM mean and the geometry normal), normal and ORM fading to those between 64 m and 96 m; the far shade binds the quarter albedo alone (14 units; near 15, with decals 16); a quality change never disposes it, `voxel-material-switch.ts`: the same target nothing, smaller slots the
+grown ahead, each array no deeper than its class's planned sets; two slot classes for the albedo, the quarter class the base (`voxel-material-levels.ts` `MaterialClasses`: two steps a set: mean → quarter-edge slot, quarter → full slots of the three maps; every set drawn a quarter slot, of those within `fullClassReach` (where the near surface stops reading the full class, and the way the eye goes in the seconds a set takes to come in) the nearest under `voxelMaterials` promoted, a held one ranked as if 1.5 × nearer; behind a loading screen, once what it waits for is in, those farther off too and those of every other material the records name; a set whose slots are filled keeps them while there is room, also one nothing drawn holds any more (`MaterialsDrawn`: an eye that rises over a city or looks away comes back to what it left, a loading screen to what the scene before drew); quarter slots capped by the device's array layers (`VOXEL_POOL_MAX_LAYERS`, 256), past that means); normal and ORM one class, full only; a promotion loads the full slots and the table points at the full albedo only once it is whole, a demotion frees them at once (no copy, no transient bytes; `promotions`, `demotions`, `quarterPlanned`, `fullPlanned`); each side's ORM mean in the table (read with the albedo mean); the near surface reads one class a pixel in a branch by explicit gradients (full within the fade's end, else the quarter albedo, the side's ORM mean and the geometry normal), normal and ORM fading to those between 64 m and 96 m; the far shade binds the quarter albedo alone (14 units; near 15, with decals 16); a quality change never disposes it, `voxel-material-switch.ts`: the same target nothing, smaller slots the
 arrays kept and the table capped at the level's edge, more memory at the same edge slots added in place, larger slots a
 pool made at the target filled beside the held drawn one with the whole upload slice and drawn once every wanted
 texture's tail is in, arrays kept past a smaller level's memory replaced the same way in the background, both pools
@@ -1556,7 +1758,9 @@ merged cell's members, `STAND_INS_KEY`) drawn in its place, and its program buil
 leave (`build-pacer.ts`). What the picture lacks is built before what the warmer keeps from it until it is built, and that
 before what may be drawn later (`BackgroundNeed`), a few draws a run, first come first; a draw shows as soon as its own
 program is there, whatever is built with it, and a batch of characters is left to the frames as well as soon as any is
-seen (`WarmDraw.leftOut`: its program is mostly there already). What has been missing for a quarter of a second
+seen (`WarmDraw.leftOut`: its program is mostly there already). A draw whose copies the culler on the GPU takes is
+taken before its program is first asked for (`BeforeProgram`, `draw-hooks.ts`), not only at its first draw: three keeps
+the program a draw was asked for with, and only one made after that reads the copies the culler lists. What has been missing for a quarter of a second
 (`MISSED_MS`) has builds given time after every frame, whether it left any or not: a few milliseconds, or a quarter of a
 frame where the frames are long. Past `FIRST_DRAW_WAIT_MS` the draw builds its program itself, one at a time. It waits for its textures the
 same way (`first-textures.ts`): three sends all a draw wears in the frame that first draws it, so while a game's frames
@@ -1593,6 +1797,11 @@ take turns, so the one program a game's first picture lacks does not wait behind
 it); while no frame is drawn nothing waits,
 and a compute pass's text is written in one piece (`compilePass`), a few ms of such pieces a task (`BuildPacer.unseen`):
 a town's start asks for hundreds in one frame, and the page has its menu to show and its files to take in meanwhile.
+A frame behind a loading screen is seen by nobody and costs what one in view does, so while programs, or the light and the
+textures round the pictures' eyes (`VoxelDrawnLevels.arriving`), are still on their way it is drawn now and then only (a
+quarter of the time, `ARRIVAL_SHARE`, `ARRIVAL_REST_MS`), with the shares of several frames for what is spread over them
+(`STAGE_UNSEEN_SHARES`). Once they are there every frame is drawn again: what only drawing finds is made before the first
+one in view.
 Before the first picture every effect that plays starts
 in one frame and has all its passes' programs asked for side by side, and the picture waits for them
 (`EffectsPlayer.opening`); a play a forced capture steps first makes them at once (one made ahead never does).
@@ -1603,9 +1812,12 @@ its model files parsed, in the mesh worker (`model-file-worker.ts`), which hands
 and digest with the catalog's row, and reads a file itself only when that worker cannot run. The worker says how many
 files are read at once (`FILE_READS_AT_ONCE`): a page would begin its next read only between two of its frames. The
 occlusion pools hold copies and places apart (`pool-places.ts`), and a pool that grows is copied on the GPU, not sent
-again (`storage-growth.ts`). A streamed texture changes levels the same way where that sends more than a frame's share
+again (`storage-growth.ts`); the page's own copy of a large one lies in memory that grows where it is
+(`growing-array.ts`), so nothing of it is copied at all. A streamed texture changes levels the same way where that sends more than a frame's share
 (`texture-stages.ts`: an array, a large picture): the larger one is filled beside the drawn one over frames, then exchanged
-for it; of an array only the mip tail stays on the CPU. Fog's march and the underwater view are built into the post stack while their gas or liquid
+for it. Once its levels are on the GPU only the mip tail stays on the CPU: one that joins is filled from another there, and
+the last to leave keeps its GPU texture for who comes next (a plain texture drawn by more than the scene's materials, or in
+plain pixels, keeps its data). Fog's march and the underwater view are built into the post stack while their gas or liquid
 is in the world and rest, drawing nothing, until a view is in it. The stack (`environment-post.ts`) is built for what it
 holds, never for a number or a colour table: bloom, the grading, the depth of field, the ambient occlusion (which every
 lit program reads: a menu without it and a level with it are drawn with the same ones) and the fog volumes rest in it too,
@@ -1626,7 +1838,10 @@ its arithmetic in `dof-gather.ts`) takes no such pixel into its blur. A draw tha
 (`addLight`). A stack that goes is freed once the one in its place has drawn, so
 passes of the same code share their programs. A program's text hangs on what it draws alone, not on what a start made
 first (`program-text.ts`): browsers keep what a text was compiled to for the next start, and find it by the text; an
-exported desktop game keeps enough of them for a large town (`desktop-shell`'s `SHADER_STORE_KIB`). A precompile draws no shadow pass, so held draws' shadow programs (a
+exported desktop game keeps enough of them for a large town (`desktop-shell`'s `SHADER_STORE_KIB`). Nor does a program
+hand more values from its vertices to its pixels than the card takes, or it would be refused and what wears it not drawn:
+the device is asked for all its card has (`page-gpu.ts` `requestPageDevice`: 28 on a desktop, 16 at least), and one that
+still hands on more has its small values travel together, four numbers in one (`program-varyings.ts`). A precompile draws no shadow pass, so held draws' shadow programs (a
 world's shadow stand-ins; an arriving instance set's casting draws, one a shadow key: `shadowKeyOf`) are built by a real
 pass of the key light's two shadow maps, and of the lamps' atlas where a light has tiles in it, over them alone into a
 one-texel stand-in of each target (`CachedShadowNode.warmCasters`, `AdapterShadowAtlas.warmCasters`; a pipeline is made

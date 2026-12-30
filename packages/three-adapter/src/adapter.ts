@@ -224,11 +224,11 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   /** A skinned batch's program is its own (the pool's skinning), and so is a batch of sprites': built ahead of its first draw, once a program key. */
   const warmed = (warm: ReturnType<typeof kindBatchWarm>) => (mesh: THREE.Mesh): void => level.warmer.add(warm(mesh));
   const [skinnedMade, spritesMade] = [warmed(kindBatchWarm('skinned-batch', new Set())), warmed(kindBatchWarm('sprites', new Set()))];
-  const batcher = opts.batching === false ? null : createAutoBatcher(scene, { merging: opts.merging ?? 'load', viewCull, park: (o, on) => graph.park(o, on), drawOwner: (m) => drawOwner(m, (o) => surface.entityOf?.(o) ?? null), skinnedMade, spritesMade, follower: drawTransparentInRuns(scene), ...(staticChanged !== null ? { staticChanged, changedInPlace: (o) => level.movers.changedInPlace(o) } : {}) });
+  const batcher = opts.batching === false ? null : createAutoBatcher(scene, { merging: opts.merging ?? 'load', viewCull, park: (o, on, sideBySide) => graph.park(o, on, sideBySide), drawOwner: (m) => drawOwner(m, (o) => surface.entityOf?.(o) ?? null), skinnedMade, spritesMade, follower: drawTransparentInRuns(scene), ...(staticChanged !== null ? { staticChanged, staticApart: () => staticShadows?.staticApart(), changedInPlace: (o) => level.movers.changedInPlace(o) } : {}) });
   /** The bone palettes characters' parts are drawn instanced from (the device's limits read when the first character comes). */
   const skinPalettes = batcher === null || opts.skinBatching === false ? null : new SkinPalettes(() => (renderer.current() as { backend?: { device?: { limits?: PoolDeviceLimits } | null } } | null)?.backend?.device?.limits);
   // A scene dump (the perf harness's plain page) reads the parked drawables with the scene.
-  scene.userData['tlParked'] = graph.parkedObjects();
+  scene.userData['tlParked'] = graph.parkedObjects().all;
   // The world matrices are brought up to date right before every render (the batcher's update, else the frame,
   // so the view culls with them): the renderer's own pass is left out.
   scene.matrixWorldAutoUpdate = false;
@@ -329,7 +329,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   state.camera = pictures.first.camera;
   state.camera.position.set(startView[0], startView[1], startView[2]);
   // Occlusion culling (occlusion.ts): the project's or quality level's setting, the renderer's path, the page's pin.
-  const occlusion = new OcclusionCuller({ scene, setting: () => renderControl.occlusionCulling(), renderer: () => renderer.backend, pinned: opts.occlusion ?? null, showPyramid: opts.occlusionPyramid ?? null, lateCopies: opts.lateCopies ?? 'next', rowMerge: opts.rowMerge ?? true, view: viewCull.view, gpu: () => (renderer.backend === 'webgpu' ? renderer.current() : null), computeMs: () => gpuTiming.computeMs(), canvas: renderer.canvas, changed: () => opts.onChange?.(), keep: { scene, entityOf: (o) => surface.entityOf?.(o) ?? null, node: (id) => graph.node(id), drawOf: (m) => batcher?.drawOf(m) ?? null }, fades: (o, c) => level.seeThrough.bitsFor(o, c) !== 0, ...(opts.occlusionProblem !== undefined ? { onProblem: opts.occlusionProblem } : {}) });
+  const occlusion = new OcclusionCuller({ scene, setting: () => renderControl.occlusionCulling(), renderer: () => renderer.backend, pinned: opts.occlusion ?? null, showPyramid: opts.occlusionPyramid ?? null, lateCopies: opts.lateCopies ?? 'next', rowMerge: opts.rowMerge ?? true, view: viewCull.view, gpu: () => (renderer.backend === 'webgpu' ? renderer.current() : null), computeMs: () => gpuTiming.computeMs(), gameBytes: () => qualityControl.memory.gameBytes(), canvas: renderer.canvas, changed: () => opts.onChange?.(), keep: { scene, entityOf: (o) => surface.entityOf?.(o) ?? null, node: (id) => graph.node(id), drawOf: (m) => batcher?.drawOf(m) ?? null }, fades: (o, c) => level.seeThrough.bitsFor(o, c) !== 0, ...(opts.occlusionProblem !== undefined ? { onProblem: opts.occlusionProblem } : {}) });
   /** Scenes prepared ahead of their load (released once realized). */
   const preparations = createScenePreparations({ disposed: () => state.disposed, realization: () => models.realization, materialLibrary, light: (sceneId) => surfaceLightNow?.expectScene(sceneId) ?? null });
   /** The realized scenes as last followed, and the live light that draws their saved lighting (made after the scenes). */

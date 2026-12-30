@@ -11,7 +11,8 @@
  * Copies are drawn per rule in groups of cells {@link SCATTER_GROUP_METRES}
  * wide: one copies set per rule and group, each copy at its own level of
  * detail and thinned by distance on the GPU, blocks of copies culled on the
- * page. A cell that changes rebuilds only its group. A
+ * page. A cell that changes rebuilds only its group's sets of the rules whose
+ * copies are others there. A
  * set's arithmetic (its copies put in compact blocks) is made on a worker
  * (`scatter-worker.ts`); the page makes the set's textures and draws from it
  * and puts it in place of the old one, which stays drawn until then, so a
@@ -21,6 +22,12 @@
  * set keeps their slot: only that copy's texels are written); a removed copy
  * is left out when its group's set is next made for another reason (a
  * cell of its group changed).
+ *
+ * Where a source's copies come and go as somebody walks (a world's plants),
+ * their sets are made with places to spare (`copy-places.ts`), all of a rule's
+ * in one, and a changed cell is written into them where it changed: whatever
+ * is kept of a set (its programs, its rows, a lamp's shadow of it) holds. Only
+ * a rule's first copies, or more than there is room for, make a set.
  */
 import * as THREE from 'three';
 
@@ -29,8 +36,9 @@ import { SCATTER_BLOB_DISTANCE, SCATTER_CHUNK_METERS_DEFAULT, INSTANCE_FLOATS, i
 
 import type { MeshWorkerPort } from './worker-port';
 import { COVER_FADE_START } from './cover-placement';
-import { buildGpuCopySet, type CopyBandEnd, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
+import { buildGpuCopySet, type CopyBandEnd, type CopyWrite, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
 import type { CopyChunking } from './copies-prepare';
+import { CopyPlaces, placesFor, presenceOf, sameCopies } from './copy-places';
 import type { InstanceSetStats } from './instancing';
 import { blobCopies, blobShadowTemplate } from './scatter-shadows';
 import { answerScatterPrepare, type ScatterPrepareReply, type ScatterPrepareRequest } from './scatter-worker';
@@ -75,6 +83,10 @@ export interface ScatterViewDeps {
   place(root: THREE.Object3D, shown: boolean): void;
   /** Copies that cast into the static shadow map appeared, moved or left. */
   shapeChanged?(): void;
+  /** Copies that cast came, went or were placed otherwise in a set that stays drawn: within these spheres (x, y, z, r each; world). */
+  copiesMoved?(spheres: readonly number[]): void;
+  /** What a drawn set's meshes say of where all of its copies are changed. */
+  rebound?(meshes: readonly THREE.Mesh[]): void;
   /** The project's LOD tuning (bias, hysteresis). */
   tuning?: LodTuning;
   /** Makes the worker sets are prepared on (null, or absent: on the page). */
@@ -151,6 +163,15 @@ interface RuleSet {
   readonly addrs: Int32Array;
 }
 
+/** A rule's draws in a group: they come into the scene and leave it together, and nothing else with them. */
+interface RuleDraws {
+  readonly root: THREE.Group;
+  readonly sets: readonly RuleSet[];
+  /** Where its copies are in its sets, if they come and go in place (null: a change of them makes the sets again). */
+  readonly places: CopyPlaces | null;
+  shown: boolean;
+}
+
 /** One rule's set of a group being prepared: its generation, the copies' cells, and the answers (main set, blobs) as they arrive. */
 interface Build {
   readonly gen: number;
@@ -165,20 +186,23 @@ interface Build {
   blob: ScatterPrepareReply | null | 'none';
   /** Copies hidden, shown or removed after its copies were gathered: written into its sets once they are made. */
   readonly late: ScatterCopyChange[];
+  /** Where its copies are, if they come and go in place, and the cells that changed after they were gathered: written into its sets as well. */
+  readonly places: CopyPlaces | null;
+  readonly lateCells: Set<string>;
 }
 
 interface Group {
   readonly key: string;
   readonly root: THREE.Group;
-  /** Rules whose sets are made again (once the group's cells are read and its models ready). */
+  /** Rules whose sets are made again at the next update (one whose model is on its way: once that is there). */
   readonly dirty: Set<string>;
   /** Rules dropped from the source: their sets go at the next update. */
   stale: boolean;
   /** Per rule: the generation of its latest preparation, and the one under way. */
   readonly gens: Map<string, number>;
   readonly builds: Map<string, Build>;
-  shown: boolean;
-  sets: RuleSet[];
+  /** Per rule: what is drawn of it. */
+  readonly draws: Map<string, RuleDraws>;
 }
 
 interface Source {
@@ -189,13 +213,19 @@ interface Source {
   band: ScatterBand | null;
   origin: [number, number, number];
   hidden: boolean;
+  /** Its copies come and go as somebody walks: its sets are made with places to spare, and changed in place. */
+  comesAndGoes: boolean;
   readonly cells: Map<string, Cell>;
   readonly groups: Map<string, Group>;
+  /** The rules whose models are on their way (each asked for once). */
+  readonly awaited: Set<string>;
   /** The world box of a cell key ("x,z"). */
   cellSize: number;
 }
 
 const groupKeyOf = (src: Source, key: string): string => {
+  // (Of what comes and goes round somebody there is never more than one group's worth.)
+  if (src.comesAndGoes) return '0,0';
   const [x, z] = key.split(',').map(Number) as [number, number];
   const per = Math.max(1, Math.floor(SCATTER_GROUP_METRES / src.cellSize));
   return `${Math.floor(x / per)},${Math.floor(z / per)}`;
@@ -230,17 +260,22 @@ export class StoredScatter {
    * A source whose copies arrive made (a voxel world's large plants, voxel-plants-draw.ts): its rules, the side of
    * its square cells (m, keyed "x,z" from the world origin) and the cells that changed, each one's copies by rule
    * (null: none there; {@link BandCopies} with presence words), and how they draw past the detail ring (`band`; a
-   * change makes every group again). Only the groups holding a changed cell are made again.
+   * change makes every group again). Only the sets of the rules whose copies are others in a changed cell are made
+   * again, or, where they come and go (`comesAndGoes`), written in place at once.
    */
-  setCells(id: string, rules: readonly ScatterRule[], cellSize: number, cells: Iterable<readonly [string, ScatterCell | null]>, band: ScatterBand | null = null): void {
-    const src = this.source(id, rules, [0, 0, 0], cellSize, band);
+  setCells(id: string, rules: readonly ScatterRule[], cellSize: number, cells: Iterable<readonly [string, ScatterCell | null]>, band: ScatterBand | null = null, comesAndGoes = false): void {
+    const src = this.source(id, rules, [0, 0, 0], cellSize, band, comesAndGoes);
     if (src === null) return;
+    let casts = false;
     for (const [key, cell] of cells) {
       const c = this.cellOf(src, key);
-      if (c.cell === cell) continue;
+      const was = c.cell;
+      if (was === cell) continue;
       c.cell = cell;
-      this.touch(src, c);
+      const g = this.groupOf(src, c);
+      for (const r of src.rules) if (!sameCopies(was?.get(r.id), cell?.get(r.id)) && this.cellChanged(src, g, r, key)) casts ||= castsStill(r);
     }
+    if (casts) this.deps.shapeChanged?.();
   }
 
   setOrigin(id: string, origin: readonly number[]): void {
@@ -250,10 +285,10 @@ export class StoredScatter {
     if (at.every((v, i) => v === src.origin[i])) return;
     src.origin = at;
     for (const g of src.groups.values()) {
-      this.show(g, false);
+      this.showGroup(g, false);
       g.root.position.set(...at);
       g.root.updateMatrixWorld(true);
-      this.show(g, !src.hidden);
+      this.showGroup(g, !src.hidden);
     }
     if (this.casts(src)) this.deps.shapeChanged?.();
   }
@@ -262,7 +297,7 @@ export class StoredScatter {
     const src = this.sources.get(id);
     if (src === undefined || src.hidden === hidden) return;
     src.hidden = hidden;
-    for (const g of src.groups.values()) this.show(g, !hidden && g.sets.length > 0);
+    for (const g of src.groups.values()) this.showGroup(g, !hidden);
     if (this.casts(src)) this.deps.shapeChanged?.();
   }
 
@@ -329,9 +364,9 @@ export class StoredScatter {
       if (original === null) continue;
       const gone = c.state !== 'shown';
       const rule = src.rules.find((r) => r.id === c.rule);
-      for (const set of g.sets) {
-        if (set.rule !== c.rule) continue;
-        const index = indexOfAddress(set.addrs, c.cell[0], c.cell[1]);
+      const drawn = g.draws.get(c.rule);
+      for (const set of drawn?.sets ?? []) {
+        const index = drawn!.places !== null ? drawn!.places.of(c.key, c.cell[0], c.cell[1]) : indexOfAddress(set.addrs, c.cell[0], c.cell[1]);
         if (index < 0) continue;
         const t = Array.from(original);
         if (gone) t[7] = t[8] = t[9] = 0;
@@ -369,13 +404,14 @@ export class StoredScatter {
           // Sets of rules no longer listed go now.
           g.stale = false;
           const ids = new Set(src.rules.map((r) => r.id));
-          if (g.sets.some((x) => !ids.has(x.rule))) {
-            casts ||= this.replaceRule(src, g, (rule) => !ids.has(rule), null);
+          for (const rule of [...g.draws.keys()]) {
+            if (ids.has(rule)) continue;
+            casts = this.replaceRule(src, g, rule, null) || casts;
             built = true;
           }
           for (const r of [...g.builds.keys()]) if (!ids.has(r)) g.builds.delete(r);
         }
-        if (g.dirty.size === 0 || !this.groupReady(src)) continue;
+        if (g.dirty.size === 0) continue;
         const rules = [...g.dirty];
         g.dirty.clear();
         for (const id of rules) {
@@ -429,8 +465,8 @@ export class StoredScatter {
       }
       for (const g of src.groups.values()) {
         groups += 1;
-        if (g.dirty.size > 0 || g.builds.size > 0) pending += 1;
-        for (const s of g.sets) {
+        if (g.dirty.size > 0 || g.builds.size > 0 || src.awaited.size > 0) pending += 1;
+        for (const s of setsOf(g)) {
           sets += 1;
           const st = s.built.stats();
           copies += st.copies;
@@ -474,7 +510,7 @@ export class StoredScatter {
   /** The built sets' chunk meshes (picking, tests). */
   meshes(): THREE.Mesh[] {
     const out: THREE.Mesh[] = [];
-    for (const src of this.sources.values()) for (const g of src.groups.values()) for (const s of g.sets) out.push(...s.built.drawMeshes);
+    for (const src of this.sources.values()) for (const g of src.groups.values()) for (const s of setsOf(g)) out.push(...s.built.drawMeshes);
     return out;
   }
 
@@ -489,13 +525,13 @@ export class StoredScatter {
   // ---- internals ------------------------------------------------------------------------
 
   /** The source of `id`, made or updated (its rules changed: every group is built again). Null: it has no rules and none was drawn. */
-  private source(id: string, rules: readonly ScatterRule[], origin: readonly number[], cellSize: number, band: ScatterBand | null = null): Source | null {
+  private source(id: string, rules: readonly ScatterRule[], origin: readonly number[], cellSize: number, band: ScatterBand | null = null, comesAndGoes = false): Source | null {
     let src = this.sources.get(id);
     if (src === undefined && rules.length === 0) return null;
     // The band is part of how every set of the source is made: a change makes them again, as a rule's does.
     const key = JSON.stringify([rules, band]);
     if (src === undefined) {
-      src = { id, rules, rulesKey: key, band, origin: [origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0], hidden: false, cells: new Map(), groups: new Map(), cellSize };
+      src = { id, rules, rulesKey: key, band, origin: [origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0], hidden: false, comesAndGoes, cells: new Map(), groups: new Map(), awaited: new Set(), cellSize };
       this.sources.set(id, src);
       return src;
     }
@@ -504,6 +540,7 @@ export class StoredScatter {
       src.band = band;
       src.rulesKey = key;
       src.cellSize = cellSize;
+      src.awaited.clear();
       for (const g of src.groups.values()) {
         g.stale = true;
         for (const r of rules) this.markDirty(g, r.id);
@@ -528,7 +565,8 @@ export class StoredScatter {
     g.builds.delete(rule);
   }
 
-  private touch(src: Source, c: Cell): void {
+  /** The group of a cell (made with its first one). */
+  private groupOf(src: Source, c: Cell): Group {
     let g = src.groups.get(c.group);
     if (g === undefined) {
       const root = new THREE.Group();
@@ -536,22 +574,73 @@ export class StoredScatter {
       root.userData[VIEW_OWNER_KEY] = src.id;
       root.position.set(...src.origin);
       root.updateMatrixWorld(true);
-      g = { key: c.group, root, dirty: new Set(), stale: false, gens: new Map(), builds: new Map(), shown: false, sets: [] };
+      g = { key: c.group, root, dirty: new Set(), stale: false, gens: new Map(), builds: new Map(), draws: new Map() };
       src.groups.set(c.group, g);
     }
-    g.stale = true;
-    for (const r of src.rules) this.markDirty(g, r.id);
+    return g;
   }
 
-  /** Whether a source's groups can be prepared: every rule's model ready. */
-  private groupReady(src: Source): boolean {
-    for (const r of src.rules) if (this.deps.template(r.asset.assetId, r.asset.piece, () => this.modelReady(src), r.lod) === null) return false;
+  /**
+   * The copies of `rule` in the cell `key` are others now: written where they are drawn, if they come and go in place and
+   * there is room for them, else the rule's set of the group is made again. Returns whether what is drawn changed.
+   */
+  private cellChanged(src: Source, g: Group, rule: ScatterRule, key: string): boolean {
+    const b = g.builds.get(rule.id);
+    if (b !== undefined && b.places !== null) {
+      b.lateCells.add(key);
+      return false;
+    }
+    if (this.writeCell(src, g, rule, key)) return true;
+    this.markDirty(g, rule.id);
+    return false;
+  }
+
+  /** Write the copies of `rule` in the cell `key` into its drawn sets, where they are others than there; false: its copies do not come and go in place, or there is no room. */
+  private writeCell(src: Source, g: Group, rule: ScatterRule, key: string): boolean {
+    const drawn = g.draws.get(rule.id);
+    if (drawn === undefined || drawn.places === null) return false;
+    const copies = src.cells.get(key)?.cell?.get(rule.id) as BandCopies | undefined;
+    const states = statesOfRule(this.states.get(src.id), rule.id);
+    const writes: CopyWrite[] = [];
+    const blobs: CopyWrite[] = [];
+    const room = drawn.places.take(key, copies, (index, i, moved) => {
+      const presence = i < 0 ? 0 : presenceOf(copies!, i);
+      if (!moved) {
+        writes.push({ index, presence });
+        return;
+      }
+      const at = placedCopy(copies, i, states);
+      writes.push({ index, transform: Array.from(at ?? NO_COPY), presence });
+      if (rule.blobShadow !== undefined) blobs.push({ index, transform: Array.from(at === null ? NO_COPY : blobCopies(at, 1, rule.blobShadow)) });
+    });
+    if (!room) return false;
+    for (const s of drawn.sets) s.built.setCopies(s.blob ? blobs : writes);
+    this.deps.changed?.();
     return true;
   }
 
-  /** A model a rule waited for is ready: the source's groups are built (again) with it. */
-  private modelReady(src: Source): void {
-    for (const g of src.groups.values()) for (const r of src.rules) this.markDirty(g, r.id);
+  /** The model `rule` draws (null: it is on its way; asked for once, and {@link modelReady} hears of it). */
+  private modelOf(src: Source, rule: ScatterRule): ModelInstance | null {
+    if (src.awaited.has(rule.id)) return null;
+    let told = false;
+    const model = this.deps.template(
+      rule.asset.assetId,
+      rule.asset.piece,
+      () => {
+        told = true;
+        src.awaited.delete(rule.id);
+        this.modelReady(src, rule);
+      },
+      rule.lod,
+    );
+    if (model === null && !told) src.awaited.add(rule.id);
+    return model;
+  }
+
+  /** The model `rule` waited for (or what its far copies draw) is ready: the sets of the rules that draw it are made (again) with it. */
+  private modelReady(src: Source, rule: ScatterRule): void {
+    const { assetId, piece } = rule.asset;
+    for (const g of src.groups.values()) for (const r of src.rules) if (r.asset.assetId === assetId && r.asset.piece === piece) this.markDirty(g, r.id);
     this.deps.changed?.();
   }
 
@@ -574,21 +663,42 @@ export class StoredScatter {
 
   /** Gather a rule's copies in a group (hidden ones shrunk to nothing, removed ones left out) and send them to be prepared. */
   private prepare(src: Source, g: Group, rule: ScatterRule): void {
-    const template = this.deps.template(rule.asset.assetId, rule.asset.piece, () => this.modelReady(src), rule.lod);
-    if (template === null) {
-      g.dirty.add(rule.id);
+    // Nothing of it here, and nothing drawn: its model is not asked for either.
+    if (!g.draws.has(rule.id) && !holds(src, g, rule.id)) return;
+    // Each kind comes as soon as its own model is there, whatever the others wait for.
+    const template = this.modelOf(src, rule);
+    if (template === null) return;
+    const gathered = src.comesAndGoes ? this.gatherPlaced(src, g, rule) : this.gather(src, g, rule);
+    const { floats, count } = gathered;
+    // (A script hid or removed all there were.)
+    if (count === 0 && !g.draws.has(rule.id)) return;
+    const gen = (g.gens.get(rule.id) ?? 0) + 1;
+    g.gens.set(rule.id, gen);
+    g.builds.set(rule.id, { ...gathered, gen, rule, template, jobs: [], main: null, blob: rule.blobShadow !== undefined && count > 0 ? null : 'none', late: [], lateCells: new Set() });
+    if (count === 0) {
+      // Nothing left: the old sets go when this "build" is made.
+      this.ready.push({ src, g, rule: rule.id, gen });
       return;
     }
+    const blobs = rule.blobShadow !== undefined ? blobCopies(floats, count, rule.blobShadow) : null;
+    // Culled in pieces of the rule's chunk size (by place only: a dense group's blocks keep its draws whole).
+    const chunking = { chunkSize: rule.chunkSize ?? SCATTER_CHUNK_METERS_DEFAULT, copiesPerChunk: Number.MAX_SAFE_INTEGER, ...(src.comesAndGoes ? { block: 1 } : {}) };
+    this.send(src, g, rule.id, gen, 'main', floats, count, chunking);
+    if (blobs !== null) this.send(src, g, rule.id, gen, 'blob', blobs, count, chunking);
+  }
+
+  /** A rule's copies in a group, cell by cell. */
+  private gather(src: Source, g: Group, rule: ScatterRule): Gathered {
     const states = statesOfRule(this.states.get(src.id), rule.id);
-    const cells = [...src.cells.values()].filter((c) => c.group === g.key && c.cell !== null);
+    const cells = cellsOf(src, g);
     let n = 0;
-    for (const c of cells) n += (c.cell!.get(rule.id)?.cells.length ?? 0) / 2;
+    for (const [, cell] of cells) n += (cell.get(rule.id)?.cells.length ?? 0) / 2;
     const floats = new Float32Array(n * INSTANCE_FLOATS);
     const addrs = new Int32Array(n * 2);
     let presence: Float32Array | null = null;
     let k = 0;
-    for (const c of cells) {
-      const copies = c.cell!.get(rule.id);
+    for (const [, cell] of cells) {
+      const copies = cell.get(rule.id) as BandCopies | undefined;
       if (copies === undefined) continue;
       for (let i = 0; i < copies.cells.length / 2; i++) {
         const ix = copies.cells[i * 2]!;
@@ -599,26 +709,41 @@ export class StoredScatter {
         if (state === 'hidden') floats[k * INSTANCE_FLOATS + 7] = floats[k * INSTANCE_FLOATS + 8] = floats[k * INSTANCE_FLOATS + 9] = 0;
         addrs[k * 2] = ix;
         addrs[k * 2 + 1] = iz;
-        const word = (copies as BandCopies).presence?.[i] ?? 0;
+        const word = presenceOf(copies, i);
         if (word !== 0) (presence ??= new Float32Array(n))[k] = word;
         k += 1;
       }
     }
-    const gen = (g.gens.get(rule.id) ?? 0) + 1;
-    g.gens.set(rule.id, gen);
-    const b: Build = { gen, rule, template, count: k, addrs: addrs.subarray(0, k * 2), presence, jobs: [], main: null, blob: rule.blobShadow !== undefined && k > 0 ? null : 'none', late: [] };
-    g.builds.set(rule.id, b);
-    if (k === 0) {
-      // Nothing left: the old sets go when this "build" is made.
-      this.ready.push({ src, g, rule: rule.id, gen });
-      return;
+    return { floats: floats.slice(0, k * INSTANCE_FLOATS), count: k, addrs: addrs.subarray(0, k * 2), presence, places: null };
+  }
+
+  /** The same of copies that come and go: each at a place of its own, with places to spare (a copy of no size in each). */
+  private gatherPlaced(src: Source, g: Group, rule: ScatterRule): Gathered {
+    const states = statesOfRule(this.states.get(src.id), rule.id);
+    const cells = cellsOf(src, g);
+    let n = 0;
+    for (const [, cell] of cells) n += (cell.get(rule.id)?.cells.length ?? 0) / 2;
+    if (n === 0) return { floats: new Float32Array(0), count: 0, addrs: NO_ADDRESSES, presence: null, places: null };
+    const count = placesFor(n);
+    const floats = new Float32Array(count * INSTANCE_FLOATS);
+    const presence = new Float32Array(count);
+    const places = new CopyPlaces(count);
+    let first: Float32Array | null = null;
+    for (const [key, cell] of cells) {
+      const copies = cell.get(rule.id) as BandCopies | undefined;
+      places.take(key, copies, (index, i) => {
+        const at = placedCopy(copies, i, states);
+        first ??= at;
+        floats.set(at ?? NO_COPY, index * INSTANCE_FLOATS);
+        presence[index] = presenceOf(copies!, i);
+      });
     }
-    const used = floats.subarray(0, k * INSTANCE_FLOATS);
-    const blobs = rule.blobShadow !== undefined ? blobCopies(used, k, rule.blobShadow) : null;
-    // Culled in pieces of the rule's chunk size (by place only: a dense group's blocks keep its draws whole).
-    const chunking = { chunkSize: rule.chunkSize ?? SCATTER_CHUNK_METERS_DEFAULT, copiesPerChunk: Number.MAX_SAFE_INTEGER };
-    this.send(src, g, rule.id, gen, 'main', used.slice(), k, chunking);
-    if (blobs !== null) this.send(src, g, rule.id, gen, 'blob', blobs, k, chunking);
+    // (They lie where another does: one far off would stretch what the copies are cut into.)
+    for (let i = n; i < count; i += 1) {
+      floats.set(first ?? NO_COPY, i * INSTANCE_FLOATS);
+      floats.fill(0, i * INSTANCE_FLOATS + 7, (i + 1) * INSTANCE_FLOATS);
+    }
+    return { floats, count, addrs: NO_ADDRESSES, presence, places };
   }
 
   /** A set's copies to its preparer: the worker's, else the page's own (answered at once). */
@@ -687,47 +812,53 @@ export class StoredScatter {
     const b = g.builds.get(rule);
     if (b === undefined || b.gen !== gen || this.sources.get(src.id) !== src || src.groups.get(g.key) !== g) return null;
     // The model changed while it was prepared (reloaded): prepared again.
-    if (b.count > 0 && this.deps.template(b.rule.asset.assetId, b.rule.asset.piece, () => this.modelReady(src), b.rule.lod) !== b.template) {
+    if (b.count > 0 && this.deps.template(b.rule.asset.assetId, b.rule.asset.piece, () => this.modelReady(src, b.rule), b.rule.lod) !== b.template) {
       this.markDirty(g, rule);
       return null;
     }
     g.builds.delete(rule);
-    if (b.count === 0 || b.main === null || !b.main.ok) return this.replaceRule(src, g, (r) => r === rule, null);
+    if (b.count === 0 || b.main === null || !b.main.ok) return this.replaceRule(src, g, rule, null);
     const t0 = performance.now();
     const blob = b.blob !== null && b.blob !== 'none' && b.blob.ok ? b.blob : null;
     // Until the model's impostor is baked its far copies draw its meshes; the group is made again once it is.
     const impostor = this.impostorOf(src, b.rule);
-    const main = buildGpuCopySet(b.template, b.main.floats, b.count, `scatter:${src.id}:${rule}`, { ...this.options(b.rule, false, impostor, src.band, b.presence), preparedCopies: b.main.prepared });
+    // Copies that come and go do so in the set as it is: whoever keeps a shadow of one, or where they are, is told.
+    const inPlace: GpuCopySetOptions = b.places === null ? {} : { comesAndGoes: true };
+    const told: GpuCopySetOptions = b.places === null || b.rule.castShadow !== true ? {} : { moved: (spheres) => this.deps.copiesMoved?.(spheres), bounded: () => this.deps.rebound?.(this.castingOf(g, rule)) };
+    const main = buildGpuCopySet(b.template, b.main.floats, b.count, `scatter:${src.id}:${rule}`, { ...this.options(b.rule, false, impostor, src.band, b.presence), ...inPlace, ...told, preparedCopies: b.main.prepared });
     const unhold = impostor !== null ? (this.deps.impostors?.hold(impostor) ?? null) : null;
-    const blobs = blob !== null ? buildGpuCopySet(blobShadowTemplate(), blob.floats, b.count, `scatter-blob:${src.id}:${rule}`, { ...this.options(b.rule, true), preparedCopies: blob.prepared }) : null;
-    let casts = this.replaceRule(src, g, (r) => r === rule, { b, main, blob: blobs, unhold });
+    const blobs = blob !== null ? buildGpuCopySet(blobShadowTemplate(), blob.floats, b.count, `scatter-blob:${src.id}:${rule}`, { ...this.options(b.rule, true), ...inPlace, preparedCopies: blob.prepared }) : null;
+    let casts = this.replaceRule(src, g, rule, { b, main, blob: blobs, unhold });
     if (this.deps.warm !== undefined) for (const s of [main, blobs]) if (s !== null) this.deps.warm(s.warmDraw(this.programsBuilt));
-    // Copies hidden, shown or removed since its copies were gathered.
+    // Copies hidden, shown or removed since its copies were gathered, and cells that changed since.
     casts = this.writeStates(b.late) || casts;
+    for (const key of b.lateCells) if (!this.writeCell(src, g, b.rule, key)) this.markDirty(g, rule);
     // What a set cost (the page's share, and the worker's), for measurements.
     const ms = Math.round((performance.now() - t0) * 100) / 100;
     perfMark('tl:scatter:made', { ms, frameMs: ms, frames: 1, swapMs: ms, prepareMs: Math.round(b.main.ms * 100) / 100, copies: b.count });
     return casts;
   }
 
-  /** Drop the sets of the rules `goes` names and put the made sets in (null: none); returns whether what casts into the static shadow map changed. */
-  private replaceRule(src: Source, g: Group, goes: (rule: string) => boolean, made: { b: Build; main: GpuCopySetHandle; blob: GpuCopySetHandle | null; unhold: (() => void) | null } | null): boolean {
-    const castBefore = g.sets.some((x) => goes(x.rule) && x.casts);
-    this.show(g, false);
-    for (const x of g.sets) if (goes(x.rule)) this.dropSet(x);
-    g.sets = g.sets.filter((x) => !goes(x.rule));
-    let castAfter = false;
-    if (made !== null) castAfter = this.addSets(g, made.b, made.main, made.blob, made.unhold);
-    g.root.updateMatrixWorld(true);
-    this.show(g, !src.hidden && g.sets.length > 0);
-    return castBefore || castAfter;
+  /** Drop a rule's sets and put the made ones in (null: none); returns whether what casts into the static shadow map changed. */
+  private replaceRule(src: Source, g: Group, rule: string, made: { b: Build; main: GpuCopySetHandle; blob: GpuCopySetHandle | null; unhold: (() => void) | null } | null): boolean {
+    const was = g.draws.get(rule);
+    if (was !== undefined) this.dropDraws(was);
+    g.draws.delete(rule);
+    let now: RuleDraws | null = null;
+    if (made !== null) {
+      now = this.drawsOf(g, made.b, made.main, made.blob, made.unhold);
+      g.draws.set(rule, now);
+      g.root.add(now.root);
+      now.root.updateWorldMatrix(true, true);
+      this.show(now, !src.hidden);
+    }
+    return was?.sets.some((x) => x.casts) === true || now?.sets.some((x) => x.casts) === true;
   }
 
-  /** A made rule's sets (the model's, and the blobs') into their group; returns whether they cast into the static shadow map. */
-  private addSets(g: Group, b: Build, built: GpuCopySetHandle, blobs: GpuCopySetHandle | null, unhold: (() => void) | null): boolean {
+  /** A made rule's sets (the model's, and the blobs'), as they come into the scene together. */
+  private drawsOf(g: Group, b: Build, built: GpuCopySetHandle, blobs: GpuCopySetHandle | null, unhold: (() => void) | null): RuleDraws {
     const rule = b.rule;
-    // A rule that casts near the camera only casts from its near-shadow draws (the set's own), the rest never.
-    const casts = rule.castShadow === true && rule.shadowDistance === undefined;
+    const casts = castsStill(rule);
     for (const m of built.drawMeshes) {
       m.castShadow = casts;
       m.receiveShadow = true;
@@ -736,18 +867,27 @@ export class StoredScatter {
       if ((rule as { seeThrough?: unknown }).seeThrough === false) m.userData[SEE_THROUGH_KEY] = false;
     }
     const undress = this.deps.dress?.(built.group, rule.asset.assetId) ?? null;
-    g.root.add(built.group);
-    g.sets.push({ rule: rule.id, built, casts, undress, unhold, blob: false, addrs: b.addrs });
+    const root = new THREE.Group();
+    root.name = `${g.root.name}:${rule.id}`;
+    root.add(built.group);
+    const sets: RuleSet[] = [{ rule: rule.id, built, casts, undress, unhold, blob: false, addrs: b.addrs }];
     if (blobs !== null) {
       // A disc under each copy near the camera, thinning out by distance; it neither casts nor takes shadows.
       for (const m of blobs.meshes) {
         m.castShadow = false;
         m.receiveShadow = false;
       }
-      g.root.add(blobs.group);
-      g.sets.push({ rule: rule.id, built: blobs, casts: false, undress: null, unhold: null, blob: true, addrs: b.addrs });
+      root.add(blobs.group);
+      sets.push({ rule: rule.id, built: blobs, casts: false, undress: null, unhold: null, blob: true, addrs: b.addrs });
     }
-    return casts;
+    return { root, sets, places: b.places, shown: false };
+  }
+
+  /** The meshes that cast a rule's shadows in a group. */
+  private castingOf(g: Group, rule: string): THREE.Mesh[] {
+    const out: THREE.Mesh[] = [];
+    for (const s of g.draws.get(rule)?.sets ?? []) for (const m of s.built.meshes) if (m.castShadow) out.push(m);
+    return out;
   }
 
   /** A copy's stored transform in a cell (by its rule and candidate cell), or null. */
@@ -758,18 +898,27 @@ export class StoredScatter {
     return i < 0 ? null : copies.copies.subarray(i * INSTANCE_FLOATS, (i + 1) * INSTANCE_FLOATS);
   }
 
-  private show(g: Group, on: boolean): void {
-    if (g.shown === on) return;
-    g.shown = on;
-    this.deps.place(g.root, on);
+  private show(d: RuleDraws, on: boolean): void {
+    if (d.shown === on) return;
+    d.shown = on;
+    this.deps.place(d.root, on);
+  }
+
+  private showGroup(g: Group, on: boolean): void {
+    for (const d of g.draws.values()) this.show(d, on);
   }
 
   private dropGroup(g: Group): void {
-    this.show(g, false);
-    for (const s of g.sets) this.dropSet(s);
-    g.sets = [];
+    for (const d of g.draws.values()) this.dropDraws(d);
+    g.draws.clear();
     g.builds.clear();
     g.dirty.clear();
+  }
+
+  private dropDraws(d: RuleDraws): void {
+    this.show(d, false);
+    for (const s of d.sets) this.dropSet(s);
+    d.root.removeFromParent();
   }
 
   /** A set's chunks go before its materials may (a material released with its last user takes the chunks' render objects). */
@@ -782,7 +931,7 @@ export class StoredScatter {
   /** The impostor quad a rule's far copies draw (null: it asks for none, or its model is not baked yet: told once it is). */
   private impostorOf(src: Source, rule: ScatterRule): THREE.Mesh | null {
     if (rule.impostorSize === undefined) return null;
-    return this.deps.impostors?.get(rule.asset.assetId, rule.asset.piece, () => this.modelReady(src)) ?? null;
+    return this.deps.impostors?.get(rule.asset.assetId, rule.asset.piece, () => this.modelReady(src, rule)) ?? null;
   }
 
   /** Whether some source's rule asks for the impostor of a model (its atlas is kept while one does). */
@@ -790,6 +939,40 @@ export class StoredScatter {
     for (const src of this.sources.values()) for (const r of src.rules) if (r.impostorSize !== undefined && r.asset.assetId === assetId && r.asset.piece === piece) return true;
     return false;
   }
+}
+
+/** What a rule's sets are made of: its copies (`count` of them, {@link INSTANCE_FLOATS} each), their addresses and presence words, and their places if they come and go. */
+type Gathered = Pick<Build, 'count' | 'addrs' | 'presence' | 'places'> & { readonly floats: Float32Array };
+
+/** A place in a set with nothing in it: a copy of no size. */
+const NO_COPY = new Float32Array(INSTANCE_FLOATS);
+NO_COPY[6] = 1;
+const NO_ADDRESSES = new Int32Array(0);
+
+/** Whether a rule's copies cast into the static shadow map: one that casts near the camera only does from its near-shadow draws (the set's own), the rest never. */
+const castsStill = (rule: ScatterRule): boolean => rule.castShadow === true && rule.shadowDistance === undefined;
+
+function* setsOf(g: Group): Generator<RuleSet> {
+  for (const d of g.draws.values()) yield* d.sets;
+}
+
+/** The cells of a group that hold something. */
+function cellsOf(src: Source, g: Group): (readonly [string, ScatterCell])[] {
+  const out: (readonly [string, ScatterCell])[] = [];
+  for (const [key, c] of src.cells) if (c.group === g.key && c.cell !== null) out.push([key, c.cell]);
+  return out;
+}
+
+/** Whether a cell of the group holds copies of `rule`. */
+function holds(src: Source, g: Group, rule: string): boolean {
+  for (const c of src.cells.values()) if (c.group === g.key && (c.cell?.get(rule)?.cells.length ?? 0) > 0) return true;
+  return false;
+}
+
+/** Copy `i` of `copies` as it is drawn (null: nothing is there, or a script hid or removed it). */
+function placedCopy(copies: BandCopies | undefined, i: number, states: ReadonlyMap<number, ReadonlyMap<number, unknown>> | null): Float32Array | null {
+  if (copies === undefined || i < 0 || states?.get(copies.cells[i * 2]!)?.has(copies.cells[i * 2 + 1]!) === true) return null;
+  return copies.copies.subarray(i * INSTANCE_FLOATS, (i + 1) * INSTANCE_FLOATS);
 }
 
 /**

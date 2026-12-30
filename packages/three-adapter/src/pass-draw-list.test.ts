@@ -5,9 +5,15 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
+import { createAttributeInstancedMesh } from './attribute-instancing';
+import { batchMembersOf, membersAreOthers } from './batch-members';
+import { MapCasters } from './cached-shadow-casters';
 import { LOD_OWNER_KEY } from './lod-switch';
+import { castByPass, passCastersOf, type MemberTest } from './pass-casters';
 import { PassDrawList, passDrawListOf } from './pass-draw-list';
+import { RestingChildren } from './resting-draws';
 import { reportsOwnCasts, STATIC_CASTER_KEY } from './shadow-casters';
+import type { ViewFootprint } from './shadow-view-footprint';
 
 const mesh = (name: string, x: number, z: number, o: { transparent?: boolean; casts?: boolean; layer?: number } = {}): THREE.Mesh => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ transparent: o.transparent === true }));
@@ -111,6 +117,243 @@ describe('the frame\'s draw list', () => {
     expect(tree(scene)).toEqual(before);
   });
 
+  it('does not look at what rests in a pass\'s recordings, but hands on what of it casts, and lists what the recordings are to be drawn at', () => {
+    const { scene, camera } = city();
+    const [scaled, always] = [scene.getObjectByName('scaled')!, scene.getObjectByName('always')!];
+    const children = new RestingChildren();
+    for (const o of [scaled, always]) children.add({ object: o, place: scene.children.indexOf(o), wake: () => undefined });
+    children.of.add({ castersTo: (casters) => void casters.push(scaled) });
+    const asked: THREE.Object3D[] = [];
+    const list = new PassDrawList();
+    list.collect(scene, camera, { take: (o) => void asked.push(o) !== undefined, passedBy: () => children, walked: (listed) => void listed.push(always) });
+    expect(asked.filter((o) => o === scaled || o === always)).toEqual([]);
+    expect(asked.length).toBeGreaterThan(4);
+    expect(list.casters.filter((o) => o === scaled)).toHaveLength(1);
+    list.beginView(() => true, false);
+    expect(found(scene, camera)).toEqual(['ahead@0', 'always@0', 'back in view@0', 'child@0', 'lamp', 'ordered@3', 'parent@0']);
+    list.clear();
+  });
+
+  it('asks what rests for a part of the kept map only where that can reach the part', () => {
+    const { scene, camera } = city();
+    const rest = ['shown', 'near', 'far', 'beside it', 'unplaced'].map((name, i) => mesh(name, i * 20, 0, { casts: true }));
+    scene.add(...rest);
+    scene.updateMatrixWorld(true);
+    const children = new RestingChildren();
+    for (const o of rest) children.add({ object: o, place: scene.children.indexOf(o), wake: () => undefined });
+    // (One whose place is not known lies nowhere, and is asked for everywhere.)
+    const places = [0, 0, 100, 2, Number.NaN];
+    children.of.add({
+      castersTo: (casters, to) => {
+        for (const [i, o] of rest.entries()) if (o.visible) {
+          casters.push(o);
+          to?.push(places[i]!, 0, 0, 1);
+        }
+      },
+    });
+    const list = new PassDrawList();
+    rest[0]!.visible = false;
+    list.collect(scene, camera, { take: () => false, passedBy: () => children });
+    const asked: string[] = [];
+    const drawn = (o: THREE.Object3D): boolean => asked.push(o.name) > 0;
+    const asks = (part: { at: number; r: number } | null, shown: THREE.Object3D[] = []): string[] => {
+      asked.length = 0;
+      list.beginCasters(drawn, shown, part === null ? null : (s) => !(Math.abs(s.center.x - part.at) > part.r + s.radius));
+      list.end();
+      return asked.filter((name) => rest.some((o) => o.name === name)).sort();
+    };
+    expect(asks({ at: 0, r: 5 })).toEqual(['beside it', 'near', 'unplaced']);
+    expect(asks({ at: 100, r: 5 })).toEqual(['far', 'unplaced']);
+    expect(asks(null)).toEqual(['beside it', 'far', 'near', 'unplaced']);
+    // What was hidden as the scene was walked and is shown for this render is asked for once, and shifts none of the others.
+    rest[0]!.visible = true;
+    expect(asks({ at: 100, r: 5 }, [rest[0]!])).toEqual(['far', 'shown', 'unplaced']);
+    list.clear();
+  });
+
+  it('hands a kept map what was added to it, and nothing else', () => {
+    const { scene, camera } = city();
+    const before = tree(scene);
+    const list = new PassDrawList();
+    list.collect(scene, camera);
+    const of = (...names: string[]): Set<THREE.Object3D> => new Set(names.map((n) => scene.getObjectByName(n)!));
+    const added = of('parent', 'beside', 'shadow only', 'hidden', 'ahead');
+    scene.getObjectByName('beside')!.visible = false;
+    list.beginAdded(added, (o) => o.name !== 'shadow only', []);
+    // (A group with an order of its own is handed whole; what casts nothing, is hidden or not taken stays out.)
+    const names = (): string[] => {
+      const out: string[] = [];
+      scene.traverse((o) => void ((o as THREE.Mesh).isMesh === true && out.push(o.name)));
+      return out.sort();
+    };
+    expect(names()).toEqual(['ordered', 'parent']);
+    list.end();
+    // One shown for this render alone is handed on whether it was added or not.
+    scene.getObjectByName('beside')!.visible = true;
+    list.beginAdded(added, () => true, [scene.getObjectByName('beside')!]);
+    expect(names()).toEqual(['beside', 'ordered', 'parent', 'shadow only']);
+    list.clear();
+    expect(tree(scene)).toEqual(before);
+  });
+
+  it('hands the sun\'s map of what moves whatever the kept one has not got where it is read, and asks once what that holds', () => {
+    let s = 3;
+    const below = (n: number): number => Math.floor((((s = (Math.imul(s, 1664525) + 1013904223) | 0) >>> 0) / 2 ** 32) * n);
+    const wood = new THREE.MeshStandardMaterial();
+    const box = new THREE.BoxGeometry();
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
+    const put = (o: THREE.Object3D): void => void o.matrixWorld.makeTranslation(below(40), 0, below(40));
+    const thing = (): THREE.Mesh => {
+      const m = new THREE.Mesh(box, wood);
+      m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false;
+      m.castShadow = true;
+      put(m);
+      return m;
+    };
+    /** Each batch's members, and what writes them. */
+    const batches = new Map<THREE.Object3D, { readonly members: THREE.Mesh[]; write(): void; dispose(): void }>();
+    const batch = (): void => {
+      const members = Array.from({ length: 1 + below(4) }, thing);
+      const inst = createAttributeInstancedMesh(box, wood, 16);
+      inst.mesh.castShadow = true;
+      castByPass(inst, box, (slot) => members[slot]);
+      batchMembersOf(scene).add(inst, (slot) => members[slot]);
+      const write = (): void => {
+        members.forEach((m, i) => m.matrixWorld.toArray(inst.array, i * 16));
+        inst.count = members.length;
+        inst.markChanged();
+      };
+      write();
+      scene.add(inst.mesh);
+      batches.set(inst.mesh, { members, write, dispose: () => inst.dispose() });
+    };
+    const held = new Set<THREE.Object3D>();
+    let count = 1;
+    const map = { losses: 1, gains: 1 };
+    const lost = (): void => void (map.losses = count += 1);
+    const casters = new MapCasters(false);
+    let asked = 0;
+    casters.held = (o) => ((asked += 1), held.has(o));
+    casters.stands = (o) => held.has(o);
+    casters.holding = map;
+    const read = new THREE.Sphere(new THREE.Vector3(20, 0, 20), 18);
+    casters.views = [{ meetsSphere: (sp: THREE.Sphere) => sp.intersectsSphere(read) } as unknown as ViewFootprint];
+    const isRead = (o: THREE.Object3D): boolean => box.boundingSphere!.clone().applyMatrix4(o.matrixWorld).intersectsSphere(read);
+    box.computeBoundingSphere();
+    for (let i = 0; i < 8; i += 1) scene.add(thing());
+    for (let i = 0; i < 8; i += 1) batch();
+    const list = new PassDrawList();
+    const found = { held: 0, drawn: 0, asked: 0, chosen: 0 };
+    const anywhere = Float64Array.from({ length: 24 }, (_, i) => (i % 4 === 3 ? 1 : 0));
+    for (let step = 0; step < 3000; step += 1) {
+      const all = [...scene.children];
+      const o = all[below(all.length)]!;
+      const b = batches.get(o);
+      const what = below(100);
+      const one = b === undefined ? o : b.members[below(b.members.length)]!;
+      if (what < 40) {
+        // The kept map is drawn with it.
+        held.add(o.userData[STATIC_CASTER_KEY] === true ? o : one);
+        map.gains = count += 1;
+      } else if (what < 43) {
+        // It is drawn again without it.
+        if (held.delete(one)) lost();
+      } else if (what < 46) {
+        if (held.delete(one)) lost();
+        put(one);
+        b?.write();
+      } else if (what < 50 && b !== undefined && b.members.length < 16) {
+        b.members.push(thing());
+        membersAreOthers(o);
+        b.write();
+      } else if (what < 54 && b !== undefined && b.members.length > 1) {
+        b.members.pop();
+        membersAreOthers(o);
+        b.write();
+      } else if (what < 56) o.visible = !o.visible;
+      else if (what < 58) o.castShadow = !o.castShadow;
+      else if (what < 60) {
+        // It is static from now on, or is not any more: the kept map is without it.
+        if (held.delete(o)) lost();
+        if (o.userData[STATIC_CASTER_KEY] === true) delete o.userData[STATIC_CASTER_KEY];
+        else o.userData[STATIC_CASTER_KEY] = true;
+        if (b !== undefined) membersAreOthers(o);
+      } else if (what < 62) scene.children.push(scene.children.splice(below(all.length), 1)[0]!);
+      else if (what < 63) (batches.size < 9 ? batch() : (b?.dispose(), batches.delete(o), o.removeFromParent()));
+      else if (what < 65) read.center.set(below(40), 0, below(40));
+      list.collect(scene, camera);
+      const were = scene.children;
+      asked = 0;
+      list.beginCastersOver(casters, {
+        // (Who draws a batch picks its members by what is known of them: none of them is asked for again.)
+        take: (x) => {
+          const cast = passCastersOf(x);
+          if (cast?.eachMember === undefined || casters.known === null) return false;
+          const before = asked;
+          const chosen = cast.copies!.choose(new THREE.Camera(), anywhere, casters.meetsView, casters.of(x, false, cast) as MemberTest, casters.known);
+          expect([chosen, asked - before], `step ${step}`).toEqual([batches.get(x)!.members.filter((m) => !held.has(m) && isRead(m)).length, 0]);
+          found.chosen += chosen;
+          return false;
+        },
+        listed: () => null,
+      });
+      const handed = new Set(scene.children);
+      expect(scene.children).toHaveLength(handed.size);
+      list.clear();
+      expect(scene.children).toBe(were);
+      found.asked += asked;
+      const wanted = were.filter((x) => {
+        if (!x.visible || !x.castShadow) return false;
+        const { members } = batches.get(x) ?? {};
+        // (Of a static batch the kept map holds the batch, or each of its members from before it was static.)
+        if (x.userData[STATIC_CASTER_KEY] === true) return !held.has(x) && members?.every((m) => held.has(m)) !== true;
+        return members === undefined ? !held.has(x) && isRead(x) : members.some((m) => !held.has(m) && isRead(m));
+      });
+      expect(handed, `step ${step}`).toEqual(new Set(wanted));
+      found.drawn += wanted.length;
+      for (const x of were) for (const m of batches.get(x)?.members ?? [x]) if (held.has(m)) found.held += 1;
+    }
+    // (Most of what is held is not asked for.)
+    expect(found.drawn).toBeGreaterThan(3000);
+    expect(found.held).toBeGreaterThan(40000);
+    expect(found.asked).toBeLessThan(found.held / 3);
+    expect(found.chosen).toBeGreaterThan(2500);
+  });
+
+  it('asks what the kept map holds of what is drawn by itself again only once it lost something, of the others once something came', () => {
+    const { scene, camera } = city();
+    const loose = ['held', 'lacking'].map((name) => {
+      const m = mesh(name, 1, 0, { casts: true });
+      m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false;
+      return m;
+    }) as [THREE.Mesh, THREE.Mesh];
+    scene.clear();
+    scene.add(...loose);
+    const kept = new Set<THREE.Object3D>([loose[0]]);
+    const casters = new MapCasters(false);
+    const asked: string[] = [];
+    casters.held = (o) => (asked.push(o.name), kept.has(o));
+    casters.stands = () => false;
+    const list = new PassDrawList();
+    const drawn = (losses: number, gains: number): string[][] => {
+      casters.holding = { losses, gains };
+      asked.length = 0;
+      list.collect(scene, camera);
+      list.beginCastersOver(casters);
+      const out = scene.children.map((o) => o.name);
+      list.end();
+      list.clear();
+      return [asked.slice(), out];
+    };
+    expect(drawn(1, 1)).toEqual([['held', 'lacking'], ['lacking']]);
+    expect(drawn(1, 1)).toEqual([[], ['lacking']]);
+    expect(drawn(2, 1)).toEqual([['held'], ['lacking']]);
+    kept.add(loose[1]);
+    expect(drawn(2, 3)).toEqual([['lacking'], []]);
+    expect(drawn(2, 4)).toEqual([[], []]);
+  });
+
   it('tells which casters stand near a lamp, and apart from how they are drawn which of them are not marked static', () => {
     const scene = new THREE.Scene();
     const lod = new THREE.LOD();
@@ -183,6 +426,16 @@ describe('the frame\'s draw list', () => {
     scene.getObjectByName('parent')!.visible = false;
     list.beginCastersNear(lamp);
     expect(names()).toEqual(['ordered', 'shadow only', 'strewn']);
+    list.end();
+    // Those drawn otherwise are not handed over; what they are drawn over is, where there are some.
+    const ground = mesh('ground', 0, 0, {});
+    const asked: string[] = [];
+    let some = false;
+    const otherwise = { take: (o: THREE.Object3D) => asked.push(o.name) > 0 && o.name === 'strewn' && (some = true), listed: () => (some ? ground : null) };
+    list.beginCastersNear(lamp, 'all', otherwise);
+    expect(names()).toEqual(['ground', 'ordered', 'shadow only']);
+    // (A group with an order of its own is three's, whatever hangs in it.)
+    expect(asked.sort()).toEqual(['shadow only', 'strewn']);
     list.clear();
     expect(tree(scene)).toEqual(before);
   });

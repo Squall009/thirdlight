@@ -369,7 +369,7 @@ describe('WebGPU executor plumbing', () => {
     gpu.dispose();
   });
 
-  it('a play in a slot an earlier play left mid-life clears it before its first gather, on a paused frame too', () => {
+  it('a play in a slot an earlier play left mid-life clears it before it is first drawn, on a paused frame too', () => {
     const { r, computes } = stubRenderer();
     const batches = new GpuEffectBatches();
     const eye = new THREE.Vector3();
@@ -384,19 +384,19 @@ describe('WebGPU executor plumbing', () => {
     expect(batches.batchCount).toBe(1);
     const next = new GpuEffectExecutor(FOUNTAIN, { capacityLimit: 1000, sortedSystems: new Set(), batches });
     computes.length = 0;
-    // A paused frame (no step): the reset is dispatched, then the gathers.
-    next.gather(r);
-    next.sort(r, eye);
-    batches.flushDraw(r, eye);
-    expect(computes).toHaveLength(2);
-    // (Nothing is born in it.)
-    expect(Array.isArray(computes[0]!.node) && (computes[0]!.node as unknown[]).length).toBe(1);
-    // Once cleared, a paused frame only gathers.
-    computes.length = 0;
-    next.gather(r);
+    // A paused frame (no step): the reset is dispatched.
+    next.settle(r);
     next.sort(r, eye);
     batches.flushDraw(r, eye);
     expect(computes).toHaveLength(1);
+    // (Nothing is born in it.)
+    expect(Array.isArray(computes[0]!.node) && (computes[0]!.node as unknown[]).length).toBe(1);
+    // Once cleared, a paused frame has nothing to do.
+    computes.length = 0;
+    next.settle(r);
+    next.sort(r, eye);
+    batches.flushDraw(r, eye);
+    expect(computes).toHaveLength(0);
     next.dispose(r);
     keep.dispose(r);
   });
@@ -409,26 +409,59 @@ describe('WebGPU executor plumbing', () => {
     const plays = [1, 2, 3].map(() => new GpuEffectExecutor(FOUNTAIN, options));
     const C = plays[0]!.systems[0]!.capacity;
     const sorted = 2 ** Math.ceil(Math.log2(C));
-    /** How many threads each pass of a frame runs: the step's, then the sort's and the gathers. */
+    /** How many threads each pass of a frame runs: the step's, then the sort's. */
     const frame = (playing: readonly GpuEffectExecutor[]): number[][] => {
       computes.length = 0;
       for (const p of playing) p.step(r, 1 / 60, {});
       batches.flushStep(r);
       for (const p of playing) {
-        p.gather(r);
+        p.settle(r);
         p.sort(r, eye);
       }
       batches.flushDraw(r, eye);
       const threads = (pass: { count: number | null; dispatchSize: number[] | null; workgroupSize: number[] }): number => pass.count ?? pass.dispatchSize![0]! * pass.workgroupSize[0]!;
       return computes.map((c) => [...new Set((c.node as Parameters<typeof threads>[0][]).map(threads))]);
     };
-    expect(frame(plays)).toEqual([[3 * C], [3 * sorted, C]]);
+    expect(frame(plays)).toEqual([[3 * C], [3 * sorted]]);
     // The one in the middle left: the last one still stands in the third slot.
     plays[1]!.dispose(r);
-    expect(frame([plays[0]!, plays[2]!])).toEqual([[3 * C], [3 * sorted, C]]);
+    expect(frame([plays[0]!, plays[2]!])).toEqual([[3 * C], [3 * sorted]]);
     plays[2]!.dispose(r);
-    expect(frame([plays[0]!])).toEqual([[C], [sorted, C]]);
+    expect(frame([plays[0]!])).toEqual([[C], [sorted]]);
     plays[0]!.dispose(r);
+  });
+
+  it('sorts the particles of every effect in one pass where the page asks for that, those of the plays it is asked for', () => {
+    const { r, computes } = stubRenderer();
+    const batches = new GpuEffectBatches(null, false, true);
+    const eye = new THREE.Vector3(1, 2, 3);
+    const of = (def: typeof FOUNTAIN, capacityLimit: number) => new GpuEffectExecutor(def, { capacityLimit, sortedSystems: new Set([def.systems[0]!.systemId]), batches });
+    const plays = [of(FOUNTAIN, 1000), of(FOUNTAIN, 20), of(FIRE, 1000), of(FOUNTAIN, 20)];
+    const sort = (seen: readonly GpuEffectExecutor[]): number[] => {
+      for (const p of plays) p.settle(r);
+      computes.length = 0;
+      for (const p of seen) p.sort(r, eye);
+      batches.flushDraw(r, eye);
+      return computes.flatMap((c) => (c.node as { dispatchSize: number[] }[]).map((n) => n.dispatchSize[0]!));
+    };
+    const blocks = (p: GpuEffectExecutor): number => Math.max(1, p.blended[0]!.order!.size / 128);
+    const longest = Math.max(...plays.map((p) => p.blended[0]!.order!.size));
+    const passes = sort(plays);
+    expect(passes[0]).toBe(plays.reduce((n, p) => n + blocks(p), 0));
+    expect(passes.length).toBe(longest <= 128 ? 1 : [...Array(Math.log2(longest / 128)).keys()].reduce((n, k) => n + k + 2, 1));
+    // Only those with an order of their own to be found, and none of them for a play that is gone.
+    expect(sort([plays[1]!, plays[3]!])).toEqual([2]);
+    plays[1]!.sort(r, eye);
+    plays[1]!.dispose(r);
+    computes.length = 0;
+    batches.flushDraw(r, eye);
+    expect(computes).toHaveLength(0);
+    // What a play is held back for until it is built holds the shared passes too.
+    expect(plays[0]!.passes().length).toBeGreaterThan(plays[3]!.passes().length - 1);
+    const shared = plays[0]!.passes().filter((x) => plays[2]!.passes().includes(x));
+    expect(shared.length).toBeGreaterThan(0);
+    for (const p of plays) p.dispose(r);
+    batches.dispose(r);
   });
 
   it('plays of one effect share a batch only when its buffers fit them: other capacities, sorting or depth get their own', () => {
@@ -470,7 +503,7 @@ describe('WebGPU executor plumbing', () => {
     b.dispose();
   });
 
-  it('plays of one GPU effect share their passes: a frame\'s compute calls do not grow with the plays', () => {
+  it('plays of one GPU effect share their passes: a frame\'s passes do not grow with the plays', () => {
     const SMOKE = fx('smoke', { spawn: [{ type: 'spawn.rate', data: { rate: 30 } }], output: [{ type: 'output.billboard', data: { blend: 'alpha' } }] }, { loop: true, maxParticles: 48 });
     const callsFor = (plays: number): { calls: number; passes: number } => {
       const { r, computes } = stubRenderer();
@@ -479,7 +512,8 @@ describe('WebGPU executor plumbing', () => {
       for (let k = 1; k <= plays; k++) p.request(play('smoke', k), () => undefined);
       // Every play started (the build budget spreads them over frames).
       while (p.diagnostics().waiting > 0) p.update(1 / 60, [camera()]);
-      p.update(1 / 60, [camera()]);
+      // (Thirty a second: one is born every other frame, and moved on from the next.)
+      for (let k = 0; k < 3; k++) p.update(1 / 60, [camera()]);
       computes.length = 0;
       p.update(1 / 60, [camera()]);
       const passes = computes.reduce((n, c) => n + (Array.isArray(c.node) ? c.node.length : 1), 0);
@@ -488,12 +522,12 @@ describe('WebGPU executor plumbing', () => {
     };
     const one = callsFor(1);
     const many = callsFor(16);
-    // One call for the step (update + spawn over every slot), one for the sort and every play's gather.
+    // One call for the step (update + spawn over every slot), one for the sort.
     expect(one.calls).toBe(2);
     expect(many.calls).toBe(2);
-    // The sort is the batch's (64 slots of 48: a 64-slot segment each, all in one pass); one gather per play.
-    expect(one.passes).toBe(2 + 1 + 1);
-    expect(many.passes).toBe(2 + 1 + 16);
+    // The sort is the batch's (64 slots of 48: a 64-slot segment each, all in one pass).
+    expect(one.passes).toBe(2 + 1);
+    expect(many.passes).toBe(2 + 1);
   });
 
   it('a step in which no play has anything born leaves that pass out', () => {
@@ -582,7 +616,7 @@ describe('new plays built within a budget a frame', () => {
     expect(p.prepared()).toEqual({ done: 0, total: 4 });
     expect(p.prepareNext()).toBe(true);
     expect(p.prepared().done).toBe(1);
-    await vi.waitFor(() => expect(built.length).toBeGreaterThan(3));
+    await vi.waitFor(() => expect(built.length).toBe(3));
     expect(computes.length, 'none is made at once by being run').toBe(0);
     // One that would fill a batch by itself is passed over; one simulated on the CPU has its draws built.
     expect(p.prepareNext()).toBe(true);
@@ -611,7 +645,9 @@ describe('new plays built within a budget a frame', () => {
     const pacer = buildPacerOf(r);
     const turns: (() => void)[] = [];
     pacer.turn = () => new Promise((go) => void turns.push(go));
-    const p = createEffectsPlayer({ scene: new THREE.Scene(), defs: [BURST, FOUNTAIN], loadTexture: async () => null, warmDraws: () => undefined });
+    // (The first one's are those all effects share, and its sort; this one has a step's two to itself.)
+    const OWN = fx('own', { spawn: [{ type: 'spawn.rate', data: { rate: 60 } }], update: [{ type: 'update.cruise' }], output: [{ type: 'output.billboard' }] });
+    const p = createEffectsPlayer({ scene: new THREE.Scene(), defs: [BURST, OWN], loadTexture: async () => null, warmDraws: () => undefined });
     p.setRenderer(r, 'webgpu');
     pacer.frameDrawn(performance.now(), 1000);
     const turn = async (): Promise<void> => {
@@ -625,8 +661,8 @@ describe('new plays built within a budget a frame', () => {
       expect(built.length).toBe(n);
     }
     while (turns.length > 0) await turn();
-    // A step's two passes, the sort's, and the gather, each once.
-    expect(built.length).toBeGreaterThan(3);
+    // A step's two passes and the sort's, each once.
+    expect(built.length).toBe(3);
     expect(new Set(built).size).toBe(built.length);
     const before = built.length;
     pacer.frameDrawn(performance.now(), 1000);
@@ -665,14 +701,14 @@ describe('new plays built within a budget a frame', () => {
     expect(built).toBeGreaterThan(2);
     frame();
     expect(computes.length).toBeGreaterThan(0);
-    // The next one shares the batch: only its own gather is left to build.
+    // The next one shares the batch: nothing is left to build.
     const first = built;
     p.request(play('burst', 2), () => undefined);
     while (turns.length > 0) {
       turns.shift()!();
       await new Promise((go) => setTimeout(go, 0));
     }
-    expect(built).toBe(first + 1);
+    expect(built).toBe(first);
     p.dispose();
   });
 });

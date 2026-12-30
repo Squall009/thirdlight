@@ -10,7 +10,7 @@
 import { memoryBudgetBytes, VOXEL_FAR_CACHE_BUILDING_PROBLEM } from '@thirdlight/project-model';
 import { chunkGrid, createDenseChunk, FAR_GPU_BUDGET_BYTES_BY_TIER, createWorldStore, encodeDenseChunk, FarNodeIndex, mipNodeKey, serveJobs, streamJobHandlers, VOXEL_ROLE, WorkerPool, type ChunkSource, type FarNodeSource, type JobRequest, type PoolWorker, type RegionChunkRead } from '@thirdlight/voxel';
 import { describe, expect, it } from 'vitest';
-import { ENGINE_STATS_NONE, EngineStatsHolder, engineStatsReportOf, farGpuBytesOfReport, PROGRAMS_WAIT, type ProgramsState } from './engine-stats';
+import { ENGINE_STATS_NONE, EngineStatsHolder, engineStatsReportOf, worldBudgetsOfReport, PROGRAMS_WAIT, type ProgramsState } from './engine-stats';
 import { worldWaitAround } from './voxel-ready';
 import { createBehaviorModuleSpec, createSimulationRegistry, instantiateRuntime, neutralFrame, registerSimulationModule, SCENE_READY_WAIT_S, type BehaviorArtifact } from './index';
 import { RuntimeVoxels, type VoxelWorldsView } from './voxel-worlds';
@@ -402,10 +402,10 @@ describe('a scene held by the page’s programs', () => {
   }, 120_000);
 });
 
-describe("the far field's GPU budget from the page's reports", () => {
-  /** The page's report at `high`, with the far bytes beside the quality id where given. */
-  const reportAt = (stats: EngineStatsHolder, farGpuBudgetBytes?: number): void => {
-    expect(stats.set({ ...ENGINE_STATS_NONE, quality: 'high', frameMs: { avg: 16, worst: 16 }, cpuMs: { avg: 4, worst: 4 }, ...(farGpuBudgetBytes !== undefined ? { farGpuBudgetBytes } : {}) })).toBe(true);
+describe("the voxel worlds' budgets from the page's reports", () => {
+  /** The page's report at `high`, with the budgets beside the quality id where given. */
+  const reportAt = (stats: EngineStatsHolder, farGpu?: number, stream = 2 ** 30): void => {
+    expect(stats.set({ ...ENGINE_STATS_NONE, quality: 'high', frameMs: { avg: 16, worst: 16 }, cpuMs: { avg: 4, worst: 4 }, ...(farGpu !== undefined ? { worldBudgets: { farGpu, stream } } : {}) })).toBe(true);
   };
 
   it('2× the bytes beside the quality id: 2× the far budget and more nodes admitted; absent (or the page stopped at its floor): the floor', async () => {
@@ -413,7 +413,7 @@ describe("the far field's GPU budget from the page's reports", () => {
     far.land();
     const w = pagedWorlds(far.source);
     const stats = new EngineStatsHolder(() => 0);
-    const tell = (): void => w.voxels.setQuality(stats.now().quality, stats.farGpuBytes());
+    const tell = (): void => w.voxels.setQuality(stats.now().quality, stats.worldBudgets());
     const metrics = () => w.voxels.hosts()[0]!.stream!.far!.metrics();
     /** Steps until the far field has nothing left to make or select, then its drawn nodes and bytes. */
     const settled = async (): Promise<{ drawn: number; gpu: number; budget: number }> => {
@@ -443,8 +443,10 @@ describe("the far field's GPU budget from the page's reports", () => {
       expect(one.budget).toBe(quarter);
       expect(one.drawn).toBeLessThan(all.drawn);
       expect(one.gpu).toBeLessThanOrEqual(quarter);
-      reportAt(stats, 2 * quarter);
+      reportAt(stats, 2 * quarter, 3 * 2 ** 30);
       tell();
+      // The chunks' budget beside it.
+      expect(w.voxels.hosts()[0]!.stream!.budgetBytes).toBe(3 * 2 ** 30);
       const two = await settled();
       expect(two.budget).toBe(2 * quarter);
       expect(two.drawn).toBeGreaterThan(one.drawn);
@@ -453,6 +455,7 @@ describe("the far field's GPU budget from the page's reports", () => {
       reportAt(stats);
       tell();
       expect((await settled()).budget).toBe(FAR_GPU_BUDGET_BYTES_BY_TIER.high);
+      expect(w.voxels.hosts()[0]!.stream!.budgetBytes).toBe(memoryBudgetBytes({ lighting: 'high' }, 'voxelStream'));
       reportAt(stats, memoryBudgetBytes({ lighting: 'high' }, 'farGpu', null));
       tell();
       expect((await settled()).budget).toBe(FAR_GPU_BUDGET_BYTES_BY_TIER.high);
@@ -461,16 +464,20 @@ describe("the far field's GPU budget from the page's reports", () => {
     }
   }, 120_000);
 
-  it('a report carries the bytes only as a positive number, never into scripts’ stats', () => {
+  it('a report carries the budgets only as positive numbers, never into scripts’ stats', () => {
     const stats = new EngineStatsHolder(() => 0);
     reportAt(stats, 3 * 2 ** 30);
-    expect(stats.farGpuBytes()).toBe(3 * 2 ** 30);
-    expect('farGpuBudgetBytes' in stats.now()).toBe(false);
+    const told = stats.worldBudgets();
+    expect(told).toEqual({ farGpu: 3 * 2 ** 30, stream: 2 ** 30 });
+    // The same record while it reads the same: the worlds take their distances again only at a change.
+    reportAt(stats, 3 * 2 ** 30);
+    expect(stats.worldBudgets()).toBe(told);
+    expect('worldBudgets' in stats.now()).toBe(false);
     for (const bad of [0, -5, Number.NaN]) {
       reportAt(stats, bad);
-      expect(stats.farGpuBytes()).toBeNull();
+      expect(stats.worldBudgets()).toBeNull();
     }
-    expect(farGpuBytesOfReport({ farGpuBudgetBytes: '9' })).toBeNull();
+    expect(worldBudgetsOfReport({ worldBudgets: { farGpu: '9', stream: 9 } })).toBeNull();
   });
 });
 

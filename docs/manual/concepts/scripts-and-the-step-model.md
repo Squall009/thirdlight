@@ -35,8 +35,8 @@ command. Edits not published yet are not part of the project: the browser
 they were made in keeps them. Each new source is acknowledged once before it is published:
 scripts are trusted code with full access to the page they run in, not
 sandboxed.
-API: [`publishBehavior`](../reference/ops-detail-a-r.md#op-publishBehavior),
-[`acknowledgeBehaviorTrust`](../reference/ops-detail-a-r.md#op-acknowledgeBehaviorTrust).
+API: [`publishBehavior`](../reference/ops-detail-p-w.md#op-publishBehavior),
+[`acknowledgeBehaviorTrust`](../reference/ops-detail-a-p.md#op-acknowledgeBehaviorTrust).
 
 What a script can call is in the reference:
 [the script API](../reference/script-api.md#script-spec) and

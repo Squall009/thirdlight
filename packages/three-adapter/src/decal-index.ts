@@ -188,6 +188,20 @@ const reachOf = (b: DecalBox, cell: readonly number[], o: readonly number[]): nu
 };
 const pow2 = (n: number): number => 2 ** Math.ceil(Math.log2(Math.max(1, n)));
 
+/** The slots of a table with `cells` cells: a quarter full at most. */
+const slotsFor = (cells: number): number => pow2(Math.max(64, cells * 4));
+/** The texels a build lays out: its slots, then `room` for its lists and as much again for the changes to come. */
+const texelsFor = (slots: number, room: number): number => slots + 2 * room + DECAL_TEXTURE_WIDTH;
+
+/**
+ * The most texels a build lays out for `decals` of them, wherever they lie: each in as many cells as it may reach into on
+ * average, and alone in each (two that share one take less).
+ */
+export function decalIndexTexelsMost(decals: number): number {
+  const cells = decals * DECAL_INDEX_ENTRIES_PER_DECAL;
+  return texelsFor(slotsFor(cells), 1 + 2 * cells);
+}
+
 /** A cell's slot before probing: the cell's coordinates hashed (unsigned 32-bit, as the shader computes it from their signed values), masked. */
 export function decalHashSlot(x: number, y: number, z: number, mask: number): number {
   return ((Math.imul(x, DECAL_HASH[0]) ^ Math.imul(y, DECAL_HASH[1]) ^ Math.imul(z, DECAL_HASH[2])) >>> 0) & mask;
@@ -336,11 +350,10 @@ export class DecalGrid {
         else l.rows.push(i);
       }
     }
-    // A quarter full at most; lists in blocks, with as much room again for the changes to come.
-    const slots = pow2(Math.max(64, lists.size * 4));
+    const slots = slotsFor(lists.size);
     let room = 1;
     for (const l of lists.values()) room += 1 + pow2(Math.min(l.rows.length, this.budget));
-    this.layout(slots, slots + 2 * room + DECAL_TEXTURE_WIDTH);
+    this.layout(slots, texelsFor(slots, room));
     for (const l of lists.values()) {
       const c = this.open(l.at[0], l.at[1], l.at[2])!;
       c.rows = l.rows;

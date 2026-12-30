@@ -6,10 +6,13 @@
  */
 import { parentPort } from 'node:worker_threads';
 
+import { guardCompression } from './ending-threads';
 import { makeImageThumbnail } from './image-thumbnail';
 import type { ComposeLayer } from './decal-page-compose';
 import type { UastcStripeJob, UastcStripePlan } from './ktx2-striped';
 import { assembleStripeJobs, composeKtx2, decodeTextureRgba, encodeKtx2, encodeStripeJob, packKtx2, planKtx2, type EncodeEffort, type Ktx2Mode, type PackLayer } from './texture-encode';
+
+guardCompression();
 
 let queue: Promise<void> = Promise.resolve();
 // `{id, pack: {sources, layers, lossless}, mode}` packs several images into one KTX2;

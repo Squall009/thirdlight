@@ -20,7 +20,7 @@ class FakeHost {
   frame(wholes: WholeOcclusion, list: readonly Occludee[], cameras: readonly THREE.Camera[], occluder: (o: Occludee) => boolean): void {
     this.rows = [];
     this.lateCopies.next(cameras);
-    wholes.update(list, cameras, occluder)(this as unknown as InstanceOcclusion);
+    wholes.update(new Set(list), cameras, occluder)(this as unknown as InstanceOcclusion);
   }
   placeWhole(): number {
     return this.next++;
@@ -161,6 +161,26 @@ describe('draws culled whole', () => {
     expect(wholes.second(shown)).toBe(false);
   });
 
+  it('are asked for nothing more while they hold too few triangles, and tested soon after their geometry was written larger where it is', () => {
+    const host = new FakeHost();
+    const wholes = new WholeOcclusion(host as unknown as InstanceOcclusion);
+    const small = Array.from({ length: 40 }, () => meshAt(-10, OCCLUSION_MIN_TRIANGLES - 1));
+    const list: Occludee[] = small.map((object) => ({ object, kind: 'single', role: 'surface' }));
+    let asked = 0;
+    for (const m of small) Object.defineProperty(m, 'visible', { get: () => ((asked += 1), true) });
+    const c = camera();
+    for (let i = 0; i < 40; i += 1) host.frame(wholes, list, [c], () => true);
+    expect(asked).toBe(0);
+    small[23]!.geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(3 * OCCLUSION_MIN_TRIANGLES), 1));
+    let frames = 0;
+    while (host.rows.length === 0 && frames < 100) {
+      host.frame(wholes, list, [c], () => true);
+      frames += 1;
+    }
+    expect(frames).toBeLessThanOrEqual(32);
+    expect(host.rows.map((r) => (r as unknown as { mesh: THREE.Mesh }).mesh)).toEqual([small[23]]);
+  });
+
   it('set the indirect draw only while the second pass draws it, and draw whole when the test did not run', () => {
     const host = new FakeHost();
     const wholes = new WholeOcclusion(host as unknown as InstanceOcclusion);
@@ -186,8 +206,8 @@ describe('draws culled whole', () => {
     const wholes = new WholeOcclusion(host as unknown as InstanceOcclusion);
     const m = meshAt(-10);
     // Empty update returns the shared no-op updater and keeps second() false.
-    const u1 = wholes.update([], [camera()], () => true);
-    const u2 = wholes.update([], [camera()], () => true);
+    const u1 = wholes.update(new Set(), [camera()], () => true);
+    const u2 = wholes.update(new Set(), [camera()], () => true);
     expect(u1).toBe(u2);
     expect(wholes.second(m)).toBe(false);
 

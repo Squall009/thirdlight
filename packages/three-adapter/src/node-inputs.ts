@@ -25,7 +25,7 @@ import { RenderObjectRefreshType, type NodeBuilder } from 'three/webgpu';
 import { MOTION_TARGET, motionNodeOf } from './motion-vectors';
 import type { NeedsRefresh, RefreshDraw } from './observer-refresh';
 import { isMaterialNode, isPlaceNode, readerOf } from './place-nodes';
-import { textureDisposals } from './texture-disposals';
+import { boundVersion, textureRecord, type TextureRecord } from './texture-disposals';
 
 type Value = number | boolean | { x: number; y: number; z: number; w: number; r: number; g: number; b: number; elements: ArrayLike<number> };
 
@@ -77,6 +77,8 @@ interface ProgramBinding {
 export type Buffered = { readonly version: number; readonly usage: number; readonly isIndirectStorageBufferAttribute?: boolean };
 
 export interface ProgramState {
+  /** Its vertex stage, as it is written. */
+  readonly vertexShader?: string | null;
   readonly bindings: readonly { readonly bindings: readonly ProgramBinding[] }[];
   readonly updateNodes: readonly InputNode[];
   readonly updateBeforeNodes: readonly InputNode[];
@@ -171,7 +173,9 @@ const BONES = new Set(['skeleton.boneMatrices', 'skeleton.previousBoneMatrices']
 interface Given {
   readonly values: Float64Array;
   readonly textures: (THREE.Texture | null)[];
-  readonly disposals: { readonly count: number }[];
+  readonly records: TextureRecord[];
+  /** Whether one of its textures may be another without a word ({@link settled}: it is not). */
+  readonly loose: boolean[];
   /** How the textures of plain data are read ({@link readAs}; '': another kind). */
   readonly readAs: string[];
   readonly versions: Float64Array;
@@ -350,7 +354,8 @@ function newGiven(floats: number, { textures, buffers }: Binds): Given {
   return {
     values: new Float64Array(floats).fill(Number.NaN),
     textures: textures.map(() => null),
-    disposals: textures.map(() => ({ count: 0 })),
+    records: textures.map(() => ({ count: 0, exchanges: 0 })),
+    loose: textures.map(() => false),
     readAs: textures.map(() => ''),
     // The textures' versions, their disposals, then the buffers' versions.
     versions: new Float64Array(textures.length * 2 + buffers.length).fill(Number.NaN),
@@ -412,23 +417,26 @@ function changedBinds(p: Binds, g: Given, d: InputsDraw): boolean {
     const t = p.textures[i]!.value;
     if (g.textures[i] !== t) {
       g.textures[i] = t;
-      g.disposals[i] = textureDisposals(t);
+      g.records[i] = textureRecord(t);
       g.readAs[i] = readAs(t);
+      g.loose[i] = !settled(t);
       changed = true;
     }
-    const { count } = g.disposals[i]!;
-    if (versions[i * 2 + 1] !== count) {
-      versions[i * 2] = t.version;
-      versions[i * 2 + 1] = count;
+    const record = g.records[i]!;
+    const version = boundVersion(t, record);
+    if (versions[i * 2 + 1] !== record.count) {
+      versions[i * 2] = version;
+      versions[i * 2 + 1] = record.count;
       changed = true;
-    } else if (versions[i * 2] !== t.version) {
-      versions[i * 2] = t.version;
+    } else if (versions[i * 2] !== version) {
+      versions[i * 2] = version;
+      g.loose[i] = !settled(t);
       if (!sentInPlace(t, g.readAs[i]!, d.renderer)) {
         g.readAs[i] = readAs(t);
         changed = true;
       }
     }
-    if (!settled(t)) changed = true;
+    if (g.loose[i]!) changed = true;
   }
   for (let i = 0; i < p.buffers.length; i += 1) {
     const b = p.buffers[i]!.value;
@@ -455,8 +463,8 @@ function changedBinds(p: Binds, g: Given, d: InputsDraw): boolean {
 export interface OwnBind {
   readonly node: { value: unknown };
   readonly value: unknown;
-  /** A texture's version and its record of disposals, as they were (null: a buffer, whose new contents are only sent). */
-  readonly texture: { readonly version: number; readonly disposals: { readonly count: number }; readonly count: number } | null;
+  /** A texture's version, its record and the disposals in that, as they were (null: a buffer, whose new contents are only sent). */
+  readonly texture: { readonly version: number; readonly record: TextureRecord; readonly count: number } | null;
 }
 
 /** Put where a program's textures and buffers go, to see which of them a draw's own nodes set. */
@@ -483,8 +491,8 @@ export function ownBindsOf(p: Inputs, frame: AimedFrame): readonly OwnBind[] {
     const { value } = node;
     if (i >= textures.length) return [{ node, value, texture: null }];
     const t = value as THREE.Texture;
-    const disposals = textureDisposals(t);
-    return [{ node, value, texture: { version: settled(t) ? t.version : Number.NaN, disposals, count: disposals.count } }];
+    const record = textureRecord(t);
+    return [{ node, value, texture: { version: settled(t) ? boundVersion(t, record) : Number.NaN, record, count: record.count } }];
   });
 }
 
@@ -493,7 +501,7 @@ export function ownBindsChanged(binds: readonly OwnBind[]): boolean {
   for (let i = 0; i < binds.length; i += 1) {
     const { node, value, texture } = binds[i]!;
     if (node.value !== value) return true;
-    if (texture !== null && ((value as THREE.Texture).version !== texture.version || texture.disposals.count !== texture.count)) return true;
+    if (texture !== null && (boundVersion(value as THREE.Texture, texture.record) !== texture.version || texture.record.count !== texture.count)) return true;
   }
   return false;
 }
@@ -505,6 +513,8 @@ export class CommonInputs {
   private renderId = Number.NaN;
   private valuesAt = Number.NaN;
   private changes = 0;
+  /** Another number once a value they are given alike is another ({@link stamp} looks): each draw has its own copy of them, which is written then. */
+  valueStamp = 0;
 
   constructor(readonly inputs: Inputs) {
     this.binds = inputs;
@@ -530,21 +540,19 @@ export class CommonInputs {
   }
 
   /**
-   * A number that is another one once anything they are given alike changed. `d`: any draw of them; `frame` aimed at it
-   * (null: the material is not {@link due}). What they bind is looked at once a render.
+   * A number that is another one once a texture or a buffer they are given alike is another. `d`: any draw of them;
+   * `frame` aimed at it (null: the material is not {@link due}). What they bind is looked at once a render.
    */
   stamp(d: InputsDraw, frame: AimedFrame | null, renderId: number, at: number): number {
-    let changed = false;
     if (frame !== null && this.valuesAt !== at) {
       this.valuesAt = at;
       run(this.inputs.common, frame);
-      changed = takeAll(this.inputs.commonUniforms, this.given.values);
+      if (takeAll(this.inputs.commonUniforms, this.given.values)) this.valueStamp += 1;
     } else if (frame !== null && this.renderId !== renderId) run(this.inputs.commonTextures, frame);
     if (this.renderId !== renderId) {
       this.renderId = renderId;
-      if (changedBinds(this.binds, this.given, d)) changed = true;
+      if (changedBinds(this.binds, this.given, d)) this.changes += 1;
     }
-    if (changed) this.changes += 1;
     return this.changes;
   }
 }

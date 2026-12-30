@@ -174,8 +174,10 @@ export function gradientNode(stops: readonly number[], t: N): N {
   If(t.lessThanEqual(stops[0]!), () => {
     out.assign(at(0));
   });
-  return vec4(srgbChannel(out.x), srgbChannel(out.y), srgbChannel(out.z), out.w);
+  return linearOf(out);
 }
+/** An sRGB colour with alpha as linear RGB. */
+export const linearOf = (c: N): N => vec4(srgbChannel(c.x), srgbChannel(c.y), srgbChannel(c.z), c.w);
 
 /** A colour constant "#rrggbb" + alpha as linear RGBA numbers (the reference's `hexToLinear`). */
 export function hexLinear(hex: string, alpha = 1): [number, number, number, number] {
@@ -185,16 +187,16 @@ export function hexLinear(hex: string, alpha = 1): [number, number, number, numb
 
 // ---- noise -----------------------------------------------------------------------------------
 
-/** The reference's `GradientNoise` over its 512-entry permutation table: `perm` is a uint storage node. */
+/** The reference's `GradientNoise` over its 512-entry permutation table: `perm` is a storage node, `first` where in it the table begins (absent: it is the whole of it). */
 export class TslNoise {
-  constructor(private readonly perm: N) {}
-
-  private P(i: N): N {
-    return TSL.int(this.perm.element(i));
-  }
+  constructor(
+    private readonly perm: N,
+    private readonly first: N | null = null,
+  ) {}
 
   /** The noise's slope at a point: weight × direction plus the weight's slope × (direction · way), over the cell's corners. */
-  private slope(p: N): N {
+  private slope(p: N, first: N | null): N {
+    const P = (i: N): N => TSL.int(this.perm.element(first === null ? i : first.add(uint(i))));
     const cell = TSL.floor(p).toVar();
     const at = p.sub(cell).toVar();
     const X = TSL.int(cell.x).bitAnd(255).toVar();
@@ -207,19 +209,21 @@ export class TslNoise {
     const slopes = [fadeSlope.negate().toVar(), fadeSlope];
     const sum = vec3(0).toVar();
     for (const i of [0, 1] as const) {
-      const a = this.P(X.add(i)).add(Y).toVar();
+      const a = P(X.add(i)).add(Y).toVar();
       for (const j of [0, 1] as const) {
-        const b = this.P(a.add(j)).add(Z).toVar();
+        const b = P(a.add(j)).add(Z).toVar();
         for (const k of [0, 1] as const) {
-          const h = this.P(b.add(k)).bitAnd(15).toVar();
-          const s1 = select(h.bitAnd(1).equal(0), float(1), float(-1)).toVar();
-          const s2 = select(h.bitAnd(2).equal(0), float(1), float(-1)).toVar();
-          const first = h.lessThan(4).toVar();
-          const crossed = h.equal(12).or(h.equal(14)).toVar();
+          const h = P(b.add(k)).bitAnd(15).toVar();
+          // One of the cube's twelve edges, picked by ones and zeros: a branch here is one of ninety in a visit, and compiles for as long.
+          const s1 = float(1).sub(float(h.bitAnd(1)).mul(2)).toVar();
+          const s2 = float(1).sub(float(h.bitAnd(2))).toVar();
+          const low = float(h.lessThan(8)).toVar();
+          const first4 = float(h.lessThan(4)).toVar();
+          const crossed = float(h.equal(12).or(h.equal(14))).toVar();
           const g = vec3(
-            select(h.lessThan(8), s1, select(crossed, s2, float(0))),
-            select(first, s2, select(h.lessThan(8), float(0), s1)),
-            select(first.or(crossed), float(0), s2),
+            low.mul(s1).add(crossed.mul(s2)),
+            first4.mul(s2).add(float(1).sub(low).mul(s1)),
+            float(1).sub(first4).sub(crossed).mul(s2),
           ).toVar();
           const w = vec3(weights[i]!.x, weights[j]!.y, weights[k]!.z).toVar();
           const along = TSL.dot(g, at.sub(vec3(i, j, k)));
@@ -231,12 +235,29 @@ export class TslNoise {
     return sum;
   }
 
-  /** The curl of the reference's three potentials at `p` (noise units), each `octaves` of noise. */
-  curl(p: N, octaves: number): N {
+  /** The curl of the reference's three potentials at `p` (noise units), each `octaves` of noise (a node: counted as it runs). */
+  curl(p: N, octaves: number | N): N {
+    const { first } = this;
+    const at = (q: N): N => new ProgramFunctionNode('vec3', 'tlNoiseSlope', { p: ['vec3', q], ...(first === null ? {} : { first: ['uint', first] }) }, (args) => this.slope(args['p'], args['first'] ?? null));
+    if (typeof octaves !== 'number') {
+      // One loop round one call: written out for each potential it is most of what a program of all blocks takes to compile.
+      const n = uint(octaves).toVar();
+      const sums = CURL_OFFSETS.map(() => vec3(0).toVar());
+      TSL.Loop({ start: uint(0), end: n.mul(uint(3)), type: 'uint', condition: '<', name: 'octave' }, ({ octave }: Record<string, N>) => {
+        const which = octave.div(n).toVar();
+        const from = vec3(...CURL_OFFSETS[0]).toVar();
+        for (const i of [1, 2]) If(which.equal(uint(i)), () => void from.assign(vec3(...CURL_OFFSETS[i]!)));
+        const s = at(p.add(from).mul(float(uint(1).shiftLeft(octave.sub(which.mul(n)))))).toVar();
+        sums.forEach((sum, i) => If(which.equal(uint(i)), () => void sum.addAssign(s)));
+      });
+      const [a, b, c] = sums as [N, N, N];
+      return vec3(c.y.sub(b.z), a.z.sub(c.x), b.x.sub(a.y));
+    }
     const [a, b, c] = CURL_OFFSETS.map((o) => {
+      const from = p.add(vec3(o[0], o[1], o[2]));
       let sum: N = null;
       for (let i = 0, f = 1; i < octaves; i++, f *= 2) {
-        const s = new ProgramFunctionNode('vec3', 'tlNoiseSlope', { p: ['vec3', p.add(vec3(o[0], o[1], o[2])).mul(f)] }, (args) => this.slope(args['p']));
+        const s = at(from.mul(f));
         sum = sum === null ? s : sum.add(s);
       }
       return sum.toVar();

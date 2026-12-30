@@ -312,6 +312,25 @@ describe('the sun\'s static map, a place of it changed', () => {
     expect(levels.map((l) => s.inside.staticNode.drawnWith.has(l))).toEqual([false, true]);
   });
 
+  it('is without what waits to be drawn into it until all of that is, though a step of the view draws a part of it', () => {
+    const s = keyLightStage([staticBox('wall', -6, 3)]);
+    // (One was drawn over it just now: the next waits a little.)
+    s.scene.add(staticBox('chair', 4, 0));
+    for (let i = 0; i < 2; i += 1) s.frame();
+    const across = new THREE.Vector3().crossVectors(SUN, new THREE.Vector3(0, 1, 0)).normalize().multiplyScalar(8);
+    const long = staticBox('long', 0, 0);
+    long.scale.set(200, 1, 200);
+    long.updateMatrixWorld();
+    s.scene.add(long);
+    expect(s.frame()).toMatchObject({ still: [], moving: ['long'] });
+    const step = s.frame(across.x, across.z);
+    expect(step.by).toMatchObject({ shift: 1 });
+    expect(step.still.flatMap((r) => r.drawn)).toContain('long');
+    expect(step.moving).toEqual(['long']);
+    s.wait(300);
+    expect(s.frame(across.x, across.z)).toMatchObject({ still: [{ drawn: ['long'] }], moving: [] });
+  });
+
   it('is shifted with a step of the view first, and changed there in the next frame', () => {
     const near = staticBox('near', 6, 0);
     const s = keyLightStage([near, staticBox('wall', 7, 5)]);

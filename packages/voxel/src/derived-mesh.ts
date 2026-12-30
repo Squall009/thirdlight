@@ -127,9 +127,11 @@ export function surfaceOwnerOf(view: DataView, o: number): [number, number, numb
   const w = view.getInt8(o + 11);
   if ((w & 1) === 0) return null;
   const hi = view.getUint16(o + 6, true) >>> 8;
-  const four = (b: number): number => ((b & 15) ^ 8) - 8;
-  return [four(hi), w >> 1, four(hi >>> 4)];
+  return [nibble(hi), w >> 1, nibble(hi >>> 4)];
 }
+
+/** The lowest four bits as a signed number. */
+const nibble = (b: number): number => ((b & 15) ^ 8) - 8;
 
 /** Bytes per detail instance. */
 export const INSTANCE_BYTES = 12;
@@ -196,6 +198,68 @@ export interface SurfaceBuffer {
   /** Interleaved vertices, {@link SURFACE_VERTEX_BYTES} each. */
   readonly vertices: Uint8Array;
   readonly indices: Uint16Array | Uint32Array;
+}
+
+/** A surface's vertices as a renderer has them ({@link unpackSurface}). */
+export interface SurfaceArrays {
+  /** Metres, three a vertex. */
+  readonly positions: Float32Array;
+  readonly normals: Float32Array;
+  /** The crack byte's share of 255. */
+  readonly cracks: Float32Array;
+  /** The owner offset (quarter cells) and 1; four zeros for a vertex without one. */
+  readonly owners: Int8Array;
+}
+
+/**
+ * Writes the vertices of `b` into `out` from vertex `from` on: positions `stepMetres` a step, moved by `offset`. `bounds`
+ * (min x, y, z, max x, y, z) grows to hold them. What {@link surfaceCrackOf} and {@link surfaceOwnerOf} say of one vertex,
+ * for all of them without an object each: a chunk under fire comes anew many times a second.
+ */
+export function unpackSurface(b: SurfaceBuffer, stepMetres: number, offset: readonly [number, number, number], out: SurfaceArrays, from: number, bounds: number[]): void {
+  const { positions, normals, cracks, owners } = out;
+  // Read as they lie in memory: the buffers are little-endian, as every machine that draws them.
+  const whole = (b.vertices.byteOffset & 1) === 0 ? b.vertices : b.vertices.slice();
+  const words = new Uint16Array(whole.buffer, whole.byteOffset, b.vertexCount * (SURFACE_VERTEX_BYTES / 2));
+  const bytes = new Int8Array(whole.buffer, whole.byteOffset, b.vertexCount * SURFACE_VERTEX_BYTES);
+  const [ox, oy, oz] = offset;
+  let [minX, minY, minZ, maxX, maxY, maxZ] = bounds as [number, number, number, number, number, number];
+  for (let i = 0; i < b.vertexCount; i++) {
+    const w = i * (SURFACE_VERTEX_BYTES / 2);
+    const o = i * SURFACE_VERTEX_BYTES;
+    const v = from + i;
+    const p = v * 3;
+    positions[p] = words[w]! * stepMetres + ox;
+    positions[p + 1] = words[w + 1]! * stepMetres + oy;
+    positions[p + 2] = words[w + 2]! * stepMetres + oz;
+    const x = positions[p]!;
+    const y = positions[p + 1]!;
+    const z = positions[p + 2]!;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+    normals[p] = Math.max(-1, bytes[o + 8]! / 127);
+    normals[p + 1] = Math.max(-1, bytes[o + 9]! / 127);
+    normals[p + 2] = Math.max(-1, bytes[o + 10]! / 127);
+    const extras = words[w + 3]!;
+    cracks[v] = (extras & 0xff) / 255;
+    const up = bytes[o + 11]!;
+    if ((up & 1) === 0) continue;
+    const q = v * 4;
+    owners[q] = nibble(extras >>> 8);
+    owners[q + 1] = up >> 1;
+    owners[q + 2] = nibble(extras >>> 12);
+    owners[q + 3] = 1;
+  }
+  bounds[0] = minX;
+  bounds[1] = minY;
+  bounds[2] = minZ;
+  bounds[3] = maxX;
+  bounds[4] = maxY;
+  bounds[5] = maxZ;
 }
 
 export interface InstanceList {

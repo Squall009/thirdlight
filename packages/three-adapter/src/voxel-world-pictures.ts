@@ -7,6 +7,7 @@ import * as THREE from 'three';
 
 import type { VoxelChunkView } from './voxel-chunk-view';
 import type { PictureEye } from './voxel-fluid-handover';
+import { pictureSight, sharperSight, type PictureSight } from './voxel-material-sight';
 import type { WorldPicture } from './voxel-near-parts';
 
 /** What is asked of a world's draws here (`shared`: a structure grid's, whose world has the ground round every view). */
@@ -54,6 +55,12 @@ export class WorldPictures {
     return [{ slot: 0, at }, ...this.now.slice(1).map(({ slot, camera }) => ({ slot, at: camera.position.toArray() }))];
   }
 
+  /** How sharp they show what is drawn, by how near it is (null: nothing says: no picture is named, or one shows near and far alike). */
+  sight(): PictureSight | null {
+    const [first, ...further] = this.now.map((p) => pictureSight(p.camera.projectionMatrix.elements, p.lines ?? 0));
+    return first === undefined ? null : further.reduce(sharperSight, first);
+  }
+
   /** Cameras that stand where the pictures are seen from (none: no camera yet), the first's first: the further ones' are their own. */
   seats(): readonly THREE.Camera[] {
     const at = this.eye();
@@ -66,6 +73,11 @@ export class WorldPictures {
   /** The picture `camera` sees is drawn next: the far fog begins where its own density window ends. */
   enter(camera: THREE.Camera): void {
     for (const w of this.worlds.values()) if (!w.shared) w.view.far.media.gas?.outside(w.view.gases.windowBox(camera));
+  }
+
+  /** Whether there is a world to show in them. */
+  get any(): boolean {
+    return this.worlds.size > 0;
   }
 
   /** Whether each has the ground round its own view: one just added has none at first. A picture alone waits for nothing. */

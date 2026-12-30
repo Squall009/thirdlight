@@ -50,6 +50,7 @@
  */
 import { frameRateCapOf, HELD_FRAME_RATE, type FrameRateCap } from '@thirdlight/project-model';
 
+import { PictureLine, type PictureLineStats } from './picture-line';
 import { FAST_DISPLAY_MS, LATE_CALLBACK_MS, SteadyRate, type FreeFrames, type GpuNeeds } from './steady-rate';
 import type { BehaviorDisplay } from './types-behavior-world';
 
@@ -103,6 +104,8 @@ export interface FramePacingStats {
   readonly steadyMissed?: true;
   /** On a fast display each frame is drawn as soon as it can be: how often, and what the page's work takes (absent: frames wait for their refresh, or all make the display's rate). */
   readonly free?: FreeFrames;
+  /** How far the page gets ahead of the GPU (absent: nothing tells what the GPU is done with). */
+  readonly ahead?: PictureLineStats;
   /** The last callbacks' intervals (ms): shortest, median and longest (absent: none yet). */
   readonly callbackMs?: { readonly least: number; readonly median: number; readonly most: number };
 }
@@ -141,6 +144,9 @@ export class FramePacer {
   /** How long a draw and the page's jobs behind it hold up the next callback (ms): the longest of late, forgotten over a few seconds. */
   private heldMs = 0;
   private drawnAt = Number.NEGATIVE_INFINITY;
+  /** Which of the frames drawn the GPU still has before it. */
+  readonly line = new PictureLine();
+  private followsGpu = false;
 
   constructor(cap: FrameRateCap | null = null) {
     this.cap = cap;
@@ -196,9 +202,13 @@ export class FramePacer {
     this.steady.did(ms);
   }
 
-  /** What the GPU needs for a frame: whether a rate fits it, and whether a lower resolution would do. */
+  /** What the GPU needs for a frame: whether a rate fits it, and whether a lower resolution would do; and when it is done with the last one. */
   gpuNeeds(gpu: GpuNeeds): void {
     this.steady.gpuNeeds(gpu);
+    if (gpu.done === undefined || gpu.done === null) return;
+    this.followsGpu = true;
+    this.line.pinned = gpu.ahead;
+    this.line.handed(gpu.done);
   }
 
   /** The time between drawn frames (ms) the cap asks for (0: every refresh). */
@@ -282,6 +292,18 @@ export class FramePacer {
     return s.sort();
   }
 
+  /**
+   * The animation frame at `t` (ms), its callback run at `nowMs`: `run` runs it, told the frame time, the time it runs
+   * at and whether it draws. One the GPU is not ready for is drawn as soon as it is, for that time; and none runs whose
+   * place is taken by one asked for or drawn before ({@link PictureLine}).
+   */
+  runs(t: number, nowMs: number, run: (t: number, nowMs: number, draws: boolean) => void): void {
+    this.sampleDisplay(t);
+    if (this.line.taken(nowMs, this.displayMs)) this.lastSkipped = false;
+    else if (this.frame(t, nowMs)) this.line.begin(nowMs, (late) => run(late ?? t, late ?? nowMs, true));
+    else run(t, nowMs, false);
+  }
+
   /** The animation frame at `t` (ms), its callback run at `nowMs`: true to draw it, false to skip it (early for the cap). */
   frame(t: number, nowMs = t): boolean {
     this.sampleDisplay(t);
@@ -356,6 +378,7 @@ export class FramePacer {
       displayMs: round3(this.displayMs),
       ...(this.pin === undefined && this.steady.every > 1 ? { steadyEvery: this.steady.every, ...(this.steady.missed ? { steadyMissed: true } : {}) } : {}),
       ...(this.pin === undefined && this.steady.free !== null ? { free: this.steady.free } : {}),
+      ...(this.followsGpu ? { ahead: this.line.stats() } : {}),
       ...(this.deltaCount > 0 ? { callbackMs: this.callbackSpread() } : {}),
     };
   }

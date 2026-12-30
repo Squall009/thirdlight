@@ -37,7 +37,7 @@ the screens for [playing online](../features/playing-online.md)
 
 - Editor: **File → Project Settings… → Game shell**. UI documents are made
   with the Project window's **create ▾ → UI document**.
-- API: [`setShell`](../reference/ops-detail-r-w.md#op-setShell); the fields are
+- API: [`setShell`](../reference/ops-detail-p-w.md#op-setShell); the fields are
   in [the shell in the reference](../reference/content-blocks-behavior-groups.md#content-shell),
   UI documents in [UI documents](../reference/ui.md#ui-document).
 

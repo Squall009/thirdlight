@@ -45,10 +45,13 @@
  *   drawing, or once arrivals within its reach have been quiet a while: a town
  *   of sets streaming in draws the map once, not once a set.
  */
+import { emptied } from '@thirdlight/shared';
 import * as THREE from 'three';
 
 import { LOD_OWNER_KEY } from './lod-switch';
+import { StandingList } from './standing-list';
 import { staticScopeOf } from './static-merge';
+import { windReachOf } from './wind-reach';
 
 /** `object.userData[STATIC_CASTER_KEY]`: casts into the static map though it carries no static scope (cells, static batches, instance sets, chunks). */
 export const STATIC_CASTER_KEY = '__tlStaticCaster';
@@ -103,12 +106,37 @@ export function isStaticCaster(o: THREE.Object3D): boolean {
   return !changesOwnShadow(m);
 }
 
+/**
+ * How near an eye (metres) a material moves its own shadow: null for one that does everywhere (a clock-driven alpha, a
+ * vertex offset, a wind without an end), 0 for one that never does, a plant's wind's reach (wind-reach.ts).
+ */
+function movesShadowWithin(m: THREE.Material | null | undefined): number | null {
+  if (!changesOwnShadow(m)) return 0;
+  const reach = m!.userData[CHANGING_ALPHA_KEY] === true ? null : windReachOf(m!);
+  return reach === null || reach <= 0 ? null : reach;
+}
+
+/** The same of what `o` wears. */
+export function shadowMovesWithin(o: THREE.Object3D): number | null {
+  const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+  if (!Array.isArray(m)) return movesShadowWithin(m);
+  let far = 0;
+  for (const x of m) {
+    const reach = movesShadowWithin(x);
+    if (reach === null) return null;
+    far = Math.max(far, reach);
+  }
+  return far;
+}
+
 /** Who knows which casters that are not marked static stand where they are, for now (scene-movers.ts). */
 export interface StandingCasters {
   /** Whether `o`, or what is drawn in its place as another level of detail, does: it was not moved for a while, and nothing else changes its shadow. */
   stands(o: THREE.Object3D): boolean;
   /** `o` was found to cast otherwise than it did: it stands once it has stayed as it is for a while. */
   stirs(o: THREE.Object3D): void;
+  /** The meshes in the scene now of the thing `o` is a level of detail of (none: it is of no such thing). */
+  levelsOf(o: THREE.Object3D): Iterable<THREE.Object3D>;
 }
 
 /** Whether a material `o` wears moves or cuts its own shadow (wind, a vertex offset, a clock-driven alpha): it casts every frame. */
@@ -217,23 +245,28 @@ export function castsNear(o: THREE.Object3D, region: THREE.Sphere): boolean {
   return casterMeetsRegion(o, (part) => part.intersectsSphere(region), scratchSphere, region) !== false;
 }
 
-/** A caster that stands for now, as it was drawn into a map: what it wore, and the sphere it was within. */
-interface Stood {
-  readonly material: unknown;
-  readonly look: number;
-  readonly at: THREE.Sphere;
+/**
+ * What a map holds, as two numbers no other map ever has: another `losses` where something is not in it any more (what
+ * was found to be in it is asked again), another `gains` where something came into it (so is what was found not to be).
+ */
+export interface HeldState {
+  readonly losses: number;
+  readonly gains: number;
 }
+let changes = 0;
 
-/** Of those that stand for now, as many are looked at a frame at least, and all of them within so many frames. */
+/** Of those that stand for now, as many are looked at a frame at least, and all of them within so many frames; and of the static ones. */
 const LOOKS_LEAST = 64;
 const LOOKS_ROUND = 32;
+const STATIC_LOOKS_ROUND = 8;
 
 /**
  * The casters a static map was drawn with and what each wore (its material
  * and their versions). A change made in place, which reports nothing (a
  * texture arriving, a graph compiled again, a material swapped, wind or a
  * clock-driven alpha gained), shows as a different material or version, or a
- * caster no longer static, and the map is drawn again.
+ * caster no longer static, and the map is drawn again. A level has a thousand
+ * of them, and hardly one ever does: a frame looks at some ({@link changed}).
  *
  * Self-reporting draws (instance sets') are not walked one by one: their set reports a swap or a turn to moving,
  * and the frame's poll looks once at each distinct material they wear (its version, and whether it moves its own
@@ -243,33 +276,41 @@ const LOOKS_ROUND = 32;
  * that changes takes nothing but itself out of the map ({@link leaves}). There can be thousands of them, so a frame
  * looks at some ({@link lookAtStanding}).
  */
-export class DrawnCasters {
-  private readonly drawn = new Map<THREE.Object3D, { material: unknown; look: number }>();
-  private readonly reporting = new Set<THREE.Object3D>();
-  private readonly looks = new Map<THREE.Material | THREE.Material[], number>();
+export class DrawnCasters implements HeldState {
+  losses = (changes += 1);
+  gains = (changes += 1);
+  private drawn = new Map<THREE.Object3D, { material: unknown; look: number }>();
+  private reporting = new Set<THREE.Object3D>();
+  private looks = new Map<THREE.Material | THREE.Material[], number>();
   /** Those that only stand for now, where they stood when they were drawn. */
-  private readonly standing = new Map<THREE.Object3D, Stood>();
+  private readonly standing = new StandingList();
   /** The meshes among those of each LOD that has any. */
-  private readonly standingOf = new Map<unknown, THREE.Object3D[]>();
-  /** How far the looks at them have come. */
-  private look: Iterator<[THREE.Object3D, Stood], unknown> | null = null;
+  private standingOf = new Map<unknown, THREE.Object3D[]>();
+  /** How far the looks at the static ones have come. */
+  private staticLook: Iterator<[THREE.Object3D, { material: unknown; look: number }], unknown> | null = null;
   /** The LODs a level of which is among the casters. */
-  private readonly things = new Set<unknown>();
+  private things = new Set<unknown>();
 
   /** The map is being drawn again: forget the last drawing. */
   clear(): void {
-    this.drawn.clear();
-    this.reporting.clear();
-    this.looks.clear();
+    this.lost();
+    this.drawn = emptied(this.drawn);
+    this.reporting = emptied(this.reporting);
+    this.looks = emptied(this.looks);
     this.standing.clear();
-    this.standingOf.clear();
-    this.look = null;
-    this.things.clear();
+    this.standingOf = emptied(this.standingOf);
+    this.staticLook = null;
+    this.things = emptied(this.things);
   }
 
-  /** `o` was drawn into the map now. */
+  private lost(): void {
+    this.losses = changes += 1;
+  }
+
+  /** `o` was drawn into the map now, and may have been in it before. */
   add(o: THREE.Object3D): void {
     const thing: unknown = o.userData[LOD_OWNER_KEY];
+    if (!this.has(o) || (thing !== undefined && !this.things.has(thing))) this.gains = changes += 1;
     if (thing !== undefined) this.things.add(thing);
     const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
     if (selfReporting.has(o)) {
@@ -277,16 +318,12 @@ export class DrawnCasters {
       if (m !== undefined && !this.looks.has(m)) this.looks.set(m, lookOfMaterial(m));
       return;
     }
-    const worn = { material: m, look: lookOfMaterial(m) };
+    const look = lookOfMaterial(m);
     if (isStaticCaster(o)) {
-      this.drawn.set(o, worn);
+      this.drawn.set(o, { material: m, look });
       return;
     }
-    const at = new THREE.Sphere();
-    if (castsWithin(o, at) === null) at.set(scratchCentre.set(0, 0, 0), Number.POSITIVE_INFINITY);
-    const known = this.standing.has(o);
-    this.standing.set(o, { ...worn, at });
-    if (thing === undefined || known) return;
+    if (this.standing.put(o, m, look, castsWithin(o, scratchSphere)) || thing === undefined) return;
     const beside = this.standingOf.get(thing);
     if (beside === undefined) this.standingOf.set(thing, [o]);
     else beside.push(o);
@@ -300,16 +337,18 @@ export class DrawnCasters {
     const thing: unknown = o.userData[LOD_OWNER_KEY];
     const all = thing === undefined ? undefined : this.standingOf.get(thing);
     if (all === undefined) {
-      const was = this.standing.get(o);
-      if (was === undefined) return false;
-      out.copy(was.at);
-      this.standing.delete(o);
+      const at = this.standing.sphereOf(o);
+      if (at === null) return false;
+      out.copy(at);
+      this.lost();
+      this.standing.take(o);
       return true;
     }
+    this.lost();
     out.makeEmpty();
     for (const x of all) {
-      out.union(this.standing.get(x)!.at);
-      this.standing.delete(x);
+      out.union(this.standing.sphereOf(x)!);
+      this.standing.take(x);
     }
     this.standingOf.delete(thing);
     this.things.delete(thing);
@@ -318,21 +357,15 @@ export class DrawnCasters {
 
   /** Look at some of those that stand for now, at others the next time: `strays` is told of each that `stands` says does not any more, or that casts otherwise than it was drawn. */
   lookAtStanding(stands: (o: THREE.Object3D) => boolean, strays: (o: THREE.Object3D) => void): void {
-    for (let left = Math.max(LOOKS_LEAST, Math.ceil(this.standing.size / LOOKS_ROUND)); left > 0; left -= 1) {
-      const next = (this.look ??= this.standing.entries()).next();
-      if (next.done === true) {
-        this.look = null;
-        return;
-      }
-      const [o, was] = next.value;
+    this.standing.lookAt(Math.max(LOOKS_LEAST, Math.ceil(this.standing.size / LOOKS_ROUND)), (o, material, look) => {
       const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-      if (m !== was.material || lookOfMaterial(m) !== was.look || !o.castShadow || !stands(o)) strays(o);
-    }
+      if (m !== material || lookOfMaterial(m) !== look || !o.castShadow || !stands(o)) strays(o);
+    });
   }
 
-  /** Visit those that stand for now, each with the sphere it was drawn within. */
+  /** Visit those that stand for now, each with the sphere it was drawn within, which is another's afterwards. */
   forEachStanding(fn: (o: THREE.Object3D, at: THREE.Sphere) => void): void {
-    for (const [o, was] of this.standing) fn(o, was.at);
+    this.standing.forEach(fn);
   }
 
   /** How many stand for now. */
@@ -342,12 +375,13 @@ export class DrawnCasters {
 
   /**
    * A part of the map was drawn again, with `casters`: what was in the map, meets that part (`meets`) and is none of
-   * them is not in it any more. Returns those it held nothing of before: a part of each is in it now.
+   * them is not in it any more. Returns those it held nothing of before: a part of each is in it now. (`near`: whether
+   * a sphere meets that part. Hardly one of them does, and those that stand for now are where they were drawn.)
    */
-  drawnAgain(casters: readonly THREE.Object3D[], meets: (o: THREE.Object3D) => boolean): THREE.Object3D[] {
+  drawnAgain(casters: readonly THREE.Object3D[], meets: (o: THREE.Object3D) => boolean, near: CasterRegionTest): THREE.Object3D[] {
     const now = new Set(casters);
     const held = casters.filter((o) => this.has(o));
-    this.drop((o) => !now.has(o) && meets(o));
+    this.drop((o) => !now.has(o) && meets(o), near);
     for (const o of held) {
       this.add(o);
       now.delete(o);
@@ -355,20 +389,29 @@ export class DrawnCasters {
     return [...now];
   }
 
-  /** What `gone` takes of what the map was drawn with is not in it any more. */
-  drop(gone: (o: THREE.Object3D) => boolean): void {
-    for (const list of [this.drawn, this.reporting, this.standing]) {
+  /** What `gone` takes of what the map was drawn with is not in it any more. (`near`: a sphere it takes none outside of, for those that stand for now; null: none is known.) */
+  drop(gone: (o: THREE.Object3D) => boolean, near: CasterRegionTest | null = null): void {
+    let any = false;
+    const went = (o: THREE.Object3D): void => {
+      any = true;
+      this.things.delete(o.userData[LOD_OWNER_KEY]);
+    };
+    for (const list of [this.drawn, this.reporting]) {
       for (const o of list.keys()) {
         if (!gone(o)) continue;
         list.delete(o);
-        const thing: unknown = o.userData[LOD_OWNER_KEY];
-        this.things.delete(thing);
-        const beside = list === this.standing ? this.standingOf.get(thing) : undefined;
-        if (beside === undefined) continue;
-        beside.splice(beside.indexOf(o), 1);
-        if (beside.length === 0) this.standingOf.delete(thing);
+        went(o);
       }
     }
+    this.standing.takeThose(gone, near, (o) => {
+      went(o);
+      const thing: unknown = o.userData[LOD_OWNER_KEY];
+      const beside = this.standingOf.get(thing);
+      if (beside === undefined) return;
+      beside.splice(beside.indexOf(o), 1);
+      if (beside.length === 0) this.standingOf.delete(thing);
+    });
+    if (any) this.lost();
   }
 
   has(o: THREE.Object3D): boolean {
@@ -388,11 +431,26 @@ export class DrawnCasters {
     for (const o of this.reporting) fn(o);
   }
 
-  /** Whether a caster drawn has since changed what its shadow looks like, or stopped being static. */
-  changed(): boolean {
-    for (const [o, w] of this.drawn) {
+  /**
+   * Whether a caster drawn has since changed what its shadow looks like, or stopped being static: some are looked at
+   * now, others the next time. A batch is not static any more once something of it moves: what is static of it stands in
+   * the map as it did, and is kept by itself from now on where the map takes it so (`membersOf`; null: it does not).
+   */
+  changed(membersOf: (o: THREE.Object3D) => readonly THREE.Object3D[] | null = () => null): boolean {
+    for (let left = Math.max(LOOKS_LEAST, Math.ceil(this.drawn.size / STATIC_LOOKS_ROUND)); left > 0; left -= 1) {
+      const next = (this.staticLook ??= this.drawn.entries()).next();
+      if (next.done === true) {
+        this.staticLook = null;
+        break;
+      }
+      const [o, w] = next.value;
       const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-      if (m !== w.material || lookOfMaterial(m) !== w.look || !isStaticCaster(o)) return true;
+      if (m !== w.material || lookOfMaterial(m) !== w.look) return true;
+      if (isStaticCaster(o)) continue;
+      const members = membersOf(o);
+      if (members === null) return true;
+      this.drawn.delete(o);
+      for (const x of members) if (isStaticCaster(x)) this.add(x);
     }
     for (const [m, look] of this.looks) if (lookOfMaterial(m) !== look || materialChangesOwnShadow(m)) return true;
     return false;
@@ -662,6 +720,15 @@ export class StaticShadowRevision {
   private bumped(): void {
     this.value += 1;
     this.changeCount += 1;
+  }
+
+  /**
+   * Static members of a batch that was none, for others of it move, are drawn by themselves or in a static batch from
+   * now on. A map that takes what stands takes each member by itself and has them: what draws them now and is not in it
+   * goes over it once met. One that does not left them to the moving map with their batch: it lacks them.
+   */
+  staticApart(): void {
+    if (this.standing === null) this.bump();
   }
 
   /** `o` entered or left the scene where it stands (its world matrix is current); without bounds it counts as anywhere. */

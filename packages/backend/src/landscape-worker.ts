@@ -13,9 +13,12 @@ import { parentPort } from 'node:worker_threads';
 
 import { buildHeightmapTile, runLandscapeJob, type HeightmapTileResult, type HeightmapTileTask, type LandscapeJobName } from '@thirdlight/workspace';
 
+import { guardCompression } from './ending-threads';
 import { openHeightmap } from './heightmap-readers';
 import { landscapeTileThreads, type LandscapeAnswer } from './landscape-runner';
 import { createWorkerPool } from './worker-pool';
+
+guardCompression();
 
 /** How long a tile thread is kept after its last tile (the next command's landscape finds it running). */
 const TILE_THREAD_IDLE_MS = 2_000;

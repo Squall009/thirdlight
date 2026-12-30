@@ -108,6 +108,43 @@ describe('health on any object', () => {
     p.resetRun();
     expect(p.healthOf('crate')).toEqual({ current: 4, max: 5 });
   });
+
+  it('gives the same view of every health until one changes, whoever changes it', () => {
+    const f = fakeHost();
+    const p = new Primitives(f.host);
+    p.add('b', { health: { max: 5 } }, [0, 0, 0]);
+    p.add('a', { health: { max: 2, start: 1 } }, [0, 0, 0]);
+    const first = p.healthsView();
+    expect(Object.entries(first)).toEqual([
+      ['a', { current: 1, max: 2 }],
+      ['b', { current: 5, max: 5 }],
+    ]);
+    step(p, 1);
+    p.damage('b', 0);
+    expect(p.healthsView()).toBe(first);
+    // A change, and each other way a health becomes another: what was said before stays as it was.
+    let said: ReturnType<Primitives['healthsView']> = first;
+    const changed = (now: Record<string, { current: number; max: number }>): void => {
+      const next = p.healthsView();
+      expect(next).not.toBe(said);
+      expect(next).toEqual(now);
+      expect(p.healthsView()).toBe(next);
+      said = next;
+    };
+    p.damage('b', 2);
+    changed({ a: { current: 1, max: 2 }, b: { current: 3, max: 5 } });
+    expect(first['b']).toEqual({ current: 5, max: 5 });
+    p.followHealth('a', 2);
+    changed({ a: { current: 2, max: 2 }, b: { current: 3, max: 5 } });
+    p.restoreState({ health: { b: 4 } });
+    changed({ a: { current: 2, max: 2 }, b: { current: 4, max: 5 } });
+    p.remove(new Set(['b']));
+    changed({ a: { current: 2, max: 2 } });
+    p.add('c', { health: { max: 1 } }, [0, 0, 0]);
+    changed({ a: { current: 2, max: 2 }, c: { current: 1, max: 1 } });
+    p.resetRun();
+    changed({ a: { current: 1, max: 2 }, c: { current: 1, max: 1 } });
+  });
 });
 
 describe('collectibles', () => {

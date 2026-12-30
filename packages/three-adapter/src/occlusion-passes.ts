@@ -50,10 +50,13 @@ import type * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 import { threadProfiler as P } from '@thirdlight/shared';
 
-import { DrawPacks } from './draw-packs';
+import { DrawPacks, isRecorded } from './draw-packs';
 import { drawnAsTransparent, PassDrawList } from './pass-draw-list';
+import { RestingChildren, type PassedBy } from './resting-draws';
 import type { N } from './effects-tsl';
+import { frameDepthCopies } from './frame-copy';
 import { frameParts } from './frame-parts';
+import { renderCallOf } from './material-variant';
 import type { Occludee, OccludeeRegistry } from './occludees';
 import { InstanceOcclusion } from './occlusion-instances';
 import { DepthPyramid, type PyramidSource } from './occlusion-pyramid';
@@ -167,11 +170,14 @@ export class TwoPassFrame implements ScenePasses {
   }
   private counted = 0;
   private camera: THREE.Camera | null = null;
+  private scene: THREE.Object3D | null = null;
   private readonly r: PassRenderer;
   /** The first pass's draws that stay as they are, recorded (undefined: not asked yet; null: none are). */
   private recorded: DrawPacks | null | undefined;
   /** The second pass's, of what does not fill the depth. */
   private recordedSecond: DrawPacks | null = null;
+  /** The children of the scene the walk for both passes need not come to. */
+  private children: RestingChildren | null = null;
   /** Each render's draws, handed to three in place of the whole scene. */
   private readonly list = new PassDrawList();
   /** The first pass's draws, hidden while the second render looks for its draws (and shown before it draws anything). */
@@ -198,21 +204,31 @@ export class TwoPassFrame implements ScenePasses {
     return object.userData[AFTER_PYRAMID_KEY] === true || this.registry.get(object)?.role === 'none' || this.wholes.second(object);
   }
 
+  /** Whether a draw is the pass's: a render one of its draws starts, of a scene of its own or for another camera, is not. */
+  private own(scene: THREE.Object3D, camera: THREE.Camera): boolean {
+    return camera === this.camera && scene === this.scene;
+  }
+
   private readonly first: RenderObjectFunction = (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
     this.list.end();
     if (this.lifted.length > 0) this.showLifted();
-    if (camera !== this.camera) {
+    if (!this.own(scene, camera)) {
       this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
       return;
     }
     const packs = this.recorded;
-    packs?.first(scene, camera, material, (lightsNode ?? null) as never, this.drawAlone);
-    if (drawnAsTransparent(material) || this.secondPass(object)) return;
+    const transparent = drawnAsTransparent(material);
+    const later = !transparent && this.secondPass(object);
+    packs?.first(object, scene, camera, material, (lightsNode ?? null) as never, this.drawAlone, !later);
+    if (transparent || later) return;
     if (this.instances.mergedPath === 'first-instance') {
       const taken = this.instances.mergedDraws.takeForPass(object, 'first');
       if (taken === 'suppress') return;
       if (taken !== 'none') {
+        packs?.drawing();
         this.drawObject(taken.mesh, scene, camera, taken.geometry, taken.material, group, lightsNode, clippingContext, passId);
+        // (One drawn in both passes is drawn otherwise in each.)
+        if (taken.keyParts.occlusionRole === 'first') packs?.drew(taken.mesh, taken.material);
         return;
       }
     }
@@ -221,13 +237,16 @@ export class TwoPassFrame implements ScenePasses {
     if (!this.instances.bothPasses(object) && !this.instances.isCopyRow(object)) packs?.drew(object, material);
   };
 
+  /** Whether the first pass has the draw of a merged group out of a recording. */
+  private readonly recordedMerged = (mesh: THREE.Mesh): boolean => this.recorded?.takeBeside(mesh) === true;
+
   /** A draw that was to come out of a recording and does not. */
   private readonly drawAlone: RenderObjectFunction = (...draw) => this.drawObject(...draw);
 
   private readonly second: RenderObjectFunction = (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
     this.list.end();
     if (this.lifted.length > 0) this.showLifted();
-    if (camera !== this.camera) {
+    if (!this.own(scene, camera)) {
       this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
       return;
     }
@@ -235,7 +254,7 @@ export class TwoPassFrame implements ScenePasses {
     // and the culled instanced occluders' copies it left out.
     if (!drawnAsTransparent(material) && !this.secondPass(object) && !this.instances.bothPasses(object)) return;
     const packs = this.recordedSecond;
-    packs?.first(scene, camera, material, (lightsNode ?? null) as never, this.drawAlone);
+    packs?.first(object, scene, camera, material, (lightsNode ?? null) as never, this.drawAlone);
     if (this.wholes.second(object)) {
       this.wholes.drawSecond(object, geometry, () => this.drawObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId));
       return;
@@ -262,7 +281,7 @@ export class TwoPassFrame implements ScenePasses {
 
   private measuredPass(pass: 1 | 2, fn: RenderObjectFunction): RenderObjectFunction {
     return (object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
-      if (camera === this.camera) frameParts.listed(pass, drawnAsTransparent(material));
+      if (this.own(scene, camera)) frameParts.listed(pass, drawnAsTransparent(material));
       const nested = frameParts.nestedMsNow();
       const at = performance.now();
       try {
@@ -287,6 +306,7 @@ export class TwoPassFrame implements ScenePasses {
   ): void {
     if (frameParts.on && this.drawing !== 0) frameParts.drew(this.drawing);
     this.r.renderObject(object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);
+    if (this.drawing === 2 && material.depthWrite) frameDepthCopies.wrote();
   }
 
   /** The frame a picture is drawn in counts once, however many it has (a table never updated: each draw is a frame). */
@@ -304,14 +324,16 @@ export class TwoPassFrame implements ScenePasses {
     const s = scene as THREE.Scene;
     const saved = { autoClear: r.autoClear, fn: r.getRenderObjectFunction(), background: s.background, matrixWorldAutoUpdate: s.matrixWorldAutoUpdate };
     this.camera = camera;
+    this.scene = scene;
     this.count(scene);
     // Three brings the matrices up to date by walking the scene, which needs the scene whole.
     const listed = !s.matrixWorldAutoUpdate;
     try {
       P.begin(FIRST_RENDER_SPAN);
       if (this.recorded === undefined) {
-        this.recorded = DrawPacks.for(this.r);
-        this.recordedSecond = DrawPacks.for(this.r);
+        this.children = new RestingChildren(isRecorded);
+        this.recorded = DrawPacks.for(this.r, this.children);
+        this.recordedSecond = DrawPacks.for(this.r, this.children);
       }
       const depth: PyramidSource | null = target.depthTexture === null ? null : { depth: target.depthTexture, width: target.width, height: target.height, samples: target.samples };
       const pyramid = depth !== null && this.pyramid.ready(depth);
@@ -325,7 +347,7 @@ export class TwoPassFrame implements ScenePasses {
       }
       if (this.instances.mergedPath === 'first-instance') {
         this.instances.mergedDraws.beginPass('first');
-        this.instances.mergedDraws.hideSuppressedForPass('first', this.lifted);
+        this.instances.mergedDraws.hideSuppressedForPass('first', this.lifted, listed ? this.recordedMerged : null);
       }
       this.drawing = 1;
       r.setRenderObjectFunction(measure ? this.measured[1] : this.first);
@@ -375,10 +397,11 @@ export class TwoPassFrame implements ScenePasses {
       }
       if (listed) {
         // Those of a material drawn together, as far as each still comes after what lies behind it.
-        transparentRunsOf(scene)?.arrange(this.list.transparent, this.list.whole, camera);
+        transparentRunsOf(scene)?.arrange(this.list.transparent, this.list.whole, camera, renderCallOf(r));
         this.list.beginView(this.inSecond, true);
       }
-      render(scene, camera);
+      // (Its recordings are drawn before all else; what is drawn after them goes through `drawObject`.)
+      frameDepthCopies.during(() => render(scene, camera));
       this.list.end();
       if (listed) this.recordedSecond?.end();
       P.end(SECOND_RENDER_SPAN);
@@ -387,6 +410,7 @@ export class TwoPassFrame implements ScenePasses {
       this.showLifted();
       this.drawing = 0;
       this.camera = null;
+      this.scene = null;
       r.autoClear = saved.autoClear;
       s.background = saved.background;
       s.matrixWorldAutoUpdate = saved.matrixWorldAutoUpdate;
@@ -398,6 +422,15 @@ export class TwoPassFrame implements ScenePasses {
   /** Whether `o`, in view, comes out of a recording of either pass (the draw list asks). */
   take(o: THREE.Object3D): boolean {
     return this.recorded?.take(o) === true || this.recordedSecond?.take(o) === true;
+  }
+
+  passedBy(): PassedBy | null {
+    return this.recorded?.passedBy() ?? this.recordedSecond?.passedBy() ?? null;
+  }
+
+  walked(listed: THREE.Object3D[]): void {
+    this.recorded?.walked(listed);
+    this.recordedSecond?.walked(listed);
   }
 
   private readonly inFirst = (o: THREE.Object3D): boolean => !this.secondPass(o);
@@ -422,6 +455,7 @@ export class TwoPassFrame implements ScenePasses {
   dispose(): void {
     this.recorded?.dispose();
     this.recordedSecond?.dispose();
+    this.children?.quiet.clear();
     this.wholes.clear();
     if (this.ownsInstances) this.instances.dispose();
     this.pyramid.dispose();

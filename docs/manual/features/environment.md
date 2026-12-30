@@ -31,7 +31,7 @@ or farther than the focus, as a lens does: the more, the further off it is.
   camera follows or looks at, wherever it goes. While the view blends from one
   camera to another, so does the focus. Where a camera has no target, the focus
   distance holds.
-- By command ([`setEnvironment`](../reference/ops-detail-r-w.md#op-setEnvironment),
+- By command ([`setEnvironment`](../reference/ops-detail-p-w.md#op-setEnvironment),
   `post.dof`) also `maxBlur`, how wide the blur may become (a share of the
   picture's width, 0.01), and `aperture`, how soon it does: it is full
   `maxBlur / aperture` metres off the focus (0.002: 5 m).
@@ -306,7 +306,10 @@ policy, and games should too:
   they skip the wind's work and stand still (it fades out over the last
   fifth). Absent or 0: everywhere. A plant's level of detail that is only
   ever drawn past that distance (and an impostor) is built without the wind
-  at all, so a far forest costs no wind work.
+  at all, so a far forest costs no wind work. The shadow of an object that
+  wears it is kept past that distance (from 46 m on) and not drawn anew in
+  every frame, so a `windDistance` saves the most where plants stand about
+  as objects.
 - **Thin out with distance.** Ground cover thins to nothing at its reach on
   its own; keep large plants and rocks to what the view needs.
 

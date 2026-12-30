@@ -58,8 +58,10 @@ import { LOD_OWNER_KEY } from './lod-switch';
 import { OCCLUDER_EARLY_RENDER_ORDER, setOccluderMarks } from './occluders';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { setCasterBoundsTest, STATIC_CASTER_KEY } from './shadow-casters';
+import { takeOut } from './take-out';
 import { PAINT_ATTRIBUTE } from './vertex-paint-draw';
 import { SphereSide, type CullView, type ViewCullable, type ViewCuller } from './view-cull';
+import { ViewSlack } from './view-slack';
 
 /** `mesh.userData[STATIC_KEY]`: the scope (a scene id) of a mesh whose object never moves; absent: not static. */
 export const STATIC_KEY = '__tlStatic';
@@ -617,9 +619,11 @@ function cullableCell(parts: Pick<Built, 'mesh' | 'geometry' | 'template' | 'ind
   let order = new Uint32Array(0);
   let depths = new Float32Array(0);
   let seenFor: Slot[] | null = null;
-  /** The box over the members in view (min xyz, max xyz) and the sphere round it, made when asked (`boxFor`: the stamp it was made at). */
+  /** How far the view may go on before one of them comes into it or leaves it. */
+  const slack = new ViewSlack();
+  /** The box over the members in view (min xyz, max xyz) and the sphere round it, made when asked (`boxed`: it is that of the last cull). */
   const box = new Float64Array(6);
-  let boxFor = -1;
+  let boxed = false;
   const viewDrawn = { count: 0, box, sphere: new Float64Array(4) };
   const b: Built = {
     ...parts,
@@ -627,9 +631,13 @@ function cullableCell(parts: Pick<Built, 'mesh' | 'geometry' | 'template' | 'ind
     full: 0,
     moves: 0,
     cull(view) {
-      if (culledFor === view && culledStamp === view.stamp && seenFor === b.drawnSlots) return false;
+      if (culledFor === view && seenFor === b.drawnSlots && (culledStamp === view.stamp || slack.holds(view))) {
+        culledStamp = view.stamp;
+        return false;
+      }
       culledFor = view;
       culledStamp = view.stamp;
+      slack.begin(view);
       const list = b.drawnSlots;
       const fresh = seenFor !== list;
       if (fresh) {
@@ -646,9 +654,10 @@ function cullableCell(parts: Pick<Built, 'mesh' | 'geometry' | 'template' | 'ind
         return false;
       }
       const all = b.bounds;
-      const side = view.side(all.center.x, all.center.y, all.center.z, all.radius);
+      const side = slack.side(view, all.center.x, all.center.y, all.center.z, all.radius);
       if (side === SphereSide.Outside) {
         inView = 0;
+        boxed = false;
         seen.fill(0, 0, list.length);
         return false;
       }
@@ -656,7 +665,7 @@ function cullableCell(parts: Pick<Built, 'mesh' | 'geometry' | 'template' | 'ind
       let n = 0;
       for (let i = 0; i < list.length; i += 1) {
         const sp = list[i]!.sphere;
-        const v = side === SphereSide.Inside || view.side(sp[0]!, sp[1]!, sp[2]!, sp[3]!) !== SphereSide.Outside ? 1 : 0;
+        const v = side === SphereSide.Inside || slack.sees(view, sp[0]!, sp[1]!, sp[2]!, sp[3]!) ? 1 : 0;
         if (seen[i] !== v) {
           seen[i] = v;
           changed = true;
@@ -664,7 +673,7 @@ function cullableCell(parts: Pick<Built, 'mesh' | 'geometry' | 'template' | 'ind
         if (v === 1) n += list[i]!.iCount;
       }
       inView = n;
-      boxFor = -1;
+      boxed = false;
       if (!changed) return false;
       // In view first, nearest first (shaded once where they overlap), then the rest.
       let k = 0;
@@ -694,9 +703,9 @@ function cullableCell(parts: Pick<Built, 'mesh' | 'geometry' | 'template' | 'ind
   b.viewDraw = (camera) => {
     if (!culledForView(camera)) return null;
     viewDrawn.count = inView;
-    if (boxFor !== culledStamp) {
+    if (!boxed) {
       // The members in view, bounded (an occlusion test of the view's draw needs no more than what it draws).
-      boxFor = culledStamp;
+      boxed = true;
       box.fill(Infinity, 0, 3);
       box.fill(-Infinity, 3, 6);
       const list = b.drawnSlots;
@@ -750,7 +759,7 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
 
   const releaseBuilt = (b: Built): void => {
     options.viewCull?.remove(b);
-    b.mesh.removeFromParent();
+    takeOut(b.mesh);
     // Its render objects go with the object; the merged geometry is all its own.
     b.mesh.dispose();
     b.geometry.dispose();
@@ -782,7 +791,7 @@ export function createStaticMerger(options: StaticMergerOptions): StaticMerger {
       c.built = null;
       if (b !== null) {
         // Its render objects go by the material's own event, still being dispatched: released after it.
-        b.mesh.removeFromParent();
+        takeOut(b.mesh);
         queueMicrotask(() => releaseBuilt(b));
       }
       dropCell(c);

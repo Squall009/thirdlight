@@ -5,8 +5,9 @@
  * - `CpuParticleSource`: the CPU evaluator's typed arrays copied each frame
  *   into instanced attributes (the living particles, back to front when the
  *   output blends with alpha);
- * - `GpuParticleSource`: the WebGPU executor's storage buffers read in the
- *   vertex stage (slot order from its sort pass; dead slots collapse).
+ * - `GpuParticleSource`: the WebGPU executor's storage read in the vertex
+ *   stage where its passes left it (in the order of its sort pass; dead slots
+ *   collapse).
  *
  * Renderers: billboards (camera-facing, velocity-aligned or turning around
  * a fixed axis; flipbook frames over the life or at a frame rate; blending
@@ -31,10 +32,14 @@ import * as TSLTyped from 'three/tsl';
 
 import { billboardAxes, flipbookFrame, flipbookRect, lightParticles, ribbonOrder, type CompiledNode, type SystemState } from '@thirdlight/effects';
 import { LIGHT_LAYERS_ALL, lightLayerMaskOf } from '@thirdlight/project-model';
+import { pageFlagOn } from '@thirdlight/shared';
 
+import { billboardNodes, withParticleMotion, type BillboardShape, type ShadingBase } from './effect-billboard-nodes';
 import { EffectLights, EffectLightSlot } from './effect-lights';
+import { effectFlags } from './effect-run-nodes';
+import { setEffectBillboard } from './effect-runs';
 import type { GpuPlaySystem } from './effects-gpu-batch';
-import { dressEffect, drawValue, EffectDrawValues, particleNodes, particleGeometry, setDrawValues, takeParticles, type EffectDrawNodes, type EffectShapes, type ParticleAttributes } from './effects-share';
+import { dressEffect, drawValue, EffectDrawValues, particleInPixels, particleNodes, particleGeometry, setDrawValues, storedKey, storedParticleNodes, takeParticles, type EffectDrawNodes, type EffectShapes, type ParticleAttributes, type ParticleData, type StoredParticles } from './effects-share';
 import type { N } from './effects-tsl';
 import { drawnAnew } from './first-draws';
 import { frameDepth } from './frame-copy';
@@ -43,6 +48,7 @@ import { GraphBank, textureShape } from './graph-share';
 import { motionFrameSeconds, needsPreviousPlace, OWN_PREVIOUS_POSITION_KEY } from './motion-vectors';
 import { isDrawnPart } from './pieces';
 import { DECAL_LAYERS_KEY } from './projected-decals';
+import { pageSearch } from './renderer-factory';
 import { addLight } from './sprite-mark';
 import { DRAWN_WITHIN_KEY } from './vertex-reach';
 import { hideInViews } from './view-hidden';
@@ -55,8 +61,10 @@ export interface ParticleSource {
   readonly kind: 'cpu' | 'gpu';
   readonly capacity: number;
   readonly space: 'local' | 'world';
-  /** The particles' buffers, for the geometries that draw them. */
-  attributes(): ParticleAttributes;
+  /** The particles' buffers, for the geometries that draw them (null: they are {@link stored}). */
+  attributes(): ParticleAttributes | null;
+  /** Where the graphics card's passes have them (null: they are on the geometries). */
+  readonly stored: StoredParticles | null;
   /** Instances to draw this frame. */
   count(): number;
 }
@@ -66,6 +74,7 @@ export class CpuParticleSource implements ParticleSource {
   readonly kind = 'cpu' as const;
   readonly capacity: number;
   readonly space: 'local' | 'world';
+  readonly stored = null;
   private readonly attrs: ParticleAttributes;
   private order: number[] = [];
 
@@ -139,23 +148,30 @@ export class GpuParticleSource implements ParticleSource {
   readonly kind = 'gpu' as const;
   readonly capacity: number;
   readonly space: 'local' | 'world';
-  private readonly attrs: ParticleAttributes;
+  readonly stored: StoredParticles;
 
   constructor(gpu: GpuPlaySystem) {
     this.capacity = gpu.capacity;
     this.space = gpu.program.space;
-    const d = gpu.draw;
-    // Dead slots were gathered with size 0.
-    this.attrs = { posAge: d.posAge.value, velLife: d.velLife.value, color: d.color.value, sizeRot: d.sizeRot.value };
+    this.stored = gpu;
   }
 
-  attributes(): ParticleAttributes {
-    return this.attrs;
+  attributes(): null {
+    return null;
   }
 
   count(): number {
     return this.capacity;
   }
+}
+
+/** The nodes a draw of `src` reads its particles by, and what of them its shape's name says; `values` are told where they begin. */
+function readParticles(src: ParticleSource, values: EffectDrawValues): { nodes(): ParticleData; key: string } {
+  const { stored } = src;
+  if (stored === null) return { nodes: particleNodes, key: '' };
+  values.first = stored.state.first;
+  values.firstOfOrder = stored.order?.first ?? 0;
+  return { nodes: () => storedParticleNodes(stored), key: storedKey(stored) };
 }
 
 export interface DrawContext {
@@ -235,27 +251,21 @@ export function applyBlend(m: THREE.Material, blend: string): void {
   }
 }
 
-/**
- * A particle's vertex, `place`d round its `center` (world space); under
- * motion vectors its last place is round the centre a frame back along its
- * velocity (its turn and size as now; `before` asks for the shape it had).
- * Blended particles write no motion (`motion-vectors.ts`), so this serves
- * opaque ones.
- */
-function withParticleMotion(center: N, velocity: N, place: (c: N, before: boolean) => N): N {
-  return TSL.Fn((builder: unknown) => {
-    if (needsPreviousPlace(builder)) TSL.positionPrevious.assign(place(center.sub(velocity.mul(motionFrameSeconds)), true));
-    return place(center, false);
-  })();
-}
+/** The page's switch: `?effectHoles=off` works out what a particle's empty pixels look like too. */
+export const EFFECT_HOLES_URL_PARAM = 'effectHoles';
 
-/** Camera axes in world space from the view matrix rows. */
-function cameraAxes(): { right: N; up: N; forward: N } {
-  const V = TSL.cameraViewMatrix;
-  const right = vec3(V.element(0).x, V.element(1).x, V.element(2).x);
-  const up = vec3(V.element(0).y, V.element(1).y, V.element(2).y);
-  const back = vec3(V.element(0).z, V.element(1).z, V.element(2).z);
-  return { right, up, forward: back.negate() };
+/** No opacity: one node, as a program is known by its nodes. */
+const NOTHING: N = float(0);
+
+/** Blends by which a pixel without opacity leaves what is behind it as it is (`multiply` does not: a lit one still shines there). */
+const BLEND_LEAVES = new Set(['alpha', 'additive']);
+
+/**
+ * A pixel of a particle's picture where nothing is ends before it is lit. More than half of a puff of smoke's square
+ * is empty, and two thirds of a flame's: they were shaded as the rest is, and then blended in as nothing.
+ */
+function endEmptyPixels(m: THREE.NodeMaterial, blend: string): void {
+  if (BLEND_LEAVES.has(blend) && pageFlagOn(pageSearch(), EFFECT_HOLES_URL_PARAM)) m.alphaTestNode = NOTHING;
 }
 
 /**
@@ -287,84 +297,6 @@ function shadedMaterial(ctx: DrawContext, block: CompiledNode): { material: THRE
   return { material: new THREE.MeshBasicNodeMaterial(), base: null, baseOpacity: null };
 }
 
-/** The nodes a particle material multiplies in (a project material's own), or null. */
-interface ShadingBase {
-  readonly base: N | null;
-  readonly baseOpacity: N | null;
-}
-
-/** What a billboard's shader is written from. */
-interface BillboardShape extends ShadingBase {
-  readonly local: boolean;
-  readonly orient: string;
-  /** `none`, `overLife` or `fps`. */
-  readonly flipbook: string;
-  readonly blend: string;
-  readonly soft: boolean;
-  /** Shaded by light: it needs a normal. */
-  readonly lit: boolean;
-}
-
-/** A billboard's nodes: everything one draw has of its own is read from the drawn object. */
-function billboardNodes(o: BillboardShape, texture: THREE.Texture): EffectDrawNodes {
-  const d = particleNodes();
-  const M = drawValue(new THREE.Matrix4(), (v) => v.origin);
-  const center = o.local ? M.mul(vec4(d.posAge.xyz, 1)).xyz : d.posAge.xyz;
-  const velW = o.local ? M.mul(vec4(d.velLife.xyz, 0)).xyz : d.velLife.xyz;
-  const cam = cameraAxes();
-  let right: N = cam.right;
-  let up: N = cam.up;
-  if (o.orient === 'velocity' || o.orient === 'axis') {
-    const axis = drawValue(new THREE.Vector3(0, 1, 0), (v) => v.axis);
-    const dirW = o.orient === 'velocity' ? velW : o.local ? M.mul(vec4(axis, 0)).xyz : axis;
-    const lenDir = TSL.length(dirW);
-    const upA = dirW.div(TSL.max(lenDir, 1e-12));
-    const r = TSL.cross(upA, cam.forward);
-    const lenR = TSL.length(r);
-    const ok = lenDir.greaterThan(1e-6).and(lenR.greaterThan(1e-9));
-    right = select(ok, r.div(TSL.max(lenR, 1e-12)), cam.right);
-    up = select(ok, upA, cam.up);
-  }
-  const rot = d.sizeRot.z.mul(Math.PI / 180);
-  const corner = TSL.positionGeometry.xy;
-  const c = TSL.cos(rot);
-  const s = TSL.sin(rot);
-  const q = vec2(corner.x.mul(c).sub(corner.y.mul(s)), corner.x.mul(s).add(corner.y.mul(c))).mul(d.sizeRot.x);
-  const position = withParticleMotion(center, velW, (at) => at.add(right.mul(q.x)).add(up.mul(q.y)));
-  const normal = o.lit ? TSL.normalize(TSL.cameraViewMatrix.mul(vec4(TSL.cross(right, up), 0)).xyz) : null;
-  // A texture's first row is its picture's top (images and compressed files alike, none is flipped at the upload), and a plane's v runs up.
-  const down = vec2(TSL.uv().x, float(1).sub(TSL.uv().y));
-  // Flipbook frame (over the life or at a frame rate) → the UV rectangle (frames left→right, top→bottom).
-  let uvNode: N = down;
-  if (o.flipbook !== 'none') {
-    const book = drawValue(new THREE.Vector3(1, 1, 0), (v) => v.flipbook);
-    const cols = book.x;
-    const rows = book.y;
-    const frames = cols.mul(rows);
-    const age = d.posAge.w;
-    const life = d.velLife.w;
-    const frame = o.flipbook === 'overLife' ? TSL.min(frames.sub(1), TSL.floor(TSL.clamp(select(life.greaterThan(0), age.div(life), float(1)), 0, 1).mul(frames))) : TSL.mod(TSL.floor(TSL.max(age, 0).mul(book.z)), frames);
-    const col = TSL.mod(frame, cols);
-    const row = TSL.mod(TSL.floor(frame.div(cols)), rows);
-    uvNode = vec2(col.div(cols), row.div(rows)).add(down.div(vec2(cols, rows)));
-  }
-  const vColor = varying(d.color);
-  const bank = new GraphBank();
-  const texel = bank.node(texture).sample(varying(uvNode));
-  const rgb = vColor.xyz.mul(texel.xyz);
-  const alpha = vColor.w.mul(texel.w);
-  const tinted = o.base !== null ? vec4(o.base).xyz.mul(rgb) : rgb;
-  let opacity: N = alpha;
-  if (o.baseOpacity !== null) opacity = opacity.mul(o.baseOpacity);
-  // Soft particles (WebGPU): fade where the quad meets the scene, over the soft distance.
-  if (o.soft) {
-    const softness = drawValue(0.25, (v) => v.soft);
-    const sceneZ = TSL.perspectiveDepthToViewZ(frameDepth().x, TSL.cameraNear, TSL.cameraFar);
-    opacity = opacity.mul(TSL.clamp(TSL.positionView.z.sub(sceneZ).div(softness), 0, 1));
-  }
-  return { position, normal, color: vec4(o.blend === 'multiply' ? tinted.mul(alpha) : tinted, 1), opacity, centre: center, bank };
-}
-
 /** Billboards: one quad per particle. */
 class BillboardRenderer implements OutputRenderer {
   readonly object: THREE.Mesh;
@@ -389,6 +321,7 @@ class BillboardRenderer implements OutputRenderer {
     const rows = Math.max(1, Math.round(Number(f['rows'] ?? 1)));
     this.values.flipbook.set(cols, rows, Number(f['fps'] ?? 12));
     const shading = String(f['shading'] ?? 'unlit');
+    const particles = readParticles(src, this.values);
     const shape: BillboardShape = {
       local: src.space === 'local',
       orient: String(f['orient'] ?? 'camera'),
@@ -396,27 +329,39 @@ class BillboardRenderer implements OutputRenderer {
       blend: String(f['blend'] ?? 'alpha'),
       soft: f['soft'] === true && ctx.webgpu,
       lit: material instanceof THREE.MeshStandardNodeMaterial || shading === 'material',
+      from: particles.key,
       base,
       baseOpacity,
     };
+    const flags = src.stored === null ? null : effectFlags(shape);
+    const together = (t: THREE.Texture): void => {
+      if (flags !== null && src.stored !== null) setEffectBillboard(this.object, { values: this.values, stored: src.stored, capacity: src.capacity, flags, soft: shape.soft, texture: t === WHITE ? null : t });
+    };
     const dress = (t: THREE.Texture): void => {
       const own = base !== null || baseOpacity !== null;
-      const make = (): EffectDrawNodes => billboardNodes(shape, t);
+      const make = (): EffectDrawNodes => billboardNodes(shape, particles.nodes(), t);
       this.shape = own ? null : `billboard|${JSON.stringify(shape)}|${textureShape(t)}`;
       const nodes = this.shape === null ? make() : ctx.shapes.get(this.shape, make);
       material.userData[OWN_PREVIOUS_POSITION_KEY] = true;
       particleRead(material, nodes.centre);
       dressEffect(material, nodes, t);
     };
-    dress(WHITE);
-    loadInto(ctx, String(f['texture'] ?? ''), () => this.disposed, () => this.object, material, dress);
+    // What it is dressed in last (its draw among the others' is told of it once it is made).
+    let shown: THREE.Texture = WHITE;
+    dressIn(ctx, String(f['texture'] ?? ''), () => this.disposed, () => this.object, material, (t) => {
+      dress(t);
+      shown = t;
+      if ((this.object as THREE.Mesh | undefined) !== undefined) together(t);
+    });
     applyBlend(material, shape.blend);
+    endEmptyPixels(material, shape.blend);
     this.geometry = particleGeometry(new THREE.PlaneGeometry(1, 1), src.attributes());
     this.object = new THREE.Mesh(this.geometry, material);
     this.object.frustumCulled = false;
     this.object.matrixAutoUpdate = false;
     this.object.name = `effect billboard ${block.id}`;
     setDrawValues(this.object, this.values);
+    together(shown);
   }
 
   update(frame: FrameInfo): void {
@@ -439,25 +384,33 @@ class BillboardRenderer implements OutputRenderer {
   }
 }
 
-/**
- * A 1×1 white texture: an untextured particle reads white. Filtered as images are, so what it is read by is what the
- * image that takes its place is (`textureShape`): one program before and after it loads.
- */
-const WHITE = (() => {
-  const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+/** A 1×1 texture of one colour, filtered as images are: what it is read by is what an image in its place is (`textureShape`). */
+function onePixel(name: string, ...rgba: [number, number, number, number]): THREE.DataTexture {
+  const t = new THREE.DataTexture(new Uint8Array(rgba), 1, 1);
+  t.name = name;
   t.magFilter = THREE.LinearFilter;
   t.minFilter = THREE.LinearFilter;
   t.needsUpdate = true;
   return t;
-})();
+}
 
-/** Read a block's texture asset, then dress its material in it (nothing when it has none, or its draw ended first). */
-function loadInto(ctx: DrawContext, assetId: string, ended: () => boolean, draw: () => THREE.Object3D, material: THREE.Material, dress: (t: THREE.Texture) => void): void {
+/** What an untextured particle reads. */
+const WHITE = onePixel('effect untextured', 255, 255, 255, 255);
+
+/**
+ * What a particle reads until its picture is there: nothing is drawn of it under any blend. A picture's alpha is its
+ * particle's shape, so white in its place would show whole squares.
+ */
+const UNSEEN = onePixel('effect unseen', 0, 0, 0, 0);
+
+/** Dress a block's material in its texture asset once that is read: in white when the block has none, or it cannot be had. */
+function dressIn(ctx: DrawContext, assetId: string, ended: () => boolean, draw: () => THREE.Object3D, material: THREE.Material, dress: (t: THREE.Texture) => void): void {
+  dress(assetId === '' ? WHITE : UNSEEN);
   if (assetId === '') return;
   void ctx.loadTexture(assetId).then((t) => {
-    if (t === null || ended()) return;
-    t.colorSpace = THREE.SRGBColorSpace;
-    dress(t);
+    if (ended()) return;
+    if (t !== null) t.colorSpace = THREE.SRGBColorSpace;
+    dress(t ?? WHITE);
     material.needsUpdate = true;
     drawnAnew(draw());
   });
@@ -482,12 +435,11 @@ export function placeEffectDraws(root: THREE.Object3D, box: THREE.Box3): void {
   });
 }
 
-/** Dispose a draw's geometry with the particle buffers on it, but for the GPU's: its simulation frees those. */
+/** Dispose a draw's geometry, with the particle buffers on it. */
 function disposeParticleGeometry(geometry: THREE.BufferGeometry, src: ParticleSource): void {
-  if (src.kind === 'gpu') takeParticles(geometry);
   geometry.dispose();
   // A kept material's render object still holds the geometry: not the particles' memory with it.
-  takeParticles(geometry);
+  if (src.stored === null) takeParticles(geometry);
 }
 
 /** What a mesh particle's shader is written from. */
@@ -495,23 +447,27 @@ interface MeshShape extends ShadingBase {
   readonly local: boolean;
   readonly orient: MeshOrient;
   readonly motion: MeshMotion;
+  readonly particles: ParticleData;
 }
 
 /** A mesh particle's nodes: the model's own material (or `base`) under the particle's colour, standing and moving as its output says. */
 function meshParticleNodes(o: MeshShape): EffectDrawNodes {
   const { local, base, baseOpacity } = o;
-  const d = particleNodes();
+  const d = o.particles;
+  // What its pixels work out of a particle they are given by its vertices.
+  const seen = particleInPixels(d);
   const M = drawValue(new THREE.Matrix4(), (v) => v.origin);
   const center = local ? M.mul(vec4(d.posAge.xyz, 1)).xyz : d.posAge.xyz;
-  const velocity = local ? M.mul(vec4(d.velLife.xyz, 0)).xyz : d.velLife.xyz;
+  const velocityOf = (p: ParticleData): N => (local ? M.mul(vec4(p.velLife.xyz, 0)).xyz : p.velLife.xyz);
+  const velocity = velocityOf(d);
   const beat = drawValue(new THREE.Vector4(0, 0, 1, 0), (v) => v.beat);
   const beatBefore = drawValue(new THREE.Vector4(0, 0, 1, 0), (v) => v.beatBefore);
-  const moved = (at: N): { position: N; normal: N } => meshMotion(o.motion, d, velocity, at, TSL.positionGeometry, TSL.normalGeometry);
+  const moved = (at: N, p = d): { position: N; normal: N } => meshMotion(o.motion, p, velocityOf(p), at, TSL.positionGeometry, TSL.normalGeometry);
   const vColor = varying(d.color);
   return {
     // Local → world scale of a local-space system (uniform scale assumed for the model).
     position: withParticleMotion(center, velocity, (at, before) => at.add(meshAxes(o.orient, d, velocity)(moved(before ? beatBefore : beat).position).mul(d.sizeRot.x))),
-    normal: TSL.Fn(() => TSL.normalize(TSL.cameraViewMatrix.mul(vec4(meshAxes(o.orient, d, velocity)(moved(beat).normal), 0)).xyz))(),
+    normal: TSL.Fn(() => TSL.normalize(TSL.cameraViewMatrix.mul(vec4(meshAxes(o.orient, seen, velocityOf(seen))(moved(beat, seen).normal), 0)).xyz))(),
     color: vec4(vec4(base ?? TSL.materialColor).xyz.mul(vColor.xyz), 1),
     opacity: (baseOpacity ?? TSL.materialOpacity).mul(vColor.w),
     centre: center,
@@ -589,9 +545,10 @@ class MeshParticleRenderer implements OutputRenderer {
       b.vertexColors = src.vertexColors;
       m = b;
     }
-    const drawn: MeshShape = { local: this.src.space === 'local', orient: this.orient, motion: this.motion, base, baseOpacity };
+    const particles = readParticles(this.src, this.values);
+    const drawn: MeshShape = { local: this.src.space === 'local', orient: this.orient, motion: this.motion, particles: particles.nodes(), base, baseOpacity };
     const make = (): EffectDrawNodes => meshParticleNodes(drawn);
-    const shape = base !== null || baseOpacity !== null ? null : `mesh|${drawn.local}|${drawn.orient}|${drawn.motion}`;
+    const shape = base !== null || baseOpacity !== null ? null : `mesh|${drawn.local}|${drawn.orient}|${drawn.motion}|${particles.key}`;
     const nodes = shape === null ? make() : ctx.shapes.get(shape, make);
     m.userData[OWN_PREVIOUS_POSITION_KEY] = true;
     particleRead(m, nodes.centre);
@@ -707,8 +664,7 @@ class RibbonRenderer implements OutputRenderer {
       const nodes = this.shape === null ? make() : ctx.shapes.get(this.shape, make);
       dressEffect(material, nodes, t);
     };
-    dress(WHITE);
-    loadInto(ctx, String(block.fields['texture'] ?? ''), () => this.disposed, () => this.object, material, dress);
+    dressIn(ctx, String(block.fields['texture'] ?? ''), () => this.disposed, () => this.object, material, dress);
     particleRead(material);
     applyBlend(material, blend);
     this.object = new THREE.Mesh(this.geometry, material);

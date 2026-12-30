@@ -164,6 +164,7 @@ declare module 'electron' {
     constructor(options?: BrowserWindowConstructorOptions);
     webContents: WebContents;
     focus(): void;
+    isDestroyed(): boolean;
     isFullScreen(): boolean;
     isMinimized(): boolean;
     loadURL(url: string): Promise<void>;

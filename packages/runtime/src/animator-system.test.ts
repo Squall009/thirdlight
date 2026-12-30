@@ -110,6 +110,31 @@ describe('animator start times', () => {
     expect(h.get('stance')).toBe(2);
   });
 
+  it('a script that asks for an animator at every step holds one object, for as long as that animator is in the game', () => {
+    const still: AnimatorControllerLike = {
+      controllerId: 'still',
+      parameters: [{ name: 'speed', type: 'float', default: 0 }],
+      states: [{ id: 'idle', name: 'Idle', motion: { kind: 'clip', clip: { assetId: 'asset-0001', clip: 'idle', duration: 1 } }, speed: 1, loop: true }],
+      transitions: [],
+      entry: 'idle',
+      events: [],
+    };
+    const s = new AnimatorSystem([still], { hz: 60, seed: 0, characterIds: () => [], transformOf: () => undefined, grounded: () => true, inactive: () => new Set(), parentPath: () => null } as never);
+    const one = (id: string): EntityV3 => ({ id, name: id, components: { transform: { position: [0, 0, 0] }, animator: { controller: 'still' } } }) as unknown as EntityV3;
+    s.add([one('a'), one('b')]);
+    const held = s.control.of('a')!;
+    expect(s.control.of('a')).toBe(held);
+    expect(s.control.of('b')).not.toBe(held);
+    held.set('speed', 2);
+    expect(s.control.of('a')!.get('speed')).toBe(2);
+    // One that comes again under the same id is another, with what was set forgotten.
+    s.remove(new Set(['a']));
+    expect(s.control.of('a')).toBeNull();
+    s.add([one('a')]);
+    expect(s.control.of('a')).not.toBe(held);
+    expect(s.control.of('a')!.get('speed')).toBe(0);
+  });
+
   it('the animators of somebody who is bumped into hear of it once, with the way it sends them, and of how they move', () => {
     const clipState = (id: string, name: string): AnimatorControllerLike['states'][number] => ({ id, name, motion: { kind: 'clip', clip: { assetId: 'asset-0001', clip: id, duration: 0.05 } }, speed: 1, loop: true });
     const passerBy: AnimatorControllerLike = {

@@ -17,7 +17,7 @@ import { createDecalProjectors } from './decal-projectors';
 import { digestOf } from './material-graph';
 import { createMaterialLibrary, decalSourceOf } from './material-library';
 import { withoutAmbientLight } from './node-materials';
-import { applyObjectDecalLayers, DECAL_CHANNEL_BITS, DECAL_LAYER_TEST_BIT, decalDataBuffer, DECALS_URL_PARAM, decalVariant, installProjectedDecalSteps, objectDecalLayers, ProjectedDecals, projectedDecalsOf } from './projected-decals';
+import { applyObjectDecalLayers, DECAL_CHANNEL_BITS, DECAL_LAYER_TEST_BIT, decalDataBuffer, DECALS_URL_PARAM, decalVariant, HIT_ANY, HIT_NONE, installProjectedDecalSteps, objectDecalLayers, ProjectedDecals, projectedDecalsOf } from './projected-decals';
 import { unchangedDraw } from './reading-draw-fixture';
 import { graphDef, libraryScene, PLAIN_GRAPH_WGSL, PLAIN_GRAPHS, settle, SHADER_TYPE_MATERIALS, SHADER_TYPE_WGSL, testTexture, wgslOf, wgslRenderer } from './test-wgsl';
 
@@ -265,6 +265,60 @@ describe('with projected decals', () => {
     expect(wide.hits(far)).toBe(true);
     // A skinned mesh is in no layer unless set.
     expect(decals.hits(new THREE.SkinnedMesh(new THREE.BoxGeometry(1, 1, 1)))).toBe(false);
+  });
+});
+
+describe('what is told of the decals that changed', () => {
+  const at = (x: number): { min: number[]; max: number[]; layerMask: number } => ({ min: [x, 0, 0], max: [x + 1, 1, 1], layerMask: 1 });
+
+  it('an object is known to be marked by one of them until that one goes, and then by another', () => {
+    const decals = new ProjectedDecals();
+    decals.setBoxes([at(0), at(0.5), at(90)]);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+    expect(decals.hitBy(mesh)).toBe(HIT_ANY);
+    const found = (): [boolean, number] => [decals.hits(mesh), decals.hitBy(mesh)];
+    expect(found()).toEqual([true, 0]);
+    decals.setBox(1, undefined);
+    expect(found()).toEqual([true, 0]);
+    decals.setBox(2, at(0.2));
+    decals.setBox(0, undefined);
+    expect(found()).toEqual([true, 2]);
+    decals.setBox(2, at(90));
+    expect(found()).toEqual([false, HIT_NONE]);
+    mesh.geometry = undefined as never;
+    expect(found()).toEqual([true, HIT_ANY]);
+  });
+
+  it('one that is written again where it is changed nothing', () => {
+    const decals = new ProjectedDecals();
+    decals.setBoxes([at(0), at(10)]);
+    const { revision } = decals;
+    decals.setBox(0, at(0));
+    decals.setBox(4, undefined);
+    expect(decals.revision).toBe(revision);
+    expect(decals.boxesSince(revision)).toEqual([]);
+    decals.setBox(0, { ...at(0), layerMask: 2 });
+    decals.setBox(1, undefined);
+    expect(decals.boxesSince(revision)).toEqual([at(0), { ...at(0), layerMask: 2 }, at(10)]);
+    const [came, went]: [unknown[], unknown[]] = [[], []];
+    expect(decals.changesSince(revision, (b) => came.push(b), (b) => went.push(b))).toBe(true);
+    expect([came, went]).toEqual([[{ ...at(0), layerMask: 2 }], [at(10), at(0)]]);
+    expect(decals.count).toBe(1);
+  });
+
+  it('whoever asked in the last frame is told where, however many changed before', () => {
+    const decals = new ProjectedDecals();
+    decals.setBoxes([at(0)]);
+    const { revision: first } = decals;
+    let last = first;
+    for (let k = 1; k < 2000; k += 1) {
+      decals.setBox(0, at(k));
+      if (k % 5 !== 0) continue;
+      expect(decals.boxesSince(last), `after ${k}`).toHaveLength(10);
+      last = decals.revision;
+    }
+    expect(decals.boxesSince(first)).toBeNull();
+    expect(decals.changesSince(first, () => undefined, () => undefined)).toBe(false);
   });
 });
 

@@ -64,12 +64,15 @@ function makeIndexedGeo(
 function makeHost(): CopyRowsHost {
   const alloc = new RangeAllocator(256);
   const copies = new RangeAllocator(256);
+  const rows = new RangeAllocator(64);
   const u32 = (n: number): StorageBufferAttribute => new StorageBufferAttribute(new Uint32Array(n), 1);
   return {
     alloc: (n) => alloc.alloc(n),
     release: (b, n) => alloc.release(b, n),
     allocCopies: (n) => copies.alloc(n),
     releaseCopies: (b, n) => copies.release(b, n),
+    takeRows: (n) => rows.alloc(n),
+    giveRows: (at, n) => rows.release(at, n),
     matrices: new StorageBufferAttribute(new Float32Array(256 * 16), 4),
     spheres: new StorageBufferAttribute(new Float32Array(256 * 4), 4),
     visible: u32(256),
@@ -255,6 +258,35 @@ describe('copy geometry pools', () => {
     pools.dispose();
   });
 
+  it('has the GPU make a chunk\'s room and sends the meshes in it; a chunk that is one mesh is sent whole', () => {
+    /** The bytes of each buffer the GPU makes empty. */
+    const made: number[] = [];
+    const known = new Map<object, { version?: number; buffer?: object }>();
+    const get = (a: object): { version?: number; buffer?: object } => known.get(a) ?? (known.set(a, {}), known.get(a)!);
+    const renderer = {
+      _attributes: { has: (a: object) => known.has(a), get, update: (a: { version: number }) => void (get(a).version ??= a.version) },
+      backend: { isWebGPUBackend: true, has: (a: object) => known.has(a), get, device: { createBuffer: (d: { size: number }) => (made.push(d.size), {}) } },
+    };
+    const pools = new CopyGeometryPools({ chunkVertices: 100, chunkIndices: 300 });
+    const first = pools.acquire(makeIndexedGeo(60, 90, { seed: 1 }));
+    pools.sendBy(renderer);
+    // Positions, normals and indices, a hundred vertices and three hundred small indices.
+    expect(made).toEqual([1200, 1200, 600]);
+    const waiting = (l: typeof first): number[][] => Object.values(l.chunk.geometry.attributes).map((a) => (a as THREE.BufferAttribute).updateRanges.map((u) => u.count));
+    expect(waiting(first)).toEqual([[180], [180]]);
+    // One more in it makes no buffer, one that finds no room in it does; what is written waits in the ranges, for the draws.
+    pools.acquire(makeIndexedGeo(20, 30, { seed: 2 }));
+    pools.sendBy(renderer);
+    expect([made.length, waiting(first)]).toEqual([3, [[180, 60], [180, 60]]]);
+    pools.acquire(makeIndexedGeo(50, 60, { seed: 3 }));
+    pools.sendBy(renderer);
+    expect(made.length).toBe(6);
+    const whole = pools.acquire(makeIndexedGeo(400, 600, { seed: 4 }));
+    pools.sendBy(renderer);
+    expect([whole.chunk.dedicated, made.length]).toEqual([true, 6]);
+    pools.dispose();
+  });
+
   it('keeps one empty chunk where it is asked for a spare: a large mesh made again finds the last one\'s place', () => {
     const pools = new CopyGeometryPools({ chunkVertices: 8, chunkIndices: 12, spare: true });
     let lease = pools.acquire(makeIndexedGeo(8, 12, { seed: 1 }));
@@ -275,6 +307,27 @@ describe('copy geometry pools', () => {
     expect(pools.stats().poolChunks).toBe(1);
     pools.dispose();
     expect([...chunks].every((c) => c.disposed)).toBe(true);
+  });
+
+  it('grows in ever larger chunks where it may: as large as all it has, up to so many times the standard one', () => {
+    const pools = new CopyGeometryPools({ chunkVertices: 8, chunkIndices: 12, grows: 4 });
+    const fill = (from: number, n: number): number[] => {
+      const seen = new Set<number>();
+      const sizes: number[] = [];
+      for (let seed = from; seed < from + n; seed += 1) {
+        const { chunk } = pools.acquire(makeIndexedGeo(8, 12, { seed }));
+        if (seen.has(chunk.id)) continue;
+        seen.add(chunk.id);
+        sizes.push(chunk.vertexCapacity / 8);
+        expect(chunk.indexCapacity / 12).toBe(sizes.at(-1));
+      }
+      return sizes;
+    };
+    expect(fill(1, 12)).toEqual([1, 1, 2, 4, 4]);
+    // One of its own size is no measure of the others'.
+    pools.acquire(makeIndexedGeo(80, 12, { seed: 50 }));
+    expect(fill(51, 1)).toEqual([4]);
+    pools.dispose();
   });
 
   it('places an oversized mesh in a dedicated chunk of its own and disposes it when released', () => {

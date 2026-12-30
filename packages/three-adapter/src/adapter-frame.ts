@@ -18,6 +18,7 @@ import { applyStampedCut, coverReach } from './stamped-draw-cut';
 import { PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS } from './adapter-types';
 import { putBackOnThrow, type OwnTargetRenderer } from './own-target-draw';
 import { seenFrustum } from './aimed-camera';
+import { batchMembersOf } from './batch-members';
 import type { AutoBatcher } from './batching';
 import { buildPacerOf } from './build-pacer';
 import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
@@ -44,9 +45,8 @@ import type { AnyRenderer } from './renderer-factory';
 import { transparentRunsOf } from './transparent-runs';
 import { groundPoolsOf, type OwnDraws } from './voxel-ground-pool';
 import { decalBoxesSince, decalReaches, decalReachStamp, drawsDecals } from './projected-decals';
-import { staticDrawsFrame } from './static-draws';
+import { staticDrawsFrame } from './material-looks';
 import { updateSceneMatrices } from './scene-matrices';
-import { materialVariantsFrame } from './material-variant';
 import { motionFrameBegins } from './motion-vectors';
 import type { MaterialRenderChangeLike } from './runtime-materials';
 
@@ -82,10 +82,10 @@ type FrameResult = { ok: true } | { ok: false; error: AdapterError };
 const THROWN_KEPT = 8;
 /** Of the time the start's models take to come in, how much goes to frames that prepare what nobody sees yet. */
 const UNSEEN_SHARE = 0.1;
-/** The same of the time the programs of a scene that comes in unseen take: its frames find the next ones to make. */
+/** The same of the time the programs of a scene that comes in unseen take, and the voxel worlds round it: its frames find what is next. */
 const ARRIVAL_SHARE = 0.25;
 /** The longest (ms) no frame is drawn there. */
-const ARRIVAL_REST_MS = 250;
+const ARRIVAL_REST_MS = 1000;
 /** No wind: the clouds stay where their start puts them. */
 const STILL_AIR = Object.freeze({ dirX: 1, dirZ: 0, speed: 0 });
 
@@ -304,10 +304,16 @@ export class AdapterFrame {
     return !this.drawn && !models.startIn && now - this.worked.at < this.worked.ms / UNSEEN_SHARE && precompile.startWaits(this.startHeld, now);
   }
 
-  /** Whether this frame leaves the page to the programs of a scene that comes in unseen: nobody misses it, and none of them waits for one. */
-  private leavesToPrograms(now: number): boolean {
-    const { unseen, precompile, scenes } = this.p;
-    return unseen.on && this.drawn && !scenes.underway && !precompile.idle() && now - this.worked.at < Math.min(ARRIVAL_REST_MS, this.worked.ms / ARRIVAL_SHARE);
+  /**
+   * Whether this frame leaves the page to what a scene that comes in unseen still waits for: nobody misses it. Its
+   * programs, for which none of its frames waits, and the voxel worlds round its cameras, whose chunks, light and
+   * textures come in beside the frames. Once they are there every frame is drawn: what is found by drawing it is made
+   * before the first one that is seen.
+   */
+  private leavesToArrivals(now: number): boolean {
+    const { unseen, precompile, scenes, opts } = this.p;
+    if (!unseen.on || !this.drawn || scenes.underway || now - this.worked.at >= Math.min(ARRIVAL_REST_MS, this.worked.ms / ARRIVAL_SHARE)) return false;
+    return !precompile.idle() || opts.voxelLevels?.arriving?.() === true;
   }
 
   /**
@@ -356,11 +362,11 @@ export class AdapterFrame {
     const renderer = this.liveRenderer(out);
     if (renderer === null) return out.result;
     p.afterReady.follow(renderer as unknown as object);
-    // While a precompile runs (or the start's models come in, or the programs of a scene nobody sees yet), a skipped
+    // While a precompile runs (or the start's models come in, or what a scene nobody sees yet waits for), a skipped
     // frame does none of the frame's work (the transform sync, the batches): the compile gets the main thread, and the
     // frame after it starts from now.
     const pacer = buildPacerOf(renderer as unknown as object);
-    if (!force && (p.precompile.running(performance.now()) || this.leavesToModels(frameStart) || this.leavesToPrograms(frameStart))) {
+    if (!force && (p.precompile.running(performance.now()) || this.leavesToModels(frameStart) || this.leavesToArrivals(frameStart))) {
       this.skipped = true;
       frameArbiter.held();
       pacer.quiet();
@@ -371,7 +377,6 @@ export class AdapterFrame {
     const pending: Promise<void>[] = [];
     try {
       staticDrawsFrame(renderer);
-      materialVariantsFrame(renderer);
       p.pictures.choose(p.pictures.further.length > 0 && takesSeats(renderer));
       P.begin(FS.sync);
       const worldError = this.syncWorld();
@@ -600,7 +605,7 @@ export class AdapterFrame {
     // measurement runs: a hidden pass's textures would be let go and read again, their uploads landing in the
     // measured frames.
     P.begin(FS.textures);
-    if (!p.gpuLoad.measuring) p.opts.textureStreamer?.update(p.scene, shown, false, graph.parkedObjects(), renderer);
+    if (!p.gpuLoad.measuring) p.opts.textureStreamer?.update(p.scene, shown, false, graph.parkedObjects().apart, renderer, batchMembersOf(p.scene));
     P.end(FS.textures);
     P.begin(FS.decals);
     this.decalsBeforeFrame(renderer);
@@ -741,7 +746,7 @@ export class AdapterFrame {
     // keep their casters where the key light's maps, followed to this camera above, take them).
     viewCull.view.setShadowCover(p.lights.keyShadowCover(), p.clusters.shadowCasterReach(this.poseLights).length > 0);
     viewCull.update(cameras);
-    level.movers.update();
+    level.movers.update({ eyes: viewCull.view.eyes, count: viewCull.view.eyeCount });
     p.isolation.sweep();
     p.leftOut.hide();
     // Ground cover around the view's eye, and the eye every pass reads distance from (foliage's wind distance).
@@ -761,7 +766,7 @@ export class AdapterFrame {
     // The voxel worlds' surfaces drawn together, all but those a decal or a see-through subject has to find on their own.
     // The nearest of them are carved for each picture, as finely as it shows.
     for (const pool of groundPoolsOf(p.scene)) {
-      pool.update(viewCull.view, this.ownDraws);
+      pool.update(viewCull.view, this.ownDraws, renderer);
       pool.carve(renderer as unknown as WebGPURenderer, viewCull.view, shown);
     }
     // What presses into the interaction field, and its pass (after see-through has followed the scripts' subject list).
@@ -901,7 +906,7 @@ export class AdapterFrame {
     p.gpuTiming.afterFrame(renderer);
     const drawnAt = performance.now();
     p.gpuLoad.presented(drawnAt, renderer);
-    p.renderControl.frameDrawn(env(), drawnAt, drawnAt - frameStart, p.gpuTiming);
+    p.renderControl.frameDrawn(env(), drawnAt, drawnAt - frameStart, p.gpuTiming, renderer);
     const scenes = p.scenes;
     scenes.presented();
     // The rest of a scene on its way comes with the frames after this one.

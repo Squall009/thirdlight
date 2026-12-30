@@ -26,17 +26,21 @@ import { add, attribute, Fn, instanceIndex, mat3, mat4, normalLocal, positionLoc
 import { NodeMaterial, StorageBufferAttribute, type NodeBuilder } from 'three/webgpu';
 import { morphed } from './batch-morphs';
 import { disposeSharingGeometry } from './dispose';
-import { choosesWhatIsDrawn } from './draw-hooks';
+import { BEFORE_PROGRAM_KEY, choosesWhatIsDrawn, type BeforeProgram } from './draw-hooks';
 import type { N } from './effects-tsl';
 import { instanceSphereBounds } from './instance-prepare';
 import { lastMatrixOf } from './last-places';
 import { sendWritten, type HeldBuffers } from './node-inputs';
 import { addRefreshRule, watched, type NeedsRefresh } from './observer-refresh';
-import { objectNumber } from './place-nodes';
+import { recounted, shifted, stirred, TELLS_KEY } from './object-news';
+import { objectNumber, readsCopiesOnly } from './place-nodes';
+import { uploadBufferRegion, type RegionBufferRenderer } from './region-texture';
 import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-occluders';
 import { paletteMatrix, setActiveSkinFrame, SKIN_DRAW_KEY, SKIN_DRAW_NODES, skinDrawBind, type SkinDraw } from './skin-draw';
 import { addStaticDrawScope, FIXED_ORIGIN_WORLD_KEY, markStaticDraw } from './static-draws';
+import { takeOut } from './take-out';
 import { maxScaleOf, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable } from './view-cull';
+import { ViewSlack } from './view-slack';
 
 /** The name prefix of the four instance-matrix columns (`…0` to `…3`, `vec4` each). */
 export const INSTANCE_MATRIX_ATTRIBUTE = 'tlInstanceMatrix';
@@ -130,7 +134,10 @@ function buildReadsCulledCopies(builder: NodeBuilder): boolean {
   return geometryOfBuild(builder)?.getAttribute(CULLED_COPIES_ATTRIBUTE) !== undefined;
 }
 
-/** `mesh.userData[CULLED_COPIES_KEY]`: where a draw culled on the GPU reads its copies in the draw being made. */
+/**
+ * `mesh.userData[CULLED_COPIES_KEY]`: where a draw culled on the GPU reads its copies in the draw being made. The culler
+ * says `stirred` of the draw when it is no longer drawn whole, and when the pools are others.
+ */
 export const CULLED_COPIES_KEY = '__tlCulledCopies';
 
 /** What the vertex stage of a culled draw reads (set per draw, right before it, by the culler's {@link InstanceIndirect}). */
@@ -177,13 +184,13 @@ const culledMatrices = storage(NO_MATRICES, 'vec4', 1).toReadOnly();
 const culledSlots = storage(NO_SLOTS, 'uint', 1).toReadOnly();
 const culledLists = storage(NO_LISTS, 'uint', 1).toReadOnly();
 /** The drawn object's list (+1; 0: none), and on the way the pools its build binds. */
-const culledList = uniform(0, 'uint').onObjectUpdate(({ object }) => {
+const culledList = readsCopiesOnly(uniform(0, 'uint').onObjectUpdate(({ object }) => {
   const c = object?.userData[CULLED_COPIES_KEY] as CulledCopies | undefined;
   culledMatrices.value = c?.matrices ?? NO_MATRICES;
   culledSlots.value = c?.slots ?? NO_SLOTS;
   culledLists.value = c?.lists ?? NO_LISTS;
   return c?.list ?? 0;
-});
+}));
 const culledBase = objectNumber(0, 'uint', (o) => (o.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.base ?? 0);
 const culledFirstCopy = objectNumber(0, 'uint', (o) => (o.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.copies ?? 0);
 const culledCap = objectNumber(0, 'uint', (o) => (o.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.cap ?? 0);
@@ -191,11 +198,11 @@ const NO_DEPTH = new StorageBufferAttribute(new Float32Array(4), 1);
 const culledDepthLevel = storage(NO_DEPTH, 'float', 1).toReadOnly();
 const depthShape = new THREE.Vector4();
 /** The pyramid level's width, height, depth's sign (−1 reversed) and whether there is one (1), and on the way its buffer. */
-const culledDepthShape = uniform(depthShape).onObjectUpdate(({ object }) => {
+const culledDepthShape = readsCopiesOnly(uniform(depthShape).onObjectUpdate(({ object }) => {
   const d = (object?.userData[CULLED_COPIES_KEY] as CulledCopies | undefined)?.depth ?? null;
   culledDepthLevel.value = (d?.storage as StorageBufferAttribute | undefined) ?? NO_DEPTH;
   return d === null ? depthShape.set(1, 1, 1, 0) : depthShape.set(d.width, d.height, d.reversed ? -1 : 1, 1);
-});
+}));
 
 /**
  * Fragment stage: the first pass's farthest depth over the 2 × 2 pixels round `pixel` (the frame's pyramid, read
@@ -444,6 +451,7 @@ function refreshOnCulledChange(base: NeedsRefresh): NeedsRefresh {
       const was = takeCulled(object);
       return () => readsAsCulled(was, object);
     },
+    told: true,
   });
 }
 
@@ -662,6 +670,21 @@ export interface AttributeInstancedMesh extends ViewCullable, CullableCopies {
   readonly lastPlaces: Float32Array | null;
   /** Instance `i`'s matrix (mesh space). */
   getMatrixAt(i: number, out: THREE.Matrix4): THREE.Matrix4;
+  /**
+   * Put in order for `view` by what a list of many draws' instances found it to see (`sees[from + slot]`: 1), in place of
+   * a cull of its own. That stands for as long as the list says so ({@link CullView.settled}) and nothing is written
+   * here. (Of a draw without a filter.) True when it was put in order again.
+   */
+  arrange(view: CullView, sees: Uint8Array, from: number): boolean;
+  /**
+   * Slot `slot` alone was written, in {@link array} or beside it: its copy is written where it lies in the drawn buffer,
+   * and that part of the buffer goes to the GPU by itself ({@link sendShifted}). Nothing else of the draw is another, so
+   * nobody who keeps it hears of it, unless the copy left the bounds of all. False: that cannot be done here, or not now
+   * ({@link markChanged} does it).
+   */
+  shift(slot: number): boolean;
+  /** Before the frame is drawn: send what was written so. */
+  sendShifted(renderer: RegionBufferRenderer): void;
   /** Each slot's world sphere now (centre xyz, radius; the first `count`): what a pass picks its instances by. */
   slotSpheres(): Float32Array;
   /** Bumped whenever a slot's matrix, rider or sphere changes. */
@@ -741,6 +764,11 @@ function withInstanceMembers(handle: AttributeInstancedMesh, source: THREE.Buffe
     changes += 1;
     mark(bounds);
   };
+  const shift = handle.shift.bind(handle);
+  handle.shift = (slot) => {
+    changes += 1;
+    return shift(slot);
+  };
   const members: SeeThroughMembers = {
     count: () => handle.count,
     box: (i, out) => {
@@ -790,11 +818,26 @@ function makeRiders(capacity: number, o: AttributeInstancingOptions): Riders {
   return { paintSlots: slots(o.painted), surfaceSlots: slots(o.surfaceSlots), paletteBases: slots(o.paletteBases), morphBases: slots(o.morphBases), rowNumbers: slots(o.rowNumbers), lastPlaces: slots(o.lastPlaces) };
 }
 
+/** The spare float each rider is written into. */
+const RIDER_FLOATS: readonly (readonly [keyof Riders, number])[] = [['paintSlots', PAINT_SLOT_FLOAT], ['surfaceSlots', SURFACE_SLOT_FLOAT], ['paletteBases', PALETTE_BASE_FLOAT], ['morphBases', MORPH_BASE_FLOAT], ['rowNumbers', ROW_NUMBER_FLOAT], ['lastPlaces', LAST_PLACE_FLOAT]];
+
 /** The riders in their copies' spare floats, copied with them (`order`: the slot each place draws). */
 export function writeRiders(target: Float32Array, at: number, n: number, riders: Riders, order?: Uint32Array): void {
-  for (const [slots, float] of [[riders.paintSlots, PAINT_SLOT_FLOAT], [riders.surfaceSlots, SURFACE_SLOT_FLOAT], [riders.paletteBases, PALETTE_BASE_FLOAT], [riders.morphBases, MORPH_BASE_FLOAT], [riders.rowNumbers, ROW_NUMBER_FLOAT], [riders.lastPlaces, LAST_PLACE_FLOAT]] as const) {
+  for (const [rider, float] of RIDER_FLOATS) {
+    const slots = riders[rider];
     if (slots === null) continue;
     for (let i = 0; i < n; i += 1) target[(at + i) * INSTANCE_MATRIX_FLOATS + float] = slots[order === undefined ? i : order[i]!]!;
+  }
+}
+
+/** Slot `slot`'s matrix and riders, as copy `at` of `target`. */
+function writeCopy(target: Float32Array, at: number, array: Float32Array, slot: number, riders: Riders): void {
+  const from = slot * INSTANCE_MATRIX_FLOATS;
+  const to = at * INSTANCE_MATRIX_FLOATS;
+  for (let k = 0; k < INSTANCE_MATRIX_FLOATS; k += 1) target[to + k] = array[from + k]!;
+  for (const [rider, float] of RIDER_FLOATS) {
+    const slots = riders[rider];
+    if (slots !== null) target[to + float] = slots[slot]!;
   }
 }
 
@@ -853,24 +896,26 @@ export function makeInstancedMesh(geometry: THREE.InstancedBufferGeometry, mater
   return mesh;
 }
 
+/** Instance `i`'s world sphere into `spheres`: `src` at its matrix and the mesh's world `w`, which scales by `ws`. */
+function placeSphere(array: Float32Array, i: number, { center: { x: sx, y: sy, z: sz }, radius }: THREE.Sphere, w: ArrayLike<number>, ws: number, spheres: Float32Array): void {
+  const o = i * INSTANCE_MATRIX_FLOATS;
+  const lx = array[o]! * sx + array[o + 4]! * sy + array[o + 8]! * sz + array[o + 12]!;
+  const ly = array[o + 1]! * sx + array[o + 5]! * sy + array[o + 9]! * sz + array[o + 13]!;
+  const lz = array[o + 2]! * sx + array[o + 6]! * sy + array[o + 10]! * sz + array[o + 14]!;
+  spheres[i * 4] = w[0]! * lx + w[4]! * ly + w[8]! * lz + w[12]!;
+  spheres[i * 4 + 1] = w[1]! * lx + w[5]! * ly + w[9]! * lz + w[13]!;
+  spheres[i * 4 + 2] = w[2]! * lx + w[6]! * ly + w[10]! * lz + w[14]!;
+  spheres[i * 4 + 3] = radius * maxScaleOf(array, o) * ws;
+}
+
 /**
  * Each of the first `n` instances' world sphere (centre xyz, radius) into `spheres`: `src` at its matrix and the mesh's
  * world `w`; then the sphere round each block of {@link CULL_BLOCK} of them into `blocks` (round its instances'
  * centres, grown by the largest of their radii).
  */
 function placeSpheres(array: Float32Array, n: number, src: THREE.Sphere, w: ArrayLike<number>, spheres: Float32Array, blocks: Float32Array): void {
-  const { x: sx, y: sy, z: sz } = src.center;
   const ws = maxScaleOf(w);
-  for (let i = 0; i < n; i += 1) {
-    const o = i * INSTANCE_MATRIX_FLOATS;
-    const lx = array[o]! * sx + array[o + 4]! * sy + array[o + 8]! * sz + array[o + 12]!;
-    const ly = array[o + 1]! * sx + array[o + 5]! * sy + array[o + 9]! * sz + array[o + 13]!;
-    const lz = array[o + 2]! * sx + array[o + 6]! * sy + array[o + 10]! * sz + array[o + 14]!;
-    spheres[i * 4] = w[0]! * lx + w[4]! * ly + w[8]! * lz + w[12]!;
-    spheres[i * 4 + 1] = w[1]! * lx + w[5]! * ly + w[9]! * lz + w[13]!;
-    spheres[i * 4 + 2] = w[2]! * lx + w[6]! * ly + w[10]! * lz + w[14]!;
-    spheres[i * 4 + 3] = src.radius * maxScaleOf(array, o) * ws;
-  }
+  for (let i = 0; i < n; i += 1) placeSphere(array, i, src, w, ws, spheres);
   for (let b = 0; b * CULL_BLOCK < n; b += 1) {
     let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity, r = 0;
     for (let i = b * CULL_BLOCK; i < Math.min(n, (b + 1) * CULL_BLOCK); i += 1) {
@@ -888,6 +933,97 @@ function placeSpheres(array: Float32Array, n: number, src: THREE.Sphere, w: Arra
     blocks[b * 4 + 2] = (z0 + z1) / 2;
     blocks[b * 4 + 3] = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + r;
   }
+}
+
+/**
+ * Into `order`: those of the `m` slots (of `slots`, or the first `m`) in view (`seen`: 1) first, nearest first (each pixel
+ * is shaded once where they overlap), then the rest drawn (2: the shadow passes draw them all). Returns how many.
+ */
+function orderSeen(order: Uint32Array, seen: Uint8Array, slots: ArrayLike<number> | null, m: number, view: CullView, spheres: Float32Array, depths: Float32Array, scratch: Uint32Array): number {
+  let k = 0;
+  for (let j = 0; j < m; j += 1) {
+    const i = slots !== null ? slots[j]! : j;
+    if (seen[i] !== 1) continue;
+    order[k] = i;
+    depths[i] = view.depth(spheres[i * 4]!, spheres[i * 4 + 1]!, spheres[i * 4 + 2]!);
+    k += 1;
+  }
+  orderByDepth(order, k, depths, scratch);
+  for (let j = 0; j < m; j += 1) {
+    const i = slots !== null ? slots[j]! : j;
+    if (seen[i] === 2) order[k++] = i;
+  }
+  return k;
+}
+
+/** The first `len` slots of `order` as a drawn buffer holds them: their matrices, and each one's paint and surface slots with it. */
+function writeInOrder(drawn: Float32Array, array: Float32Array, order: Uint32Array, len: number, riders: Riders): void {
+  // Sixteen floats a copy by hand: a view of each slot would be an allocation per copy per cull.
+  for (let at = 0; at < len; at += 1) {
+    const from = order[at]! * INSTANCE_MATRIX_FLOATS;
+    const to = at * INSTANCE_MATRIX_FLOATS;
+    for (let k = 0; k < INSTANCE_MATRIX_FLOATS; k += 1) drawn[to + k] = array[from + k]!;
+  }
+  writeRiders(drawn, 0, len, riders, order);
+}
+
+/** The first `len` instances are all that goes to the GPU of `buffer` (a large group's view moves every frame); `whole`: nor is anything written before still to go. */
+function sendFirst(buffer: THREE.InterleavedBuffer, len: number, whole: boolean): void {
+  if (whole) buffer.clearUpdateRanges();
+  buffer.addUpdateRange(0, len * INSTANCE_MATRIX_FLOATS);
+  buffer.needsUpdate = true;
+}
+
+/**
+ * Like `InstancedMesh.raycast`: each drawn instance is hit as the source geometry at its matrix
+ * (the hit names the instance: `instanceId`, and the mesh as its object). Its normals are turned
+ * by the instance's matrix into the mesh's space, as any hit's are in its object's: the mesh
+ * has no `getMatrixAt` a picker would know to apply, so a copy's rotation would be lost.
+ */
+function raycastCopies(handle: AttributeInstancedMesh, source: THREE.BufferGeometry, material: THREE.Material, filter: InstanceFilter | undefined): THREE.Mesh['raycast'] {
+  const { mesh, array, capacity } = handle;
+  const probe = new THREE.Mesh(source, material);
+  const hits: THREE.Intersection[] = [];
+  const world = new THREE.Matrix4();
+  const bound = new THREE.Sphere();
+  const turn = new THREE.Matrix3();
+  return (raycaster, intersects) => {
+    const n = Math.min(capacity, handle.count);
+    const { boundingSphere } = mesh.geometry;
+    if (n === 0 || boundingSphere === null || boundingSphere.isEmpty()) return;
+    if (!raycaster.ray.intersectsSphere(bound.copy(boundingSphere).applyMatrix4(mesh.matrixWorld))) return;
+    probe.material = mesh.material as THREE.Material;
+    for (let i = 0; i < n; i += 1) {
+      // Only what is drawn is picked (a copy at another level, or thinned out, is not here).
+      if (filter !== undefined && !filter.includes(i)) continue;
+      probe.matrixWorld = world.multiplyMatrices(mesh.matrixWorld, tmpMatrix.fromArray(array, i * INSTANCE_MATRIX_FLOATS));
+      probe.raycast(raycaster, hits);
+      if (hits.length > 0) turn.getNormalMatrix(tmpMatrix);
+      for (const h of hits) {
+        h.face?.normal.applyMatrix3(turn).normalize();
+        h.normal?.applyMatrix3(turn).normalize();
+        h.instanceId = i;
+        h.object = mesh;
+        intersects.push(h);
+      }
+      hits.length = 0;
+    }
+  };
+}
+
+/** The bounds of the first `n` instances of `src` into `bounds` (`known` when they are), and the box around that sphere into `box`: as conservative as it is. */
+function boundCopies(array: Float32Array, n: number, src: THREE.Sphere, known: ArrayLike<number> | undefined, bounds: THREE.Sphere, box: THREE.Box3): void {
+  if (known === undefined) {
+    sphereSource[0] = src.center.x;
+    sphereSource[1] = src.center.y;
+    sphereSource[2] = src.center.z;
+    sphereSource[3] = src.radius;
+    instanceSphereBounds(array, n, sphereSource, sphereOut);
+  } else for (let k = 0; k < 4; k += 1) sphereOut[k] = known[k]!;
+  if (sphereOut[3]! < 0) bounds.makeEmpty();
+  else bounds.set(tmpCenter.set(sphereOut[0]!, sphereOut[1]!, sphereOut[2]!), sphereOut[3]!);
+  if (bounds.isEmpty()) box.makeEmpty();
+  else bounds.getBoundingBox(box);
 }
 
 /**
@@ -914,6 +1050,16 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
   /** The view and its stamp the order was made for (null: not culled since the last change: all are drawn). */
   let culledFor: CullView | null = null;
   let culledStamp = -1;
+  /** The order is that of a list ({@link AttributeInstancedMesh.arrange}): it holds for each view the list is settled for. */
+  let byList = false;
+  /** The matrices changed and a list is about to put them in order: nothing is written into the drawn buffer yet. */
+  let unwritten = false;
+  /** The drawn buffer holds the copies by slot: `order` is not of it. */
+  let bySlots = true;
+  /** The places in it of copies written where they stand and not sent yet: from the first of them to behind the last. */
+  let shiftedFrom = Number.POSITIVE_INFINITY;
+  let shiftedTo = 0;
+  const culledNow = (): boolean => culledFor !== null && (culledStamp === culledFor.stamp || (byList && culledFor.settled === culledFor.stamp));
   /** Each slot at the last cull: in view (1), drawn but out of view (2), or left out by the filter (0); and the world matrix it was made with. */
   const seen = new Uint8Array(capacity);
   const world = new Float64Array(16);
@@ -931,14 +1077,16 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
   let version = 0;
   /** Bumped whenever a slot's matrix, paint slot or sphere changes (a culler on the GPU copies the slots again). */
   let slotsVersion = 0;
+  /** How far the view may go on before one of the slots comes into it or leaves it. */
+  const slack = new ViewSlack();
   /** Every slot's world sphere, and its block's, brought up to date. */
   const spheresNow = (): void => {
     placeSpheres(array, drawnCount, instanceSphere(), mesh.matrixWorld.elements, spheres, blocks);
     slotsVersion += 1;
     spheresStale = false;
   };
-  /** Drawn at least once (its render objects exist: a new program needs the material's version bumped). */
-  let drawnOnce = false;
+  /** A program of it was looked for: three may keep one from here on. */
+  let asked = false;
   /**
    * Where three sorts the draw among the opaque ones: by its bounding sphere's centre. The group's own centre is
    * somewhere amid members spread over the scene, so the draw came before or after the objects round it at
@@ -956,10 +1104,14 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     sphere.center.copy(src.center).applyMatrix4(tmpMatrix.fromArray(array, slot * INSTANCE_MATRIX_FLOATS));
     sphere.radius = bounds.radius + sphere.center.distanceTo(bounds.center);
   };
-  /**
-   * Write the drawn buffer in `order`: its first `drawnCount` slots, or only those drawn at all where no pass
-   * draws the others (a filter not drawn whole in the cached static shadow map).
-   */
+  /** The bounds of every instance (three culls the mesh by its geometry's sphere). */
+  const fitBounds = (known?: ArrayLike<number>): void => boundCopies(array, drawnCount, instanceSphere(), known, bounds, geometry.boundingBox!);
+  /** The sphere of `slot` is another: its block's holds it too. */
+  const withinBlock = (slot: number): void => {
+    const b = Math.floor(slot / CULL_BLOCK) * 4;
+    const p = slot * 4;
+    blocks[b + 3] = Math.max(blocks[b + 3]!, Math.hypot(spheres[p]! - blocks[b]!, spheres[p + 1]! - blocks[b + 1]!, spheres[p + 2]! - blocks[b + 2]!) + spheres[p + 3]!);
+  };
   /**
    * Whether the drawn buffer holds every instance, those the filter leaves out
    * last: only where a cached static shadow map draws the whole group (its
@@ -969,29 +1121,28 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
   const holdsAll = (): boolean => filter === undefined || (filter.full && mesh.castShadow);
   /** What the drawn buffer held when it was last written. */
   let wroteAll = false;
+  /** All of the drawn buffer goes to the GPU: those of its copies written since they were sent with it. */
+  const wroteWhole = (inSlots: boolean): void => {
+    bySlots = inSlots;
+    unwritten = false;
+    version += 1;
+    shiftedFrom = Number.POSITIVE_INFINITY;
+    shiftedTo = 0;
+  };
+  /** Write the drawn buffer in `order`: all of it, or only those drawn at all where no pass draws the others. */
   const writeOrder = (): void => {
     wroteAll = holdsAll();
     const len = wroteAll ? drawnCount : includedCount;
-    // Sixteen floats a copy by hand: a view of each slot would be an allocation per copy per cull.
-    for (let at = 0; at < len; at += 1) {
-      const from = order[at]! * INSTANCE_MATRIX_FLOATS;
-      const to = at * INSTANCE_MATRIX_FLOATS;
-      for (let k = 0; k < INSTANCE_MATRIX_FLOATS; k += 1) drawn[to + k] = array[from + k]!;
-    }
-    // Each instance's paint and surface slots travel with it in the order.
-    writeRiders(drawn, 0, len, riders, order);
-    // Only what was written goes to the GPU (a large group's view moves every frame).
-    buffer.addUpdateRange(0, len * INSTANCE_MATRIX_FLOATS);
-    buffer.needsUpdate = true;
-    version += 1;
+    writeInOrder(drawn, array, order, len, riders);
+    sendFirst(buffer, len, filter === undefined);
+    wroteWhole(false);
   };
   const copySlotOrder = (): void => {
     if (filter === undefined) {
       drawn.set(array.subarray(0, drawnCount * INSTANCE_MATRIX_FLOATS));
       writeRiders(drawn, 0, drawnCount, riders);
-      buffer.addUpdateRange(0, drawnCount * INSTANCE_MATRIX_FLOATS);
-      buffer.needsUpdate = true;
-      version += 1;
+      sendFirst(buffer, drawnCount, true);
+      wroteWhole(true);
       includedCount = drawnCount;
       wroteAll = true;
       return;
@@ -1012,14 +1163,28 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     writeOrder();
     showIfDrawn();
   };
+  /** What was {@link seen} of the `m` slots ({@link orderSeen}), then those the filter leaves out (no pass draws them; written only where the cached static shadow map draws the whole group). */
+  const putInOrder = (view: CullView, slots: ArrayLike<number> | null, m: number): void => {
+    let k = (includedCount = orderSeen(order, seen, slots, m, view, spheres, depths, sortScratch));
+    if (holdsAll()) for (let i = 0; i < drawnCount; i += 1) if (seen[i] === 0) order[k++] = i;
+    writeOrder();
+    showIfDrawn();
+    sortAt(inView > 0 ? order[0]! : -1);
+    recounted(mesh);
+  };
+  // A culler on the GPU takes the draw before a program is first looked for (its build reads the copies by list).
+  const meetCuller: BeforeProgram = (scene) => {
+    if (asked) return;
+    (scene?.userData[INSTANCE_CULLER_KEY] as InstanceCullerHost | undefined)?.adopt(handle);
+    asked = true;
+  };
+  mesh.userData[BEFORE_PROGRAM_KEY] = meetCuller;
   // Per pass: the view draws those in view, any other camera (a shadow map) all that are drawn.
   mesh.onBeforeRender = choosesWhatIsDrawn((_r, scene, camera) => {
-    // A culler on the GPU takes the draw before its first render object is made (its build reads the copies by list).
-    if (!drawnOnce) {
-      (scene?.userData[INSTANCE_CULLER_KEY] as InstanceCullerHost | undefined)?.adopt(handle);
-      drawnOnce = true;
-    }
-    const view = culledFor !== null && culledStamp === culledFor.stamp && culledFor.is(camera);
+    meetCuller(scene);
+    // (Drawn before the list came to it.)
+    if (unwritten) copySlotOrder();
+    const view = culledNow() && culledFor!.is(camera);
     if (view) geometry.instanceCount = inView;
     else if (filter !== undefined && camera.userData[STATIC_SHADOW_CAMERA_KEY] === true) geometry.instanceCount = filter.full && wroteAll ? drawnCount : 0;
     else geometry.instanceCount = includedCount;
@@ -1057,12 +1222,13 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     ...riders,
     count: 0,
     get inView() {
-      return culledFor !== null && culledStamp === culledFor.stamp ? inView : includedCount;
+      return culledNow() ? inView : includedCount;
     },
     get included() {
       return includedCount;
     },
     cull(view) {
+      byList = false;
       const n = drawnCount;
       const w = mesh.matrixWorld.elements;
       let sameWorld = true;
@@ -1073,11 +1239,12 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
         }
       }
       const fv = filter !== undefined ? filter.prepare(view, w, sameWorld) : 0;
-      if ((sameWorld && culledFor === view && culledStamp === view.stamp && fv === filterVersion) || n === 0) {
+      if ((sameWorld && culledFor === view && (culledStamp === view.stamp || slack.holds(view)) && fv === filterVersion) || n === 0) {
         culledFor = view;
         culledStamp = view.stamp;
         return false;
       }
+      slack.begin(view);
       const picksChanged = fv !== filterVersion;
       filterVersion = fv;
       if (!sameWorld) spheresStale = true;
@@ -1090,10 +1257,12 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       const cx = w[0]! * all.center.x + w[4]! * all.center.y + w[8]! * all.center.z + w[12]!;
       const cy = w[1]! * all.center.x + w[5]! * all.center.y + w[9]! * all.center.z + w[13]!;
       const cz = w[2]! * all.center.x + w[6]! * all.center.y + w[10]! * all.center.z + w[14]!;
-      const side = all.isEmpty() ? SphereSide.Inside : view.side(cx, cy, cz, all.radius * ws);
+      const side = all.isEmpty() ? SphereSide.Inside : slack.side(view, cx, cy, cz, all.radius * ws);
       if (side === SphereSide.Outside && filter === undefined) {
         // Nothing in view, every pass but the view's draws all: the order does not matter.
+        const none = inView === 0;
         inView = 0;
+        if (!none) recounted(mesh);
         seen.fill(2, 0, n);
         return false;
       }
@@ -1116,13 +1285,13 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       const blockSide = (i: number): number => {
         const b = Math.floor(i / CULL_BLOCK);
         let s = blockSides[b]!;
-        if (s < 0) blockSides[b] = s = view.side(blocks[b * 4]!, blocks[b * 4 + 1]!, blocks[b * 4 + 2]!, blocks[b * 4 + 3]!);
+        if (s < 0) blockSides[b] = s = slack.side(view, blocks[b * 4]!, blocks[b * 4 + 1]!, blocks[b * 4 + 2]!, blocks[b * 4 + 3]!);
         return s;
       };
       for (let j = 0; j < m; j += 1) {
         const i = slots !== null ? slots[j]! : j;
         const bs = side === SphereSide.Crossing ? blockSide(i) : side;
-        const v = bs === SphereSide.Outside ? 2 : bs === SphereSide.Inside || view.side(spheres[i * 4]!, spheres[i * 4 + 1]!, spheres[i * 4 + 2]!, spheres[i * 4 + 3]!) !== SphereSide.Outside ? 1 : 2;
+        const v = bs === SphereSide.Outside ? 2 : bs === SphereSide.Inside || slack.sees(view, spheres[i * 4]!, spheres[i * 4 + 1]!, spheres[i * 4 + 2]!, spheres[i * 4 + 3]!) ? 1 : 2;
         if (seen[i] !== v) {
           seen[i] = v;
           changed = true;
@@ -1131,27 +1300,36 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       }
       inView = count;
       if (!changed) return false;
-      // Those in view first, nearest first (each pixel is shaded once where they overlap), then the rest drawn (the
-      // shadow passes draw them all), then those the filter leaves out (no pass draws them; written only where the
-      // cached static shadow map draws the whole group).
-      let k = 0;
-      for (let j = 0; j < m; j += 1) {
-        const i = slots !== null ? slots[j]! : j;
-        if (seen[i] !== 1) continue;
-        order[k] = i;
-        depths[i] = view.depth(spheres[i * 4]!, spheres[i * 4 + 1]!, spheres[i * 4 + 2]!);
-        k += 1;
+      putInOrder(view, slots, m);
+      return true;
+    },
+    arrange(view, sees, from) {
+      const n = drawnCount;
+      const wasFor = culledFor;
+      byList = true;
+      culledFor = view;
+      culledStamp = view.stamp;
+      let count = 0;
+      let changed = wasFor === null;
+      for (let i = 0; i < n; i += 1) {
+        const v = sees[from + i] === 1 ? 1 : 2;
+        if (v === 1) count += 1;
+        if (seen[i] === v) continue;
+        seen[i] = v;
+        changed = true;
       }
-      orderByDepth(order, k, depths, sortScratch);
-      for (let j = 0; j < m; j += 1) {
-        const i = slots !== null ? slots[j]! : j;
-        if (seen[i] === 2) order[k++] = i;
+      if (count === 0) {
+        // Nothing in view, every pass but the view's draws all: the order does not matter.
+        const none = inView === 0;
+        inView = 0;
+        if (!none) recounted(mesh);
+        if (unwritten) copySlotOrder();
+        return false;
       }
-      includedCount = k;
-      if (holdsAll()) for (let i = 0; i < n; i += 1) if (seen[i] === 0) order[k++] = i;
-      writeOrder();
-      showIfDrawn();
-      sortAt(count > 0 ? order[0]! : -1);
+      inView = count;
+      if (!changed) return false;
+      if (spheresStale) spheresNow();
+      putInOrder(view, null, n);
       return true;
     },
     markChanged(known) {
@@ -1160,24 +1338,42 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       drawnCount = inView = n;
       slotsVersion += 1;
       // Matrices or the count changed: drawn in slot order (all of them) until the view culls them again; one left empty is not culled.
-      copySlotOrder();
+      if (byList) unwritten = true;
+      else copySlotOrder();
       culledFor = null;
       spheresStale = true;
-      // The bounds of every instance (three culls the mesh by its geometry's sphere).
-      const src = instanceSphere();
-      if (known === undefined) {
-        sphereSource[0] = src.center.x;
-        sphereSource[1] = src.center.y;
-        sphereSource[2] = src.center.z;
-        sphereSource[3] = src.radius;
-        instanceSphereBounds(array, n, sphereSource, sphereOut);
-      } else for (let k = 0; k < 4; k += 1) sphereOut[k] = known[k]!;
-      if (sphereOut[3]! < 0) bounds.makeEmpty();
-      else bounds.set(tmpCenter.set(sphereOut[0]!, sphereOut[1]!, sphereOut[2]!), sphereOut[3]!);
+      stirred(mesh);
+      fitBounds(known);
       geometry.boundingSphere!.copy(bounds);
-      // The box around that sphere (bounds of the whole group; conservative, like the sphere).
-      if (bounds.isEmpty()) geometry.boundingBox!.makeEmpty();
-      else bounds.getBoundingBox(geometry.boundingBox!);
+    },
+    shift(slot) {
+      // (Where what is drawn is about to be written anew, or the card picks the copies, one of them is no news of its own.)
+      if (!byList || culledFor === null || unwritten || spheresStale || handle.indirect !== null || handle.count !== drawnCount || slot >= drawnCount) return false;
+      const at = bySlots ? slot : order.indexOf(slot);
+      writeCopy(drawn, at, array, slot, riders);
+      shiftedFrom = Math.min(shiftedFrom, at);
+      shiftedTo = Math.max(shiftedTo, at + 1);
+      version += 1;
+      slotsVersion += 1;
+      const p = slot * 4;
+      const x = spheres[p]!, y = spheres[p + 1]!, z = spheres[p + 2]!, r = spheres[p + 3]!;
+      const w = mesh.matrixWorld.elements;
+      const ws = maxScaleOf(w);
+      placeSphere(array, slot, instanceSphere(), w, ws, spheres);
+      if (spheres[p] === x && spheres[p + 1] === y && spheres[p + 2] === z && spheres[p + 3] === r) return true;
+      withinBlock(slot);
+      // The bounds of all stand while it stays within them.
+      tmpCenter.copy(bounds.center).applyMatrix4(mesh.matrixWorld);
+      if (Math.hypot(spheres[p]! - tmpCenter.x, spheres[p + 1]! - tmpCenter.y, spheres[p + 2]! - tmpCenter.z) + spheres[p + 3]! <= bounds.radius * ws) return true;
+      fitBounds();
+      sortAt(inView > 0 && !bySlots ? order[0]! : -1);
+      shifted(mesh);
+      return true;
+    },
+    sendShifted(renderer) {
+      if (shiftedTo > shiftedFrom) uploadBufferRegion(renderer, buffer, shiftedFrom * INSTANCE_MATRIX_FLOATS, (shiftedTo - shiftedFrom) * INSTANCE_MATRIX_FLOATS);
+      shiftedFrom = Number.POSITIVE_INFINITY;
+      shiftedTo = 0;
     },
     getMatrixAt(i, out) {
       return out.fromArray(array, i * INSTANCE_MATRIX_FLOATS);
@@ -1190,7 +1386,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       return slotsVersion;
     },
     viewDraw() {
-      if (culledFor === null || culledStamp !== culledFor.stamp) return null;
+      if (!culledNow()) return null;
       // One object, refreshed: asked for every draw every frame.
       viewDrawn.version = version;
       viewDrawn.count = inView;
@@ -1201,13 +1397,14 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     indirect: null,
     markCulled(on) {
       if ((geometry.getAttribute(CULLED_COPIES_ATTRIBUTE) !== undefined) === on) return;
+      stirred(mesh);
       if (on) geometry.setAttribute(CULLED_COPIES_ATTRIBUTE, marker);
       else {
         geometry.deleteAttribute(CULLED_COPIES_ATTRIBUTE);
         geometry.indirect = null;
       }
       // three keeps a render object's program until its material's version changes.
-      if (drawnOnce) (mesh.material as THREE.Material).needsUpdate = true;
+      if (asked) (mesh.material as THREE.Material).needsUpdate = true;
     },
     dispose() {
       if (disposed) return;
@@ -1216,7 +1413,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       handle.indirect = null;
       delete mesh.userData[VIEW_CULL_KEY];
       emptyDraws.delete(mesh);
-      mesh.removeFromParent();
+      takeOut(mesh);
       // The render objects go with the object. The geometry shares the source's attributes and index,
       // which a plain `dispose` would free on the GPU while the source and its other groups still draw them.
       (mesh as unknown as { dispose?: () => void }).dispose?.();
@@ -1224,37 +1421,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     },
   };
   mesh.userData[VIEW_CULL_KEY] = handle;
-  if (options.raycast === true) {
-    // Like `InstancedMesh.raycast`: each drawn instance is hit as the source geometry at its matrix
-    // (the hit names the instance: `instanceId`, and this mesh as its object). Its normals are turned
-    // by the instance's matrix into this mesh's space, as any hit's are in its object's: this mesh
-    // has no `getMatrixAt` a picker would know to apply, so a copy's rotation would be lost.
-    const probe = new THREE.Mesh(source, material);
-    const hits: THREE.Intersection[] = [];
-    const world = new THREE.Matrix4();
-    const bound = new THREE.Sphere();
-    const turn = new THREE.Matrix3();
-    mesh.raycast = (raycaster, intersects) => {
-      const n = Math.min(capacity, handle.count);
-      if (n === 0 || geometry.boundingSphere === null || geometry.boundingSphere.isEmpty()) return;
-      if (!raycaster.ray.intersectsSphere(bound.copy(geometry.boundingSphere).applyMatrix4(mesh.matrixWorld))) return;
-      probe.material = mesh.material;
-      for (let i = 0; i < n; i += 1) {
-        // Only what is drawn is picked (a copy at another level, or thinned out, is not here).
-        if (filter !== undefined && !filter.includes(i)) continue;
-        probe.matrixWorld = world.multiplyMatrices(mesh.matrixWorld, tmpMatrix.fromArray(array, i * INSTANCE_MATRIX_FLOATS));
-        probe.raycast(raycaster, hits);
-        if (hits.length > 0) turn.getNormalMatrix(tmpMatrix);
-        for (const h of hits) {
-          h.face?.normal.applyMatrix3(turn).normalize();
-          h.normal?.applyMatrix3(turn).normalize();
-          h.instanceId = i;
-          h.object = mesh;
-          intersects.push(h);
-        }
-        hits.length = 0;
-      }
-    };
-  }
+  mesh.userData[TELLS_KEY] = true;
+  if (options.raycast === true) mesh.raycast = raycastCopies(handle, source, material, filter);
   return withInstanceMembers(handle, source);
 }

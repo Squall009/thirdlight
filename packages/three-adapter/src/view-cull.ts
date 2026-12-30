@@ -29,6 +29,7 @@ import * as THREE from 'three';
 
 import { aimOf, seenFrustum, seenOf } from './aimed-camera';
 import { FAR_DEPTH_SPLIT } from './far-depth';
+import { hearersOf, type MoveHearer } from './object-news';
 
 import type { BatchMembership } from './batching';
 
@@ -48,9 +49,11 @@ export interface ViewCullable {
   cull(view: CullView): boolean;
   /**
    * Culled through this one instead of on its own (an instance-set chunk culls its draws: one check a frame for
-   * all of them while neither the view nor the chunk changed).
+   * all of them while neither the view nor the chunk changed; a batch goes with all others of its scene).
    */
   readonly group?: ViewCullable;
+  /** The draws it culls, one that culls several (absent: it is one). */
+  readonly size?: number;
   /**
    * Kept by a draw culled for the guarded view alone: once it says it is `still`, it is asked again only in its turn
    * (one frame in {@link VIEW_REST_TURNS}), when the guarded view was taken again, or when it moved.
@@ -117,8 +120,31 @@ export const MOST_VIEWS = 4;
 /** The numbers of an eye (x, y, z), and of a camera's six planes. */
 export const EYE = 3;
 export const PLANES = 24;
+/** Where a camera's planes hold the far one, and after it the near one: those before go through its eye (three's order). */
+export const FAR_PLANE = 16;
 
 const _frustum = new THREE.Frustum();
+/** Where a view stood that goes on: its eye and its planes. */
+const _was = { eye: new Float64Array(EYE), planes: new Float64Array(PLANES) };
+
+/** Adds to `gone` how far a view of one camera went from {@link _was} to where it is now ({@link CullView.gone}). */
+function addWay({ eyes, planes }: { readonly eyes: Float64Array; readonly planes: Float64Array }, gone: { way: number; turned: number; ranged: number }): void {
+  const { eye, planes: was } = _was;
+  let turned = 0;
+  let ranged = 0;
+  for (let i = 0; i < PLANES; i += 4) {
+    const dx = planes[i]! - was[i]!, dy = planes[i + 1]! - was[i + 1]!, dz = planes[i + 2]! - was[i + 2]!;
+    turned = Math.max(turned, dx * dx + dy * dy + dz * dz);
+    // How far the far and the near plane lie from the eye (the others go through it).
+    if (i < FAR_PLANE) continue;
+    const before = was[i]! * eye[0]! + was[i + 1]! * eye[1]! + was[i + 2]! * eye[2]! + was[i + 3]!;
+    const after = planes[i]! * eyes[0]! + planes[i + 1]! * eyes[1]! + planes[i + 2]! * eyes[2]! + planes[i + 3]!;
+    ranged = Math.max(ranged, Math.abs(after - before));
+  }
+  gone.way += Math.hypot(eyes[0]! - eye[0]!, eyes[1]! - eye[1]!, eyes[2]! - eye[2]!);
+  gone.turned += Math.sqrt(turned);
+  gone.ranged += ranged;
+}
 
 /** One camera as it was culled for: its matrices, and where in its picture its view had its middle and what of it was seen. */
 class TakenCamera {
@@ -183,6 +209,8 @@ export class CullView {
   count = 0;
   /** Changes whenever the view changes (a draw culled at another stamp is out of date). */
   stamp = 0;
+  /** The stamp at which every draw whose instances lie in one list of many draws' (batch-members.ts) was in order: it need not note that itself. */
+  settled = -1;
   /** The six planes of what each camera sees (normal xyz, constant), pointing inwards (a compute pass tests copies against them too). */
   readonly planes = new Float64Array(PLANES * MOST_VIEWS);
   protected readonly taken = Array.from({ length: MOST_VIEWS }, () => new TakenCamera());
@@ -197,6 +225,13 @@ export class CullView {
   hasLocalShadows = false;
   /** Timestamp captured once per {@link ViewCuller.update} call (0 when unset). */
   now = 0;
+  /**
+   * How far the view has gone on, ever since (each only grows): the way of its eye (m), how far its planes turned (as the
+   * tips of their normals went), and how far the near and the far one moved toward the eye or from it (m). `cuts` counts
+   * what these do not tell: another camera, several, a lens without a vanishing point. What was found for the view may
+   * stand while it goes on (view-slack.ts).
+   */
+  readonly gone = { way: 0, turned: 0, ranged: 0, cuts: 0 };
 
   /**
    * The same view held still while the camera stays near where it was taken ({@link GuardedView}; null: none is
@@ -228,10 +263,17 @@ export class CullView {
       same = camera === this.taken[i]!.camera && this.taken[i]!.same(camera);
     }
     if (same) return false;
+    const goesOn = count === 1 && this.count === 1 && this.camera === (of === null ? cameras : of[0]) && (this.camera as THREE.PerspectiveCamera).isPerspectiveCamera === true;
+    if (goesOn) {
+      _was.eye.set(this.eyes.subarray(0, EYE));
+      _was.planes.set(this.planes.subarray(0, PLANES));
+    }
     this.count = count;
     this.eyeCount = Math.max(1, count);
     this.zoom = 0;
     for (let i = 0; i < count; i += 1) this.take(i, of === null ? (cameras as THREE.Camera) : of[i]!);
+    if (goesOn) addWay(this, this.gone);
+    else this.gone.cuts += 1;
     for (let i = count; i < MOST_VIEWS; i += 1) this.taken[i]!.camera = null;
     this.camera = this.taken[0]!.camera;
     this.stamp += 1;
@@ -261,6 +303,7 @@ export class CullView {
     this.camera = null;
     this.count = 0;
     for (const t of this.taken) t.camera = null;
+    this.gone.cuts += 1;
     this.stamp += 1;
   }
 
@@ -365,8 +408,6 @@ const GUARD_RAD = 0.06;
  * (`far-depth.ts`), so it moves with every step, by up to this within the guard's own metres.
  */
 const GUARD_FAR_M = GUARD_M / FAR_DEPTH_SPLIT;
-/** Where a view's planes hold the far plane's constant. */
-const FAR_PLANE = 16;
 
 /**
  * The angle (radians) by which the plane of a view farthest from where it was has turned: its camera turned, its lens
@@ -503,8 +544,9 @@ export class ViewCuller implements BatchMembership {
   private reorders = 0;
   private lastReorders = 0;
 
+  /** (Culled through its {@link ViewCullable.group}, which stays, where it has one.) */
   add(c: ViewCullable): void {
-    this.items.add(c);
+    this.items.add(c.group ?? c);
   }
 
   remove(c: ViewCullable): void {
@@ -542,8 +584,12 @@ export class ViewCuller implements BatchMembership {
   }
 
   moved(o: THREE.Object3D): void {
-    // Each draw compares its own world matrix when it is culled: one at rest is not left to its turn.
-    for (const c of this.byRoot.get(o) ?? NONE) if (c.rest !== undefined) c.rest.still = false;
+    stirAll(this.byRoot.get(o) ?? NONE);
+  }
+
+  hears(o: THREE.Object3D, into: MoveHearer[]): void {
+    const list = this.byRoot.get(o);
+    if (list !== undefined) into.push({ moved: () => stirAll(list) });
   }
 
   dropped(): void {
@@ -575,7 +621,9 @@ export class ViewCuller implements BatchMembership {
   }
 
   diagnostics(): ViewCullDiagnostics {
-    return { draws: this.items.size, reorders: this.lastReorders };
+    let draws = 0;
+    for (const c of this.items) draws += c.size ?? 1;
+    return { draws, reorders: this.lastReorders };
   }
 
   dispose(): void {
@@ -584,6 +632,11 @@ export class ViewCuller implements BatchMembership {
     this.listings.clear();
     this.view.clear();
   }
+}
+
+/** Each draw compares its own world matrix when it is culled: one at rest is not left to its turn. */
+function stirAll(list: readonly ViewCullable[]): void {
+  for (const c of list) if (c.rest !== undefined) c.rest.still = false;
 }
 
 /** Tell both `a` and `b` what enters and leaves the scene (either may be absent). */
@@ -602,6 +655,10 @@ export function bothMemberships(a: BatchMembership | null, b: BatchMembership | 
     moved: (o) => {
       a.moved(o);
       b.moved(o);
+    },
+    hears: (o, into) => {
+      hearersOf(a, o, into);
+      hearersOf(b, o, into);
     },
     dropped: (o) => {
       a.dropped(o);

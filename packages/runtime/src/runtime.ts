@@ -133,6 +133,7 @@ export { catchUpSteps, MAX_CATCHUP_SECONDS } from './frame-clock';
 export * from './runtime-args';
 
 const NO_LOOKS: ReadonlyMap<string, import('./primitives').EntityLook> = new Map();
+const NO_HEALTHS: import('./primitives').HealthsView = Object.freeze({});
 
 export class RuntimeInstance implements Runtime {
   /** The simulation state the parts share (the module set, the entities and their transforms, the step). */
@@ -714,8 +715,8 @@ export class RuntimeInstance implements Runtime {
   }
 
   /** Every object's health now (the HUD's bindings). */
-  healthsView(): Readonly<Record<string, { readonly current: number; readonly max: number }>> {
-    return this.blocks?.primitives.healthsView() ?? {};
+  healthsView(): import('./primitives').HealthsView {
+    return this.blocks?.primitives.healthsView() ?? NO_HEALTHS;
   }
 
   /** The save/load/delete/settings requests since the last call; the host (the storage owner) carries them out. */
@@ -1597,8 +1598,8 @@ export class RuntimeInstance implements Runtime {
     if (this.sim.stateName === 'disposed' || !this.engineStats.set(stats)) return false;
     // The simulation's time slices follow the frame rate and the tier the page draws at.
     arbiterFollows(this.engineStats.now().frameRateCap, this.engineStats.now().lighting.tier);
-    // The voxel worlds' distances and budgets follow the quality level the page draws at with the player's own choices over it, the far field's GPU bytes the page's.
-    this.entities.voxels.setQuality(this.engineStats.now().quality, this.engineStats.farGpuBytes(), this.engineStats.graphics());
+    // The voxel worlds' distances and budgets follow the quality level the page draws at with the player's own choices over it, their budgets the page's on its machine.
+    this.entities.voxels.setQuality(this.engineStats.now().quality, this.engineStats.worldBudgets(), this.engineStats.graphics());
     return true;
   }
 

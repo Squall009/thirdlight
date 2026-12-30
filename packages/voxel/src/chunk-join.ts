@@ -38,12 +38,21 @@
  *
  * A missing section (none derived: air with air around it) adds no
  * triangles and air to the grid.
+ *
+ * What an edit changed is often a section or two of a chunk, and little of
+ * the rest. A draw says how much each section brought to its surfaces
+ * ({@link JoinedDraw.sections}), so whoever holds it can take one section's
+ * anew ({@link joinChangedSurfaces}) and leave the others where they lie.
  */
+import { NEAR_LIGHT_EDGE, nearLightGridKey } from './near-light';
 import { COLLISION_STEPS_PER_CELL, type CollisionOut, type DerivedData } from './derived-data';
 import { INSTANCE_BYTES, POSITION_STEPS_PER_CELL, SURFACE_VERTEX_BYTES, type InstanceList, type SurfaceBuffer } from './derived-mesh';
-import { shaderGridEntries, shaderGridSide, shaderMaterials, shaderSolidEntry, SHADER_BORDER_CELLS, type ShaderOut } from './derived-shader';
+import { openRows, shaderGridEntries, shaderGridSide, shaderMaterials, shaderSolidEntry, SHADER_BORDER_CELLS, type ShaderOut } from './derived-shader';
 import { sectionLocalOrigin } from './derive-assembly';
+import { MESH_CHANGED } from './derived-changes';
 import { packedWidth } from './packed-width';
+import { surfaceBoxes } from './surface-boxes';
+import { ALL_DERIVED_PARTS, DERIVED_PART } from './record';
 import { joinReliefPatches, type ReliefPart } from './relief-patches';
 import { joinGas, type GasPart } from './derived-gas';
 import { joinLiquid, type LiquidPart } from './derived-liquid';
@@ -78,8 +87,12 @@ export interface JoinedDraw {
   readonly solid: number;
   /** The grid's side (edge + 2 · border). */
   readonly side: number;
+  /** Which cells its grid has an entry for (`nearLightGridKey`; of a chunk of 32 cells a side whose grid was joined). */
+  readonly solidKey?: number;
   /** The material ids its grid holds (ascending; `shaderMaterials`). */
   readonly materials?: Uint16Array;
+  /** Where in it the surfaces of those lie (`surfaceBoxes`; absent: the grid was not joined). */
+  readonly boxes?: Uint8Array;
   /**
    * The bodies of {@link base} as relief patches, when every section with bodies has its own: `bodyIndices` of
    * {@link base}'s indices, its last, draw the same faces.
@@ -89,6 +102,24 @@ export interface JoinedDraw {
   readonly liquid: LiquidPart | null;
   /** Its sections' gas parts joined, positions from the chunk's corner (null: no gas). */
   readonly gas: GasPart | null;
+  /**
+   * How much of {@link ground} and {@link base} each section brought, {@link SECTION_COUNTS} numbers a section by id:
+   * they lie there in that order. Absent where a section's cannot be told apart (the base's bodies are listed last for
+   * their patches, or the chunk is one section).
+   */
+  readonly sections?: Uint32Array;
+}
+
+/** What {@link JoinedDraw.sections} has of a section: its ground's vertices and indices, then its base's. */
+export const SECTION_COUNTS = 4;
+
+/** One section's surfaces as they are in its chunk's draw: positions from the chunk's corner, indices from the surface's own first vertex. */
+export interface SectionSurface {
+  /** The section's id in its chunk. */
+  readonly id: number;
+  /** Absent: that one is as it was. */
+  readonly ground?: SurfaceBuffer;
+  readonly base?: SurfaceBuffer;
 }
 
 /** How a joined chunk's buffers came about (for measurements). */
@@ -332,40 +363,92 @@ export function joinSections(chunkEdge: number, sectionEdge: number, sections: R
   return { edge: chunkEdge, ground, base, instances, collision, shader };
 }
 
+const NO_SECTIONS: readonly null[] = [];
+
+/** A surface without a triangle, an instance list without a piece, and nothing to collide with: what was not asked for. */
+const NO_SURFACE: SurfaceBuffer = Object.freeze({ vertexCount: 0, vertices: new Uint8Array(0), indices: new Uint16Array(0) });
+const NO_INSTANCES: InstanceList = Object.freeze({ count: 0, data: new Uint8Array(0) });
+const NO_COLLISION: CollisionOut = Object.freeze({ boxes: new Uint16Array(0), fullBoxes: 0, ramps: NO_SURFACE });
+
 /**
  * {@link joinSections} for a renderer: the same surfaces and instances, the
  * shader grid's entries written into `cells` (side³, grid order) unless it
- * is one solid entry ({@link JoinedDraw.solid}).
+ * is one solid entry ({@link JoinedDraw.solid}; `cells` may be written all
+ * the same). `parts` (DERIVED_PART bits):
+ * only these are joined, the others come out empty.
  */
-export function joinSectionsForDraw(chunkEdge: number, sectionEdge: number, sections: ReadonlyArray<DerivedData | null>, cells: Uint16Array, times?: JoinTimes): JoinedDraw {
+export function joinSectionsForDraw(chunkEdge: number, sectionEdge: number, sections: ReadonlyArray<DerivedData | null>, cells: Uint16Array, times?: JoinTimes, parts = ALL_DERIVED_PARTS): JoinedDraw {
   checkSectionCount(chunkEdge, sectionEdge, sections.length);
   const side = shaderGridSide(chunkEdge);
-  const relief = joinRelief(chunkEdge, sectionEdge, sections);
+  const asked = (part: number): boolean => (parts & part) !== 0;
+  const mesh = asked(DERIVED_PART.mesh);
+  const relief = mesh ? joinRelief(chunkEdge, sectionEdge, sections) : undefined;
   if (sectionEdge === chunkEdge && sections[0] != null && relief === undefined) {
     const d = sections[0];
     const t0 = performance.now();
     const solid = shaderSolidEntry(d.shader);
-    if (solid < 0) shaderGridEntries(d.shader, cells);
+    const mixed = d.shader.width > 0;
+    if (mixed) shaderGridEntries(d.shader, cells);
     if (times !== undefined) times.shaderUs += (performance.now() - t0) * 1000;
     const liquid = d.liquid != null && d.liquid.count > 0 ? d.liquid : null;
     const gas = d.gas != null && d.gas.runCount > 0 ? d.gas : null;
-    return { edge: chunkEdge, ground: d.ground, base: d.base, instances: d.instances, collision: d.collision, solid, side, liquid, gas, materials: shaderMaterials([d.shader.palette]) };
+    return { edge: chunkEdge, ground: d.ground, base: d.base, instances: d.instances, collision: d.collision, solid, side, liquid, gas, ...aboutGrid(chunkEdge, mixed ? cells : null, solid, [d.shader.palette]) };
   }
   const t0 = performance.now();
-  const ground = joinSurfaces(chunkEdge, sectionEdge, sections.map((s) => s?.ground ?? null));
-  const base = joinSurfaces(chunkEdge, sectionEdge, sections.map((s) => s?.base ?? null), relief === undefined ? undefined : sections.map((s) => s?.relief?.bodyIndices ?? 0));
-  const instances = joinInstances(chunkEdge, sectionEdge, sections.map((s) => s?.instances ?? null));
-  const collision = joinCollision(chunkEdge, sectionEdge, sections.map((s) => s?.collision ?? null));
-  const liquid = joinLiquid(sections.map((s) => s?.liquid), (id) => sectionLocalOrigin(chunkEdge, sectionEdge, id));
-  const gas = joinGas(sections.map((s) => s?.gas), (id) => sectionLocalOrigin(chunkEdge, sectionEdge, id));
+  const ground = mesh ? joinSurfaces(chunkEdge, sectionEdge, sections.map((s) => s?.ground ?? null)) : NO_SURFACE;
+  const base = mesh ? joinSurfaces(chunkEdge, sectionEdge, sections.map((s) => s?.base ?? null), relief === undefined ? undefined : sections.map((s) => s?.relief?.bodyIndices ?? 0)) : NO_SURFACE;
+  const instances = mesh ? joinInstances(chunkEdge, sectionEdge, sections.map((s) => s?.instances ?? null)) : NO_INSTANCES;
+  const collision = asked(DERIVED_PART.collision) ? joinCollision(chunkEdge, sectionEdge, sections.map((s) => s?.collision ?? null)) : NO_COLLISION;
+  const liquid = asked(DERIVED_PART.liquid) ? joinLiquid(sections.map((s) => s?.liquid), (id) => sectionLocalOrigin(chunkEdge, sectionEdge, id)) : null;
+  const gas = asked(DERIVED_PART.gas) ? joinGas(sections.map((s) => s?.gas), (id) => sectionLocalOrigin(chunkEdge, sectionEdge, id)) : null;
   const t1 = performance.now();
-  const solid = joinShaderCells(chunkEdge, sectionEdge, sections.map((s) => s?.shader ?? null), cells);
+  const solid = asked(DERIVED_PART.shader) ? joinShaderCells(chunkEdge, sectionEdge, sections.map((s) => s?.shader ?? null), cells) : 0;
+  // One solid entry among air: the cells tell where it lies.
+  const mixed = solid !== 0 && (solid < 0 || sections.some((s) => s === null || s.shader.width > 0 || s.shader.palette[0] === 0));
+  if (mixed && solid > 0) writeGridCells(chunkEdge, sectionEdge, sections.map((s) => s?.shader ?? null), cells);
   if (times !== undefined) {
     times.surfacesUs += (t1 - t0) * 1000;
     times.shaderUs += (performance.now() - t1) * 1000;
   }
-  const materials = shaderMaterials(sections.map((s) => s?.shader.palette ?? null));
-  return { edge: chunkEdge, ground, base, instances, collision, solid, side, liquid, gas, materials, ...(relief === undefined ? {} : { relief }) };
+  const about = asked(DERIVED_PART.shader) ? aboutGrid(chunkEdge, mixed ? cells : null, solid, sections.map((s) => s?.shader.palette ?? null)) : { materials: new Uint16Array(0) };
+  return { edge: chunkEdge, ground, base, instances, collision, solid, side, liquid, gas, ...about, ...(!mesh ? {} : relief === undefined ? { sections: countsOf(sections) } : { relief }) };
+}
+
+/** What a chunk's grid says of itself besides its entries (`cells`; null: each is `fill`): the materials of its `palettes` and where their surfaces lie, and what a baked near light knows it by. */
+function aboutGrid(edge: number, cells: Uint16Array | null, fill: number, palettes: readonly (ArrayLike<number> | null)[]): Pick<JoinedDraw, 'materials' | 'boxes' | 'solidKey'> {
+  const materials = shaderMaterials(palettes);
+  const open = cells === null ? null : openRows(cells, edge);
+  return {
+    materials,
+    boxes: cells === null || open === null ? new Uint8Array(0) : surfaceBoxes(cells, open, edge, materials),
+    ...(edge === NEAR_LIGHT_EDGE ? { solidKey: nearLightGridKey(open, fill) } : {}),
+  };
+}
+
+/** {@link JoinedDraw.sections} of a chunk's sections. */
+function countsOf(sections: ReadonlyArray<DerivedData | null>): Uint32Array {
+  return Uint32Array.from(sections.flatMap((s) => (s === null ? [0, 0, 0, 0] : [s.ground.vertexCount, s.ground.indices.length, s.base.vertexCount, s.base.indices.length])));
+}
+
+/**
+ * The surfaces `changed` names (by section id, {@link MESH_CHANGED} bits), each apart, for whoever holds the chunk's
+ * draw with its {@link JoinedDraw.sections}. Null where they cannot stand in for it: the draw would not have its sections
+ * told apart now, or has no triangle left.
+ */
+export function joinChangedSurfaces(sections: ReadonlyArray<DerivedData | null>, changed: ReadonlyMap<number, number>): SectionSurface[] | null {
+  const drawn = sections.find((s) => s !== null && s.ground.indices.length + s.base.indices.length > 0);
+  if (drawn == null || sections.length === 1) return null;
+  const sectionEdge = drawn.edge;
+  const chunkEdge = sectionEdge * Math.round(Math.cbrt(sections.length));
+  if (joinRelief(chunkEdge, sectionEdge, sections) !== undefined) return null;
+  const alone = (id: number, b: SurfaceBuffer | undefined): SurfaceBuffer => joinSurfaces(chunkEdge, sectionEdge, sections.map((_, k) => (k === id ? (b ?? null) : null)));
+  const out: SectionSurface[] = [];
+  for (const [id, bits] of changed) {
+    const ground = (bits & MESH_CHANGED.ground) === 0 ? {} : { ground: alone(id, sections[id]?.ground) };
+    const base = (bits & MESH_CHANGED.base) === 0 ? {} : { base: alone(id, sections[id]?.base) };
+    if ((bits & (MESH_CHANGED.ground | MESH_CHANGED.base)) !== 0) out.push({ id, ...ground, ...base });
+  }
+  return out;
 }
 
 /** The sections' relief patches joined (see {@link JoinedDraw.relief}); undefined while a section with a modular surface has none, or none of them has a body. */

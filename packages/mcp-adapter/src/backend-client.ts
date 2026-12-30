@@ -402,8 +402,8 @@ export class BackendClient {
 
   /** GET one bounded content job (job_not_found / job_expired). */
   /** Start "Bake lighting" of a scene in the project's editor (202 with its jobId). */
-  bakeLighting(projectId: string, sceneId: string, far: boolean): Promise<BackendResponse> {
-    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/lighting/bake`, { sceneId, ...(far ? { far } : {}) });
+  bakeLighting(projectId: string, sceneId: string, far: boolean, near: boolean): Promise<BackendResponse> {
+    return this.request('POST', `/api/v1/projects/${encodeURIComponent(projectId)}/lighting/bake`, { sceneId, ...(far ? { far } : {}), ...(near ? { near } : {}) });
   }
 
   /** A lighting bake's state. */
