@@ -26,18 +26,19 @@ describe('a page that shows its worlds in several pictures', () => {
     const reach = (slot: number): number | null => levels.nearReach!(0, 0, 0, slot);
     const main = { slot: 0, name: 'main', camera: new THREE.PerspectiveCamera() };
     const second = { slot: 1, name: 'player-2', camera: new THREE.PerspectiveCamera() };
+    expect(levels.arriving!(), 'no world: nothing is on its way').toBe(false);
     draws.receive(batch({ nearCover: cover(0) }));
     // A structure grid beside the first player: it never hears of a view that is far from it.
     draws.receive(batch({ place: { world: 'w', grid: 7, position: [4, 0, 2], yawRad: 0, box: { minX: 0, minY: 0, minZ: 0, maxX: 15, maxY: 15, maxZ: 15 } } }, 'w#7'));
     levels.seen!([main]);
     expect(draws.nearSettled()).toBe(true);
     levels.seen!([main, second]);
-    expect(draws.nearSettled(), 'nobody has looked from there yet').toBe(false);
+    expect([draws.nearSettled(), levels.arriving!()], 'nobody has looked from there yet').toEqual([false, true]);
     const part = { view: 'player-2', at: [600, 0], reach: 200 } as const;
     draws.receive(batch({ parts: [{ view: 'main', at: [0, 0], reach: 200, nearCover: cover(0) }, part] }));
     expect(draws.nearSettled(), 'its ground is still being read').toBe(false);
     draws.receive(batch({ parts: [{ view: 'main', at: [0, 0], reach: 200 }, { ...part, nearCover: cover(20) }] }));
-    expect(draws.nearSettled()).toBe(true);
+    expect([draws.nearSettled(), levels.arriving!()]).toEqual([true, false]);
     // The farthest corner of each one's own cover.
     expect([reach(0), reach(1)]).toEqual([expect.closeTo(Math.hypot(1, 1, 1) * chunkM, 6), expect.closeTo(Math.hypot(21, 1, 1) * chunkM, 6)]);
     draws.dispose();

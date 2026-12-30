@@ -21,6 +21,7 @@ import { VOXEL_POOL_GROW_LAYERS_A_FRAME, VoxelMapPool } from './voxel-map-pool';
 import { fullClassReach, MaterialClasses, slotBytesAt, VOXEL_LEVEL_HYSTERESIS, VOXEL_POOL_NEAR_METRES, VOXEL_QUARTER_LEVELS, type ClassRoom, type ClassSet, type SlotClass } from './voxel-material-levels';
 import { VoxelMaterialPool, type VoxelMaterialPoolOptions, type VoxelMaterialPoolSource } from './voxel-material-pool';
 import { DRAWN_NO_MORE_METRES } from './voxel-material-residency';
+import { MaterialWrites, type MaterialWrite } from './voxel-material-writes';
 import { BC7_BYTES, countingRenderer, rgba, testDecode, testSource, type CountedWrite } from './voxel-pool-fixture';
 import { VOXEL_SLOT_STRIDE } from './voxel-surface-sets';
 
@@ -128,6 +129,53 @@ describe('the material pool writes by class and need, in row bands', () => {
     expect(Math.max(...writes.map((w) => w.bytes))).toBeLessThanOrEqual(4 * MIB);
     expect(pool.stats.bands).toBe(writes.length);
     expect(pool.stats.bands).toBeGreaterThanOrEqual(24 + 3);
+  });
+});
+
+describe('the bytes of the written levels', () => {
+  const ROWS = 4;
+  const ROW_BYTES = 16;
+  const write = (slot: number, data = new Uint8Array(ROWS * ROW_BYTES)): MaterialWrite => ({ map: 'albedo', key: slot, slot, ask: 1, level: 0, edge: 256, rows: ROWS, rowBytes: ROW_BYTES, data, place: [slot, 0, 0] });
+  const kept = (ws: readonly MaterialWrite[]): number[] => ws.map((w) => w.data.byteLength);
+
+  it('are given back with the last band of each, not before', () => {
+    const writes = new MaterialWrites();
+    const ws = [write(1), write(2)];
+    for (const w of ws) writes.push(w);
+    const seen: number[] = [];
+    const drain = (bytes: number): number => writes.drain(bytes, (w, _row, rows) => (seen.push(w.data.byteLength), rows * ROW_BYTES));
+    drain(3 * ROW_BYTES);
+    expect(kept(ws)).toEqual([64, 64]);
+    drain(3 * ROW_BYTES);
+    expect(kept(ws)).toEqual([0, 64]);
+    drain(ROWS * ROW_BYTES);
+    expect(kept(ws)).toEqual([0, 0]);
+    expect(seen).toEqual([64, 64, 64, 64]);
+  });
+
+  it('go with the last of the levels that lie in one piece of memory', () => {
+    const writes = new MaterialWrites();
+    const buffer = new ArrayBuffer(2 * ROWS * ROW_BYTES);
+    const ws = [0, 1].map((k) => write(k + 1, new Uint8Array(buffer, k * ROWS * ROW_BYTES, ROWS * ROW_BYTES)));
+    for (const w of ws) writes.push(w);
+    writes.drain(ROWS * ROW_BYTES, (_w, _row, rows) => rows * ROW_BYTES);
+    expect(kept(ws)).toEqual([64, 64]);
+    writes.drain(ROWS * ROW_BYTES, (_w, _row, rows) => rows * ROW_BYTES);
+    expect(kept(ws)).toEqual([0, 0]);
+  });
+
+  it('go with a load that was let go, whether its slot was dropped or its turn came too late, and stay for a slot the array has yet to grow to', () => {
+    const writes = new MaterialWrites();
+    const ws = [write(1), write(2), write(3), write(4)];
+    for (const w of ws) writes.push(w);
+    // The first is begun, then its slot goes.
+    writes.drain(ROW_BYTES, (_w, _row, rows) => rows * ROW_BYTES);
+    writes.dropSlot('albedo', 1);
+    writes.dropSlot('albedo', 2);
+    expect(kept(ws)).toEqual([0, 0, 64, 64]);
+    writes.drain(ROW_BYTES, (w) => (w.slot === 3 ? 'stale' : 'blocked'));
+    expect(kept(ws)).toEqual([0, 0, 0, 64]);
+    expect(writes.size).toBe(1);
   });
 });
 

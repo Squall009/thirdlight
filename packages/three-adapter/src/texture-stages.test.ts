@@ -2,6 +2,7 @@
  * Streamed textures changing levels over frames: driven through the page's streamer with a renderer whose GPU textures
  * hold real bytes, so what each row of blocks of each layer and level reads after a change is compared with the file's.
  */
+import { frameArbiter } from '@thirdlight/shared';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
@@ -68,7 +69,8 @@ class Shape {
   readonly decode = (bytes: Uint8Array): Promise<THREE.CompressedTexture | THREE.DataTexture> => {
     const r = readKtx2Layout(bytes);
     if (!r.ok) throw new Error(r.message);
-    const mips = r.layout.levels.map((l) => ({ data: this.data(bytes[l.offset]!), width: this.side(bytes[l.offset]!), height: this.side(bytes[l.offset]!) }));
+    // (Each decoding hands over data of its own.)
+    const mips = r.layout.levels.map((l) => ({ data: this.data(bytes[l.offset]!).slice(), width: this.side(bytes[l.offset]!), height: this.side(bytes[l.offset]!) }));
     const top = mips[0]!;
     if (this.layers > 1) return Promise.resolve(new THREE.CompressedArrayTexture(mips as never, top.width, top.height, this.layers, this.format as never));
     if (this.format !== RGBA) return Promise.resolve(new THREE.CompressedTexture(mips as never, top.width, top.height, this.format as never));
@@ -169,12 +171,26 @@ function expectWhole(shape: Shape, gpu: Gpu | undefined, top: number): void {
   }
 }
 
-async function page(shape: Shape, o: { readonly refuse?: (width: number) => boolean } = {}) {
+async function page(shape: Shape, o: { readonly refuse?: (width: number) => boolean; readonly own?: boolean } = {}) {
   const fake = fakeRenderer(shape, o.refuse);
+  /** The data of every level decoded so far, and (`own`) every part read. */
+  const decoded: Uint8Array[] = [];
+  const read: Uint8Array[] = [];
+  const decode: typeof shape.decode = async (bytes) => {
+    const t = await shape.decode(bytes);
+    decoded.push(...(t.mipmaps as unknown as { data: Uint8Array }[]).map((m) => m.data));
+    return t;
+  };
+  const file = shape.source();
+  const own = async (i: number): Promise<Uint8Array> => {
+    const bytes = (await file.read(i)).slice();
+    read.push(bytes);
+    return bytes;
+  };
   let clock = 0;
   const sizes: number[] = [];
-  const streamer = createTextureStreamer({ budgetBytes: 1 << 30, now: () => clock, decode: shape.decode, onResize: (_i, _t, bytes) => sizes.push(bytes) });
-  const root = await streamer.open('texture', shape.source());
+  const streamer = createTextureStreamer({ budgetBytes: 1 << 30, now: () => clock, decode, onResize: (_i, _t, bytes) => sizes.push(bytes) });
+  const root = await streamer.open('texture', o.own === true ? { parts: file.parts, own: true, read: own } : file);
   const map = root.clone() as AnyStreamed;
   const scene = new THREE.Scene();
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map }));
@@ -203,7 +219,13 @@ async function page(shape: Shape, o: { readonly refuse?: (width: number) => bool
     }
   };
   const whole = (t: THREE.Texture, top: number): void => expectWhole(shape, fake.drawn(t), top);
-  return { fake, streamer, root, map, drawnMaps, frame, settle, until, sizes, whole, state: () => streamer.observe().textures[0]! };
+  /** Of all that was decoded only what the texture holds is still in memory. */
+  const nothingElse = (): void => {
+    const held = new Set(map.stream!.levels.map((l) => l?.data));
+    expect(decoded.length).toBeGreaterThan(0);
+    for (const d of decoded) expect(d.byteLength > 0).toBe(held.has(d));
+  };
+  return { fake, streamer, root, map, drawnMaps, frame, settle, until, sizes, whole, decoded, read, nothingElse, state: () => streamer.observe().textures[0]! };
 }
 
 const heldOnCpu = (t: AnyStreamed): boolean[] => t.stream!.levels.map((l) => l !== null);
@@ -218,6 +240,24 @@ describe.each([['array', STACK], ['picture', PICTURE], ['picture in plain pixels
     expect(p.fake.alive()).toHaveLength(1);
     expect(p.sizes.at(-1)).toBe(p.state().bytes);
     p.streamer.dispose();
+  });
+
+  it('has the shares of several frames in one behind a screen that covers the picture', async () => {
+    const changing = async (covered: boolean): Promise<number> => {
+      frameArbiter.cover(covered);
+      try {
+        const p = await page(shape);
+        const frames = await p.settle();
+        p.whole(p.map, 0);
+        p.streamer.dispose();
+        return Math.max(...frames.map((f) => f.sent));
+      } finally {
+        frameArbiter.cover(false);
+      }
+    };
+    // A level is sent whole at once there: more than a frame has where it is seen.
+    expect(await changing(false)).toBeLessThanOrEqual(STAGE_WRITE_BYTES_A_FRAME);
+    expect(await changing(true)).toBeGreaterThan(STAGE_WRITE_BYTES_A_FRAME);
   });
 
   it('draws what it had, whole, until the larger one is filled', async () => {
@@ -354,6 +394,46 @@ describe('what a streamed picture keeps', () => {
     expect(Math.max(...frames.map((f) => f.whole))).toBe(PICTURE.bytes(0));
     for (const t of [p.map, second, late]) p.whole(t, 0);
     expect(p.fake.alive()).toHaveLength(3);
+    p.streamer.dispose();
+  });
+});
+
+describe.each([['array', STACK], ['picture', PICTURE], ['picture in plain pixels', PLAIN]] as const)('the memory of a large %s', (_name, shape) => {
+  it('holds of what was decoded only the levels it keeps: at its full size, after a cut, and after one that comes while a larger one fills', async () => {
+    const p = await page(shape);
+    await p.settle();
+    expect(p.decoded).toHaveLength(shape.levels);
+    p.nothingElse();
+    p.streamer.setBudget(shape.bytes(2));
+    await p.frame();
+    expect(p.state().resident).toBe(2);
+    p.nothingElse();
+    p.streamer.setBudget(1 << 30);
+    await p.until(() => p.fake.alive().length > 1);
+    p.streamer.setBudget(shape.bytes(2));
+    await p.settle();
+    expect(p.state().resident).toBe(2);
+    expect(p.decoded.length).toBeGreaterThan(shape.levels);
+    p.nothingElse();
+    p.whole(p.map, 2);
+    p.streamer.dispose();
+  });
+
+  it('holds none of a size the device refuses', async () => {
+    const p = await page(shape, { refuse: (width) => width === shape.edge });
+    await p.settle();
+    expect(p.state().resident).toBe(1);
+    expect(p.decoded.length).toBeGreaterThanOrEqual(shape.levels);
+    p.nothingElse();
+    p.streamer.dispose();
+  });
+
+  it('gives a part of its file back once it is decoded, where the part was read for it alone; its head stays', async () => {
+    const p = await page(shape, { own: true });
+    await p.settle();
+    p.whole(p.map, 0);
+    expect(p.read.map((b) => b.byteLength > 0)).toEqual([true, ...p.read.slice(1).map(() => false)]);
+    expect(p.read.length).toBeGreaterThan(1);
     p.streamer.dispose();
   });
 });

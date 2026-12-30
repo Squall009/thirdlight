@@ -1,4 +1,5 @@
 /** The verified asset reader (bounded parallel, once per asset, checked) and the start-scene asset set. */
+import { giveBack } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
 
 import { createResourceManager } from '@thirdlight/runtime';
@@ -255,6 +256,25 @@ describe('streamed textures: read by part', () => {
     expect(reads).toEqual([parts[2]!.path]);
     const bad = createVerifiedAssetReader([row], { read: async () => new Uint8Array(80).buffer, sha256Hex: hex });
     await expect(bad.part(row, 1)).rejects.toThrow(AssetReadError);
+  });
+
+  it('a part taken is its caller\'s alone, to give back: read for it, or copied from what someone holds', async () => {
+    const { row, files } = await streamed();
+    const reads: string[] = [];
+    const reader = createVerifiedAssetReader([row], { read: async (p) => (reads.push(p), files.get(p)!.slice().buffer), sha256Hex: hex });
+    const bytes = [...files.get(mipPartsOf(row)![1]!.path)!];
+    const [a, b] = await Promise.all([reader.takePart(row, 1), reader.takePart(row, 1)]);
+    giveBack(a);
+    expect([a.length, [...b]]).toEqual([0, bytes]);
+    expect(reads).toHaveLength(2);
+    const held = await reader.part(row, 1, 'someone');
+    const taken = await reader.takePart(row, 1);
+    expect(reads).toHaveLength(3);
+    giveBack(taken);
+    expect([...held]).toEqual(bytes);
+    await expect(reader.takePart(row, 3)).rejects.toThrow(AssetReadError);
+    const bad = createVerifiedAssetReader([row], { read: async () => new Uint8Array(80).buffer, sha256Hex: hex });
+    await expect(bad.takePart(row, 1)).rejects.toThrow(AssetReadError);
   });
 
   it('the whole file is its parts put together (the whole is never fetched), and the start reads only the head', async () => {

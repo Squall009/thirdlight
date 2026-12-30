@@ -449,7 +449,7 @@ function pageTextureLoader(reader: VerifiedAssetReader, catalog: RuntimeCatalog,
       (row) => {
         if (row === undefined || row.kind !== 'texture') return null;
         const parts = mipPartsOf(row);
-        if (parts !== null) return streamer.open(row.assetId, { parts, read: (index) => reader.part(row, index) }).catch(() => null);
+        if (parts !== null) return streamer.open(row.assetId, partSource(row, parts, reader)).catch(() => null);
         return reader.take(row.assetId, row.version).then((buf) => decodeTexture(buf, true), () => null);
       },
       () => null,
@@ -479,10 +479,13 @@ function voxelTexturesOf(manifest: GamePageManifest, reader: VerifiedAssetReader
   return { file, edge };
 }
 
+/** A texture row's file by its mip parts, each read for whoever asks alone: tens of megabytes that go as soon as their level is decoded. */
+const partSource = (row: Parameters<VerifiedAssetReader['takePart']>[0], parts: StreamSource['parts'], reader: VerifiedAssetReader): StreamSource => ({ parts, own: true, read: (index) => reader.takePart(row, index) });
+
 /** A texture row's file as a stream source: by its mip parts (the head with the smallest levels first), else whole. */
 async function textureFileOf(row: Parameters<VerifiedAssetReader['part']>[0], reader: VerifiedAssetReader): Promise<StreamSource | null> {
   const parts = mipPartsOf(row);
-  if (parts !== null) return { parts, read: (index) => reader.part(row, index) };
+  if (parts !== null) return partSource(row, parts, reader);
   return wholeFileSource(new Uint8Array(await reader.bytes(row.assetId, row.version)));
 }
 

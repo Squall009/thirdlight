@@ -22,8 +22,12 @@
  * larger level back with it. The slot's detail limit
  * moves only with the level's last band (the pool's), so nothing samples a
  * half-written level.
+ *
+ * The bytes pushed are the queue's: once written, or dropped, they are given
+ * back at once. A slot's levels are 22 MiB that nobody reads again, and a
+ * walk through a town brings hundreds of slots.
  */
-import { FocusQueue } from '@thirdlight/shared';
+import { FocusQueue, giveBack } from '@thirdlight/shared';
 import type { VoxelArrayId } from './voxel-surface-sets';
 
 /** Texels a side of the largest level counted as a set's tail (written for every set before any larger level). */
@@ -48,7 +52,7 @@ export interface MaterialWrite {
   readonly level: number;
   /** The level's edge (texels): its class. */
   readonly edge: number;
-  /** The level's block rows and the bytes of one (the data is the rows in order, whole blocks). */
+  /** The level's block rows and the bytes of one (the data is the rows in order, whole blocks; the queue's from here on). */
   readonly rows: number;
   readonly rowBytes: number;
   readonly data: Uint8Array;
@@ -63,6 +67,8 @@ export class MaterialWrites {
   private readonly queue = new FocusQueue<MaterialWrite>((w) => [w.place[0] ?? 0, w.place[1] ?? 0, w.place[2] ?? 0, w.edge <= VOXEL_TAIL_EDGE ? 0 : w.map === 'quarter' ? QUARTER_CLASS_AT : LARGER_CLASS_AT], NEED_RING_METRES);
   /** The level being written in bands, and its next row. */
   private current: { readonly w: MaterialWrite; row: number } | null = null;
+  /** How many of the waiting writes read from each piece of memory: levels decoded together may lie in one. */
+  private readonly readers = new Map<ArrayBufferLike, number>();
   /** Bands written since the queue was made (a whole level in one frame is one band). */
   bands = 0;
 
@@ -82,6 +88,20 @@ export class MaterialWrites {
 
   push(w: MaterialWrite): void {
     this.queue.add(w);
+    const { buffer } = w.data;
+    this.readers.set(buffer, (this.readers.get(buffer) ?? 0) + 1);
+  }
+
+  /** `w` waits no more. */
+  private ended(w: MaterialWrite): void {
+    const { buffer } = w.data;
+    const left = (this.readers.get(buffer) ?? 0) - 1;
+    if (left > 0) {
+      this.readers.set(buffer, left);
+      return;
+    }
+    this.readers.delete(buffer);
+    giveBack(buffer);
   }
 
   /** A slot let go: its waiting writes dropped. */
@@ -95,8 +115,14 @@ export class MaterialWrites {
   }
 
   private drop(match: (w: MaterialWrite) => boolean): void {
-    for (const w of [...this.queue.items()]) if (match(w)) this.queue.delete(w);
-    if (this.current !== null && match(this.current.w)) this.current = null;
+    for (const w of [...this.queue.items()]) {
+      if (!match(w)) continue;
+      this.queue.delete(w);
+      this.ended(w);
+    }
+    if (this.current === null || !match(this.current.w)) return;
+    this.ended(this.current.w);
+    this.current = null;
   }
 
   /**
@@ -145,11 +171,15 @@ export class MaterialWrites {
         defer(c.w);
         continue;
       }
-      if (r === 'stale') continue;
+      if (r === 'stale') {
+        this.ended(c.w);
+        continue;
+      }
       spent += r;
       this.bands++;
       c.row += rows;
       if (c.row < c.w.rows) this.current = c;
+      else this.ended(c.w);
     }
     for (const w of blocked) this.queue.add(w);
     return spent;
