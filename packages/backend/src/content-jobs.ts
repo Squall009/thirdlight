@@ -217,7 +217,8 @@ export class ContentJobs {
 interface UploadSession {
   stageId: string;
   projectId: string;
-  chunks: Uint8Array[];
+  /** The upload so far, in one buffer of the declared size (null: no frame yet, or handed over). */
+  bytes: Uint8Array | null;
   received: number;
   declaredTotal: number | null;
   displayName?: string;
@@ -256,7 +257,7 @@ export class ContentUploads {
     this.sessions.set(stageId, {
       stageId,
       projectId,
-      chunks: [],
+      bytes: null,
       received: 0,
       declaredTotal: null,
       ...(displayName !== undefined ? { displayName } : {}),
@@ -335,15 +336,13 @@ export class ContentUploads {
     if (this.stagedBytes(projectId) + frame.length > CONTENT_STAGE_MAX) {
       return { ok: false, error: frameLimit('stage_bytes', this.stagedBytes(projectId) + frame.length, CONTENT_STAGE_MAX) };
     }
-    s.chunks.push(frame);
+    // One buffer the frames are copied into: a large model is held once, not as its frames and whole.
+    const bytes = (s.bytes ??= new Uint8Array(declaredTotal));
+    bytes.set(frame, s.received);
     s.received += frame.length;
     if (!verdict.complete) return { ok: true, received: s.received, complete: false };
-    const bytes = new Uint8Array(s.received);
-    let off = 0;
-    for (const c of s.chunks) {
-      bytes.set(c, off);
-      off += c.length;
-    }
+    // The session stays for its name; the bytes are the caller's from here.
+    s.bytes = null;
     s.complete = true;
     return { ok: true, received: s.received, complete: true, bytes };
   }

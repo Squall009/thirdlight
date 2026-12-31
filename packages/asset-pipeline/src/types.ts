@@ -243,6 +243,13 @@ export interface ImportOptions {
    * byte-unchanged (no role or profile diagnostics are produced).
    */
   readonly animation?: AnimationProfileRequest;
+  /**
+   * The model's images may be taken out before it is stored (they become
+   * texture assets): the file may be as large as a conversion's source, and
+   * what its images decode to is told in the metrics but not refused. A
+   * record that would keep them inside is refused by those metrics.
+   */
+  readonly imagesApart?: boolean;
 }
 
 /** `prepareImport` always has a job port; the safe independent path does not. */

@@ -19,6 +19,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { CONTENT_UPLOAD_FRAME_MAX } from '@thirdlight/protocol';
+import { glbBytes, readGlb } from '@thirdlight/shared';
+
 import { checker, checkerRgba, quadGlb } from './glb-fixtures';
 import { readGlbImages, stripGlbImages } from './glb-images';
 import { encodeRgbaPng } from './image-thumbnail';
@@ -58,6 +61,16 @@ describe('the GLB image reader and stripper', () => {
   });
 });
 
+/** The file with `bytes` more of data in it that nothing draws. */
+function heavy(glb: Uint8Array, bytes: number): Uint8Array {
+  const { json, bin } = readGlb(glb) as { json: Record<string, unknown>; bin: Uint8Array };
+  const out = new Uint8Array(bin.length + bytes);
+  out.set(bin);
+  (json['bufferViews'] as unknown[]).push({ buffer: 0, byteOffset: bin.length, byteLength: bytes });
+  json['buffers'] = [{ byteLength: out.length }];
+  return glbBytes(JSON.stringify(json), out);
+}
+
 type AssetRow = { assetId: string; kind: string; currentVersion: number; extractTextures?: true; textures?: Record<string, string>; versions: { sourcePath?: string; sourceByteLength: number; convertedFrom?: { format: string; sourcePath?: string; encoding?: string }; metrics: { format?: string; levels?: number } }[] };
 
 describe('extract textures over HTTP (a project in the data root)', () => {
@@ -84,12 +97,14 @@ describe('extract textures over HTTP (a project in the data root)', () => {
   const upload = async (bytes: Uint8Array): Promise<{ sourceDigest: string; sourceByteLength: number; importRecipe: unknown; metrics: unknown }> => {
     const created = await api(`${tb.authUrl}/api/v1/projects/${PID}/content/stages`, { body: {}, token: tb.adminToken, origin: null });
     const stageId = (created.json as { stageId: string }).stageId;
-    const res = await fetch(`${tb.authUrl}/api/v1/projects/${PID}/content/stages/${stageId}/bytes`, {
-      method: 'PUT',
-      headers: { authorization: `Bearer ${tb.adminToken}`, 'content-type': 'application/octet-stream', 'x-thirdlight-offset': '0', 'x-thirdlight-total': String(bytes.length) },
-      body: new Uint8Array(bytes),
-    });
-    expect(res.status).toBe(200);
+    for (let at = 0; at < bytes.length; at += CONTENT_UPLOAD_FRAME_MAX) {
+      const res = await fetch(`${tb.authUrl}/api/v1/projects/${PID}/content/stages/${stageId}/bytes`, {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${tb.adminToken}`, 'content-type': 'application/octet-stream', 'x-thirdlight-offset': String(at), 'x-thirdlight-total': String(bytes.length) },
+        body: bytes.slice(at, at + CONTENT_UPLOAD_FRAME_MAX),
+      });
+      expect(res.status).toBe(200);
+    }
     const inspected = await api(`${tb.authUrl}/api/v1/projects/${PID}/content/stages/${stageId}/inspect`, { body: {}, token: tb.adminToken, origin: null });
     expect(inspected.status, JSON.stringify(inspected.json)).toBe(200);
     return (inspected.json as { proposal: { sourceDigest: string; sourceByteLength: number; importRecipe: unknown; metrics: unknown } }).proposal;
@@ -155,6 +170,31 @@ describe('extract textures over HTTP (a project in the data root)', () => {
     expect(asset('keg')!.extractTextures).toBeUndefined();
     expect(asset('keg')!.textures).toBeUndefined();
     expect(asset('keg')!.versions[0]!.convertedFrom).toBeUndefined();
+  });
+
+  it('takes a character file far over 32 MiB, by upload and from the game folder, whose pictures become textures', async () => {
+    const glb = heavy(quadGlb({ base: checker(64, [90, 20, 30], [30, 20, 90]), normal: NORMAL }, 'hero'), 40 * 1024 * 1024);
+    const r = await publish('hero', glb);
+    expect(r.status, JSON.stringify(r.json).slice(0, 600)).toBe(200);
+    const v = asset('hero')!.versions[0]!;
+    expect(Object.keys(asset('hero')!.textures!)).toEqual(['0', '1']);
+    expect(v.sourceByteLength).toBeGreaterThan(32 * 1024 * 1024);
+    put('assets/cast/rival.glb', heavy(quadGlb({ base: ALBEDO }, 'rival'), 40 * 1024 * 1024));
+    const f = await command('importAssets', { folder: 'assets/cast' });
+    expect(f.status, JSON.stringify(f.json).slice(0, 600)).toBe(200);
+    expect(content().assets.some((a) => a.versions[0]!.convertedFrom?.sourcePath === 'assets/cast/rival.glb')).toBe(true);
+  });
+
+  it('looks at a file of more 4096² pictures than a model may keep, and refuses only to keep them inside', async () => {
+    const p4k = encodeRgbaPng(new Uint8Array(4096 * 4096 * 4).fill(255), 4096, 4096);
+    const glb = quadGlb({ base: p4k, normal: p4k, orm: p4k }, 'sets');
+    const { json, bin } = readGlb(glb) as Exclude<ReturnType<typeof readGlb>, string>;
+    const images = json['images'] as unknown[];
+    json['images'] = [...images, ...images];
+    const kept = await publish('sets', glbBytes(JSON.stringify(json), bin), { extractTextures: false, generateLods: false });
+    expect(kept.status).not.toBe(200);
+    expect(JSON.stringify(kept.json)).toContain('extract textures');
+    expect(asset('sets')).toBeUndefined();
   });
 
   it('answers a retried extracting publish from its record (the same request, nothing extracted again)', async () => {

@@ -24,7 +24,7 @@ The limits and defaults `@thirdlight/asset-pipeline` defines, by source file. Va
 | <a id="limit-animation-profile-max-tracks"></a>`ANIMATION_PROFILE_MAX_TRACKS` | `64` |  |
 | <a id="limit-animation-profile-max-tracks-per-clip"></a>`ANIMATION_PROFILE_MAX_TRACKS_PER_CLIP` | `32` |  |
 | <a id="limit-m2-gltf-max-diagnostics"></a>`M2_GLTF_MAX_DIAGNOSTICS` | `10` | At most this many diagnostics are returned, plus the true count. |
-| <a id="limit-m2-gltf-profile-limits"></a>`M2_GLTF_PROFILE_LIMITS` | `{"source_bytes":33554432,"json_chunk_bytes":8388608,"image_bytes":33554432,"nodes":4096,"meshes":1024,"primitives":8192,"materials":512,"images":64,"textures":512,"vertices":2000000,"triangles":4000000,"animations":256,"animation_channels":16384,"clip_duration":600000,"decoded_bytes":268435456,"total_decoded_bytes":536870912,"diagnostics":10}` | Decoded-resource caps keyed by the `limits_exceeded` limit name. |
+| <a id="limit-m2-gltf-profile-limits"></a>`M2_GLTF_PROFILE_LIMITS` | `{"source_bytes":536870912,"json_chunk_bytes":8388608,"image_bytes":68423696,"nodes":4096,"meshes":1024,"primitives":8192,"materials":512,"images":64,"textures":512,"vertices":2000000,"triangles":4000000,"animations":256,"animation_channels":16384,"clip_duration":600000,"decoded_bytes":268435456,"total_decoded_bytes":536870912,"diagnostics":10}` | Decoded-resource caps keyed by the `limits_exceeded` limit name. |
 
 <a id="limits-asset-pipeline--simplify"></a>
 ## `simplify.ts`

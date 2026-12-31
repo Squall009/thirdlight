@@ -392,6 +392,24 @@ and Problems has a line for the piece with the objects and the pieces the file
 holds (`model_piece_missing`). It goes when they show another piece, or the
 file has it again.
 
+### Characters with several large texture sets
+
+A hero character may bring three or four sets of 4096² pictures. Its GLB may
+be up to 1.3 GiB with its geometry and all of its pictures still inside
+([`MAX_CONVERTED_SOURCE_BYTES`](../reference/limits-project-model-1.md#limit-max-converted-source-bytes)),
+each picture as large as a texture file may be. This needs **Extract model
+textures** on: a model that keeps its pictures inside may hold 256 MiB of them
+decoded, which is four of 4096², and is refused over that. An FBX keeps its
+pictures inside; bring such a character as a GLB.
+
+What it costs, for each 4096² map: 21 MiB of graphics memory at full size, so
+sixteen maps (four sets of colour, normal, ORM and one more) take 341 MiB of
+the texture budget when the character fills the screen. They stream, so
+further away only smaller levels are held, and copies of one character share
+them. Encoding takes a minute or more a map, once per picture; the original
+stays in the game folder. For many characters at once use smaller sheets that
+they share ([starting budgets](../guides/game-assets.md#starting-budgets)).
+
 The project setting **Import → Extract model textures**
 (`import_extract_textures`: 0 *New models*, the default; 1 *Every model*)
 extracts older imports too: each GLB model still holding images is

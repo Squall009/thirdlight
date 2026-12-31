@@ -5,6 +5,7 @@
  * be cut short, be from another version, or from something else that listens
  * there. Every way it can go wrong comes back as a refusal in plain words.
  */
+import { MAX_CONVERTED_SOURCE_BYTES } from '@thirdlight/project-model/limits';
 import { isDigest } from '@thirdlight/project-model/content-helpers';
 import { isPlainObject } from '@thirdlight/shared';
 import type { StudioAssetState, StudioFileSide, StudioOpened, StudioRecipe, StudioRecipeMaterial, StudioRecipeSetting, StudioSavedAsset } from '@thirdlight/protocol';
@@ -88,10 +89,10 @@ export interface StudioSort extends Pick<StudioOpened, 'label' | 'settings' | 's
 const JSON_BYTES_MAX = 64 * 1024 * 1024;
 /** A small picture of a saved asset. */
 const PICTURE_BYTES_MAX = 8 * 1024 * 1024;
-/** The largest file Studio keeps. */
-const FILE_BYTES_MAX = 128 * 1024 * 1024;
-/** All the files of one asset together. */
-const EXPORT_BYTES_MAX = 512 * 1024 * 1024;
+/** The largest file taken from Studio: a model as large as an import takes. */
+const FILE_BYTES_MAX = MAX_CONVERTED_SOURCE_BYTES;
+/** All the files of one asset together: such a model, and half a GiB beside it. */
+const EXPORT_BYTES_MAX = MAX_CONVERTED_SOURCE_BYTES + 512 * 1024 * 1024;
 const JSON_TIMEOUT_MS = 120_000;
 /** A big file over a slow network. */
 const FILE_TIMEOUT_MS = 600_000;

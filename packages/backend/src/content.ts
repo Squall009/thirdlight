@@ -52,7 +52,7 @@ import {
   type StageInspectRequest,
   INSTANCE_BUFFER_INLINE_MAX,
 } from '@thirdlight/protocol';
-import { ID_RE, INSTANCE_FLOATS, MAX_INSTANCES } from '@thirdlight/project-model/limits';
+import { ID_RE, INSTANCE_FLOATS, MAX_CONVERTED_SOURCE_BYTES, MAX_INSTANCES } from '@thirdlight/project-model/limits';
 import { createBehaviorCompiler } from '@thirdlight/behavior-build';
 import type { BehaviorCompiler } from '@thirdlight/behavior-build';
 import {
@@ -78,8 +78,6 @@ import { DIGEST_RE } from '@thirdlight/project-model/content-helpers';
 import { ContentJobs, ContentUploads, frameLimit } from './content-jobs';
 export { ContentJobs, ContentUploads } from './content-jobs';
 
-/** The largest file of a job export read (the FBX/KTX2 conversion source bound). */
-const MAX_JOB_EXPORT_FILE_BYTES = 134_217_728;
 /** What the job-export route reads of a proposal (model, or any kind the inspector returned). */
 type ImportedProposalView = { readonly proposalId: string; readonly status: string; readonly sourceDigest: string; readonly metrics?: { readonly triangles?: number }; readonly inspection: unknown };
 
@@ -765,7 +763,7 @@ export class ContentRoutes {
     const files: { path: string; role: string; digest: string; byteLength: number }[] = [];
     for (let i = 0; i < manifest.files.length; i += 1) {
       const f = manifest.files[i]!;
-      const r = fileOf(f.path, MAX_JOB_EXPORT_FILE_BYTES, false);
+      const r = fileOf(f.path, MAX_CONVERTED_SOURCE_BYTES, false);
       if (!r.ok) return this.deps.sendError(res, { ...r.error, path: `/files/${i}` });
       if (r.digest !== f.digest) return refused(`${f.path} does not have its listed digest (the export is incomplete or changed)`, `/files/${i}/digest`);
       files.push({ path: f.path, role: f.role, digest: f.digest, byteLength: r.byteLength });
@@ -793,7 +791,7 @@ export class ContentRoutes {
       // manifest), and the model is imported where it is, as from a folder.
       const out: { path: string; bytes: Uint8Array }[] = [{ path: JOB_EXPORT_MANIFEST, bytes: m.bytes! }];
       for (const f of manifest.files) {
-        const r = fileOf(f.path, MAX_JOB_EXPORT_FILE_BYTES, true);
+        const r = fileOf(f.path, MAX_CONVERTED_SOURCE_BYTES, true);
         if (!r.ok || r.bytes === undefined) return this.deps.sendError(res, r.ok ? sessionError('content_invalid', 'validation', `job export: ${f.path} could not be read`, { path: '/path' }) : r.error);
         out.push({ path: f.path, bytes: r.bytes });
       }

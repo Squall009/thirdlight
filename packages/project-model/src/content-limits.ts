@@ -18,10 +18,11 @@ export const MAX_ASSET_VERSIONS = 32;
  */
 export const MAX_CONTENT_FILE_BYTES = 1_048_576;
 /**
- * The largest imported model or audio file (bytes; an audio file of any
- * length). Textures have their own bound ({@link MAX_TEXTURE_SOURCE_BYTES});
- * the upload stage takes the larger ({@link MAX_IMPORT_BYTES}). The number of
- * files is not bounded.
+ * The largest imported audio file (bytes, of any length). Textures
+ * ({@link MAX_TEXTURE_SOURCE_BYTES}) and models ({@link MAX_MODEL_BYTES},
+ * {@link MAX_CONVERTED_SOURCE_BYTES}) have their own bounds; the upload stage
+ * takes the largest ({@link MAX_IMPORT_BYTES}). The number of files is not
+ * bounded.
  */
 export const MAX_SOURCE_BYTES = 33_554_432;
 /**
@@ -79,12 +80,6 @@ const LARGEST_RAW_PNG_BYTES = MAX_TEXTURE_EDGE * (1 + MAX_TEXTURE_EDGE * 4);
  * 16-bit images of that size may not fit.
  */
 export const MAX_TEXTURE_SOURCE_BYTES = LARGEST_RAW_PNG_BYTES + Math.ceil(LARGEST_RAW_PNG_BYTES / 256) + 1_048_576;
-/**
- * The largest imported file of any kind (bytes): the upload stage's bound, an
- * asset record's `sourceByteLength` and a source read back. Each kind's own
- * inspector keeps its own bound under it.
- */
-export const MAX_IMPORT_BYTES = Math.max(MAX_SOURCE_BYTES, MAX_TEXTURE_SOURCE_BYTES);
 /** Versions of one font asset record (TTF, OTF, WOFF2, WOFF). */
 export const MAX_FONT_VERSIONS = 8;
 /** The longest family name a font version records (characters). */
@@ -126,8 +121,31 @@ export const ASSET_METRIC_CAPS = {
 /** The total decoded bytes of one model (`decodedGeometryBytes + decodedImageBytes`). */
 export const MAX_TOTAL_DECODED_BYTES = 536_870_912;
 
-/** The largest original accepted for conversion (an FBX), in bytes. */
-export const MAX_CONVERTED_SOURCE_BYTES = 134_217_728;
+/**
+ * The largest model a game loads (bytes): one that holds all it may decode
+ * to, stored as it is. What a model costs is bounded by what it decodes to, so
+ * its file has no smaller bound of its own.
+ */
+export const MAX_MODEL_BYTES = MAX_TOTAL_DECODED_BYTES;
+
+/** The largest pictures a model file may bring at the least: four texture sets of four maps (colour, normal, ORM, one more), each of the largest texture. */
+const MODEL_SOURCE_LARGEST_IMAGES = 16;
+/**
+ * The largest model file accepted for conversion (bytes): a GLB whose images
+ * are taken out into texture assets, or an FBX. Such a file is read once, at
+ * its import, and the game loads what is made of it, so it may be as large as
+ * a character of several texture sets stored losslessly: the geometry a model
+ * may have, and {@link MODEL_SOURCE_LARGEST_IMAGES} pictures, however busy.
+ */
+export const MAX_CONVERTED_SOURCE_BYTES = ASSET_METRIC_CAPS.decodedGeometryBytes + MODEL_SOURCE_LARGEST_IMAGES * MAX_TEXTURE_SOURCE_BYTES;
+
+/** The largest file an asset version stores (bytes), of any kind: a record's `sourceByteLength`, and what reads back whole. */
+export const MAX_ASSET_BYTES = Math.max(MAX_SOURCE_BYTES, MAX_TEXTURE_SOURCE_BYTES, MAX_MODEL_BYTES);
+/**
+ * The largest imported file of any kind (bytes), as it arrives: the upload
+ * stage's bound. Each kind's own inspector keeps its own bound under it.
+ */
+export const MAX_IMPORT_BYTES = Math.max(MAX_ASSET_BYTES, MAX_CONVERTED_SOURCE_BYTES);
 
 /** The longest accepted `sourcePath` (UTF-16 code units). */
 export const MAX_SOURCE_PATH_LENGTH = 512;

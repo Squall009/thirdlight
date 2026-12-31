@@ -154,6 +154,7 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-default-asset-folder"></a>`DEFAULT_ASSET_FOLDER` | `"assets"` | The folder of the game folder uploads land in when the user names none. |
 | <a id="limit-index-page-default"></a>`INDEX_PAGE_DEFAULT` | `256` |  |
 | <a id="limit-index-page-max"></a>`INDEX_PAGE_MAX` | `1024` | A page of the project index (`queryIndex`): its largest (also the most ids one page asks for) and its default size. |
+| <a id="limit-max-asset-bytes"></a>`MAX_ASSET_BYTES` | `536870912` | The largest file an asset version stores (bytes), of any kind: a record's `sourceByteLength`, and what reads back whole. |
 | <a id="limit-max-asset-versions"></a>`MAX_ASSET_VERSIONS` | `32` | The content catalog's limits: the sizes of one file, one record and one model. A leaf module (no imports), so every model module can use them without an import cycle; `content.ts` re-exports them. Nothing here bounds how many assets or resources a project holds: a game has as many as it needs, each stored as its own file, so only a file's size and the runtime's memory are bounded (a guard test fails if a count of assets or resources comes back as a `MAX_*` here). |
 | <a id="limit-max-audio-versions"></a>`MAX_AUDIO_VERSIONS` | `8` | Versions of one audio record (its file's size is bounded by `MAX_SOURCE_BYTES`, as every imported file's). |
 | <a id="limit-max-behavior-diagnostics"></a>`MAX_BEHAVIOR_DIAGNOSTICS` | `32` | The most compile diagnostics a failed compile reports (the compiler, the workspace and the editor all cut there). |
@@ -162,14 +163,15 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-max-behavior-output-bytes"></a>`MAX_BEHAVIOR_OUTPUT_BYTES` | `131072` |  |
 | <a id="limit-max-behavior-source-bytes"></a>`MAX_BEHAVIOR_SOURCE_BYTES` | `262144` |  |
 | <a id="limit-max-content-file-bytes"></a>`MAX_CONTENT_FILE_BYTES` | `1048576` | The largest content file, in canonical bytes: one resource record (a material, dialogue, UI document, …, each its own file) or the project-wide settings `content.json` holds. It bounds what one parse and one change carry; the number of files is not bounded. |
-| <a id="limit-max-converted-source-bytes"></a>`MAX_CONVERTED_SOURCE_BYTES` | `134217728` | The largest original accepted for conversion (an FBX), in bytes. |
+| <a id="limit-max-converted-source-bytes"></a>`MAX_CONVERTED_SOURCE_BYTES` | `1363214592` | The largest model file accepted for conversion (bytes): a GLB whose images are taken out into texture assets, or an FBX. Such a file is read once, at its import, and the game loads what is made of it, so it may be as large as a character of several texture sets stored losslessly: the geometry a model may have, and {@link MODEL_SOURCE_LARGEST_IMAGES} pictures, however busy. |
 | <a id="limit-max-declaration-bytes"></a>`MAX_DECLARATION_BYTES` | `32768` | A behavior declaration's canonical bytes (2-space JSON and a newline). This alone bounds how many properties a behavior declares: a count cap would only be a guess at what one game needs. |
 | <a id="limit-max-declaration-string-length"></a>`MAX_DECLARATION_STRING_LENGTH` | `1024` |  |
 | <a id="limit-max-enum-values"></a>`MAX_ENUM_VALUES` | `32` |  |
 | <a id="limit-max-folder-depth"></a>`MAX_FOLDER_DEPTH` | `32` | The deepest folder of the game folder the editor reads resources and asset files from. |
 | <a id="limit-max-font-family-name"></a>`MAX_FONT_FAMILY_NAME` | `64` | The longest family name a font version records (characters). |
 | <a id="limit-max-font-versions"></a>`MAX_FONT_VERSIONS` | `8` | Versions of one font asset record (TTF, OTF, WOFF2, WOFF). |
-| <a id="limit-max-import-bytes"></a>`MAX_IMPORT_BYTES` | `68423696` | The largest imported file of any kind (bytes): the upload stage's bound, an asset record's `sourceByteLength` and a source read back. Each kind's own inspector keeps its own bound under it. |
+| <a id="limit-max-import-bytes"></a>`MAX_IMPORT_BYTES` | `1363214592` | The largest imported file of any kind (bytes), as it arrives: the upload stage's bound. Each kind's own inspector keeps its own bound under it. |
+| <a id="limit-max-model-bytes"></a>`MAX_MODEL_BYTES` | `536870912` | The largest model a game loads (bytes): one that holds all it may decode to, stored as it is. What a model costs is bounded by what it decodes to, so its file has no smaller bound of its own. |
 | <a id="limit-max-open-stages"></a>`MAX_OPEN_STAGES` | `8` | Open import stages per project, and their staged bytes together (four of the largest files at once). |
 | <a id="limit-max-owned-transforms"></a>`MAX_OWNED_TRANSFORMS` | `16` | The most entities a script may own the transforms of (`ownedTransforms`). |
 | <a id="limit-max-prefab-bytes"></a>`MAX_PREFAB_BYTES` | `1048576` |  |
@@ -178,9 +180,9 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | <a id="limit-max-prefab-overrides"></a>`MAX_PREFAB_OVERRIDES` | `64` | The most overrides one prefab instantiation request carries (commands and the editor's planner check it). |
 | <a id="limit-max-request-bytes"></a>`MAX_REQUEST_BYTES` | `65536` | The largest command request, in canonical bytes (the whole envelope). It bounds what one parse and one undo step carry. A stream of batches (a scatter or decal stroke as it is drawn) is split by these bytes. Defined here, not in commands, because the editor reads model limits but not commands. |
 | <a id="limit-max-selection-request-bytes"></a>`MAX_SELECTION_REQUEST_BYTES` | `16777216` | The largest request of a command that names a selection: items of the project window (delete, move, label), or objects of a scene (`entityIds`: edit, move, delete), one command and one undo step however many are chosen. An item takes at most about a hundred bytes, an object with its own transform about three hundred, and a selection may be a whole project or scene, so this leaves room for more than fifty thousand. |
-| <a id="limit-max-source-bytes"></a>`MAX_SOURCE_BYTES` | `33554432` | The largest imported model or audio file (bytes; an audio file of any length). Textures have their own bound ({@link MAX_TEXTURE_SOURCE_BYTES}); the upload stage takes the larger ({@link MAX_IMPORT_BYTES}). The number of files is not bounded. |
+| <a id="limit-max-source-bytes"></a>`MAX_SOURCE_BYTES` | `33554432` | The largest imported audio file (bytes, of any length). Textures ({@link MAX_TEXTURE_SOURCE_BYTES}) and models ({@link MAX_MODEL_BYTES}, {@link MAX_CONVERTED_SOURCE_BYTES}) have their own bounds; the upload stage takes the largest ({@link MAX_IMPORT_BYTES}). The number of files is not bounded. |
 | <a id="limit-max-source-path-length"></a>`MAX_SOURCE_PATH_LENGTH` | `512` | The longest accepted `sourcePath` (UTF-16 code units). |
-| <a id="limit-max-staged-bytes-per-project"></a>`MAX_STAGED_BYTES_PER_PROJECT` | `273694784` |  |
+| <a id="limit-max-staged-bytes-per-project"></a>`MAX_STAGED_BYTES_PER_PROJECT` | `5452858368` |  |
 | <a id="limit-max-texture-edge"></a>`MAX_TEXTURE_EDGE` | `4096` | The largest texture edge (pixels): every GPU the engine targets samples it; texture streaming revisits it. |
 | <a id="limit-max-texture-layers"></a>`MAX_TEXTURE_LAYERS` | `256` | The layers of a texture array (WebGL 2 and WebGPU both guarantee 256). |
 | <a id="limit-max-texture-source-bytes"></a>`MAX_TEXTURE_SOURCE_BYTES` | `68423696` | The largest imported texture file (bytes): derived from the largest texture, so any image the engine can draw at full size imports, however busy (noise and normal maps barely compress: a 4096² normal map is ~60 MB as a PNG). The worst PNG of `MAX_TEXTURE_EDGE`² 8-bit RGBA stores its rows uncompressed; 1/256 more covers zlib's stored-block headers and IDAT chunks of at least 4 KiB, and 1 MiB its other chunks (colour profile, text). 16-bit images of that size may not fit. |
@@ -321,11 +323,3 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 | Constant | Value | What it is |
 |---|---|---|
 | <a id="limit-game-data-depth-max"></a>`GAME_DATA_DEPTH_MAX` | `32` | Nesting depth of game data (JSON parsers stop far deeper; this keeps a walk over it bounded). |
-
-<a id="limits-project-model--graph"></a>
-## `graph.ts`
-
-| Constant | Value | What it is |
-|---|---|---|
-| <a id="limit-graph-curve-limits"></a>`GRAPH_CURVE_LIMITS` | `{"minKeys":2,"maxKeys":16,"minStops":1,"maxStops":8}` | The bounds of the `curve` and `gradient` field types. |
-| <a id="limit-graph-limits"></a>`GRAPH_LIMITS` | `{"nodes":4096,"edgesPerNode":4,"groups":256,"comments":256,"reroutesPerEdge":16,"titleLength":64,"commentLength":2000,"coordinate":1000000,"size":100000,"ops":512}` | Engine limits that protect the editor and the backend (not tuning values). |

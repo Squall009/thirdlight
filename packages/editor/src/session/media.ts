@@ -26,7 +26,7 @@ const IMPORT_ACCEPTED = ASSET_KINDS.map((k) => `${Object.keys(IMPORT_EXTENSIONS)
 /**
  * Validate a dropped/selected media file BEFORE any network call (the
  * "invalid drop" failure mode): the extension decides the kind,
- * 1 … 32 MiB (the stage bound). An invalid drop creates no stage and no job.
+ * 1 byte to the stage bound (each kind's importer has its own under it). An invalid drop creates no stage and no job.
  */
 export function validateMediaDrop(name: string, byteLength: number): MediaDropVerdict | { ok: false; error: { code: string; message: string } } {
   const trimmed = name.trim();

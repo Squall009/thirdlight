@@ -31,6 +31,7 @@ import {
   M2_GLTF_INSPECTION_ENTRIES,
   M2_GLTF_INSPECTION_NAME_CHARS,
   M2_GLTF_INSPECTION_TIMEOUT_MS,
+  M2_GLTF_IMAGES_APART_SOURCE_BYTES,
   M2_GLTF_JSON_CHUNK_BYTES,
   M2_GLTF_MAX_DIAGNOSTICS,
   M2_GLTF_PROFILE_LIMITS,
@@ -199,12 +200,18 @@ class Inspector extends GlbState {
   private startedAt = 0;
   /** The skins' joint names, read at step 14b. */
   private skin: ModelSkinJoints[] = [];
+  /** The images may be taken out before the model is stored (`ImportOptions.imagesApart`). */
+  imagesApart = false;
+
+  private get sourceBytesMax(): number {
+    return this.imagesApart ? M2_GLTF_IMAGES_APART_SOURCE_BYTES : M2_GLTF_SOURCE_BYTES;
+  }
 
   private limits(): ImportLimits {
     return {
       profile: 'gltf-glb',
       recipeVersion: 1,
-      sourceBytes: M2_GLTF_SOURCE_BYTES,
+      sourceBytes: this.sourceBytesMax,
       jsonChunkBytes: M2_GLTF_JSON_CHUNK_BYTES,
       imageBytes: M2_GLTF_IMAGE_BYTES,
       timeoutMs: this.job.timeoutMs,
@@ -317,11 +324,11 @@ class Inspector extends GlbState {
     if (g !== null) return g;
 
     // 1 — size.
-    if (this.bytes.length < 1 || this.bytes.length > M2_GLTF_SOURCE_BYTES) {
+    if (this.bytes.length < 1 || this.bytes.length > this.sourceBytesMax) {
       return this.reject([
-        diag('asset_size_exceeded', '', `source must be 1-${M2_GLTF_SOURCE_BYTES} bytes`, {
+        diag('asset_size_exceeded', '', `source must be 1-${this.sourceBytesMax} bytes`, {
           found: this.bytes.length,
-          expected: `1 .. ${M2_GLTF_SOURCE_BYTES}`,
+          expected: `1 .. ${this.sourceBytesMax}`,
           limit: 'source_bytes',
         }),
       ]);
@@ -416,7 +423,7 @@ class Inspector extends GlbState {
     g = this.guard();
     if (g !== null) return g;
     const metrics = computeMetrics(this);
-    const limits = checkMetricCaps(metrics, this.imageDecodedBytes);
+    const limits = checkMetricCaps(metrics, this.imagesApart ? 0 : this.imageDecodedBytes);
     if (limits.length > 0) return this.reject(limits);
 
     // 16 — non-empty.
@@ -473,7 +480,9 @@ function prepare(bytes: Uint8Array, options: ImportOptions): ImportProposal {
     toolchain: { three: toolchain['three'] as string },
     extensions: [],
   };
-  return new Inspector(bytes, sourceDigest, recipe, job, animation).run();
+  const inspector = new Inspector(bytes, sourceDigest, recipe, job, animation);
+  inspector.imagesApart = options.imagesApart === true;
+  return inspector.run();
 }
 
 /**

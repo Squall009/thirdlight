@@ -220,7 +220,8 @@ describe('folder import and upload folders over HTTP (a project in the data root
     expect(back.status).toBe(200);
     expect(new Uint8Array(await back.arrayBuffer()).length).toBe(png.length);
     const refused = await command('importAssets', { folder: 'assets/big-refused' });
-    expect(JSON.stringify(refused.json)).toContain('stage_bytes');
+    // Refused by the texture's own bound: the stage takes larger files (models).
+    expect((refused.json as { folderImport: { rejected: unknown[] } }).folderImport.rejected).toEqual([{ path: 'assets/big-refused/noise.png', code: 'import_rejected', message: 'the texture file is too large' }]);
   }, 120_000);
 
   it('refuses folders outside the game folder, hidden or the project\'s own', async () => {

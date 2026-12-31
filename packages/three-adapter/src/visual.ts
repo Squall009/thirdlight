@@ -31,7 +31,7 @@
  * project-model type. Every public call returns a result object and never
  * throws across the module edge.
  */
-import { ASSET_METRIC_CAPS, MAX_SOURCE_BYTES, type ModelLodSettings, type ModelOccluderMode, type ModelSkinBones, isDigest } from '@thirdlight/project-model';
+import { ASSET_METRIC_CAPS, MAX_MODEL_BYTES, type ModelLodSettings, type ModelOccluderMode, type ModelSkinBones, isDigest } from '@thirdlight/project-model';
 import * as THREE from 'three';
 import { adapterError, type AdapterError, type AdapterErrorCode } from './errors';
 import { mergeOwnership, OwnershipLedger, type ResourceOwnership } from './ownership';
@@ -366,7 +366,7 @@ export interface ModelInstance {
 }
 
 /** The largest model source the adapter loads (the model's source bound). */
-export const VISUAL_SOURCE_BYTES_MAX = MAX_SOURCE_BYTES;
+export const VISUAL_SOURCE_BYTES_MAX = MAX_MODEL_BYTES;
 
 /**
  * Role controllers (the presentation.md mixer row) are tracked

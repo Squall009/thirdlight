@@ -13,7 +13,7 @@
  * fields (revision, currentRevision, session IDs).
  */
 
-import { isFileWorkOp, type StudioKeep, type StudioRecipe } from '@thirdlight/protocol';
+import { CONTENT_STAGE_MAX, isFileWorkOp, type StudioKeep, type StudioRecipe } from '@thirdlight/protocol';
 
 export interface BackendClientOptions {
   /** The backend authoring origin, e.g. `http://127.0.0.1:8501` (no trailing slash). */
@@ -69,6 +69,8 @@ export const PLAY_PROGRESS_READ_MS = 10_000;
  * client's per-request bound would abort it first. The larger of this and the client's bound.
  */
 export const CONTENT_CONVERT_WAIT_MS = 15 * 60_000;
+/** The most bytes a call carries inline as base64 (a message is one string, which holds about 384 MiB of them at most): a larger file is imported from the game folder (`projectPath`). */
+export const CONTENT_INLINE_BYTES_MAX = Math.min(CONTENT_STAGE_MAX, 256 * 1_048_576);
 
 export class BackendClient {
   private readonly origin: string;
