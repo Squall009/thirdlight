@@ -567,6 +567,8 @@ export class ViewCuller implements BatchMembership {
   private reorders = 0;
   private lastReorders = 0;
 
+  constructor(private readonly clock: () => number = () => performance.now()) {}
+
   /** (Culled through its {@link ViewCullable.group}, which stays, where it has one.) */
   add(c: ViewCullable): void {
     this.items.add(c.group ?? c);
@@ -626,7 +628,7 @@ export class ViewCuller implements BatchMembership {
   /** Cull every draw for the frame drawn with `cameras` (after the world matrices and the batches are current). */
   update(cameras: THREE.Camera | readonly THREE.Camera[]): void {
     this.reorders = 0;
-    this.view.now = performance.now();
+    this.view.now = this.clock();
     this.view.set(cameras);
     this.view.guard = this.guarded;
     this.guarded.follow();

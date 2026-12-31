@@ -146,6 +146,50 @@ describe('WorldMatrices', () => {
     expect(w.setWorld('nobody', world)).toBe(false);
   });
 
+  it('names each row an update composed once, after its parent, and no other than those that moved or hang on one that did', () => {
+    const w = new WorldMatrices();
+    let seed = 11;
+    const random = (n: number): number => (seed = (seed * 48271) % 2147483647) % n;
+    const parents = new Map<string, string | null>();
+    /** Moved, come, or under another parent since the last update; or its parent came or went. */
+    const stirred = new Set<string>();
+    const below = (id: string): void => void [...parents].forEach(([kid, parent]) => parent === id && stirred.add(kid));
+    const moves = (id: string): boolean => stirred.has(id) || (parents.get(id) != null && parents.has(parents.get(id)!) && moves(parents.get(id)!));
+    let x = 0;
+    for (let step = 0; step < 2000; step += 1) {
+      const n = random(60);
+      const id = `e${n}`;
+      const what = random(8);
+      if (what === 0 && parents.has(id)) {
+        parents.delete(id);
+        stirred.delete(id);
+        w.remove(id);
+        below(id);
+      } else if (what <= 2 || !parents.has(id)) {
+        const parent = n === 0 || random(4) === 0 ? null : `e${random(n)}`;
+        if (parents.get(id) !== parent) stirred.add(id);
+        if (!parents.has(id)) below(id);
+        parents.set(id, parent);
+        w.add(id, parent);
+      } else {
+        const at = [(x += 1), 0, 0];
+        if (what === 3) expect(w.setWorld(id, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ...at, 1])).toBe(true);
+        else w.setLocal(id, at, [0, 0, 0, 1], [1, 1, 1]);
+        stirred.add(id);
+      }
+      if (random(4) > 0) continue;
+      const composed = w.composed;
+      w.update();
+      const named = Array.from({ length: w.changedCount }, (_, k) => w.changedId(k));
+      expect([...named].sort()).toEqual([...parents.keys()].filter(moves).sort());
+      expect(w.composed - composed).toBe(named.length);
+      named.forEach((name, k) => expect(named.indexOf(parents.get(name) ?? '')).toBeLessThan(k));
+      expect(Array.from({ length: w.changedCount }, (_, k) => w.changedRow(k))).toEqual(named.map((name) => w.indexOf(name)));
+      stirred.clear();
+    }
+    expect(w.cycles).toBe(0);
+  });
+
   it('composes only what moved: an idle table composes nothing, a moved parent its subtree', () => {
     const w = new WorldMatrices();
     w.add('root', null);

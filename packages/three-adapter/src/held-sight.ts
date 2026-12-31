@@ -32,10 +32,11 @@ export function heldSightOf(o: THREE.Object3D): HeldSight | undefined {
 
 /** Hold `o` by `sight` (null: let it go); true when that changed whether it is held. */
 export function setHeldSight(o: THREE.Object3D, sight: HeldSight | null): boolean {
-  const was = sights.has(o);
+  const was = sights.get(o) ?? null;
+  if (was === sight) return false;
   if (sight !== null) sights.set(o, sight);
   else sights.delete(o);
-  if (was === (sight !== null)) return false;
+  if (was !== null && sight !== null) return false;
   held += sight !== null ? 1 : -1;
   return true;
 }
