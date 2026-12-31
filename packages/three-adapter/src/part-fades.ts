@@ -18,8 +18,9 @@
 import * as THREE from 'three/webgpu';
 
 import { ditherKeep, fadeCopy, fadeVariant, FadeVariants, objectFade } from './dither-fade';
+import { everyShaderWanted } from './every-shader';
 import { LEVEL_FADE_NEARER, LevelFades, type LevelFader } from './level-fades';
-import { programKeyOf, type WarmDraw } from './program-warmer';
+import { colourKeyOf, type WarmDraw } from './program-warmer';
 import type { RenderGraph } from './render-graph';
 import { maxScaleOf, VIEW_CULL_KEY } from './view-cull';
 
@@ -46,7 +47,7 @@ export function fadeWarmDraw(copy: THREE.Mesh, done: (there: boolean) => void): 
 export function drawFades(fades: PartFades, scene: THREE.Scene, graph: RenderGraph, warmer: { add(draw: WarmDraw): unknown }, levels: boolean): void {
   fades.attachTo(scene);
   fades.buildWith((copy, done) => void warmer.add(fadeWarmDraw(copy, done)));
-  graph.setFader(fades, levels ? new LevelFades(fades) : null);
+  graph.setFader(fades, levels ? new LevelFades(fades, undefined, undefined, everyShaderWanted()) : null);
 }
 
 const _nearer = new THREE.Matrix4();
@@ -103,7 +104,7 @@ export class PartFades implements LevelFader {
     if (variant === null) return false;
     if (this.build === null) return true;
     const probe = fadeCopy(mesh, variant, `${mesh.name} (fade)`);
-    const key = `${programKeyOf(probe)}|${variant.version}`;
+    const key = `${colourKeyOf(probe)}|${variant.version}`;
     if (this.built.has(key)) return true;
     if (this.asked.has(key)) return false;
     this.asked.add(key);

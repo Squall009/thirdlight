@@ -218,7 +218,7 @@ function geometryLayoutKey(geometry: THREE.BufferGeometry): string {
  * Colour-pass program identity across distinct held draws: adds the object and morph flags three keys colour programs
  * by so in-flight deduplication never merges draws that compile different shaders.
  */
-function colourKeyOf(o: THREE.Object3D, kind: WarmKind | undefined): string | null {
+export function colourKeyOf(o: THREE.Object3D, kind?: WarmKind): string | null {
   const m = o as THREE.Mesh & {
     isSkinnedMesh?: boolean;
     isInstancedMesh?: boolean;

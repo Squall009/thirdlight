@@ -1211,6 +1211,7 @@ export class RenderGraph {
     if (on === p.listed) return;
     p.listed = on;
     p.hears = null;
+    if (p.gates.length > 0) this.fading.levels?.shown(p.object, on);
     if (on) this.listObject(p.object);
     else this.unlistObject(p.object);
   }

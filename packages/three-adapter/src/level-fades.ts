@@ -50,16 +50,27 @@ export class LevelFades<P extends ArrivingPart = ArrivingPart> {
   private readonly coming = new Map<P, number>();
   /** The eye the leaving parts are drawn nearer to (null: several pictures, or none yet). */
   private eye: THREE.Vector3 | null = null;
+  /** The parts of levels drawn now (kept only for {@link every}). */
+  private readonly drawn = new Set<THREE.Object3D>();
 
   constructor(
     private readonly fader: LevelFader,
     private readonly now: () => number = () => performance.now() / 1000,
     readonly fadeS = COPY_LEVEL_FADE_S,
+    /** Ask for the program of every part a level draws, not only of those that leave one (a recording of the game's shaders: every-shader.ts). */
+    private readonly every = false,
   ) {}
 
   /** Parts fading now. */
   get size(): number {
     return this.leaving.size + this.coming.size;
+  }
+
+  /** A level's part is drawn now, or no more. */
+  shown(o: THREE.Object3D, on: boolean): void {
+    if (!this.every) return;
+    if (on) this.drawn.add(o);
+    else this.drawn.delete(o);
   }
 
   /** `o`, drawn until now, is of a level left. */
@@ -85,12 +96,15 @@ export class LevelFades<P extends ArrivingPart = ArrivingPart> {
   drop(p: P): void {
     this.back(p.object);
     this.coming.delete(p);
+    this.drawn.delete(p.object);
     p.arriving = 0;
   }
 
   /** Once a frame, after the levels were picked for the eye at `eye`: `changed` hears of each arriving part. Whether any fade goes on. */
   frame(eye: THREE.Vector3 | null, changed: (p: P) => void): boolean {
     this.eye = eye;
+    // (Each frame: what a part is lit by, and so its program, is known only once it has been drawn.)
+    for (const o of this.drawn) this.fader.ready(o);
     if (this.size === 0) return false;
     const now = this.now();
     const run = (since: number): number => Math.min(1, Math.max(0, (now - since) / this.fadeS));

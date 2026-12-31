@@ -13,13 +13,13 @@ import { RenderGraph } from './render-graph';
 const NAMES = ['fine', 'coarse'] as const;
 
 /** `n` models at x = 0 with a fine level, a coarse one from 20 m and nothing past 60 m; the eye on the z axis. */
-function setup(n = 1, fades = true) {
+function setup(n = 1, fades = true, every = false) {
   const scene = new THREE.Scene();
   const graph = new RenderGraph(scene, () => false);
   const copies = new PartFades();
   copies.attachTo(scene);
   let now = 5;
-  const levels: Parameters<RenderGraph['setFader']>[1] = fades ? new LevelFades(copies, () => now) : null;
+  const levels: Parameters<RenderGraph['setFader']>[1] = fades ? new LevelFades(copies, () => now, undefined, every) : null;
   graph.setFader(copies, levels);
   const materials = NAMES.map((name) => new THREE.MeshStandardMaterial({ name }));
   const meshes = Array.from({ length: n }, (_, i) => {
@@ -136,6 +136,22 @@ describe('placed models between two levels', () => {
     expect(off.go(21, 0)).toBe(false);
     expect([off.listed(), off.copies.drawn]).toEqual([['coarse'], 0]);
     expect([modelFadeFromUrl('?modelFade=off'), modelFadeFromUrl('')]).toEqual([false, true]);
+  });
+
+  it('asks for the programs of the levels drawn without a level left, where every shader is wanted', () => {
+    const b = setup(2, true, true);
+    const asked: string[] = [];
+    b.copies.buildWith((copy, done) => (asked.push(copy.name), done(true)));
+    b.go(10, 1);
+    b.go(10, 1);
+    expect([asked, b.copies.drawn]).toEqual([['fine (fade)'], 0]);
+    b.go(21, 1);
+    b.go(21, 1);
+    expect(asked).toEqual(['fine (fade)', 'coarse (fade)']);
+    const usual = setup(2);
+    usual.copies.buildWith((copy) => void asked.push(copy.name));
+    usual.go(10, 1);
+    expect(asked.length).toBe(2);
   });
 
   it('swaps at once until the program the fade draws with is there, asked for once a material', () => {
