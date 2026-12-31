@@ -60,7 +60,8 @@ export class VoxelVolumeLight extends THREE.Light {
   readonly indoorShare: N = uniform(1).setGroup(renderGroup);
   /**
    * The pool and the index every program loads, each level's window corner, and how many bricks level 0's is wide: one
-   * set of nodes for all of them.
+   * set of nodes for all of them. The pool's node is this light's alone: the read's functions are kept by it
+   * (program-function.ts), so what they depend on beside their arguments and names is this light's too, and fixed.
    */
   readonly pool: N;
   readonly index: N;
@@ -284,7 +285,7 @@ function cellRead(r: LevelRead, c: N): N {
       });
     });
     return out;
-  });
+  }, pool);
   return TSL.nodeObject(node);
 }
 
@@ -323,7 +324,7 @@ function levelRead(r: LevelRead): N {
       else cellsByCall(own, { i0, f, sum, ws, held, known });
     });
     return vec4(sum.div(max(ws, float(1e-4))), r.surface ? select(ws.greaterThan(0), known, float(0)) : ws);
-  });
+  }, r.pool);
   return TSL.nodeObject(node);
 }
 
@@ -656,7 +657,7 @@ function volumeReadLevels(light: VoxelVolumeLight, p: N, ng: N, n: N, nearest: b
       });
       const weight = sum.left.oneMinus();
       return vec4(sum.acc.div(max(weight, float(1e-4))), weight);
-    });
+    }, pool);
     const r = TSL.nodeObject(node).toVar('tlVolumeRead');
     return { light: r.xyz, weight: r.w };
   }
