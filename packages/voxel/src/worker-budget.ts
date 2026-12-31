@@ -21,6 +21,12 @@
  *   kept ({@link VOXEL_WORKERS_ARRIVING_THREADS}): the page decodes its start models and builds their programs then, and
  *   workers on every thread only make that wait; the full count comes with the first picture, for the world round it.
  *
+ * - **At play** ({@link VoxelWorkerBudget.setPlaying}): while somebody looks at a picture, a world whose first chunks are
+ *   done has no more workers busy at once than there are cores to spare ({@link voxelWorkersAtPlay}). The count above is of
+ *   threads, and two of those share a core on most machines: with all of them at work for the half second in which new
+ *   ground comes, the page, the simulation and the graphics process each shared theirs with a worker, and every picture of
+ *   it came late. The workers past it stay, with nothing to do, and all work again behind a loading screen.
+ *
  * The budget is per thread (a realm): the pools of one page (or one simulation worker) share it as a hard total; a
  * second page has its own. Exports and a standalone Play are one realm; the editor and its Play are two, which is why
  * the editor yields while Play is the view in front.
@@ -33,6 +39,8 @@ export const VOXEL_WORKERS_CAP = 12;
 export const VOXEL_WORKERS_KEPT_THREADS = 3;
 /** Threads left besides those until the page shows its first picture. */
 export const VOXEL_WORKERS_ARRIVING_THREADS = 2;
+/** Cores left at play to the page, the simulation and the browser's GPU process, both threads of each. */
+export const VOXEL_WORKERS_KEPT_CORES = 3;
 /** Workers when the browser does not say how many threads the machine has. */
 export const VOXEL_WORKERS_UNKNOWN = 2;
 
@@ -45,6 +53,12 @@ export function voxelWorkerCount(cores: number | undefined, cap: number = VOXEL_
   const most = Math.max(1, Math.floor(cap));
   if (cores === undefined || !Number.isFinite(cores) || cores < 1) return Math.min(most, VOXEL_WORKERS_UNKNOWN);
   return Math.max(1, Math.min(most, Math.floor(cores) - VOXEL_WORKERS_KEPT_THREADS));
+}
+
+/** The most of them busy at once at play on a machine of `threads` threads: a core each, of those not kept (at least two). */
+export function voxelWorkersAtPlay(threads: number | undefined): number {
+  if (threads === undefined || !Number.isFinite(threads)) return VOXEL_WORKERS_UNKNOWN;
+  return Math.max(2, Math.floor(threads / 2) - VOXEL_WORKERS_KEPT_CORES);
 }
 
 /** The threads this page's browser says the machine has (undefined: it does not say). */
@@ -68,6 +82,9 @@ export class VoxelWorkerBudget {
   private yielded = false;
   /** The page has not shown its first picture yet. */
   private arriving = false;
+  /** Somebody looks at a picture, and the most workers busy at once then (undefined: as the threads say). */
+  private playing = false;
+  private atPlay: number | undefined;
 
   /** `threads`: the machine's (default: what the browser says; tests pass their own). */
   constructor(private readonly threads: () => number | undefined = pageThreads) {}
@@ -103,6 +120,14 @@ export class VoxelWorkerBudget {
     this.share();
   }
 
+  /** While `on` somebody looks at a picture, and only so many workers are busy at once (`most`, absent: {@link voxelWorkersAtPlay}); off (a level loads behind its screen), all. */
+  setPlaying(on: boolean, most?: number): void {
+    if (this.playing === on && this.atPlay === most) return;
+    this.playing = on;
+    this.atPlay = most;
+    this.share();
+  }
+
   /** Opens a pool at its share of the total, the pools open shrinking to make room; it gives its share back when closed. */
   open(o: Omit<WorkerPoolOptions, 'size'>): WorkerPool {
     const shares = workerShares(this.total, this.pools.length + 1);
@@ -110,6 +135,7 @@ export class VoxelWorkerBudget {
     this.pools.forEach((p, i) => p.resize(shares[i]!));
     const pool = new WorkerPool({ ...o, size: shares[this.pools.length]! });
     this.pools.push(pool);
+    this.share();
     pool.onClose(() => {
       const at = this.pools.indexOf(pool);
       if (at < 0) return;
@@ -126,7 +152,11 @@ export class VoxelWorkerBudget {
 
   private share(): void {
     const shares = workerShares(this.total, this.pools.length);
-    this.pools.forEach((p, i) => p.resize(shares[i]!));
+    const atPlay = this.playing ? workerShares(this.atPlay ?? voxelWorkersAtPlay(this.threads()), this.pools.length) : null;
+    this.pools.forEach((p, i) => {
+      p.resize(shares[i]!);
+      p.busyAtMost(atPlay?.[i] ?? null);
+    });
   }
 }
 

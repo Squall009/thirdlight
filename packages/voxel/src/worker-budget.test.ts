@@ -5,10 +5,10 @@
  * what is started and ended, and answer a job when the test lets them (a busy worker past a smaller size ends only
  * after it answers).
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { STREAM_JOB_VERSION, type JobRequest } from './stream-job';
-import { pageVoxelWorkers, VOXEL_WORKERS_CAP, VoxelWorkerBudget, voxelWorkerCount, workerShares } from './worker-budget';
-import { STREAM_POOL_SETTINGS, type PoolWorker } from './worker-pool';
+import { pageVoxelWorkers, VOXEL_WORKERS_CAP, VoxelWorkerBudget, voxelWorkerCount, voxelWorkersAtPlay, workerShares } from './worker-budget';
+import { FIRST_FILL_REST_MS, STREAM_POOL_SETTINGS, type PoolWorker, type WorkerPool } from './worker-pool';
 
 /** The pages' settings, each worker with one job at a time: how many are busy is told by the jobs that are out. */
 const ONE_AT_A_TIME = { ...STREAM_POOL_SETTINGS, aheadMs: 0 };
@@ -197,6 +197,104 @@ describe('the page’s voxel worker budget', () => {
       small.setArriving(true);
       expect(small.total).toBe(1);
     }
+  });
+
+  describe('at play', () => {
+    let now = 0;
+    beforeEach(() => void vi.spyOn(performance, 'now').mockImplementation(() => now));
+    afterEach(() => void vi.restoreAllMocks());
+    const job = (id: number, lane: 'near' | 'edit' = 'near') => ({ id, kind: 'k', lane, distance: id, input: null, transfer: [] });
+    const ask = (pool: WorkerPool, from: number, count: number, background = false): void => {
+      for (let id = from; id < from + count; id++) void pool.submit({ ...job(id), ...(background ? { background: true } : {}) });
+    };
+    /** Answers every job that is out, once. */
+    const answer = (w: ReturnType<typeof standIns>): void => w.replies.splice(0).forEach((reply) => reply());
+    /** A pool that has its world's first chunks behind it. */
+    const filled = (w: ReturnType<typeof standIns>, budget: VoxelWorkerBudget): WorkerPool => {
+      const pool = budget.open({ create: w.create, ...ONE_AT_A_TIME });
+      void pool.submit(job(0));
+      answer(w);
+      return pool;
+    };
+
+    it('is a core each of those not kept, at least two: 5 of 16 threads, 13 of 32, 2 of 8, 4 or unknown', () => {
+      expect(voxelWorkersAtPlay(16)).toBe(5);
+      expect(voxelWorkersAtPlay(32)).toBe(13);
+      for (const few of [8, 4, 1, undefined, NaN]) expect(voxelWorkersAtPlay(few)).toBe(2);
+    });
+
+    it('all work on a world’s first chunks, however they are asked for; once it rested, only so many at once', () => {
+      const w = standIns();
+      const budget = new VoxelWorkerBudget(() => 16);
+      budget.setPlaying(true);
+      const pool = budget.open({ create: w.create, ...ONE_AT_A_TIME });
+      now = 5000;
+      // What says where the chunks are comes alone, and they are asked for as soon as it is there.
+      void pool.submit(job(1));
+      answer(w);
+      now += FIRST_FILL_REST_MS - 1;
+      ask(pool, 2, 14);
+      expect(pool.inFlight).toBe(12);
+      answer(w);
+      expect(pool.inFlight).toBe(2);
+      answer(w);
+      now += FIRST_FILL_REST_MS;
+      ask(pool, 20, 14);
+      expect(pool.inFlight).toBe(5);
+      answer(w);
+      expect(pool.inFlight).toBe(5);
+      // None was ended for it.
+      expect([w.live(), w.started()]).toEqual([12, 12]);
+    });
+
+    it('all work again behind a loading screen, and at what an edit changed', () => {
+      const w = standIns();
+      const budget = new VoxelWorkerBudget(() => 16);
+      const pool = filled(w, budget);
+      now += FIRST_FILL_REST_MS;
+      budget.setPlaying(true);
+      ask(pool, 1, 30);
+      expect(pool.inFlight).toBe(5);
+      budget.setPlaying(false);
+      expect(pool.inFlight).toBe(12);
+      // Back in play those at work finish what they have, and no more than five are given anything new.
+      budget.setPlaying(true);
+      expect(pool.inFlight).toBe(12);
+      answer(w);
+      expect(pool.inFlight).toBe(5);
+      for (let id = 50; id < 60; id++) void pool.submit(job(id, 'edit'));
+      expect(pool.inFlight).toBe(12);
+      expect([w.live(), w.started()]).toEqual([12, 12]);
+    });
+
+    it('as many as the page names', () => {
+      const w = standIns();
+      const budget = new VoxelWorkerBudget(() => 16);
+      const pool = filled(w, budget);
+      now += FIRST_FILL_REST_MS;
+      budget.setPlaying(true, 3);
+      ask(pool, 1, 20);
+      expect(pool.inFlight).toBe(3);
+      budget.setPlaying(true);
+      expect(pool.inFlight).toBe(5);
+    });
+
+    it('worlds share them, and a machine with fewer workers keeps its count; background work goes to them alone', () => {
+      const w = standIns();
+      const two = new VoxelWorkerBudget(() => 16);
+      two.setPlaying(true);
+      const pools = [filled(w, two), filled(w, two)];
+      const few = new VoxelWorkerBudget(() => 4);
+      few.setPlaying(true);
+      const small = filled(w, few);
+      const alone = new VoxelWorkerBudget(() => 16);
+      alone.setPlaying(true);
+      const back = filled(w, alone);
+      now += FIRST_FILL_REST_MS;
+      for (const pool of [...pools, small]) ask(pool, 1, 12);
+      ask(back, 1, 12, true);
+      expect([...pools, small, back].map((pool) => pool.inFlight)).toEqual([3, 2, 1, 5]);
+    });
   });
 
   it('the page has one budget for its pools', () => {

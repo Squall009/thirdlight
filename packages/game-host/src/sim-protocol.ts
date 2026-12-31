@@ -223,6 +223,8 @@ export type MainToWorker =
   | { readonly t: 'voxels.walk'; readonly feed: number }
   /** The page showed its first picture: the voxel workers take their full count (VoxelWorkerBudget.setArriving). */
   | { readonly t: 'voxels.presented' }
+  /** Whether somebody looks at a picture (none hides behind a loading screen): fewer voxel workers are busy at once then (VoxelWorkerBudget.setPlaying; `most`: so many, where the page's query says). */
+  | { readonly t: 'voxels.playing'; readonly on: boolean; readonly most?: number }
   /** Where the page's see-through subjects stand (world cells, x y z each; its number), for the rooms they are in (VoxelPresentation.setFocus). */
   | { readonly t: 'voxels.focus'; readonly n: number; readonly cells: readonly number[] }
   /** The page's graphics device was lost and another draws now: every voxel world's draws are sent again (VoxelPresentation.again), after an answer with the same number `n`. */

@@ -93,6 +93,9 @@ const USUAL_FOLLOW = 1 / 8;
 /** The share of a pool's workers kept for background jobs while they wait (at least one worker). */
 export const BACKGROUND_WORKER_SHARE = 0.25;
 
+/** A pool that had nothing to do for this long has done its world's first chunks: from then on {@link WorkerPool.busyAtMost} holds. */
+export const FIRST_FILL_REST_MS = 250;
+
 export interface WorkerPoolOptions {
   /** Workers (at least 1). */
   readonly size: number;
@@ -330,6 +333,11 @@ export class WorkerPool {
    * ends once its jobs are answered.
    */
   private active: number;
+  /** The most of them given jobs at once ({@link busyAtMost}; null: all). */
+  private most: number | null = null;
+  /** Since when nothing is asked of the pool (null: something is), and whether its world's first chunks are done ({@link FIRST_FILL_REST_MS}). */
+  private idleSince: number | null = null;
+  private filled = false;
   private readonly closeListeners: (() => void)[] = [];
   private readonly queue = new JobQueue<Pending>();
   private readonly back = new JobQueue<Pending>();
@@ -387,6 +395,21 @@ export class WorkerPool {
     this.pump();
   }
 
+  /**
+   * No more than `n` workers are given jobs at once from now on (null: all again). The others stay: for a world's first
+   * chunks and for what an edit changed, which somebody waits for, all are given jobs whatever `n`.
+   */
+  busyAtMost(n: number | null): void {
+    if (n === this.most) return;
+    this.most = n;
+    this.pump();
+  }
+
+  /** The workers that are given jobs now. */
+  private get given(): number {
+    return this.most === null || !this.filled ? this.active : Math.min(this.active, this.most);
+  }
+
   /** Ends the slots past the size from the last while they run nothing (a busy one ends when it answers). */
   private endRetired(): void {
     while (this.slots.length > this.active && this.slots[this.slots.length - 1]!.sent.size === 0) this.end(this.slots.pop()!);
@@ -416,7 +439,7 @@ export class WorkerPool {
 
   /** Whether a background job may go out while others wait. */
   private backgroundTurn(): boolean {
-    const share = this.opts.backgroundWorkers ?? this.active * BACKGROUND_WORKER_SHARE;
+    const share = this.opts.backgroundWorkers ?? this.given * BACKGROUND_WORKER_SHARE;
     return this.opts.aheadMs > 0 ? this.backUs < share * this.opts.aheadMs * 1000 : this.backRunning < Math.max(1, Math.round(share));
   }
 
@@ -483,7 +506,7 @@ export class WorkerPool {
   get waiting(): number {
     let out = 0;
     for (const s of this.slots) out += s.sent.size;
-    return this.queue.size + Math.max(0, out - this.backRunning - this.active);
+    return this.queue.size + Math.max(0, out - this.backRunning - this.given);
   }
 
   /** Background jobs waiting. */
@@ -544,8 +567,11 @@ export class WorkerPool {
       return Promise.resolve({ status: 'queue_full' });
     }
     this.stats.submitted++;
+    const now = performance.now();
+    if (this.idleSince !== null && now - this.idleSince >= FIRST_FILL_REST_MS) this.filled = true;
+    this.idleSince = null;
     return new Promise<JobOutcome<O>>((resolve) => {
-      const p: Pending = { job, resolve: resolve as (o: JobOutcome) => void, queuedAt: performance.now(), sentAt: 0, worker: -1, lane: job.lane, usualUs: 0, settled: false, timer: null, hang: null };
+      const p: Pending = { job, resolve: resolve as (o: JobOutcome) => void, queuedAt: now, sentAt: 0, worker: -1, lane: job.lane, usualUs: 0, settled: false, timer: null, hang: null };
       this.live.set(job.id, p);
       queue.push(job.id, job.lane, job.distance, p);
       this.pump();
@@ -572,6 +598,7 @@ export class WorkerPool {
     if (p === undefined || p.settled) return false;
     if (this.queue.remove(id) !== undefined || this.back.remove(id) !== undefined) {
       this.live.delete(id);
+      if (this.live.size === 0) this.idleSince = performance.now();
       this.stats.cancelledQueued++;
     } else {
       this.stats.cancelledSent++;
@@ -604,7 +631,7 @@ export class WorkerPool {
     let best = -1;
     let least = Infinity;
     let behind = Infinity;
-    for (let i = 0; i < Math.min(this.active, this.slots.length); i++) {
+    for (let i = 0; i < Math.min(edit ? this.active : this.given, this.slots.length); i++) {
       const s = this.slots[i]!;
       if (s.again !== null) continue;
       // Before an edit's job only the edits' and the one that runs are done.
@@ -666,6 +693,7 @@ export class WorkerPool {
       if (p.job.background === true) this.backUs = --this.backRunning === 0 ? 0 : this.backUs - p.usualUs;
     }
     this.live.delete(p.job.id);
+    if (this.live.size === 0) this.idleSince = performance.now();
     if (p.hang !== null) clearTimeout(p.hang);
     p.hang = null;
   }

@@ -1349,6 +1349,12 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   machine's threads less three (the page, the simulation, the browser's GPU process and transcoder), at least 1, at
   most `VOXEL_WORKERS_CAP` (12); 2 when the browser does not say. Until the page shows its first
   picture `VOXEL_WORKERS_ARRIVING_THREADS` (2) more are left to it (`setArriving`; the page's `voxels.presented` ends it). A project's `voxel_workers` setting only lowers it.
+  While somebody looks at a picture (the page's `voxels.playing`: from its first picture on, but for the time a loading
+  screen covers it, `frameArbiter.onCover`) only so many of them are given jobs at once (`voxelWorkersAtPlay`,
+  `WorkerPool.busyAtMost`): half the threads less three, at least 2 (5 of 16 threads). Two threads share a core: with all
+  of them at work for the half second in which new ground comes, the page, the simulation and the GPU process each shared
+  theirs with a worker. The others stay and get nothing, but for a world's first chunks (until its pool has first rested
+  for `FIRST_FILL_REST_MS`) and for what an edit changed.
   Every world's pool leases from the thread's one budget (`pageVoxelWorkers`): the open pools' sizes add up to the
   count, a world opening takes an even share as the earlier pools shrink (a busy worker past the new size finishes its
   job, then ends), a world closing gives its share back. A pool's queue bound follows its size (64 jobs a worker, at

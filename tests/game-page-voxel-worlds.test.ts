@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { pageVoxelWorlds } from '../packages/game-host/src/page-voxel-worlds';
 import type { SimWorkerHandle } from '../packages/game-host/src/sim-protocol';
 import type { VoxelCoverTable } from '../packages/runtime/src/index';
+import { frameArbiter } from '../packages/shared/src/index';
 import type { SceneAdapter, VoxelGridRenderer } from '../packages/three-adapter/src/index';
 import { seesAsView } from '../packages/three-adapter/src/view-hidden';
 import { buildApron, chunkGrid, createWorldStore, deriveSectionsWithApron, jobRadius, joinSectionsForDraw, PLACEHOLDER_RULES, shaderGridSide, VOXEL_ROLE, type ChunkDrawBatch, type FarSeenWire, type NearCoverWire, type ViewPartWire } from '../packages/voxel/src/index';
@@ -125,6 +126,34 @@ describe('the voxel worlds of a page with several players', () => {
     p.give({ chunks: [floor(0)], nearCover: NEAR });
     expect([p.roots(), p.chunks()]).toEqual([['w'], { w: 1 }]);
     p.worlds.dispose();
+  });
+
+  it('say whether somebody looks at a picture: from the first one shown, not while a loading screen hides it', () => {
+    const p = page();
+    const playing = (): unknown[] => p.told('voxels.playing').map((m) => m['on']);
+    try {
+      frameArbiter.cover(true);
+      frameArbiter.cover(false);
+      expect(playing()).not.toContain(true);
+      frameArbiter.cover(true);
+      p.worlds.presented();
+      p.worlds.presented();
+      expect(p.told('voxels.presented')).toHaveLength(1);
+      expect(playing()).not.toContain(true);
+      frameArbiter.cover(false);
+      expect(playing().at(-1)).toBe(true);
+      frameArbiter.cover(true);
+      expect(playing().at(-1)).toBe(false);
+      frameArbiter.cover(false);
+      p.worlds.dispose();
+      expect(playing().at(-1)).toBe(false);
+      // Gone, it says nothing more.
+      const said = playing().length;
+      frameArbiter.cover(true);
+      expect(playing()).toHaveLength(said);
+    } finally {
+      frameArbiter.cover(false);
+    }
   });
 
   it('hand on what was seen of the far field', () => {

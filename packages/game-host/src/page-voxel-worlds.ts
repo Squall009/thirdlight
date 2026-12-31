@@ -9,6 +9,7 @@
  */
 import type { QualityLevelConfig, VoxelTextureMap } from '@thirdlight/project-model';
 import { qualityLevelOf, type VoxelCoverTable, type VoxelMaterialSources, type VoxelWorldPorts } from '@thirdlight/runtime';
+import { frameArbiter } from '@thirdlight/shared';
 import { drawnLevelsOf, farSolidAt, fineBricksFromUrl, pageSearch, propCellsFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, voxelKitImageRefs, VoxelKitMeshes, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type CoverTint, type GlbLoaderPort, type RendererInfo, type SceneAdapter, type VoxelDrawnLevels, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelKitTextures, type VoxelLightStore, type VoxelLookRecord, type VoxelMapFile, type WalkBenchKind, type WalkGpuRay } from '@thirdlight/three-adapter';
 import type { ChunkDrawBatch, FarLightSource, FarSeenWire } from '@thirdlight/voxel';
 
@@ -16,8 +17,8 @@ import { pageProfile } from './page-profile';
 import type { SimWorkerHandle } from './sim-protocol';
 import { voxelMeter } from './voxel-meter';
 import { pagePlants, type PagePlantsRead, type PlantTilesRead } from './voxel-plants-page';
-import { gridPlacementsFromUrl, gridStampFromUrl, presentVoxelWorlds, voxelDetailHeldFromUrl, type FollowedVoxelPorts, type PlayVoxelChange, type VoxelStreamsReport } from './voxel-play';
-import { voxelWorkersArriving, type ShippedVoxelWorld } from './voxel-shipped';
+import { gridPlacementsFromUrl, gridStampFromUrl, presentVoxelWorlds, voxelDetailHeldFromUrl, voxelHelpersFromUrl, type FollowedVoxelPorts, type PlayVoxelChange, type VoxelStreamsReport } from './voxel-play';
+import { voxelWorkersArriving, voxelWorkersPlaying, type ShippedVoxelWorld } from './voxel-shipped';
 
 /** Where a page's voxel worlds come from (`GamePageOptions.voxels` says each). */
 export interface PageVoxels {
@@ -189,6 +190,12 @@ export function pageVoxelWorlds(o: PageVoxelWorldsOptions) {
   let walkFeed: (feed: number) => void = () => undefined;
   // Its first picture too: the voxel workers leave the page more threads until then.
   let presented: () => void = () => undefined;
+  // And whether somebody looks at one: fewer of them are busy at once then.
+  let playing: (on: boolean, most?: number) => void = () => undefined;
+  const helpers = voxelHelpersFromUrl(pageSearch());
+  let shows = false;
+  const tellPlaying = (): void => playing(shows && !frameArbiter.unseen && helpers !== Infinity, helpers);
+  const endCover = frameArbiter.onCover(tellPlaying);
   // The worlds asked for again once another graphics device draws in place of a lost one.
   let again: (n: number) => void = () => undefined;
   // Where the see-through subjects stand goes there too: the worlds answer the rooms they are in.
@@ -290,6 +297,9 @@ export function pageVoxelWorlds(o: PageVoxelWorldsOptions) {
       const first = presented;
       presented = () => undefined;
       first();
+      if (shows) return;
+      shows = true;
+      tellPlaying();
     },
     /** The page's renderer changed: the worlds' draws go with a lost graphics device and are sent again for the next. */
     renderer(state: RendererInfo['state']): void {
@@ -319,6 +329,7 @@ export function pageVoxelWorlds(o: PageVoxelWorldsOptions) {
       fineOff = () => h.post({ t: 'voxels.fine', on: false });
       walkFeed = (feed) => h.post({ t: 'voxels.walk', feed });
       presented = () => h.post({ t: 'voxels.presented' });
+      playing = (on, most) => h.post({ t: 'voxels.playing', on, ...(most !== undefined ? { most } : {}) });
       focus = (n, cells) => h.post({ t: 'voxels.focus', n, cells });
       again = (n) => h.post({ t: 'voxels.again', n });
       return {
@@ -342,6 +353,7 @@ export function pageVoxelWorlds(o: PageVoxelWorldsOptions) {
       walkFeed = (feed) => p.setWalkFeed(feed);
       voxelWorkersArriving(true);
       presented = () => voxelWorkersArriving(false);
+      playing = voxelWorkersPlaying;
       focus = (n, cells) => p.setFocus(n, cells);
       again = (n) => (draws.anew(n), p.again());
       follow = (c) => p.changed(c);
@@ -349,6 +361,8 @@ export function pageVoxelWorlds(o: PageVoxelWorldsOptions) {
     },
     dispose(): void {
       this.presented();
+      endCover();
+      playing(false);
       draws.dispose();
       kitMeshes.dispose();
     },
