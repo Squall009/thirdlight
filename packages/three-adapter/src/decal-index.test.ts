@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DECAL_CELL_BUDGET } from '@thirdlight/project-model';
 
-import { DecalGrid, decalIndexTexelsMost, decalRowsAt, DECAL_TEXTURE_WIDTH, type DecalBox } from './decal-index';
+import { DecalGrid, decalIndexTexelsMost, decalRowsAt, DECAL_ROW_TEXELS, DECAL_TEXTURE_WIDTH, packDecalOpacity, packDecalRow, type DecalBox, type DecalRow } from './decal-index';
 
 const box = (x: number, y: number, z: number, side = 1, sortOrder = 0): DecalBox => ({ min: [x - side / 2, y - side / 2, z - side / 2], max: [x + side / 2, y + side / 2, z + side / 2], sortOrder });
 
@@ -163,6 +163,79 @@ describe('the decal index changing in place', () => {
     whole.build(boxes);
     expect(grid.cell.every((v, a) => Math.abs(Math.log2(v / whole.cell[a]!)) <= 0.25 + 1e-9), `${grid.cell} vs ${whole.cell}`).toBe(true);
     expect(builds).toBeLessThan(3);
+  });
+
+  it('says what it wrote: a copy that takes only that holds what the index holds, and it is each decal\'s own few cells', () => {
+    const r = mulberry32(17);
+    const at = (): DecalBox => box(-60 + r() * 120, -1 + r() * 2, -60 + r() * 120, 0.6 + r());
+    const boxes: (DecalBox | undefined)[] = Array.from({ length: 300 }, at);
+    const grid = new DecalGrid(DECAL_CELL_BUDGET);
+    grid.build(boxes);
+    const copy = new Float32Array(grid.data.length);
+    const take = (): number => {
+      let texels = 0;
+      for (const [from, to] of grid.takeWritten()) {
+        copy.set(grid.data.subarray(from * 4, to * 4), from * 4);
+        texels += to - from;
+      }
+      return texels;
+    };
+    expect(take(), 'all of a new layout').toBe(grid.height * DECAL_TEXTURE_WIDTH);
+    let most = 0;
+    for (let round = 0; round < 300; round++) {
+      const i = Math.floor(r() * boxes.length);
+      boxes[i] = boxes[i] === undefined || r() < 0.7 ? at() : undefined;
+      expect(grid.set(i, boxes[i]), `${round}`).toBe(true);
+      most = Math.max(most, take());
+      expect(copy.findIndex((v, k) => v !== grid.data[k]), `${round}: the first that differs`).toBe(-1);
+    }
+    // The cells it left and those it entered, a slot and a short list each (and what moved up into the slots given back).
+    expect(most).toBeLessThan(600);
+    expect(take(), 'nothing since').toBe(0);
+  });
+
+  it('a decal far larger than the others goes in where it is, as long as they reach into few cells on average', () => {
+    const r = mulberry32(23);
+    const boxes: (DecalBox | undefined)[] = Array.from({ length: 200 }, () => box(-40 + r() * 80, 0, -40 + r() * 80, 1));
+    const grid = new DecalGrid(DECAL_CELL_BUDGET);
+    grid.build(boxes);
+    const { cell } = grid;
+    // A few hundred cells: more than a build would leave each of them on average, far fewer than all may have together.
+    const large: DecalBox = { min: [-8, -0.5, -8], max: [8, 0.5, 8], sortOrder: 0 };
+    expect(grid.set(200, large)).toBe(true);
+    boxes[200] = large;
+    expect(grid.cell).toBe(cell);
+    for (let k = 0; k < 100; k++) expect(decalRowsAt(grid.view(), { x: -8 + r() * 16, y: 0, z: -8 + r() * 16 })).toContain(200);
+    expect(grid.set(200, undefined)).toBe(true);
+    for (let k = 0; k < 100; k++) expect(decalRowsAt(grid.view(), { x: -8 + r() * 16, y: 0, z: -8 + r() * 16 })).not.toContain(200);
+  });
+
+  it('decals of about the size the cells were laid out for ask for no other cells, those of quite another size do', () => {
+    const laidOut = (): { grid: DecalGrid; at: (i: number, side: number) => DecalBox } => {
+      const r = mulberry32(29);
+      const at = (i: number, side: number): DecalBox => box(-60 + (i % 20) * 6 + r(), 0, -60 + Math.floor(i / 20) * 6 + r(), side);
+      const grid = new DecalGrid(DECAL_CELL_BUDGET);
+      grid.build(Array.from({ length: 100 }, (_, i) => at(i, 1)));
+      return { grid, at };
+    };
+    const all = (side: number): boolean => {
+      const { grid, at } = laidOut();
+      return Array.from({ length: 100 }, (_, i) => grid.set(i, at(i, side))).every((ok) => ok);
+    };
+    for (const side of [0.6, 0.8, 1.3]) expect(all(side), `${side} m`).toBe(true);
+    for (const side of [0.3, 3]) expect(all(side), `${side} m`).toBe(false);
+  });
+
+  it('a decal that fades has only its opacity written, as its whole row has it', () => {
+    const row = (opacity: number): DecalRow => ({ worldToBox: Array.from({ length: 12 }, (_, k) => k + 1), min: [0, 0, 0], max: [1, 1, 1], rect: [0.1, 0.2, 0.3, 0.4], layers: [1, 2, 3], footprint: 4, opacity: [1, 0.9, 0.8, 0.7, 0.6, 0.5], normalFadeCos: [0.1, 0.2], edgeFade: [0.3, 0.4], fadeDistance: 30, layerMask: 5, tint: [0.2, 0.4, 0.6, opacity], emissive: [0.7, 0.8, 0.9], aoIntensity: 0.5, roughness: 0.3, metalness: 0.2, normalScale: [1, 1], sortOrder: 0 });
+    const data = new Float32Array(3 * DECAL_ROW_TEXELS * 4);
+    const whole = new Float32Array(data.length);
+    for (let i = 0; i < 3; i++) {
+      packDecalRow(data, i, row(1));
+      packDecalRow(whole, i, row(i === 1 ? 0.25 : 1));
+    }
+    packDecalOpacity(data, 1, 0.25);
+    expect(data).toEqual(whole);
   });
 
   it('a moved decal leaves its old cells and enters its new ones, keeping the drawing order', () => {

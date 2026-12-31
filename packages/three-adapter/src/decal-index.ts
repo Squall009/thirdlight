@@ -40,11 +40,10 @@
  * level leaves no trail of slots that would lengthen the lookups.
  * The layout (the cell size, the table's size, the room for lists) is
  * chosen when the grid is built, with room to spare; a change it cannot take
- * (the table past {@link DECAL_SLOTS_FULL} full, the lists out of room, a
- * decal reaching into far more cells than the cells were sized for) asks for
- * a new build. So does a change after which the cells no longer suit the
- * decals: two thirds of them smaller, or larger, than the extent the cells
- * were sized by, the average reach well past the doubling rule either way, or
+ * (the table past {@link DECAL_SLOTS_FULL} full, the lists out of room) asks
+ * for a new build. So does a change after which the cells no longer suit the
+ * decals: two thirds of them less than half, or more than twice, the extent
+ * the cells were sized by, the average reach well past the doubling rule either way, or
  * one more left out over the overlap budget where a build would make the
  * cells smaller. A level of 4 m puddles that then takes many 0.15 m bullet holes
  * must not keep cells sized for the puddles, where the holes would pile into
@@ -127,6 +126,11 @@ export function packDecalRow(data: Float32Array, i: number, row: DecalRow): void
   data[o + 43] = row.normalScale[1];
 }
 
+/** Write how opaque row `i`'s material is, all that changes of a decal that fades out. */
+export function packDecalOpacity(data: Float32Array, i: number, opacity: number): void {
+  data[i * DECAL_ROW_TEXELS * 4 + 35] = opacity;
+}
+
 /** The table's texels for `rows`: `DECAL_TEXTURE_WIDTH` a line, at least one line. */
 export function packDecalTable(rows: readonly DecalRow[]): { data: Float32Array; height: number } {
   const height = Math.max(1, Math.ceil((rows.length * DECAL_ROW_TEXELS) / DECAL_TEXTURE_WIDTH));
@@ -163,8 +167,6 @@ export interface DecalIndex {
 
 /** The share of the hash table's slots a grid may fill with cells before it is built again. */
 export const DECAL_SLOTS_FULL = 3 / 8;
-/** A change that makes a decal reach into more cells than this asks for a new build (larger cells). */
-const CELLS_PER_DECAL_MAX = 4 * DECAL_INDEX_ENTRIES_PER_DECAL;
 /** Cell coordinates stay exact in a float texel (2^24). */
 const COORD_MAX = 1 << 23;
 /** The smallest cell (2^this m). */
@@ -173,8 +175,9 @@ const CELL_MIN_LOG2 = -4;
 const EXTENT_STEPS = 4;
 /** Extents are counted from {@link CELL_MIN_LOG2} up 32 octaves (2^27 m: past any level). */
 const EXTENT_BUCKETS = 32 * EXTENT_STEPS;
-/** The cells stay while no more than this share of the decals is smaller, or larger, than the extent they were sized by. */
+/** The cells stay while no more than this share of the decals is less than half, or more than twice, the extent they were sized by ({@link OTHER_SIZE} steps). */
 const SIZED_SHARE = 2 / 3;
+const OTHER_SIZE = EXTENT_STEPS;
 /** How far the average reach may pass the doubling rule, up or down, before the cells are sized again. */
 const REACH_SLACK = 1.25;
 
@@ -188,10 +191,13 @@ const reachOf = (b: DecalBox, cell: readonly number[], o: readonly number[]): nu
 };
 const pow2 = (n: number): number => 2 ** Math.ceil(Math.log2(Math.max(1, n)));
 
+/** The slots, and the texels for lists, there are at least (128 KiB each): the decals near an eye come and go by the hundred on its way through a level, without a build. */
+const SLOTS_MIN = 8192;
+const LISTS_MIN = 8192;
 /** The slots of a table with `cells` cells: a quarter full at most. */
-const slotsFor = (cells: number): number => pow2(Math.max(64, cells * 4));
+const slotsFor = (cells: number): number => pow2(Math.max(SLOTS_MIN, cells * 4));
 /** The texels a build lays out: its slots, then `room` for its lists and as much again for the changes to come. */
-const texelsFor = (slots: number, room: number): number => slots + 2 * room + DECAL_TEXTURE_WIDTH;
+const texelsFor = (slots: number, room: number): number => slots + Math.max(LISTS_MIN, 2 * room + DECAL_TEXTURE_WIDTH);
 
 /**
  * The most texels a build lays out for `decals` of them, wherever they lie: each in as many cells as it may reach into on
@@ -246,7 +252,7 @@ export class DecalGrid {
   private readonly free = new Map<number, number[]>();
   /** The decals the budget leaves out of a cell: in how many cells. */
   private readonly cutCounts = new Map<number, number>();
-  /** Live decals' extents per axis, counted by step; the median step the last build sized the cells by, and how many are smaller and larger than it. */
+  /** Live decals' extents per axis, counted by step; the median step the last build sized the cells by, and how many are of another size than it, smaller and larger. */
   private readonly extents = [new Int32Array(EXTENT_BUCKETS), new Int32Array(EXTENT_BUCKETS), new Int32Array(EXTENT_BUCKETS)];
   private live = 0;
   private medianAtBuild: [number, number, number] = [0, 0, 0];
@@ -262,8 +268,8 @@ export class DecalGrid {
   private reachBelow: number[] = [];
   private sumHere = 0;
   private sumBelow = 0;
-  private dirtyLo = Infinity;
-  private dirtyHi = 0;
+  /** The texels written since they were last asked for: each write's [from, to). */
+  private written: [number, number][] = [];
 
   constructor(private readonly budget: number) {
     this.clear();
@@ -279,13 +285,14 @@ export class DecalGrid {
     return this.cutCounts.size;
   }
 
-  /** The texels written since the last call ([from, to), whole lines), or null. */
-  takeDirty(): { from: number; to: number } | null {
-    if (this.dirtyLo >= this.dirtyHi) return null;
-    const out = { from: this.dirtyLo, to: this.dirtyHi };
-    this.dirtyLo = Infinity;
-    this.dirtyHi = 0;
-    return out;
+  /**
+   * The texels written since the last call: each write's [from, to), as they came (a texel may be in several). A decal's
+   * cells lie all over the table, by their hash: from the first of them to the last is most of it.
+   */
+  takeWritten(): readonly (readonly [number, number])[] {
+    const { written } = this;
+    this.written = [];
+    return written;
   }
 
   /** The index as the shader reads it. */
@@ -309,8 +316,9 @@ export class DecalGrid {
     this.medianAtBuild = this.medians();
     for (let a = 0; a < 3; a++) {
       const at = this.medianAtBuild[a]!;
-      this.smaller[a] = this.extents[a]!.subarray(0, at).reduce((n, v) => n + v, 0);
-      this.larger[a] = this.live - this.smaller[a]! - this.extents[a]![at]!;
+      const total = (from: number, to?: number): number => this.extents[a]!.subarray(Math.max(0, from), to).reduce((n, v) => n + v, 0);
+      this.smaller[a] = total(0, Math.max(0, at - OTHER_SIZE));
+      this.larger[a] = total(at + OTHER_SIZE + 1);
     }
     let far = 0;
     const lo = [Infinity, Infinity, Infinity];
@@ -343,7 +351,7 @@ export class DecalGrid {
     const order = [...live].sort((a, b) => this.before(a, b));
     const lists = new Map<string, { at: [number, number, number]; rows: number[] }>();
     for (const i of order) {
-      for (const c of this.cellsOf(boxes[i]!, Infinity)!) {
+      for (const c of this.cellsOf(boxes[i]!)!) {
         const key = `${c[0]},${c[1]},${c[2]}`;
         const l = lists.get(key);
         if (l === undefined) lists.set(key, { at: c, rows: [i] });
@@ -361,7 +369,7 @@ export class DecalGrid {
       for (const i of l.rows) (this.rowCells[i] ??= []).push(c);
     }
     this.droppedAtBuild = this.dropped;
-    this.markDirty(0, this.height * DECAL_TEXTURE_WIDTH);
+    this.written = [[0, this.height * DECAL_TEXTURE_WIDTH]];
   }
 
   /**
@@ -393,8 +401,9 @@ export class DecalGrid {
     this.reachBelow[i] = this.doublings > this.doublingsForCoords ? reachOf(box, this.cell.map((c) => c / 2), this.origin) : 0;
     this.sumHere += this.reachHere[i]!;
     this.sumBelow += this.reachBelow[i]!;
+    // (However many cells it reaches into: a build would lay out the same ones for it, and all the others' too.)
     if (this.mask === 0 || !this.sized()) return false;
-    const at = this.cellsOf(box, CELLS_PER_DECAL_MAX);
+    const at = this.cellsOf(box);
     if (at === null) return false;
     const reorder = old !== undefined && old.sortOrder !== box.sortOrder;
     // The cells it left first: their slots are free for the cells it enters.
@@ -442,8 +451,8 @@ export class DecalGrid {
     for (let a = 0; a < 3; a++) {
       const k = extentBucket(b.max[a]! - b.min[a]!);
       this.extents[a]![k]! += by;
-      if (k < this.medianAtBuild[a]!) this.smaller[a]! += by;
-      else if (k > this.medianAtBuild[a]!) this.larger[a]! += by;
+      if (k < this.medianAtBuild[a]! - OTHER_SIZE) this.smaller[a]! += by;
+      else if (k > this.medianAtBuild[a]! + OTHER_SIZE) this.larger[a]! += by;
     }
   }
 
@@ -488,7 +497,7 @@ export class DecalGrid {
     this.probes = 1;
     this.layout(1, 2);
     this.mask = 0;
-    this.markDirty(0, this.height * DECAL_TEXTURE_WIDTH);
+    this.written = [[0, this.height * DECAL_TEXTURE_WIDTH]];
   }
 
   private layout(slots: number, texels: number): void {
@@ -508,18 +517,15 @@ export class DecalGrid {
     return this.boxes[a]!.sortOrder - this.boxes[b]!.sortOrder || this.seq[a]! - this.seq[b]!;
   }
 
-  /** The cells `box` reaches into (null: more than `most`, or past what a texel holds exactly). */
-  private cellsOf(box: DecalBox, most: number): [number, number, number][] | null {
+  /** The cells `box` reaches into (null: past what a texel holds exactly). */
+  private cellsOf(box: DecalBox): [number, number, number][] | null {
     const c0: number[] = [];
     const c1: number[] = [];
-    let n = 1;
     for (let a = 0; a < 3; a++) {
       c0.push(Math.floor((box.min[a]! - this.origin[a]!) / this.cell[a]!));
       c1.push(Math.floor((box.max[a]! - this.origin[a]!) / this.cell[a]!));
-      n *= c1[a]! - c0[a]! + 1;
       if (!(Math.abs(c0[a]!) < COORD_MAX && Math.abs(c1[a]!) < COORD_MAX)) return null;
     }
-    if (n > most) return null;
     const out: [number, number, number][] = [];
     for (let z = c0[2]!; z <= c1[2]!; z++) for (let y = c0[1]!; y <= c1[1]!; y++) for (let x = c0[0]!; x <= c1[0]!; x++) out.push([x, y, z]);
     return out;
@@ -540,9 +546,8 @@ export class DecalGrid {
     d[s * 4] = x;
     d[s * 4 + 1] = y;
     d[s * 4 + 2] = z;
-    // Taken (its list follows when it is written).
+    // Taken (its list follows at once, and the slot is said to be written with it: `write`).
     d[s * 4 + 3] = this.emptyBlock;
-    this.markDirty(s, s + 1);
     const c: Cell = { key: `${x},${y},${z}`, x, y, z, slot: s, block: this.emptyBlock, cap: 0, rows: [], cut: [], stored: 0 };
     this.cells.set(c.key, c);
     return c;
@@ -566,14 +571,14 @@ export class DecalGrid {
       if (stays) continue;
       d.copyWithin(gap * 4, j * 4, j * 4 + 4);
       this.cells.get(`${d[gap * 4]},${d[gap * 4 + 1]},${d[gap * 4 + 2]}`)!.slot = gap;
-      this.markDirty(gap, gap + 1);
+      this.wrote(gap, gap + 1);
       gap = j;
     }
     d[gap * 4] = 0;
     d[gap * 4 + 1] = 0;
     d[gap * 4 + 2] = 0;
     d[gap * 4 + 3] = -1;
-    this.markDirty(gap, gap + 1);
+    this.wrote(gap, gap + 1);
     this.slotsTaken -= 1;
   }
 
@@ -624,11 +629,11 @@ export class DecalGrid {
       c.block = block;
       c.cap = cap;
       d[c.slot * 4 + 3] = block;
-      this.markDirty(c.slot, c.slot + 1);
+      this.wrote(c.slot, c.slot + 1);
     }
     d[c.block * 4] = stored;
     for (let k = 0; k < stored; k++) d[(c.block + 1 + k) * 4] = c.rows[cutN + k]!;
-    this.markDirty(c.block, c.block + 1 + stored);
+    this.wrote(c.block, c.block + 1 + stored);
     return true;
   }
 
@@ -647,9 +652,8 @@ export class DecalGrid {
     else l.push(block);
   }
 
-  private markDirty(from: number, to: number): void {
-    this.dirtyLo = Math.min(this.dirtyLo, from);
-    this.dirtyHi = Math.max(this.dirtyHi, to);
+  private wrote(from: number, to: number): void {
+    this.written.push([from, to]);
   }
 }
 
