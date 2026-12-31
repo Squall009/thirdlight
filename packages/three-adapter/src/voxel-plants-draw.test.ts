@@ -122,6 +122,31 @@ describe('the large plants drawn as stored copies', () => {
     expect(moves()).toBe(came);
   });
 
+  it('draws nothing of a kind kept ready, before its programs are built ahead and after', () => {
+    const t = lodTree();
+    const warmed: { wanted(): boolean; hold(): void; release(): void }[] = [];
+    const stored = new StoredScatter({ template: () => t.template, place: () => undefined, shapeChanged: () => undefined, warm: (d) => void warmed.push(d as (typeof warmed)[number]) });
+    const plants = new VoxelPlants(stored);
+    plants.setTable(TABLE);
+    plants.setWorld('w', [plant(5000, 100)]);
+    const see = (x: number): boolean[] => {
+      plants.update(eyeAt(x, 20, 100), () => 1000);
+      stored.update();
+      const [set] = setsByRule(stored).values();
+      levelsSeen(set!);
+      return set!.meshes.map((m) => m.visible);
+    };
+    expect(see(150)).toEqual([false, false, false]);
+    const [warm] = warmed;
+    expect(warm!.wanted()).toBe(true);
+    warm!.hold();
+    warm!.release();
+    expect(see(150)).toEqual([false, false, false]);
+    // A plant in view is drawn from the same set.
+    plants.setWorld('w', [plant(5000, 100), plant(400, 100)]);
+    expect(see(150)).toContain(true);
+  });
+
   it("makes a tile's rows from its list: one copy a plant of a large species, at its foot, turned and sized as it is", () => {
     const { stored, plants } = host();
     const list = [plant(10, 10, 0, 1), plant(30, 12, 90, 0.5), plant(50, 14, 45, 1.5), plant(70, 16, 30, 2), plant(90, 18, 0, 1, 0), { ...plant(110, 20), dressing: 'gone' }];
