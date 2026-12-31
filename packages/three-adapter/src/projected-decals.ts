@@ -84,6 +84,12 @@ export const DRAWS_SURFACES_KEY = '__tlDrawsSurfaces';
  */
 export const DECALS_REACH_KEY = '__tlDecalsReach';
 
+/** `mesh.userData[DECALS_LATER_KEY] = true`: a stand-in no decal reaches, of what decals may lie on (its program for them is made as well). */
+export const DECALS_LATER_KEY = '__tlDecalsLater';
+
+/** Whether a decal may come to lie on `o` some time, or on what it stands for. */
+const mayBeMarked = (o: THREE.Object3D): boolean => objectDecalLayers(o) !== 0 && (o.userData[DECALS_REACH_KEY] !== false || o.userData[DECALS_LATER_KEY] === true);
+
 /**
  * In a material's context (`contextNode`): the world place a pixel's marks are looked up at, and which way the surface
  * faces there, for a surface drawn elsewhere than the one the decals were put on. A wall carved to its material's heights
@@ -988,6 +994,11 @@ export function registerProjectedDecals(renderer: { renderObject: RenderObjectFn
         d.drawnObjects.set(object, (d.drawnObjects.get(object) ?? 0) + 1);
         base.call(this, object, scene, camera, geometry, v, group, lightsNode, clippingContext, passId);
         return;
+      }
+      // Behind a loading screen what no decal reaches yet has both its programs made: the first mark on it, minutes
+      // later, is then no build in the picture that shows it.
+      if ((this as { _compilationPromises?: unknown })._compilationPromises instanceof Array && receivesDecals(material) && mayBeMarked(object) && decalProgramsOf(scene)?.ahead() === true) {
+        base.call(this, object, scene, camera, geometry, decalVariant(material, d, renderCallOf(this)), group, lightsNode, clippingContext, passId);
       }
     }
     base.call(this, object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);

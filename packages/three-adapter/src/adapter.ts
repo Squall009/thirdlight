@@ -259,7 +259,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     }));
     opts.onChange?.();
   };
-  attachDecalPrograms(scene, new DecalPrograms(buildAwaited('decals')));
+  attachDecalPrograms(scene, new DecalPrograms(buildAwaited('decals'), undefined, () => !precompile.goesOn()));
   // What is drawn for the first time waits for its program, out of the picture (or its members drawn for it).
   attachFirstDraws(scene, new FirstDraws(buildAwaited('first-draw'), undefined, turns, colourWriteMissed));
   effects.connectInteractors(level.interactors);
