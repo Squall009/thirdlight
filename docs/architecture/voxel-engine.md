@@ -1049,7 +1049,13 @@ page in the same commit.
   in the first pass). Among themselves they go by how far off their surfaces in view are (the centre of the sphere a
   draw is sorted by lies there): in the order they were made, the far surfaces of one were shaded before the near ones
   of the next covered them, up a street 1.3 to 2.2 times a pixel, now 1.1 to 1.6 (each surface by itself in order: 1.1
-  to 1.4). Surfaces that decals reach have a shared draw beside it, a program and buffer too, which wears the
+  to 1.4). What the ground and the walls hide themselves was shaded all the same: the props behind a wall, and a wall
+  behind another draw's. So the depth of the surfaces that begin within 64 m of the eye goes before every opaque draw
+  (`voxel-ground-depth.ts`: one draw a buffer, no colour, one small program for all): in a city's streets the opaque
+  draws before the depth pyramid shade 1.0 to 1.1 times the picture after it, and 1.3 to 1.8 times without it. It is
+  taken from the shared draws' own lists as it is drawn, less those a live frame may leave out, so it never holds a
+  surface the picture then lacks; and it lies a few of the depth's smallest steps behind the surfaces, so each still
+  passes and ends in the depth as it is. `?groundDepth=off` leaves it out, to compare. Surfaces that decals reach have a shared draw beside it, a program and buffer too, which wears the
   decals: only their pixels look for any. A surface draws alone where a see-through subject fades it, and until
   the shared programs are built in the background (the one with the decals is asked for with the first surface that
   one reaches). A live frame

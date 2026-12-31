@@ -74,7 +74,7 @@ export function listSort(size: number, lists: number, key: (list: N, entry: N) =
     kept?.element(place).assign(keys.element(thread));
   };
 
-  const inBlocks = (body: () => void): N => TSL.Fn(body)().compute([1, 1, 1], [block]);
+  const inBlocks = (body: () => void): N => TSL.Fn(body)().compute([1, 1, 1], [block]).setName('tl-list-sort');
   const first = inBlocks(() => {
     const entry = place.bitAnd(last).toVar();
     keys.element(thread).assign(key(place.shiftRight(TSL.uint(Math.log2(size))).toVar(), entry));
@@ -101,7 +101,7 @@ export function listSort(size: number, lists: number, key: (list: N, entry: N) =
           ordered(other).assign(entry);
         });
       });
-    })().compute([1, 1, 1], [FAR_GROUP]);
+    })().compute([1, 1, 1], [FAR_GROUP]).setName('tl-list-sort-far');
   };
   const nearer = (of: number): N => {
     const reach = TSL.uniform(of, 'uint');

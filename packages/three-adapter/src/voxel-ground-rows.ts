@@ -33,6 +33,9 @@ const PLACES_ROUND = 27;
 /** Frames the rows of carved faces can name: a world's own, and those of structure grids. */
 export const GROUND_FRAMES = 2 ** (32 - PLACES_ROUND);
 
+/** How many of the depth's smallest steps the depth alone of a surface lies behind it. */
+const DEPTH_BEHIND_STEPS = 4;
+
 /** What the surface's program reads in place of its per-object uniforms. */
 export interface GroundRowNodes {
   readonly slot: N;
@@ -157,6 +160,7 @@ export class GroundPrograms<P> {
   private readonly paths: Map<THREE.Material, P>;
   private readonly made = new Map<THREE.Material, THREE.MeshStandardNodeMaterial>();
   private casts: THREE.MeshBasicNodeMaterial | null = null;
+  private depths: THREE.NodeMaterial | null = null;
 
   constructor(
     private readonly first: THREE.Material,
@@ -199,8 +203,28 @@ export class GroundPrograms<P> {
     return (this.casts = m);
   }
 
+  /**
+   * How far away any of them is, and nothing else (`voxel-ground-depth.ts`): standing where its row says, by the steps its
+   * own program takes, and behind that by a few of the depth's smallest steps and what the surface's slope makes of a pixel.
+   */
+  get depth(): THREE.Material {
+    if (this.depths !== null) return this.depths;
+    const m = cameraRelative(new THREE.NodeMaterial());
+    m.name = 'voxel surface pooled depth';
+    m.side = this.first.side;
+    m.lights = m.fog = false;
+    m.colorWrite = false;
+    m.fragmentNode = TSL.vec4(0);
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = 1;
+    m.polygonOffsetUnits = DEPTH_BEHIND_STEPS;
+    m.positionNode = TSL.positionGeometry.add(this.rows.nodes.place);
+    return (this.depths = m);
+  }
+
   dispose(): void {
     this.casts?.dispose();
+    this.depths?.dispose();
     for (const m of this.made.values()) m.dispose();
     this.rows.dispose();
   }

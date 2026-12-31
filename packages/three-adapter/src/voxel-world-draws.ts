@@ -85,6 +85,7 @@ import { farGlowPalette } from './voxel-far-glow';
 import type { WarmDraw } from './program-warmer';
 import type { FarLooks } from './voxel-far-palette';
 import { drawsRound, landTopsBox, VoxelChunkView, voxelStandInLook } from './voxel-chunk-view';
+import { groundDepthFromUrl } from './voxel-ground-depth';
 import type { VoxelGroundPool } from './voxel-ground-pool';
 import type { VoxelReliefStats } from './voxel-relief-draw';
 import type { FluidEyeAnswer } from './fluid-underwater';
@@ -1008,7 +1009,7 @@ export class VoxelWorldDraws {
       this.groundLink = link;
     }
     const origin = new FloatingOrigin({ grid });
-    const view = new VoxelChunkView({ grid, origin, surface, renderer, kits: this.kits.set, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, ...(this.opts.farSeen !== undefined && farFeedbackFromUrl(pageSearch()) ? { onFarSeen: (seen: FarSeenWire) => this.opts.farSeen!(name, seen) } : {}), ...(this.opts.fineUnavailable !== undefined ? { onFineUnavailable: () => this.opts.fineUnavailable!(name) } : {}), ...((t) => (t !== null ? { fineTexture: t } : {}))(fineTextureFromUrl(pageSearch())) });
+    const view = new VoxelChunkView({ grid, origin, surface, renderer, kits: this.kits.set, fluids: this.fluids(), fastPaths: webgpu && voxelPathsFromUrl(pageSearch()), liquid: voxelLiquidFromUrl(pageSearch()), gas: voxelGasFromUrl(pageSearch()), groundDepth: groundDepthFromUrl(pageSearch()), shadows, staticShadows: link?.revision ?? null, farVisibility: farVisibilityFromUrl(pageSearch()), farGlows: this.farLooks.glows, farLooks: this.farLooks, ...(this.opts.farSeen !== undefined && farFeedbackFromUrl(pageSearch()) ? { onFarSeen: (seen: FarSeenWire) => this.opts.farSeen!(name, seen) } : {}), ...(this.opts.fineUnavailable !== undefined ? { onFineUnavailable: () => this.opts.fineUnavailable!(name) } : {}), ...((t) => (t !== null ? { fineTexture: t } : {}))(fineTextureFromUrl(pageSearch())) });
     view.rebuilt = () => this.rebuilt(name);
     liquidHiddenIn(view, this.shown.noLiquid);
     view.gases.setOverlay(this.shown.gasOverlay);

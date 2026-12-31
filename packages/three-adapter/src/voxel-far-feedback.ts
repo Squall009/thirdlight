@@ -351,7 +351,7 @@ export class FarFeedback {
       TSL.If(i.lessThan(regions.mul(2)), () => {
         TSL.atomicStore(counts.element(i), TSL.select(i.bitAnd(1).equal(1), TSL.uint(FAR_FEEDBACK_NO_DEPTH), TSL.uint(0)));
       });
-    })().compute([1, 1, 1], [CLEAR_GROUP]);
+    })().compute([1, 1, 1], [CLEAR_GROUP]).setName('tl-far-feedback-clear');
     const vis: N = (this.seen = texelTexture(texture));
     const step = this.step;
     this.reducePass = TSL.Fn(() => {
@@ -371,7 +371,7 @@ export class FarFeedback {
           });
         });
       });
-    })().compute([1, 1, 1], [GROUP_SIDE, GROUP_SIDE]);
+    })().compute([1, 1, 1], [GROUP_SIDE, GROUP_SIDE]).setName('tl-far-feedback');
   }
 
   dispose(renderer: FarFeedbackRenderer): void {

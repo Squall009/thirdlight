@@ -430,7 +430,7 @@ export class CullDispatches {
           });
         });
       });
-    })().compute([1, 1, 1], [WORKGROUP]);
+    })().compute([1, 1, 1], [WORKGROUP]).setName('tl-occlusion-test');
     return { node, bind };
   }
 

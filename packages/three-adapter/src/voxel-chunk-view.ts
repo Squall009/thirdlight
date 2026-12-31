@@ -377,6 +377,8 @@ export interface VoxelChunkViewOptions {
   readonly sharedPieces?: VoxelPieceBatches;
   /** A structure grid's view: its world's surfaces drawn together, whose nearest the grid's are carved with (null or absent: they are not). */
   readonly sharedGround?: VoxelGroundPool | null;
+  /** Whether the depth of the near surfaces drawn as one goes before all else of a picture (voxel-ground-depth.ts; default on). */
+  readonly groundDepth?: boolean;
   /** A structure grid's view: told when a chunk's gas arrived, changed or left (its world's view draws the grid's gas in its window). */
   readonly gasChanged?: (cx: number, cy: number, cz: number) => void;
   /** Draw the chunks' liquid parts (default true; false: a comparison of what drawing them costs). */
@@ -524,7 +526,7 @@ export class VoxelChunkView {
     markOccludeeGroup(this.root);
     followOccludees(this.pieces.root);
     markOwnMatrices(this.root);
-    this.ground = opts.sharedPieces === undefined && drawsFirstInstance(opts.renderer) ? new VoxelGroundPool(this.root, opts.surface) : null;
+    this.ground = opts.sharedPieces === undefined && drawsFirstInstance(opts.renderer) ? new VoxelGroundPool(this.root, opts.surface, opts.groundDepth) : null;
     this.near = this.ground ?? opts.sharedGround?.grid(this.root) ?? null;
     this.far = new VoxelFarView({ warm: () => this.warming.far, parts: this.shown.parts, grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.farLooks !== undefined ? { looks: opts.farLooks } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquids: opts.fluids, shadows: this.shadows } : {}), ...(opts.gas !== false ? { gasLook: (id: number) => this.gases.gasLook(id) } : {}) });
     this.root.add(this.far.root);
@@ -609,6 +611,7 @@ export class VoxelChunkView {
     const hand = (materials: readonly THREE.Material[], ready: () => void, geometry?: THREE.BufferGeometry): void => near(voxelGroundWarm(this.root, materials, this.shadows, () => !w.disposed, ready, geometry));
     if (!w.shared) {
       hand(surfacePrograms(this.shading, this.fastPaths).map((m) => this.shading.pooledFor(m)!), () => (ground.ready = true));
+      if (ground.depthWanted) near(voxelGroundWarm(this.root, [this.shading.groundDepth], false, () => !w.disposed, () => ground.depthFirst()));
       if (this.shadows) near(voxelGroundCasterWarm(this.root, this.shading.groundCaster, () => !w.disposed, () => ground.castTogether(this.statics !== null)));
     }
     w.shared = true;

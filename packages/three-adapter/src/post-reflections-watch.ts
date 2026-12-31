@@ -132,7 +132,7 @@ export class GlossyWatch {
           TSL.atomicStore(mark.element(0), this.look);
         });
       });
-    })().compute([1, 1, 1], [GROUP_SIDE, GROUP_SIDE]);
+    })().compute([1, 1, 1], [GROUP_SIDE, GROUP_SIDE]).setName('tl-reflections-watch');
     pass.name = 'glossy look';
     return pass;
   }

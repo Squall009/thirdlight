@@ -1174,12 +1174,13 @@ describe('a scene\'s programs warmed at its load', () => {
     const draws = new VoxelWorldDraws({ scene: () => scene, renderer: () => pooling, report: () => undefined, shadows: true, warm: (d) => void handed.push(d.kind) });
     const batch = { world: 'w', edge: grid.edge, chunks: [], swaps: [], sentAt: 0, joinMs: 0 };
     const ground = (): number => handed.filter((k) => k === 'voxel-ground').length;
+    // The surfaces', and that of their depth alone.
     draws.receive({ ...batch, relief: { n: 0, radius: 0 } });
-    expect(ground()).toBe(1);
+    expect(ground()).toBe(2);
     draws.receive({ ...batch, relief: { n: 2, radius: 32 } });
-    expect(ground()).toBe(2);
+    expect(ground()).toBe(3);
     draws.receive({ ...batch, relief: { n: 4, radius: 48 } });
-    expect(ground()).toBe(2);
+    expect(ground()).toBe(3);
     draws.dispose();
   });
 });

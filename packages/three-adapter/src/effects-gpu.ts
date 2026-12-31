@@ -256,7 +256,7 @@ export class GpuSystem {
         ? null
         : new GpuFlock(program.flock, C, slots, { alive: (i) => b.massRand.element(i).z.greaterThan(0.5), position: (i) => b.posAge.element(i).xyz, velocity: (i) => b.velLife.element(i).xyz }, { stepping: (slot) => this.stepping(reader.flags(slot).toVar()), step: (slot) => reader.step(slot) });
     this.joint = memory.join(program, effectSeed, slots, { state: this.state, lists: this.lists, counts: this.counts });
-    this.own = this.joint !== null ? null : { update: this.buildUpdate(effectSeed)().compute(T), spawn: this.buildSpawn(effectSeed)().compute(T) };
+    this.own = this.joint !== null ? null : { update: this.buildUpdate(effectSeed)().compute(T).setName('tl-effects-own-move'), spawn: this.buildSpawn(effectSeed)().compute(T).setName('tl-effects-own-birth') };
     this.order = this.sorted ? memory.order.take(this.sortSize * slots) : null;
     this.sort = this.order === null || memory.sortedTogether ? null : listSort(this.sortSize, slots, (slot, local) => this.nearness(slot, local, eye), { node: this.order.part.node, at: uniform(this.order.at, 'uint') });
   }
