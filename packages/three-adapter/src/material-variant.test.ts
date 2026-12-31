@@ -6,10 +6,19 @@
  */
 import * as THREE from 'three/webgpu';
 import * as TSL from 'three/tsl';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { frameTurns } from '@thirdlight/shared';
 
 import { makeMaterialVariant, renderCallOf, syncMaterialVariant } from './material-variant';
 import { materialLookOf, materialStamp, staticDrawsFrame } from './material-looks';
+
+// Every material is looked at in every frame here, whatever rate the tests before these drew at.
+beforeAll(() => {
+  frameTurns.fixed = 1;
+});
+afterAll(() => {
+  frameTurns.fixed = null;
+});
 
 describe('renderCallOf', () => {
   it('is another number each frame per renderer, never collides with -1, and isolates renderers', () => {
