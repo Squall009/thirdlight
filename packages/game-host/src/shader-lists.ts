@@ -10,6 +10,8 @@ import { mergeProgramLists, programListOf, type ProgramListDoc, type ProgramList
 
 const DATABASE = 'thirdlight-shaders';
 const STORE = 'lists';
+/** How many parts a game's list may be in before a start makes them one again. */
+const PARTS_MAX = 8;
 
 interface Kept {
   readonly of: string;
@@ -63,23 +65,34 @@ export interface PageShaderLists {
 
 export function pageShaderLists(o: PageShaderLists): ProgramListPort {
   const kept = o.kept === undefined ? browserKeptLists() : o.kept;
-  /** What the machine has for this build, and the build it is of (known once read). */
-  let mine: ProgramListDoc | null = null;
+  // In parts, each under a key of its own (the first under the game's): what is met while the game goes on is written
+  // alone, for all of it again would be a long picture.
+  const part = (n: number): string => (n === 0 ? o.game : `${o.game}|${n}`);
+  /** The build the parts are of, and where the next one goes (known once read). */
   let of = '';
+  let next = 0;
+  // Nothing is lost that a next run would not meet again.
+  const put = (list: ProgramListDoc): void => void kept?.put(part(next++), { of, list } satisfies Kept).catch(() => undefined);
   return {
     async read() {
       const shipped = await o.file().then(readShaderListFile).catch(() => null);
       if (shipped === null) console.warn('[thirdlight] the list of this game\'s shaders is missing or not one: only what this machine met is compiled ahead');
       of = `${o.build}|${shipped?.engine ?? ''}`;
-      const had = (await kept?.get(o.game).catch(() => undefined)) as Kept | undefined;
-      mine = had?.of === of ? programListOf(had.list) : null;
-      return [shipped?.list ?? null, mine].filter((l) => l !== null);
+      const mine: ProgramListDoc[] = [];
+      for (next = 0; ; next += 1) {
+        const had = (await kept?.get(part(next)).catch(() => undefined)) as Kept | undefined;
+        const list = had?.of === of ? programListOf(had.list) : null;
+        if (list === null) break;
+        mine.push(list);
+      }
+      if (mine.length > PARTS_MAX) {
+        // One part again: those after it hold nothing it lacks, and are written over.
+        next = 0;
+        put(mergeProgramLists(mine));
+      }
+      return [shipped?.list ?? null, ...mine].filter((l) => l !== null);
     },
-    keep(list) {
-      mine = mine === null ? list : mergeProgramLists([mine, list]);
-      // Nothing is lost that a next run would not meet again.
-      kept?.put(o.game, { of, list: mine } satisfies Kept).catch(() => undefined);
-    },
+    keep: put,
   };
 }
 

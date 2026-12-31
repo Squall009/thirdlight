@@ -56,7 +56,7 @@ export interface ProgramListDoc {
 export interface ProgramListPort {
   /** The lists there are: the export's, and this machine's. */
   read(): Promise<readonly ProgramListDoc[]>;
-  /** What no list had, all of it so far, whenever there is more (the page keeps it for its next start). */
+  /** What no list had and was not handed over before, whenever there is more (the page keeps it for its next start). */
   keep(doc: ProgramListDoc): void;
 }
 
@@ -148,6 +148,8 @@ export class ProgramList {
   private listedAt = new Map<string, ReadonlySet<string>>();
   /** What no list has: kept on this machine. */
   private readonly unlisted = new Set<string>();
+  /** Of those, what is still to be handed over: each once, for all of them over and over is a long picture in a game that goes on. */
+  private readonly unkept = new Set<string>();
   private keeping: ReturnType<typeof setTimeout> | undefined;
 
   private device: PipelineDevice | null = null;
@@ -320,12 +322,14 @@ export class ProgramList {
     if (this.port === null || this.listedAt.get(key)?.has(level) === true) return;
     if (this.unlisted.size >= KEPT_PROGRAMS_MAX) return;
     this.unlisted.add(key);
+    this.unkept.add(key);
     this.keeping ??= setTimeout(() => this.keepNow(), KEEP_AFTER_MS);
   }
 
   private keepNow(): void {
     this.keeping = undefined;
-    this.port?.keep(this.doc(this.unlisted));
+    this.port?.keep(this.doc(this.unkept));
+    this.unkept.clear();
   }
 
   /** Compiles for the level drawn, where that was asked for, is known, and is not done or under way. */
