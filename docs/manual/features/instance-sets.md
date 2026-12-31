@@ -182,7 +182,11 @@ detail. Copies have no ids, colliders or scripts.
   drawn falls to **Thinnest density** (`densityMin`; 1 or absent = no
   thinning, so a set made before thinning existed draws every copy as it
   did; the scatter dialog makes new sets with 0.25), linearly with distance,
-  each copy keeping its place in the order (Inspector → Instance set). At
+  each copy keeping its place in the order (Inspector → Instance set). On
+  WebGPU a copy about to be left out dissolves over the last stretch before its
+  distance (a dither, over 0.15 of the density) instead of vanishing between two
+  frames, and so do ground cover's; the page flag `?copyFade=off` turns that off,
+  to compare. At
   0.25 a 0.5 m tuft starts thinning at ~27 m, a 6 m tree at ~320 m. Play diagnostics (`renderer.lod`) count the copies
   drawn, by level, culled and thinned, and the level switches of the last
   frame.

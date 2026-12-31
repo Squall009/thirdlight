@@ -9,7 +9,7 @@
  * - its level of detail, by the shared screen-size rule with the project's
  *   hysteresis (`@thirdlight/shared` `lodLevelStep`), remembered per copy;
  * - whether it is thinned out by distance (its rank against the falloff's
- *   share, `copyDensitySteps`);
+ *   share, `copyDensitySteps`), dithered away before it is (`copyThinGoneSteps`);
  * - whether its sphere is in the frustum;
  *
  * and appends it to the list of each draw that draws it: its level's (in
@@ -120,10 +120,33 @@ export function copyGoneSteps<F, B>(o: ScalarOps<F, B>, word: F, now: F, fadeS: 
   return o.max(o.sub(one, present), byEnd);
 }
 
+/**
+ * How wide the band of ranks is that thinning by distance fades (a share of all copies): that part of a set stands
+ * partly dithered while its share kept falls. Narrower next to both ends of the falloff, so a set thins from whole and
+ * nothing of what is kept at its far end stays half there.
+ */
+export const COPY_THIN_FADE_BAND = 0.15;
+
+/**
+ * How much of a copy of `rank` is gone (0 whole … 1 gone) where `share` of its set's copies are kept (`min` at the
+ * least), over scalar ops: a copy fades before the share comes down to its rank, instead of leaving between two frames.
+ * `band`: {@link COPY_THIN_FADE_BAND} (0: none fades). Never all of it: which copies are kept is the share's to say.
+ */
+export function copyThinGoneSteps<F, B>(o: ScalarOps<F, B>, rank: F, share: F, min: F, band: F): F {
+  const zero = o.n(0);
+  const one = o.n(1);
+  const width = o.min(band, o.min(o.sub(one, share), o.sub(share, min)));
+  const gone = o.sub(one, o.div(o.sub(share, rank), o.max(width, o.n(1e-6))));
+  return o.select(o.lt(zero, width), o.min(o.n((COPY_GONE_FULL - 1) / COPY_GONE_FULL), o.max(zero, gone)), zero);
+}
+
+/** A share gone in the state's steps. */
+const goneStep = (g: number): number => Math.min(COPY_GONE_FULL, Math.max(0, Math.ceil(g * COPY_GONE_FULL - 1e-6)));
+
 /** {@link copyGoneSteps} on numbers (`end` null: none), in the state's steps ({@link COPY_GONE_FULL} gone). */
 export function copyGoneAt(word: number, nowS: number, across: number, scale: number, end: CopyDrawEnd | null, fadeS = end?.fadeS ?? COPY_LEVEL_FADE_S): number {
   const g = copyGoneSteps(CPU_SCALAR_OPS, word, nowS, fadeS, across, scale, end?.perScale ?? 0, end?.min ?? 0, end?.max ?? 0, end?.share ?? 0);
-  return Math.min(COPY_GONE_FULL, Math.max(0, Math.ceil(g * COPY_GONE_FULL - 1e-6)));
+  return goneStep(g);
 }
 
 /** The share of {@link COPY_FADE_FULL} a fade runs down by in `dt` seconds. */
@@ -195,6 +218,8 @@ export interface CopySelection {
   readonly density: { readonly from: number; readonly to: number; readonly min: number } | null;
   /** Ground cover's thinning by metres across the ground (`coverShare`; absent or null: none). */
   readonly cover?: CoverThinning | null;
+  /** The band of ranks its thinning fades (absent: {@link COPY_THIN_FADE_BAND}). */
+  readonly thinBand?: number;
   /** The near-shadow list's reach (metres; null: none). */
   readonly nearReach: number | null;
   /** The meshes outside every level are drawn by this selection (its first group's). */
@@ -229,11 +254,12 @@ export function selectCopy(sel: CopySelection, metres: number, scale: number, ra
   const s = scale * sel.worldScale;
   const d = metres * sel.toDistance;
   const target = lodLevelOf(sel.switches, d, s, unpackCopyState(state).level, sel.hysteresis);
-  const gone = copyGoneAt(presence, nowS, across, s, sel.end ?? null);
-  const next = nextCopyState(state, target, copyFadeStep(dt), gone);
-  const { level, left, remaining } = unpackCopyState(next);
   const cover = sel.cover ?? null;
   const share = cover !== null ? coverShare(cover, across) : sel.density !== null ? copyDensityAt(d, sel.density.from * s, sel.density.to * s, sel.density.min) : 1;
+  const thinGone = copyThinGoneSteps(CPU_SCALAR_OPS, rank, share, cover?.min ?? sel.density?.min ?? 1, sel.thinBand ?? COPY_THIN_FADE_BAND);
+  const gone = Math.max(copyGoneAt(presence, nowS, across, s, sel.end ?? null), goneStep(thinGone));
+  const next = nextCopyState(state, target, copyFadeStep(dt), gone);
+  const { level, left, remaining } = unpackCopyState(next);
   const kept = s > 0 && gone < COPY_GONE_FULL && (cover === null && sel.density === null ? true : rank < share);
   const last = sel.switches.length - 1;
   const culled = sel.culls && level === last;

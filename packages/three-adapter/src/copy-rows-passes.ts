@@ -9,13 +9,22 @@ import { grownCapacity } from '@thirdlight/shared';
 import { StorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
 
 import { dropPass, passesReady } from './compute-passes';
+import { COPY_THIN_FADE_BAND } from './copy-rows-rule';
 import { copySelectKernels, FRUSTUM_PLANES, SELECT_DISPATCH_ROW, SELECT_WORKGROUP, type SelectBuffers, type SelectKernels, type SelectTableLayout, type SelectView } from './copy-rows-select';
 import { releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
+import { pageSearch } from './renderer-factory';
 import { MOST_VIEWS, type CullView } from './view-cull';
 import { EyeNodes } from './view-eyes';
 
 const TSL: N = TSLTyped;
+/** The page flag for comparisons and measurements: `?copyFade=off` has copies thinned by distance leave between two frames. */
+export const COPY_FADE_URL_PARAM = 'copyFade';
+
+export function copyFadeFromUrl(search: string): boolean {
+  return new URLSearchParams(search).get(COPY_FADE_URL_PARAM) !== 'off';
+}
+
 /** Counters held at first. */
 const FIRST_COUNTERS = 16;
 
@@ -45,6 +54,7 @@ export class CopySelectPasses {
     planes: TSL.uniformArray(Array.from({ length: FRUSTUM_PLANES * MOST_VIEWS }, () => new THREE.Vector4())),
     fadeStep: TSL.uniform(0, 'uint'),
     now: TSL.uniform(0),
+    thinBand: TSL.uniform(copyFadeFromUrl(pageSearch()) ? COPY_THIN_FADE_BAND : 0),
     rowCount: TSL.uniform(0, 'uint'),
     chunkCount: TSL.uniform(0, 'uint'),
     headersAt: TSL.uniform(0, 'uint'),
