@@ -245,7 +245,9 @@ export class FarBrickAtlas {
    */
   add(renderer: VoxelGridRenderer, b: FarBricks, bake: FarBake | 'words'): THREE.Vector3[] {
     const n = farBrickCount(b);
-    const out = Array.from({ length: n }, () => this.allocate(renderer));
+    // Which brick lies in which region is all the same: in the store's order most lie side by side, however they were
+    // given back.
+    const out = Array.from({ length: n }, () => this.allocate(renderer)).sort((a, b) => a.z - b.z || a.y - b.y || a.x - b.x);
     if (n === 0) return out;
     this.distance.uploadAll(renderer, out, b.samples.subarray(0, n * DISTANCE_BRICK_SAMPLES));
     this.bake(renderer, b, out, bake);
