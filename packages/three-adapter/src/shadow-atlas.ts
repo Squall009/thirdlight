@@ -408,7 +408,7 @@ export class ShadowAtlasPlan {
     for (const r of wanted.values()) ranked.push(r);
     ranked.sort(byRank);
     for (const r of ranked) this.tilesFor(r, side);
-    this.scheduleRedraws(ranked, atlasViewsAFrame(side, frameArbiter.intervalMs), side * side * ATLAS_REDRAW_SHARE);
+    this.scheduleRedraws(ranked, atlasViewsAFrame(side, frameArbiter.aimMs), side * side * ATLAS_REDRAW_SHARE);
     this.grants.clear();
     let tiled = 0;
     let waiting = 0;

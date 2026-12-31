@@ -334,6 +334,11 @@ export class FrameArbiter {
     return this.interval;
   }
 
+  /** What a frame is to take of the interval (ms; null: not known): the most a frame of the page's own work goes by. */
+  get aimMs(): number | null {
+    return this.interval === null ? null : this.aimed(this.interval);
+  }
+
   /** Start tracking remaining time for the current frame. */
   beginFrame(startMs: number, budgetMs?: number | null): void {
     this.begun += 1;
