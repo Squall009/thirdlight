@@ -171,6 +171,8 @@ export class SystemState {
   events: Record<EventKind, EffectEvent[]> = { death: [], birth: [], collision: [] };
   /** Events raised in the previous step (read by this system and those before it). */
   lastEvents: Record<EventKind, EffectEvent[]> = { death: [], birth: [], collision: [] };
+  /** What the Spawn chain of a system whose blocks read no wires is asked with. */
+  readonly unwired: EvalCtx = { sys: this, p: -1, seed: 0 };
   rateCarry = 0;
   distanceCarry = 0;
   nextSerial = 0;
@@ -241,6 +243,16 @@ export class SystemState {
     if (i !== this.count) this.copy(this.count, i);
   }
 
+  /** A step begins: the events so far are the step before's now. (The two sets of lists take turns: most steps of most systems raise none.) */
+  turnEvents(): void {
+    const { events, lastEvents } = this;
+    lastEvents.death.length = 0;
+    lastEvents.birth.length = 0;
+    lastEvents.collision.length = 0;
+    this.lastEvents = events;
+    this.events = lastEvents;
+  }
+
   clear(): void {
     this.count = 0;
     this.rateCarry = 0;
@@ -254,7 +266,23 @@ export class SystemState {
 type Val = number[];
 /** One birth: at the origin (t along the path moved this step; `distance` births of one block are spread) or from an event. */
 type Birth = { kind: 'origin'; t: number; distance?: boolean; n?: number } | { kind: 'event'; event: EffectEvent; block: CompiledNode };
+const NO_BIRTHS: readonly Birth[] = [];
+const NO_MOVERS: readonly EffectMover[] = [];
 const WIDTH: Record<string, number> = { float: 1, vec3: 3, color: 4 };
+
+/** How many bursts fire in [lo, hi) of one effect cycle [0, D): burst k at start + k × interval (k < cycles; 0 cycles = forever). */
+function burstsBetween(start: number, cycles: number, interval: number, D: number, lo: number, hi: number): number {
+  let n = 0;
+  if (hi <= start) return 0;
+  const kFirst = Math.max(0, Math.ceil((lo - start) / interval - 1e-9));
+  for (let k = kFirst; ; k++) {
+    if (cycles > 0 && k >= cycles) break;
+    const t = start + k * interval;
+    if (t >= hi || t >= D) break;
+    if (t >= lo) n += 1;
+  }
+  return n;
+}
 
 /** Convert a value between port types (float → vec3/colour splat, vec3 ↔ colour). */
 export function convertValue(v: Val, from: string, to: string): Val {
@@ -293,12 +321,14 @@ export class EffectInstance {
   playing = true;
   private origin: EffectOrigin = IDENTITY_ORIGIN;
   private worldTime = 0;
-  private movers: readonly EffectMover[] = [];
+  private movers: readonly EffectMover[] = NO_MOVERS;
+  /** The births of the step being planned (kept: they are gone through at once). */
+  private readonly births: Birth[] = [];
   private readonly params = new Map<string, Val>();
   private readonly noise: GradientNoise;
   private readonly wind: WindConfig;
   private readonly meshCache = new Map<string, { pos: number[]; tris: number[]; cumulative: number[] } | null>();
-  private lastPlans: SpawnPlan[] = [];
+  private readonly lastPlans: SpawnPlan[] = [];
   /** Plan-only: the systems simulated on the CPU all the same (`simulate`). */
   private readonly simulated: ReadonlySet<number>;
   /** The origin before the last step (the path `spawn.distance` spreads births along). */
@@ -378,44 +408,47 @@ export class EffectInstance {
     const prev = this.origin;
     if (input.origin !== undefined) this.origin = input.origin;
     this.worldTime = input.worldTime ?? this.time;
-    this.movers = (input.movers ?? []).slice(0, EFFECT_MOVERS);
+    this.movers = input.movers === undefined || input.movers.length === 0 ? NO_MOVERS : input.movers.slice(0, EFFECT_MOVERS);
     const t0 = this.time;
     const t1 = t0 + dt;
-    for (const s of this.systems) {
-      s.lastEvents = s.events;
-      s.events = { death: [], birth: [], collision: [] };
-    }
     this.prevOrigin = prev;
-    if (this.options.planOnly === true) {
-      this.lastPlans = this.systems.map((s, i) => {
-        if (this.simulated.has(i)) {
-          this.update(s, dt);
-          this.spawn(s, i, t0, t1, dt, prev);
-          return { serialBase: s.nextSerial, count: 0, runs: [] };
-        }
-        const births = this.planBirths(s, i, t0, t1, dt, prev);
-        const runs: SpawnPlan['runs'] = [];
-        for (const b of births) {
-          if (b.kind !== 'origin') continue;
-          const distance = b.distance === true;
-          const last = runs[runs.length - 1];
-          if (last !== undefined && last.distance === distance && !distance) last.count += 1;
-          else if (last !== undefined && distance && last.distance && b.t !== 1 / (b.n ?? 1)) last.count += 1;
-          else runs.push({ count: 1, distance });
-        }
-        const count = runs.reduce((a, r) => a + r.count, 0);
-        const plan = { serialBase: s.nextSerial, count, runs };
-        s.nextSerial += count;
-        return plan;
-      });
-    } else {
-      this.systems.forEach((s, i) => {
+    // (Many plays step many times a second, and most have nothing to give birth to at a step: nothing is made for those.)
+    for (let i = 0; i < this.systems.length; i++) this.systems[i]!.turnEvents();
+    for (let i = 0; i < this.systems.length; i++) {
+      const s = this.systems[i]!;
+      if (this.options.planOnly === true) this.planStep(s, i, t0, t1, dt, prev);
+      else {
         this.update(s, dt);
         this.spawn(s, i, t0, t1, dt, prev);
-      });
+      }
     }
     this.time = t1;
     this.stepIndex += 1;
+  }
+
+  /** What a step gives birth to in a system the graphics card runs, into its kept plan (one simulated here all the same steps here, and plans nothing). */
+  private planStep(s: SystemState, i: number, t0: number, t1: number, dt: number, prev: EffectOrigin): void {
+    const plan = (this.lastPlans[i] ??= { serialBase: 0, count: 0, runs: [] });
+    const { runs } = plan;
+    plan.count = 0;
+    runs.length = 0;
+    if (this.simulated.has(i)) {
+      this.update(s, dt);
+      this.spawn(s, i, t0, t1, dt, prev);
+      plan.serialBase = s.nextSerial;
+      return;
+    }
+    plan.serialBase = s.nextSerial;
+    for (const b of this.planBirths(s, i, t0, t1, dt, prev)) {
+      if (b.kind !== 'origin') continue;
+      const distance = b.distance === true;
+      const last = runs[runs.length - 1];
+      if (last !== undefined && last.distance === distance && !distance) last.count += 1;
+      else if (last !== undefined && distance && last.distance && b.t !== 1 / (b.n ?? 1)) last.count += 1;
+      else runs.push({ count: 1, distance });
+      plan.count += 1;
+    }
+    s.nextSerial += plan.count;
   }
 
   // ---- values ---------------------------------------------------------------------------------
@@ -852,7 +885,7 @@ export class EffectInstance {
 
   // ---- spawn ----------------------------------------------------------------------------------
 
-  /** The last step's origin births per system (plan-only instances). */
+  /** The last step's origin births per system (plan-only instances); the next step writes over them. */
   plans(): readonly SpawnPlan[] {
     return this.lastPlans;
   }
@@ -904,11 +937,12 @@ export class EffectInstance {
   }
 
   /** The births of one step, in chain order (the Spawn chain's blocks add up). */
-  private planBirths(sys: SystemState, index: number, t0: number, t1: number, dt: number, prev: EffectOrigin): Birth[] {
+  private planBirths(sys: SystemState, index: number, t0: number, t1: number, dt: number, prev: EffectOrigin): readonly Birth[] {
     const chain = sys.program.chains.spawn;
-    if (chain.length === 0) return [];
-    const ctx: EvalCtx = { sys, p: -1, seed: sys.spawnWired ? hash32(this.effect.seed, index, this.stepIndex, 0x5ea) : 0 };
-    const births: Birth[] = [];
+    if (chain.length === 0) return NO_BIRTHS;
+    const ctx: EvalCtx = sys.spawnWired ? { sys, p: -1, seed: hash32(this.effect.seed, index, this.stepIndex, 0x5ea) } : sys.unwired;
+    const { births } = this;
+    births.length = 0;
     const active = this.spawning();
     for (const b of chain) {
       switch (b.type) {
@@ -960,22 +994,9 @@ export class EffectInstance {
     const start = Number(b.fields['time']);
     const cycles = Math.round(Number(b.fields['cycles']));
     const interval = Number(b.fields['interval']);
-    const count = (lo: number, hi: number): number => {
-      // burst k fires at start + k × interval (k < cycles; 0 cycles = forever), within one effect cycle [0, D).
-      let n = 0;
-      if (hi <= start) return 0;
-      const kFirst = Math.max(0, Math.ceil((lo - start) / interval - 1e-9));
-      for (let k = kFirst; ; k++) {
-        if (cycles > 0 && k >= cycles) break;
-        const t = start + k * interval;
-        if (t >= hi || t >= D) break;
-        if (t >= lo) n += 1;
-      }
-      return n;
-    };
-    if (!this.effect.loop) return count(t0, Math.min(t1, D));
+    if (!this.effect.loop) return burstsBetween(start, cycles, interval, D, t0, Math.min(t1, D));
     let n = 0;
-    for (let c = Math.floor(t0 / D); c * D < t1; c++) n += count(Math.max(t0 - c * D, 0), Math.min(t1 - c * D, D));
+    for (let c = Math.floor(t0 / D); c * D < t1; c++) n += burstsBetween(start, cycles, interval, D, Math.max(t0 - c * D, 0), Math.min(t1 - c * D, D));
     return n;
   }
 
