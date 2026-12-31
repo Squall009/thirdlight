@@ -19,6 +19,8 @@
  */
 import { createResourceManager, RESOURCE_HANDLE_PREFIX, type AssetHandleAnswer, type AssetHandleRequest, type ResourceManager, type ResourceObservation } from '@thirdlight/runtime';
 
+import type { GameAudioOwner } from './audio';
+
 /** What the asset loading reads from the host's config. */
 export interface HostAssetsConfig {
   readonly readArtifact: (path: string) => Promise<ArrayBuffer>;
@@ -34,6 +36,8 @@ export interface HostAssetsConfig {
   readonly loadAssets?: (key: string, holder: string) => Promise<readonly string[]>;
   /** The texture streamer's report (resident texture bytes against the budget; the page's renderer makes it); absent: none. */
   readonly textureStreaming?: () => object;
+  /** Audio owner whose handle-scoped loads are released when a script handle is released. */
+  readonly audio?: Pick<GameAudioOwner, 'releaseAudio'>;
 }
 
 /** One script handle as the observation and the report show it. */
@@ -108,6 +112,10 @@ export function createHostAssets(config: HostAssetsConfig, live: () => boolean):
   let notReleasedCount = 0;
   const reportOf = (handle: number, h: HostHandle): ScriptHandleReport => ({ handle, key: h.key, state: h.state, assets: h.assets, ...(h.state === 'failed' ? { error: h.error } : {}) });
   const holderOf = (handle: number): string => `${RESOURCE_HANDLE_PREFIX}${handle}`;
+  const releaseHandle = (holder: string): void => {
+    resources.releaseHolder(holder);
+    config.audio?.releaseAudio?.(holder);
+  };
   const startLoad = (handle: number, key: string, answer: (a: AssetHandleAnswer) => void): void => {
     const h: HostHandle = { key, state: 'loading', assets: 0, error: '', released: false };
     handles.set(handle, h);
@@ -117,7 +125,7 @@ export function createHostAssets(config: HostAssetsConfig, live: () => boolean):
       (ids) => {
         // Released while it loaded (or the host closed): what it took is let go now.
         if (h.released || !live()) {
-          resources.releaseHolder(holderOf(handle));
+          releaseHandle(holderOf(handle));
           return;
         }
         h.state = 'ready';
@@ -125,7 +133,7 @@ export function createHostAssets(config: HostAssetsConfig, live: () => boolean):
         answer({ handle, ok: true, assets: [...ids] });
       },
       (e: unknown) => {
-        resources.releaseHolder(holderOf(handle));
+        releaseHandle(holderOf(handle));
         if (h.released || !live()) return;
         h.state = 'failed';
         h.error = (e instanceof Error ? e.message : String(e)).slice(0, 256);
@@ -169,7 +177,7 @@ export function createHostAssets(config: HostAssetsConfig, live: () => boolean):
         if (h === undefined) continue;
         handles.delete(r.handle);
         h.released = true;
-        resources.releaseHolder(holderOf(r.handle));
+        releaseHandle(holderOf(r.handle));
         if (r.runEnded === true) {
           notReleasedCount += 1;
           notReleased.push(reportOf(r.handle, h));
@@ -195,7 +203,7 @@ export function createHostAssets(config: HostAssetsConfig, live: () => boolean):
       const open = [...handles].map(([n, h]) => reportOf(n, h));
       for (const [n, h] of handles) {
         h.released = true;
-        resources.releaseHolder(holderOf(n));
+        releaseHandle(holderOf(n));
       }
       handles.clear();
       glyphUrls.clear();

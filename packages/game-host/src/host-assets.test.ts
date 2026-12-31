@@ -79,4 +79,40 @@ describe('host asset handles', () => {
     s.resources.settle();
     expect(s.resources.observe().resident).toEqual({});
   });
+
+  it('releases handle-scoped audio on normal release, release-while-loading, and dispose', async () => {
+    const resources = createResourceManager();
+    const gates = new Map<string, () => void>();
+    const releasedAudio: string[] = [];
+    const assets = createHostAssets(
+      {
+        readArtifact: () => Promise.reject(new Error('no reads here')),
+        resources,
+        audio: { releaseAudio: (holder) => void releasedAudio.push(holder) },
+        loadAssets: (key, holder) =>
+          new Promise((resolve) => {
+            gates.set(key, () => {
+              void resources.acquire('bytes', `${key}@1`, holder, async () => ({ value: new ArrayBuffer(10), bytes: 10 })).then(() => resolve([key]));
+            });
+          }),
+      },
+      () => true,
+    );
+    const answers: AssetHandleAnswer[] = [];
+    assets.serviceHandles([
+      { op: 'load', handle: 1, key: 'normal' },
+      { op: 'load', handle: 2, key: 'early' },
+      { op: 'load', handle: 3, key: 'leftover' },
+    ], (a) => void answers.push(a));
+    assets.serviceHandles([{ op: 'release', handle: 2 }], (a) => void answers.push(a));
+    gates.get('normal')!();
+    gates.get('early')!();
+    gates.get('leftover')!();
+    await flush();
+    expect(releasedAudio).toContain('handle:2');
+    assets.serviceHandles([{ op: 'release', handle: 1 }], (a) => void answers.push(a));
+    expect(releasedAudio).toContain('handle:1');
+    assets.dispose();
+    expect(releasedAudio).toContain('handle:3');
+  });
 });

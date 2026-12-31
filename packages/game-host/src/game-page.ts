@@ -75,6 +75,7 @@ import {
   createGameAudioOwner,
   createGameHost,
   type AudioReport,
+  type GameAudioOwner,
   createLocalSimAccess,
   gridPlacementsFromUrl,
   gridStampFromUrl,
@@ -384,16 +385,17 @@ function buildModelsBlock(manifest: GamePageManifest, snapshot: RuntimeSnapshot,
  * The page's side of `ctx.assets.load(key)`: the key resolved
  * (`loadableNamesOf`), what those name found (a resource's models, materials and textures by
  * the same scan as the build's dependency lists), models parsed and textures
- * decoded by the adapter, any other file's verified bytes read, and all of it
- * held for `holder` in the page's resource manager until the handle is
- * released. Rejects (holding nothing) when the key names nothing in this
- * build or a file could not be loaded.
+ * decoded by the adapter, audio files decoded or held by the audio owner, any
+ * other file's verified bytes read, and all of it held for `holder` in the
+ * page's resource manager until the handle is released. Rejects (holding
+ * nothing) when the key names nothing in this build or a file could not be loaded.
  */
-function pageAssetLoader(o: {
+export function pageAssetLoader(o: {
   readonly manifest: GamePageManifest;
   readonly catalog: RuntimeCatalog;
   readonly reader: VerifiedAssetReader;
   readonly resources: ResourceManager;
+  readonly audio?: Partial<Pick<GameAudioOwner, 'loadAudio' | 'releaseAudio'>>;
   readonly adapter: () => SceneAdapter | null;
 }): (key: string, holder: string) => Promise<readonly string[]> {
   const m = o.manifest;
@@ -411,12 +413,13 @@ function pageAssetLoader(o: {
     const canDecode = adapter?.holdAssets !== undefined;
     const models = canDecode ? rows.filter((r) => r.kind === 'model') : [];
     const textures = canDecode ? rows.filter((r) => r.kind === 'texture') : [];
-    const decoded = new Set([...models, ...textures]);
+    const audio = o.audio?.loadAudio !== undefined ? rows.filter((r) => r.kind === 'audio') : [];
+    const decoded = new Set([...models, ...textures, ...audio]);
     const files = rows.filter((r) => !decoded.has(r));
     const reading = `${holder}/read`;
     const hold = adapter?.holdAssets?.(models.map((r) => r.assetId), textures.map((r) => r.assetId)) ?? null;
     try {
-      await Promise.all([o.reader.preload(files, undefined, reading), hold?.ready]);
+      await Promise.all([o.reader.preload(files, undefined, reading), hold?.ready, ...audio.map((r) => o.audio!.loadAudio!(r.assetId, holder))]);
       // The handle takes its own holds, then the loads' holds go: the handle is what keeps them.
       const missing: string[] = [];
       for (const r of models) {
@@ -431,6 +434,7 @@ function pageAssetLoader(o: {
       return ids;
     } catch (e) {
       o.resources.releaseHolder(holder);
+      o.audio?.releaseAudio?.(holder);
       throw e;
     } finally {
       hold?.release();
@@ -1029,7 +1033,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       resources,
       // Scripts' loads by id, address or label (`ctx.assets`).
       textureStreaming: () => ({ ...textureStreamer.observe(), embedded: resources.embeddedTextures(EMBEDDED_TEXTURES_LISTED) }),
-      loadAssets: pageAssetLoader({ manifest, catalog: content.catalog, reader: assetReader, resources, adapter: () => adapterRef.current }),
+      loadAssets: pageAssetLoader({ manifest, catalog: content.catalog, reader: assetReader, resources, audio, adapter: () => adapterRef.current }),
       assetPaths: assetPathsById,
       ...(manifest.shell !== undefined ? { shell: manifest.shell } : {}),
       inputConfig: structuredClone(manifest.input ?? defaultInputOf(startPlaneOf(manifest.scenes))) as unknown as NonNullable<GameHostConfig['inputConfig']>,
