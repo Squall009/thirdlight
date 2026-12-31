@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { constants, setPriority } from 'node:os';
 import { join } from 'node:path';
 
-import { VOXEL_FAR_CACHE_BUILDING_PROBLEM } from '@thirdlight/project-model';
+import { VOXEL_FAR_CACHE_BUILDING_PROBLEM } from '@thirdlight/exporter';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
 import type { BackendConfig } from './config';

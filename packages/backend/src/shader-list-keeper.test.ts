@@ -3,7 +3,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { VOXEL_FAR_CACHE_BUILDING_PROBLEM } from '@thirdlight/project-model';
+import { VOXEL_FAR_CACHE_BUILDING_PROBLEM } from '@thirdlight/exporter';
 
 import { createShaderListKeeper } from './shader-list-keeper';
 import { testTempBase } from './testing';
