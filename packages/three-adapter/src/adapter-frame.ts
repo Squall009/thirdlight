@@ -731,6 +731,7 @@ export class AdapterFrame {
     // The level of detail each LOD draws attached (the batcher and the draw see only that one).
     graph.lodTuning.beginFrame();
     graph.updateLods(cameras);
+    if (graph.fadeLevels(cameras)) p.opts.onChange?.();
     // Regroup the repeated objects and copy their matrices (after every transform and look change).
     p.isolation.beforeBatch();
     p.held.mark(view === null ? null : camera);

@@ -64,6 +64,7 @@ import * as THREE from 'three';
 import { WorldMatrices } from '@thirdlight/runtime';
 
 import type { BatchMembership } from './batching';
+import { LEVEL_FADE_CUT_M, type LevelFades } from './level-fades';
 import { LOD_CULL_LEVEL_KEY, LOD_LEVEL_KEY, LOD_MODEL_SCALE_KEY, LOD_OWNER_KEY, LodTuning, lodSwitchGap, pickLodLevel } from './lod-switch';
 import { maxScaleOf, MOST_VIEWS } from './view-cull';
 import { castsAnyShadow, isStaticCaster, MOVING_CASTER_KEY } from './shadow-casters';
@@ -107,6 +108,8 @@ interface Part {
   cut: boolean;
   /** How far its entity's own drawing has faded (0 whole … 1 gone: {@link RenderGraph.setFades}). */
   fade: number;
+  /** How much of it is still to come where its level is taken after none was drawn (0: whole; level-fades.ts writes it). */
+  arriving: number;
   /** Drawn by the fader's copy now (out of the scene itself). */
   fading: boolean;
   /**
@@ -238,7 +241,8 @@ interface Watch {
  * graph lets go of it.
  */
 export interface PartFader {
-  show(o: THREE.Object3D, fade: number): boolean;
+  /** `eye`: draw it a little nearer to there, over what stands where it does (level-fades.ts). */
+  show(o: THREE.Object3D, fade: number, eye?: THREE.Vector3 | null): boolean;
   hide(o: THREE.Object3D): void;
   drop(o: THREE.Object3D): void;
 }
@@ -382,6 +386,9 @@ function hungOn(h: Holding, node: EntityNode, poser: HierarchyPoser): readonly T
   return h.hung.from;
 }
 
+const NO_PARTS: readonly Part[] = [];
+const _eye = new THREE.Vector3();
+
 const emptyHolding = (): Holding => ({ parts: [], switches: [], hoists: [], watches: [], hung: null });
 
 /**
@@ -424,9 +431,10 @@ export class RenderGraph {
   private hidden: ReadonlySet<string> = new Set();
   /** Entities whose own drawables are cut by distance ({@link setCut}; their children are not). */
   private cutIds: ReadonlySet<string> = new Set();
-  /** Entities whose own drawables fade now, by share gone ({@link setFades}), and who draws them so. */
+  /** Entities whose own drawables fade now, by share gone ({@link setFades}). */
   private fadeIds: ReadonlyMap<string, number> = new Map();
-  private fader: PartFader | null = null;
+  /** Who draws the parts that fade, and how parts dissolve where their LOD changes level ({@link setFader}). */
+  private fading: { parts: PartFader | null; levels: LevelFades<Part> | null } = { parts: null, levels: null };
   /** Parts {@link setCutAndFades} gates once both are set (null: gated at once). */
   private gateLater: Set<Part> | null = null;
   /** Entities whose LODs keep their last level past their model's cull size ({@link setKeepLastLevel}). */
@@ -435,8 +443,8 @@ export class RenderGraph {
   revision = 0;
   /** What this frame wrote so far (the graph's own to change). */
   writes: MatrixWrites = { entities: 0, drawables: 0, posed: 0 };
-  private writesTotal = 0;
-  private placedNow = 0;
+  /** Matrix writes of all updates, and of the one going on. */
+  private readonly written = { total: 0, placed: 0 };
   /** The camera position, zoom, dirty flag, and tuning revision the LOD levels were last picked at; `switching`: another level than before is being taken now. */
   private readonly lodPick = { switching: false, lenses: new Float64Array(MOST_VIEWS * LENS), swept: new Float64Array(MOST_VIEWS * LENS), count: 0, dirty: true, revision: -1, travel: 0, sweepAt: 0, near: new Set<LodSwitch>() };
   /** The project's LOD bias and hysteresis (the adapter's; the instance sets read the same). */
@@ -676,7 +684,7 @@ export class RenderGraph {
   /** Compose the world matrices that changed and place the static drawables of those entities (after the transform sync). */
   update(): void {
     this.world.update();
-    this.placedNow = 0;
+    this.written.placed = 0;
     const n = this.world.changedCount;
     for (let k = 0; k < n; k += 1) {
       const node = this.nodes.get(this.world.changedId(k));
@@ -685,8 +693,8 @@ export class RenderGraph {
       node.placed = true;
       this.place(node, this.world.changedRow(k));
     }
-    this.writes = { entities: n, drawables: this.placedNow, posed: 0 };
-    this.writesTotal += n + this.placedNow;
+    this.writes = { entities: n, drawables: this.written.placed, posed: 0 };
+    this.written.total += n + this.written.placed;
   }
 
   /**
@@ -698,7 +706,7 @@ export class RenderGraph {
     for (const node of this.posed.keys()) if (skip === undefined || !skip.has(node.entityId)) posed += this.poseNode(node);
     if (posed > 0) {
       this.writes = { ...this.writes, posed };
-      this.writesTotal += posed;
+      this.written.total += posed;
     }
   }
 
@@ -706,7 +714,7 @@ export class RenderGraph {
   poseEntity(id: string): boolean {
     const node = this.nodes.get(id);
     if (node === undefined || !this.posed.has(node)) return false;
-    this.writesTotal += this.poseNode(node);
+    this.written.total += this.poseNode(node);
     return true;
   }
 
@@ -794,10 +802,22 @@ export class RenderGraph {
       if (pick.switching) tuning.switches += 1;
       sw.active = level;
       sw.lod.userData[LOD_LEVEL_KEY] = level;
+      // (A part its hierarchy poses may stand anywhere once it is not drawn.)
+      const fades = pick.switching && came <= LEVEL_FADE_CUT_M ? this.fading.levels : null;
+      const left = fades === null ? NO_PARTS : sw.parts.filter((p) => p.listed && !p.posed);
+      if (fades !== null && !sw.parts.some((p) => p.listed || p.fading)) for (const p of sw.parts) if (!p.posed && p.gates.every((g) => g.sw.active === g.level)) fades.arrive(p);
       for (const p of sw.parts) this.gate(p);
+      for (const p of left) if (!p.listed && !p.fading) fades!.leave(p.object);
     }
     pick.switching = false;
     this.movedSwitches = emptied(moved);
+  }
+
+  /** Once a frame, after {@link updateLods}: the fades between levels go on. Whether any does (a host drawing on demand draws again). */
+  fadeLevels(cameras: THREE.Camera | readonly THREE.Camera[]): boolean {
+    if (this.fading.levels === null) return false;
+    const count = lensesOf(cameras, _lenses);
+    return this.fading.levels.frame(count === 1 ? _eye.fromArray(_lenses) : null, (p) => this.gate(p));
   }
 
   /**
@@ -898,9 +918,12 @@ export class RenderGraph {
     for (const id of ids) if (!before.has(id)) changed(id);
   }
 
-  /** Who draws the parts of fading entities (null: none, they are drawn whole until cut). */
-  setFader(f: PartFader | null): void {
-    this.fader = f;
+  /**
+   * Who draws the parts of fading entities (null: none, they are drawn whole until cut), and the fades between a LOD's
+   * levels (null: levels swap between two frames).
+   */
+  setFader(parts: PartFader | null, levels: LevelFades<Part> | null = null): void {
+    this.fading = { parts, levels };
   }
 
   /**
@@ -982,7 +1005,7 @@ export class RenderGraph {
     };
     for (const { holds } of this.nodes.values()) if (holds !== undefined) tally(holds);
     for (const h of this.loose.values()) tally(h);
-    return { objects, drawables, lights, bones, lods, containers, entities: this.nodes.size, listed, lodSwitches: this.switches.size, unattached, matrixWrites: this.writes, matrixWritesTotal: this.writesTotal };
+    return { objects, drawables, lights, bones, lods, containers, entities: this.nodes.size, listed, lodSwitches: this.switches.size, unattached, matrixWrites: this.writes, matrixWritesTotal: this.written.total };
   }
 
   /** Release everything (the scene is being disposed). */
@@ -1037,7 +1060,7 @@ export class RenderGraph {
       let above = hiddenAbove;
       if (node !== null) for (let n: THREE.Object3D | null = o.parent; n !== null && n !== sub.parent && n !== node; n = n.parent) if (!n.visible) above = true;
       const surface = !above && (o as THREE.Mesh).isMesh === true && gates.every((g) => g.level === 0);
-      const part: Part = { object: o, owner: sub, root, offset, gates, listed: false, hidden: node !== null && (o as THREE.Light).isLight !== true && this.hidden.has(node.entityId), cut: node !== null && this.cutIds.has(node.entityId), fade: node !== null ? (this.fadeIds.get(node.entityId) ?? 0) : 0, fading: false, hiddenAbove: above, matrixAutoUpdate: o.matrixAutoUpdate, matrixWorldAutoUpdate: o.matrixWorldAutoUpdate, posed, surface, hears: null };
+      const part: Part = { object: o, owner: sub, root, offset, gates, listed: false, hidden: node !== null && (o as THREE.Light).isLight !== true && this.hidden.has(node.entityId), cut: node !== null && this.cutIds.has(node.entityId), fade: node !== null ? (this.fadeIds.get(node.entityId) ?? 0) : 0, arriving: 0, fading: false, hiddenAbove: above, matrixAutoUpdate: o.matrixAutoUpdate, matrixWorldAutoUpdate: o.matrixWorldAutoUpdate, posed, surface, hears: null };
       // Placed (static, loose) or posed by its hierarchy (animated): either way the scene's own matrix walks
       // (the renderer's, the batcher's, the texture streamer's) have nothing to compose for it. A posed part
       // left to them was composed again on every walk (a village-sized level with ~170 character parts: 1–2 walks a frame).
@@ -1118,7 +1141,8 @@ export class RenderGraph {
       if (p.listed) this.unlistObject(p.object);
       p.listed = false;
       p.fading = false;
-      this.fader?.drop(p.object);
+      this.fading.levels?.drop(p);
+      this.fading.parts?.drop(p.object);
       this.surfaces?.removed(p.object);
       // Gone for good from what this graph holds (a merged copy of it goes too).
       this.membership?.dropped(p.object);
@@ -1177,8 +1201,11 @@ export class RenderGraph {
       }
     }
     // A fading entity's part is drawn by the fader in its place (where it can: else whole until it is cut).
-    const fading = shown && p.fade > 0 && this.fader !== null && this.fader.show(p.object, p.fade);
-    if (p.fading && !fading) this.fader?.hide(p.object);
+    const gone = Math.max(p.fade, p.arriving);
+    // (Drawn again, or its entity is not to be seen: it is no more on its way out of the level it was drawn at.)
+    if (shown || p.hidden || p.cut || p.fade > 0) this.fading.levels?.back(p.object);
+    const fading = shown && gone > 0 && this.fading.parts !== null && this.fading.parts.show(p.object, gone);
+    if (p.fading && !fading) this.fading.parts?.hide(p.object);
     p.fading = fading;
     const on = shown && !fading;
     if (on === p.listed) return;
@@ -1199,8 +1226,8 @@ export class RenderGraph {
     for (const p of h.parts) {
       if (p.offset === null) continue;
       p.object.matrixWorld.multiplyMatrices(node.matrixWorld, p.offset);
-      this.placedNow += 1;
-      if (p.fading) this.fader?.show(p.object, p.fade);
+      this.written.placed += 1;
+      if (p.fading) this.fading.parts?.show(p.object, Math.max(p.fade, p.arriving));
       if (p.surface) this.surfaces?.moved(p.object);
       if (!p.listed) continue;
       tellPlaced(p, this.membership);

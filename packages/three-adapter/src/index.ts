@@ -462,6 +462,7 @@ export { VoxelWalkGpu, walkBenchRays, type WalkBenchKind, type WalkBenchSpec, ty
 export { voxelWalkWgsl, walkStepsWgsl, WALK_GPU_MAX_STEPS, type VoxelWalkBindings } from './voxel-walk-wgsl';
 export { FAR_PASS_URL_PARAM } from './voxel-far-visibility';
 export { COPY_FADE_URL_PARAM } from './copy-rows-passes';
+export { MODEL_FADE_URL_PARAM } from './level-fades';
 export { VOXEL_FADE_URL_PARAM } from './voxel-near-fades';
 export { FAR_LIGHT_URL_PARAM } from './voxel-far-light-look';
 export { FAR_FINE_CELL_M_BELOW, FarFineShade, FINE_TEXTURE_URL_PARAM, fineTextureFromUrl, type FarFineTexture } from './voxel-far-fine-shade';

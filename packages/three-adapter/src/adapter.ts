@@ -61,6 +61,7 @@ import { createGpuTiming } from './gpu-timing';
 import { GpuLoad } from './gpu-headroom';
 import { drawOwner, IsolationView } from './isolation-view';
 import { LeftOutView } from './left-out-view';
+import { modelFadeFromUrl } from './level-fades';
 import { addBoxLightmapUv, createLightmapSet, type LightingBakeLike, type LightmapSet } from './lightmaps';
 import { sceneTurns } from './lighting-turns';
 import { createSceneLights } from './lights-shadows';
@@ -70,6 +71,7 @@ import { OCCLUSION_ORACLE_KEY, runOcclusionOracle, type OracleOptions } from './
 import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
 import { rebuildPrograms } from './quality-programs';
+import { drawFades } from './part-fades';
 import { kindBatchWarm, warmSetShadowsFromUrl, warmShownModels } from './program-warmer';
 import { colourWriteMissed } from './surface-cache-read';
 import { NextPicture } from './next-picture';
@@ -275,9 +277,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     atRest, graph, lights, splines: level.splines, cover: level.scatter.drawn ? level.scatter.cover : null, clipped: level.clipped, voxelDecals: level.voxelDecals, effects, sprites, materials,
     lightmaps: () => state.lightmaps, realization: () => models.realization, unitBox, vertexPaint: opts.vertexPaint !== false,
   });
-  // A stamped model coming, going or near its end is drawn by its fade copies (beside the scene's listed drawables).
-  entities.partFades.attachTo(scene);
-  graph.setFader(entities.partFades);
+  drawFades(entities.partFades, scene, graph, level.warmer, modelFadeFromUrl(pageSearch()));
   // Each subtree an entity shows (a model arriving: every LOD level and cut part with it) has its programs built ahead.
   // An instance set loaded by tile arrives warmed in the background (asked of the models once they exist).
   const tiledSet: { of: (id: string) => boolean } = { of: () => false };
