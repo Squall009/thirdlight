@@ -395,7 +395,7 @@ file has it again.
 ### Characters with several large texture sets
 
 A hero character may bring three or four sets of 4096² pictures. Its GLB may
-be up to 1.3 GiB with the pictures inside
+be up to 1.3 GiB with its geometry and all of its pictures still inside
 ([`MAX_CONVERTED_SOURCE_BYTES`](../reference/limits-project-model-1.md#limit-max-converted-source-bytes)),
 each picture as large as a texture file may be. This needs **Extract model
 textures** on: a model that keeps its pictures inside may hold 256 MiB of them
