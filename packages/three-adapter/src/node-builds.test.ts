@@ -165,10 +165,12 @@ describe('installBuildReuse', () => {
     expect(s.pipelines.released).toEqual(['bark', 'rock', 'door', 'tree']);
   });
 
-  it('keeps the builds let go last past their time while their scenes stay, and lets them go with a scene', () => {
+  it('keeps the builds let go last past their time while their scenes stay, and lets them go with the second scene let go', () => {
     const s = stubRenderer();
     let now = 0;
     const reuse = installBuildReuse(s.renderer, 1000, () => now, 0, 2)!;
+    const told: unknown[] = [];
+    listenBuildReleased(s.renderer, (o) => told.push(o));
     const unpin = pinBuilds(() => false, true);
     const pool = pinBuilds(() => false);
     const cached = (): string[] => [...s.nodes.nodeBuilderCache.keys()].sort();
@@ -177,6 +179,10 @@ describe('installBuildReuse', () => {
     now = 300_000;
     reuse.sweep();
     expect(cached()).toEqual(['pane', 'rock']);
+    // All three are told of once (and their pipelines): what a build was made for is not held with it.
+    expect(told).toHaveLength(6);
+    reuse.sweep();
+    expect(told).toHaveLength(6);
     // One that is drawn again and let go is the last let go, with the build it had.
     const state = s.nodes.nodeBuilderCache.get('pane');
     s.drop(s.draw('pane'));
@@ -185,17 +191,22 @@ describe('installBuildReuse', () => {
     reuse.sweep();
     expect(cached()).toEqual(['door', 'pane']);
     expect([s.nodes.nodeBuilderCache.get('pane'), state?.usedTimes]).toEqual([state, 1]);
-    // Another pin's end says nothing of the scenes; a scene's lets go of what nobody draws a keep time later.
+    // Another pin's end says nothing of the scenes, and the first scene let go (a menu's) takes nothing along.
     pool();
     now = 700_000;
     reuse.sweep();
     expect(cached()).toEqual(['door', 'pane']);
     unpin();
-    const drawn = s.draw('door');
-    now = 700_500;
+    now = 760_000;
     reuse.sweep();
     expect(cached()).toEqual(['door', 'pane']);
-    now = 701_001;
+    // The next takes what nobody draws a keep time later.
+    pinBuilds(() => false, true)();
+    const drawn = s.draw('door');
+    now = 760_500;
+    reuse.sweep();
+    expect(cached()).toEqual(['door', 'pane']);
+    now = 761_001;
     reuse.sweep();
     expect(cached()).toEqual(['door']);
     expect(reuse.held().builds).toBe(0);
