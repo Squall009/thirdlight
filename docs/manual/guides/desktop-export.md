@@ -184,6 +184,13 @@ Beside the program on both platforms. One Chromium switch per line
 line naming a switch the game sets by default replaces that default. The
 file ships with comments only.
 
+What the program starts its script engine with is one of them, `--js-flags`:
+that places in the code read with several kinds of things stay fast, and, on
+a machine with 24 GB of memory or more, room for what every picture lets go
+(some hundred megabytes, for fewer and shorter clean-ups). A line
+`--js-flags=...` of your own is added behind it, and what you name there
+counts.
+
 These switches belong to the game itself:
 
 - `--tl-gpu-info` opens Chromium's GPU report (`chrome://gpu`) instead of

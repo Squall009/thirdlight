@@ -78,6 +78,9 @@ class PlacedGroup {
 
 const NOWHERE = new Uint32Array(0);
 
+/** The graphics card's own group behind `group`, what three keeps as one: another one once something it binds was exchanged ({@link SharedBindGroups.exchange}), of which three's knows nothing. */
+export const cardsGroup = (group: object): object => (group instanceof PlacedGroup ? group.shared.group : group);
+
 const taught = new WeakSet<object>();
 
 /** Have a pass take a `PlacedGroup` (`encoder`: what its kind of pass inherits). */

@@ -78,6 +78,7 @@ import { ASKED_COPIES, ASKED_COVER, ASKED_FIRST, ASKED_LATE, ASKED_OWNER, ASKED_
 import { TableRows } from './table-rows';
 import type { CopyRowPools } from './copy-rows-draw';
 import { COPY_LEVELS_LIMIT_PROBLEM, COPY_STATE_LEVELS } from './copy-rows-rule';
+import { dropMark } from './user-marks';
 import { occlusionMayTestFor } from './view-hidden';
 
 /** Copies, and places of lists and state, the pools hold at first (each grows as draws come). */
@@ -109,34 +110,50 @@ export interface WholeRow {
   answer(seen: number, asked: number): void;
 }
 
-/** One instanced draw in the pools. */
-interface Draw extends CulledCopies {
-  readonly whole?: undefined;
-  readonly copy?: undefined;
-  readonly handle: CullableCopies;
-  readonly cap: number;
-  /** Triangles one copy draws. */
-  readonly triangles: number;
-  base: number;
-  copies: number;
-  list: number;
+/** One instanced draw in the pools (of a class of its own, as {@link CopyRow} is and for the same reason). */
+class Draw implements CulledCopies {
+  readonly whole: undefined = undefined;
+  readonly copy: undefined = undefined;
+  base = -1;
+  copies = -1;
+  list = 0;
   /** The drawn buffer's version (its order) copied into the pools, and its slots' version (NaN: none yet). */
-  copied: number;
-  copiedSlots: number;
-  fresh: boolean;
-  /** Its copies are tested as their boxes. */
-  readonly box: boolean;
+  copied = Number.NaN;
+  copiedSlots = Number.NaN;
+  fresh = true;
   /** How far its vertices may move past each copy's sphere (vertex-reach.ts), as its spheres were written with. */
-  reach: number;
+  reach = 0;
   /** Its row in this frame's table (-1: not culled this frame), whether the first pass draws it, and the copies tested. */
-  row: number;
+  row = -1;
   /** The place it keeps in the table (-1: none yet). */
-  place: number;
-  firstPass: boolean;
-  n: number;
-  seen: number;
+  place = -1;
+  firstPass = false;
+  n = 0;
   /** This frame's pyramid while the draw reads it (a draw whose cost is its fragments, in the second pass). */
-  depth: CulledDepth | null;
+  depth: CulledDepth | null = null;
+
+  constructor(
+    private readonly of: { readonly pools: Pick<CullPools, 'matrices' | 'slots' | 'lists'> },
+    readonly handle: CullableCopies,
+    readonly cap: number,
+    /** Triangles one copy draws. */
+    readonly triangles: number,
+    /** Its copies are tested as their boxes. */
+    readonly box: boolean,
+    public seen: number,
+  ) {}
+
+  get matrices(): StorageBufferAttribute {
+    return this.of.pools.matrices;
+  }
+
+  get slots(): StorageBufferAttribute {
+    return this.of.pools.slots;
+  }
+
+  get lists(): StorageBufferAttribute {
+    return this.of.pools.lists;
+  }
 }
 
 /** What the culling of instanced copies reports (the counts read back from the GPU, a few frames late). */
@@ -319,21 +336,18 @@ export class InstanceOcclusion implements InstanceCullerHost {
     this.table = makeTableAttr(FIRST_ROWS);
     this.args = makeArgsAttr(FIRST_ROWS);
     const self = this;
-    this.dispatches = new CullDispatches(
-      renderer,
-      {
-        get table() {
-          return self.table;
-        },
-        get args() {
-          return self.args;
-        },
-        get pools() {
-          return self.pools;
-        },
+    const now = {
+      get table() {
+        return self.table;
       },
-      this.lateCopies,
-    );
+      get args() {
+        return self.args;
+      },
+      get pools() {
+        return self.pools;
+      },
+    };
+    this.dispatches = new CullDispatches(renderer, now, this.lateCopies);
     this.copyRows = new CopyRowsTable(
       renderer,
       {
@@ -524,7 +538,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
   }
 
   detach(scene: THREE.Scene): void {
-    if (scene.userData[INSTANCE_CULLER_KEY] === this) delete scene.userData[INSTANCE_CULLER_KEY];
+    if (scene.userData[INSTANCE_CULLER_KEY] === this) dropMark(scene.userData, INSTANCE_CULLER_KEY);
   }
 
   /**
@@ -604,35 +618,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
       this.passed.set(handle, mesh.material);
       return;
     }
-    const self = this;
-    const draw: Draw = {
-      handle,
-      cap: items,
-      triangles,
-      box: handle.boxes === true,
-      reach: 0,
-      base: -1,
-      copies: -1,
-      list: 0,
-      copied: Number.NaN,
-      copiedSlots: Number.NaN,
-      fresh: true,
-      row: -1,
-      place: -1,
-      firstPass: false,
-      n: 0,
-      seen: this.lateCopies.stamp,
-      depth: null,
-      get matrices() {
-        return self.pools.matrices;
-      },
-      get slots() {
-        return self.pools.slots;
-      },
-      get lists() {
-        return self.pools.lists;
-      },
-    };
+    const draw = new Draw(this.dispatches.from, handle, items, triangles, handle.boxes === true, this.lateCopies.stamp);
     this.draws.set(handle, draw);
     mesh.userData[CULLED_COPIES_KEY] = draw;
     handle.indirect = {
@@ -967,7 +953,7 @@ export class InstanceOcclusion implements InstanceCullerHost {
     giveBack(d, this.room, this.rows);
     d.list = 0;
     d.depth = null;
-    if (d.handle.mesh.userData[CULLED_COPIES_KEY] === d) delete d.handle.mesh.userData[CULLED_COPIES_KEY];
+    if (d.handle.mesh.userData[CULLED_COPIES_KEY] === d) dropMark(d.handle.mesh.userData, CULLED_COPIES_KEY);
     d.handle.mesh.geometry.indirect = null;
   }
 

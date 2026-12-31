@@ -27,12 +27,12 @@
  * another draw already built (the same material and layout: `programKeyOf`) ask for none.
  */
 import * as THREE from 'three';
-import { StorageBufferAttribute } from 'three/webgpu';
 import { INTERACTOR_DEFAULTS, type ScatterRule } from '@thirdlight/project-model';
 
 import { CULLED_COPIES_KEY, INSTANCE_CULLER_KEY } from './attribute-instancing';
 import type { CopyRowsMesh, CopyRowsSource } from './copy-rows';
-import { COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
+import { COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, rowsPlacement, TableRowDraw, type CopyRowDraw } from './copy-rows-draw';
+import { LiveRowsSource } from './copy-rows-source';
 import { modelSphereOf } from './copy-rows-rule';
 import { COVER_DRAW_KEY, installCoverPlacement, placeSourceRoot } from './cover-gpu';
 import type { CoverPlan } from './cover-placement';
@@ -44,11 +44,10 @@ import type { InstanceSetPlan } from './instancing';
 import type { LodTuning } from './lod-switch';
 import { programKeyOf, type WarmDraw } from './program-warmer';
 import type { CopyCamera, CopyRowBinding, InstanceOcclusion } from './occlusion-instances';
+import { dropMark } from './user-marks';
 import { maxScaleOf, STATIC_SHADOW_CAMERA_KEY, type CullView } from './view-cull';
 import { vertexReachOf } from './vertex-reach';
 import { levelNearestMetres, syncWindStill, windKeyOf } from './wind-reach';
-
-const NO_STORAGE = new StorageBufferAttribute(new Uint32Array(4), 1);
 
 /** One draw: a mesh of the rule's model at its level, reading its copies from the table. */
 interface RowDraw {
@@ -161,30 +160,7 @@ export class CoverRows {
     // Ground cover is not picked by rays (as its other draws).
     mesh.raycast = () => undefined;
     const binding: CopyRowBinding = { mode: 0, list: 0, row: null };
-    const pools = { matrices: NO_STORAGE, slots: NO_STORAGE, lists: NO_STORAGE, visible: NO_STORAGE, counts: NO_STORAGE, draws: NO_STORAGE, rangeToRow: NO_STORAGE };
-    const self = this;
-    const row: CopyRowDraw = {
-      binding,
-      local: part.local.clone(),
-      bend: this.o.rule.bendAway ?? INTERACTOR_DEFAULTS.ruleBend,
-      shrinkReach: this.o.plan.thinning.reach,
-      get mergedPath() {
-        return self.table?.mergedPath;
-      },
-      pools: () => {
-        const t = this.table;
-        if (t === null || binding.row === null) return null;
-        pools.matrices = binding.row.matrices;
-        pools.slots = binding.row.slots;
-        pools.lists = binding.row.lists;
-        const extra = t.copyBuffers();
-        pools.visible = extra.state;
-        pools.counts = extra.counts;
-        pools.draws = extra.draws;
-        pools.rangeToRow = extra.rangeToRow;
-        return pools;
-      },
-    };
+    const row = new TableRowDraw(binding, part.local.clone(), this.o.rule.bendAway ?? INTERACTOR_DEFAULTS.ruleBend, () => this.table, this.o.plan.thinning.reach);
     mesh.userData[COVER_DRAW_KEY] = rowsPlacement;
     mesh.userData[COPY_ROW_KEY] = row;
     mesh.onBeforeRender = choosesWhatIsDrawn((_r, _scene, camera) => {
@@ -325,13 +301,12 @@ export class CoverRows {
       d.binding.row = null;
       d.geometry.indirect = null;
       d.mesh.visible = false;
-      delete d.mesh.userData[CULLED_COPIES_KEY];
+      dropMark(d.mesh.userData, CULLED_COPIES_KEY);
     }
   }
 
   /** What the table reads of the rule (copy-rows.ts): its places are the atlas's points. */
   private makeSource(): CopyRowsSource {
-    const self = this;
     const o = this.o;
     const atlas = o.atlas;
     const count = this.places();
@@ -346,53 +321,43 @@ export class CoverRows {
       bend: d.row.bend,
       ...(d.row.shrinkReach !== undefined ? { shrinkReach: d.row.shrinkReach } : {}),
     }));
-    const src: CopyRowsSource = {
-      name: o.name,
-      count,
-      groups,
-      meshes,
-      get copiesVersion() {
-        return self.revision;
+    const src: CopyRowsSource = new LiveRowsSource(
+      {
+        name: o.name,
+        count,
+        groups,
+        meshes,
+        writeCopies: (target, at, since, before) => {
+          const written = this.writer.write(target, at, since === undefined, before);
+          if (this.writer.waiting > 0) o.changed?.();
+          return written;
+        },
+        modelReach: this.sphere.radius,
+        modelCentre: this.sphere.centre,
+        cover: o.plan.thinning,
+        nearReach: null,
+        blockLevels: () => null,
+        tuning: o.tuning,
+        vertexReach: () => {
+          let r = 0;
+          for (const d of this.draws) {
+            const v = vertexReachOf(d.mesh);
+            if (v === null) return null;
+            r = Math.max(r, v);
+          }
+          return r;
+        },
+        shown: () => !this.disposed && this.placed && !this.hidden && atlas.entries.size > 0,
+        released: () => {
+          if (this.source !== src) return;
+          // The table went (its renderer did): the rings draw the rule until a draw offers a scene with a table again.
+          this.unbind();
+          this.host = null;
+          o.released();
+        },
       },
-      writeCopies: (target, at, since, before) => {
-        const written = self.writer.write(target, at, since === undefined, before);
-        if (self.writer.waiting > 0) o.changed?.();
-        return written;
-      },
-      get used() {
-        return self.writer.used;
-      },
-      get world() {
-        return self.root.matrixWorld;
-      },
-      modelReach: this.sphere.radius,
-      modelCentre: this.sphere.centre,
-      density: null,
-      cover: o.plan.thinning,
-      nearReach: null,
-      blockLevels: () => null,
-      get changes() {
-        return self.writer.used;
-      },
-      tuning: o.tuning,
-      vertexReach: () => {
-        let r = 0;
-        for (const d of self.draws) {
-          const v = vertexReachOf(d.mesh);
-          if (v === null) return null;
-          r = Math.max(r, v);
-        }
-        return r;
-      },
-      shown: () => !self.disposed && self.placed && !self.hidden && atlas.entries.size > 0,
-      released: () => {
-        if (self.source !== src) return;
-        // The table went (its renderer did): the rings draw the rule until a draw offers a scene with a table again.
-        self.unbind();
-        self.host = null;
-        o.released();
-      },
-    };
+      { copiesVersion: () => this.revision, world: () => this.root.matrixWorld, used: () => this.writer.used, changes: () => this.writer.used },
+    );
     return src;
   }
 

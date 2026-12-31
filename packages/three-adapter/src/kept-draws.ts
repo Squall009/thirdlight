@@ -707,7 +707,7 @@ export class KeptDraws {
       }
       this.sendStorage(p, renderId);
       if (p.direct === undefined) p.direct = directDrawOf(p.record as unknown as DirectRecord, r.backend as never);
-      if (p.direct === null || !this.direct || (context.occlusionQueryCount ?? 0) > 0 || !drawDirect(p.direct, this.passData(context, renderId, r), r.backend as never, r.info as never)) r.backend.draw(p.record, r.info);
+      if (p.direct === null || !this.direct || (context.occlusionQueryCount ?? 0) > 0 || !drawDirect(p.direct, this.passData(context, renderId, r), r.backend as never, r.info as never, context)) r.backend.draw(p.record, r.info);
     }
   }
 

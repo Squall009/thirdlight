@@ -202,6 +202,18 @@ export interface VoxelPieceBatchesOptions {
   readonly staticCasters?: boolean;
 }
 
+/** What a batch's draw asks of the group it hangs in. */
+class PieceHost implements PieceDrawHost {
+  constructor(
+    private readonly asked: { readonly placings: number },
+    readonly viewCount: PieceDrawHost['viewCount'],
+  ) {}
+
+  get placings(): number {
+    return this.asked.placings;
+  }
+}
+
 /** Every kit piece of one chunk view, drawn per kind across its chunks. */
 export class VoxelPieceBatches {
   /** The draws' group (placed at the anchor, relative to the floating origin). */
@@ -548,13 +560,7 @@ export class VoxelPieceBatches {
   }
 
   private hostOf(b: Batch): PieceDrawHost {
-    const { asked } = this;
-    return {
-      viewCount: (at) => this.viewCountOf(b, at),
-      get placings() {
-        return asked.placings;
-      },
-    };
+    return new PieceHost(this.asked, (at) => this.viewCountOf(b, at));
   }
 
   /** Whether the group stands where it did (what it hangs in may have moved). */

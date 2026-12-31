@@ -65,6 +65,7 @@ import { decalDrawOf } from './mesh-decals';
 import { objectNumber } from './place-nodes';
 import { freshTexture as fresh } from './region-texture';
 import { pageSearch } from './renderer-factory';
+import { dropMark } from './user-marks';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
@@ -114,7 +115,7 @@ export function applyObjectDecalLayers(root: THREE.Object3D, mask: number | unde
     if ((o as THREE.Mesh).isMesh !== true) return;
     if (o.userData[DECAL_LAYERS_KEY] === mask) return;
     changed = true;
-    if (mask === undefined) delete o.userData[DECAL_LAYERS_KEY];
+    if (mask === undefined) dropMark(o.userData, DECAL_LAYERS_KEY);
     else o.userData[DECAL_LAYERS_KEY] = mask;
   });
   return changed;

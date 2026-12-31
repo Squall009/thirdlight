@@ -1170,7 +1170,7 @@ page in the same commit.
   (WebGL 2 never runs it): it
   keeps light in the open cells beside surfaces (a solid across a face or an edge: by a turned wall's staircase the notch cells hold light too, so a surface's read reaches four to six of its eight cells; `voxel-light-volume.ts`): six values a cell (an ambient cube), 2 m
   bricks in a pool texture round the camera, updated in compute by walk rays (the sky past 24 m; at a surface its
-  colour (the look's tint times its albedo texture's mean for the side seen, read once from the texture's file by the material pool) times the sun and lamps seen by walks, the lamps from a list per kept brick built in compute from the clustered lights' record (the hit's level-0 brick, else its finest coarse one, else the whole table) and lit as the per-pixel light lights them: points by three's falloff, spots within their cone (no cookie), area lights (rect and line) by their diffuse form factor on their facing side, walked toward a point of them each ray picks; the ambient and hemisphere lights are in its sky term; glowing materials' glow (each open cell keeps the mean glow of the solid faces it borders, a material's glow × the mean of what it draws, its colour × the glow mask in its ORM map's alpha (the mask draws per pixel; the volume takes its mean, read with the texture means); and each kept brick's glowing faces are emitters in the lamp table that the cells of the bricks they reach aim at, each glow counted once); and the volume's own light there; the sun's first bounce under cover aimed at too: each kept level-0 brick keeps a record an axis of its sun-lit faces under cover (one plane, a mask and a power, written by its own update), each brick's face picks four from the bricks two round it, a cell under cover casts one ray more aimed at them and its rays take no sun on a face a pick counts, `voxel-light-volume-sun.ts`), and three coarse levels of 1, 2 and
+  colour (the look's tint times its albedo texture's mean for the side seen, read once from the texture's file by the material pool) times the sun and lamps seen by walks, the lamps from a list per kept brick built in compute from the clustered lights' record (compared whole, so what a lamp's kind has no use for is written the same for every lamp; the hit's level-0 brick, else its finest coarse one, else the whole table) and lit as the per-pixel light lights them: points by three's falloff, spots within their cone (no cookie), area lights (rect and line) by their diffuse form factor on their facing side, walked toward a point of them each ray picks; the ambient and hemisphere lights are in its sky term; glowing materials' glow (each open cell keeps the mean glow of the solid faces it borders, a material's glow × the mean of what it draws, its colour × the glow mask in its ORM map's alpha (the mask draws per pixel; the volume takes its mean, read with the texture means); and each kept brick's glowing faces are emitters in the lamp table that the cells of the bricks they reach aim at, each glow counted once); and the volume's own light there; the sun's first bounce under cover aimed at too: each kept level-0 brick keeps a record an axis of its sun-lit faces under cover (one plane, a mask and a power, written by its own update), each brick's face picks four from the bricks two round it, a cell under cover casts one ray more aimed at them and its rays take no sun on a face a pick counts, `voxel-light-volume-sun.ts`), and three coarse levels of 1, 2 and
   4 m cells for open air (a clipmap to ±24, ±48 and ±96 m), all in one pool made once (as many slots as the tier's
   `lightVolume` memory row holds); a lamp's change or a jump of the sun or sky (a look switched) restarts the
   bricks a ray can reach it from (half history while changes continue; past a changed lamp's reach, which saw only
@@ -1204,8 +1204,10 @@ page in the same commit.
   window at each side across) are stale (`voxel-light-volume-following.ts`); while nothing is
   stale it keeps refining settled bricks (the view in front first) within its idle share (`gpuPassIdleBudgetMs`: that
   much of every drawn frame, beside stale work too, where a small dispatch is worth its fixed time, so that one frame
-  takes as long as the next; else in dispatches of the live share's size on a part of the frames,
-  `VolumeRefiner.room`; an order looks at every brick, so one made serves four dispatches, also where it holds all that are left, for each turn a frame has, and is made in even parts over the frames of the one before), all of that share for bricks short of 32 updates and less of it the more they have had
+  takes as long as the next; else in dispatches of the live share's size on a part of the frames, and beside stale
+  work as many bricks as the idle share holds with the dispatch's fixed time paid by the others (`VolumePacing.beside`:
+  round a moving eye a few new bricks always wait, and refining that filled their dispatch took the whole live share in
+  every frame of a walk), `VolumeRefiner.room`; an order looks at every brick, so one made serves four dispatches, also where it holds all that are left, for each turn a frame has, and is made in even parts over the frames of the one before), all of that share for bricks short of 32 updates and less of it the more they have had
   (`VolumeRefiner.worth`), until each has had the tier's history of updates, a face's light the mean of about the last quarter of them, and each write filtered with
   the same face of the four cells beside it along the surface, at every level (`voxel-light-volume-filter.ts`): by a
   share of 1 / √(the rays its faces hold: the brick's rays an update over the variance of its blended mean, about 19 at
@@ -1580,6 +1582,16 @@ what a frame asks holds until something it reads changed:
   in one buffer, so a draw names one in place of up to seven. The page's attributes stay as they are; what is written
   into them is sent for the vertices written, whichever of its buffers three sent an attribute to before. Copies' columns, storage and dynamic
   attributes stay apart. The vertex layout is part of a pipeline, so a program can need one more of them for each layout.
+- *Recordings of single draws* (`direct-draw.ts`, off with `?ownRecordings=off`): a kept draw that is of no pack and was
+  made with the same things for 8 frames is recorded by itself (a render bundle of its one draw), and what follows it in
+  the pass joins its call. It is made by its own calls again once any of them is another: its pipeline, its buffers, its
+  geometry's range, and of each bind group both the group three keeps and the card's behind it
+  (`shared-bind-groups.ts` `cardsGroup`: a texture that comes in another size is exchanged inside a group that is
+  shared). How long it has to stand first doubles each time it did not last.
+- *One shape for what there are many of*: a copy's row, a draw's row in the culler's table, a pack's member, a kept draw
+  and an instanced draw are made by a class each, every field given in its constructor. An object literal with accessors
+  made more than once at a place, and an object a key was deleted from, are looked up by name at every read from then
+  on; a mark in `userData` that no longer holds is let go with `dropMark` (`user-marks.ts`).
 - *Resting draws* (`resting-draws.ts`): a recorded draw, of either pass, that was what it was for 16 frames is not looked
   for in the scene any more, nor by the lamps' list of casters: both walks pass its place among the scene's children by.
   Its few own values (shown, material, geometry, order, shadows) are read once a frame; its sphere is tested against the
@@ -1635,8 +1647,8 @@ what a frame asks holds until something it reads changed:
   picture was wanted, begun and handed over, when the card was done with one, and when the simulation was asked and
   answered; `__tlPictureLog.read(since)` gives pairs of what and when.
 - *In turns on a fast display* (`frame-turns.ts` in `shared`): whether something is as it was is asked in as many
-  frames as go into 27 ms (every one up to 74 a second, every second from there, every third from 111; each adapter by
-  the frames it draws itself), one thing after the other so that no frame has more of it than the next. A material's own
+  frames as go into 42 ms (every one up to 47 a second, every second from there, every third from 72, every fifth from
+  120; each adapter by the frames it draws itself), one thing after the other so that no frame has more of it than the next. A material's own
   values have turns (`material-looks.ts`), a decal's place and its materials' images (`decal-projectors.ts`), the draws
   the view's culling and the rows leave to rest (`view-cull.ts` `restTurns`) and how sharp textures have to be. What was
   seen to change is asked in every frame for the next 60, and who knows that something changed says so and is heard at

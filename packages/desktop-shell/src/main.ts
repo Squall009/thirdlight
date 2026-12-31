@@ -65,7 +65,7 @@ function start(cfg: ShellConfig): void {
   const log = cfg.debug ? (line: string): void => void process.stdout.write(`[shell] ${line}\n`) : (): void => undefined;
   app.setName(cfg.name);
   app.setPath('userData', shellUserDataDir(app.getPath('appData'), cfg.projectId));
-  const plan = planSwitches(process.platform, readText(join(dirname(process.execPath), 'flags.txt')), (name) => app.commandLine.hasSwitch(name), (name) => app.commandLine.getSwitchValue(name), launcherHere());
+  const plan = planSwitches(process.platform, readText(join(dirname(process.execPath), 'flags.txt')), (name) => app.commandLine.hasSwitch(name), (name) => app.commandLine.getSwitchValue(name), launcherHere(), systemMemory());
   for (const s of plan.append) app.commandLine.appendSwitch(s.name, s.value);
   for (const line of plan.problems) log(line);
   log(`switches: ${plan.append.map((s) => (s.value === undefined ? `--${s.name}` : `--${s.name}=${s.value}`)).join(' ') || 'none'}`);

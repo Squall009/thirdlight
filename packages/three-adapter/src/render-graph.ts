@@ -71,6 +71,7 @@ import { ParkedDraws } from './parked-draws';
 import { EntityTree } from './entity-tree';
 import { DRAWN_ELSEWHERE_KEY } from './program-warmer';
 import { hearersOf, stirred, tellsMoves, type MoveHearer } from './object-news';
+import { dropMark } from './user-marks';
 
 /** Whether three draws an object itself (a mesh, line, points, sprite or a light). */
 export function isDrawable(o: THREE.Object3D): boolean {
@@ -1091,8 +1092,8 @@ export class RenderGraph {
       this.surfaces?.removed(p.object);
       // Gone for good from what this graph holds (a merged copy of it goes too).
       this.membership?.dropped(p.object);
-      if (p.gates.length > 0) p.object.traverse((x) => void delete x.userData[LOD_OWNER_KEY]);
-      delete p.object.userData[MOVING_CASTER_KEY];
+      if (p.gates.length > 0) p.object.traverse((x) => dropMark(x.userData, LOD_OWNER_KEY));
+      dropMark(p.object.userData, MOVING_CASTER_KEY);
       tellsMoves(p.object, false);
       p.object.matrixAutoUpdate = p.matrixAutoUpdate;
       p.object.matrixWorldAutoUpdate = p.matrixWorldAutoUpdate;
@@ -1107,7 +1108,7 @@ export class RenderGraph {
       this.switches.delete(sw);
       this.movedSwitches.delete(sw);
       this.lodPick.near.delete(sw);
-      delete sw.lod.userData[LOD_LEVEL_KEY];
+      dropMark(sw.lod.userData, LOD_LEVEL_KEY);
     }
     h.switches = keepSwitches;
     const keepHoists: Hoist[] = [];

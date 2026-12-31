@@ -92,6 +92,53 @@ export interface CopyRowDraw {
   pools(): CopyRowPools | null;
 }
 
+/** What a row's draw asks of the table that holds the row. */
+export interface RowTable {
+  readonly mergedPath?: CopyMergedPath;
+  copyBuffers(): { readonly state: StorageBufferAttribute; readonly counts: StorageBufferAttribute; readonly draws: StorageBufferAttribute; readonly rangeToRow: StorageBufferAttribute };
+}
+
+/** A place of a row's draw no table fills yet. */
+const NO_STORAGE = new StorageBufferAttribute(new Uint32Array(4), 1);
+
+/**
+ * The draw of one row of a set, a share or a cover, whose table is what `tableNow` says. There are hundreds, each asked by
+ * every frame that draws it, so they are of one class: an object written out with a getter of its own shares its shape
+ * with no other, and every read of one would be looked up by name.
+ */
+export class TableRowDraw implements CopyRowDraw {
+  /** One object, refreshed in place: asked for every draw every frame. */
+  private readonly now = { matrices: NO_STORAGE, slots: NO_STORAGE, lists: NO_STORAGE, visible: NO_STORAGE, counts: NO_STORAGE, draws: NO_STORAGE, rangeToRow: NO_STORAGE };
+
+  constructor(
+    readonly binding: CopyRowBinding,
+    readonly local: THREE.Matrix4,
+    readonly bend: number,
+    private readonly tableNow: () => RowTable | null,
+    readonly shrinkReach?: number,
+  ) {}
+
+  get mergedPath(): CopyMergedPath | undefined {
+    return this.tableNow()?.mergedPath;
+  }
+
+  pools(): CopyRowPools | null {
+    const table = this.tableNow();
+    const { row } = this.binding;
+    if (table === null || row === null) return null;
+    const { now } = this;
+    now.matrices = row.matrices;
+    now.slots = row.slots;
+    now.lists = row.lists;
+    const extra = table.copyBuffers();
+    now.visible = extra.state;
+    now.counts = extra.counts;
+    now.draws = extra.draws;
+    now.rangeToRow = extra.rangeToRow;
+    return now;
+  }
+}
+
 const rowOf = (object: THREE.Object3D | null | undefined): CopyRowDraw | undefined => object?.userData[COPY_ROW_KEY] as CopyRowDraw | undefined;
 
 const mergedPathOf = (builder: NodeBuilder | undefined): CopyMergedPath => {

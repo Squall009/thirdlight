@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { columnsGeometry, INSTANCE_MATRIX_FLOATS, makeInstancedMesh, writeRiders, type AttributeInstancedMesh, type ColumnsGeometry } from './attribute-instancing';
 import { disposeSharingGeometry } from './dispose';
 import { setCasterBoundsTest, type CasterRegionTest, type HeldState } from './shadow-casters';
+import { dropMark } from './user-marks';
 
 /** `mesh.userData[PASS_CASTERS_KEY]`: a draw's {@link CastersOfPass}. */
 const PASS_CASTERS_KEY = '__tlPassCasters';
@@ -285,7 +286,7 @@ export function castByPass(batch: AttributeInstancedMesh, source: THREE.BufferGe
 
 /** Shadow passes draw what `casters` picks in `o`'s place (null: they draw `o` as any pass does). */
 export function setPassCasters(o: THREE.Object3D, casters: CastersOfPass | null): void {
-  if (casters === null) delete o.userData[PASS_CASTERS_KEY];
+  if (casters === null) dropMark(o.userData, PASS_CASTERS_KEY);
   else o.userData[PASS_CASTERS_KEY] = casters;
 }
 
