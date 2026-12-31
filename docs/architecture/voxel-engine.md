@@ -1547,7 +1547,8 @@ what a frame asks holds until something it reads changed:
   of compute steps and copy an encoder and a submit of its own, some forty a picture. What is asked of them is written
   down, a few words a call, and played into one real encoder when it is submitted, which takes on what is submitted after
   it: about five a picture. It goes to the card when the picture is done, once it waited 2 ms, or before what must not
-  pass it (a texture written, a buffer read). A buffer written meanwhile is a copy at its place between the passes. The
+  pass it (a large write to a texture, a buffer read). A buffer written meanwhile is a copy at its place between the
+  passes, and so is a write of up to 64 KB to a texture, which a streaming world makes by the hundred. The
   order is the queue's, so the picture is the same. (Forty submits had one use: the browser's graphics process lets
   thirty-two wait for the card and then stops, so a page that is quicker than the card did not get far ahead of it. With
   five a picture nothing stops it any more, so the pacing does: `picture-line.ts`, `@thirdlight/runtime`.)
