@@ -6,7 +6,7 @@
  * keeps its tiles until another needs them, and a frame draws no more views
  * than its limit without starving any.
  */
-import { mulberry32 } from '@thirdlight/shared';
+import { frameArbiter, mulberry32 } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
 
 import { ATLAS_DUE_TEXELS, ATLAS_EVICT_MARGIN, ATLAS_FADE_SECONDS, ATLAS_FADE_STEP_MAX, ATLAS_HOLD_FRAMES, ATLAS_REDRAW_SHARE, atlasViewsAFrame, FACE_TILE_MAX, FACE_TILE_MIN, QuadAllocator, ShadowAtlasPlan, shadowRank, SPOT_TILE_MAX, SPOT_TILE_MIN, tileSizeFor, type AtlasGrant, type AtlasRequest, type AtlasTile } from './shadow-atlas';
@@ -326,6 +326,24 @@ describe('the shadow atlas plan', () => {
       const round = Math.ceil(views / limit) + 1;
       expect(reported, `${side}: the longest a light waited`).toBeLessThanOrEqual(round);
       expect(longest, `${side}: the longest a view waited`).toBeLessThanOrEqual(round);
+    }
+  });
+
+  it('draws no more views in a frame that comes late: as many as fit what a frame is to take', () => {
+    const plan = new ShadowAtlasPlan(8192);
+    const lights = Array.from({ length: 12 }, (_, i) => req(i, 0.1 / (i + 1), 1));
+    settle(plan, lights, 120);
+    const drawn = (ms: number, aimMs: number | null): number => {
+      frameArbiter.setInterval(ms, aimMs);
+      return viewsDrawn(plan.update(lights, ms / 1000));
+    };
+    try {
+      expect(drawn(1000 / 60, null)).toBe(4);
+      expect(drawn(1000 / 120, null)).toBe(2);
+      // A page that is to draw 120 a second and only gets to 70.
+      expect(drawn(1000 / 70, 1000 / 120)).toBe(2);
+    } finally {
+      frameArbiter.setInterval(null);
     }
   });
 

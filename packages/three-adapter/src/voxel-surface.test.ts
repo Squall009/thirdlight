@@ -132,6 +132,40 @@ describe('the voxel surface program', () => {
     for (const line of body.split('\n').filter((l) => /\btextureSample\(/.test(l))) expect(line.startsWith('\t') && !line.startsWith('\t\t'), line).toBe(true);
   });
 
+  it('leaves out what weighs nothing in a pixel: one material as wet all round is the blend as it is, and an axis of a projection that does not show has no read', async () => {
+    await settle();
+    const sets = program('blend', false, false, false);
+    const lines = sets.slice(sets.indexOf('@fragment')).split('\n');
+    const depth = (i: number): number => /^\t*/.exec(lines[i]!)![0].length;
+    /** The heads of the branches a line sits in, the innermost first. */
+    const branches = (at: number): string[] => {
+      const out: string[] = [];
+      for (let i = at, d = depth(at); i >= 0 && d > 0; i -= 1) {
+        if (!lines[i]!.endsWith('{') || depth(i) >= d) continue;
+        d = depth(i);
+        out.push(lines[i]!.trim());
+      }
+      return out;
+    };
+    // Each array's read on an axis sits behind that axis's weight, in both the forms it is written in.
+    const taken = lines.flatMap((l, i) => (/\btextureSample(?:Grad|Level)\(/.test(l) ? [i] : []));
+    const behind = taken.map((i) => branches(i).flatMap((head) => /^if \( \( (\w+) > 0\.0009765625 \) \) \{$/.exec(head)?.[1] ?? []));
+    expect(behind.every((weights) => weights.length === 1)).toBe(true);
+    // (The three axes' weights of a class's reads: a material's two classes and the two materials each have their own.)
+    expect(new Set(behind.flat()).size).toBeGreaterThanOrEqual(3);
+    // The eight cells of the grid are read before; where all of them that are solid are the same, no more is asked of them.
+    const alike = lines.findIndex((l) => l.startsWith('\tif (') && (l.match(/ == 0\.0 \)/g) ?? []).length === 8);
+    expect(alike).toBeGreaterThan(0);
+    const cells = lines.flatMap((l, i) => (/\btextureLoad\(/.test(l) && depth(i) === 1 ? [i] : []));
+    expect(cells.filter((i) => i < alike)).toHaveLength(8);
+    const end = lines.findIndex((l, i) => i > alike && l === '\t} else {');
+    const same = lines.slice(alike + 1, end).join('\n');
+    expect(same).not.toMatch(/textureLoad|\.value\[|\bif \(/);
+    // Every blend distance is read in the other arm: one of each cell.
+    const rest = lines.slice(end, lines.findIndex((l, i) => i > end && l === '\t}'));
+    expect(rest.filter((l) => l.includes('.value['))).toHaveLength(8);
+  });
+
   it("draws a texture set's glow × its glow mask, the A of the ORM sample it takes already (on every path)", async () => {
     await settle();
     /** The fourth channel of the third array a program samples (albedo, normal, ORM in the set's order) is read. */
