@@ -193,11 +193,18 @@ interface LitLight extends CacheLight {
 export class SurfaceChanges {
   /** The lights as last lit (a directional keeps the state its light was last computed for). */
   private lit = new Map<string, LitLight>();
+  /** The list of lights and of suns last looked at. */
+  private lookedAt: readonly CacheLight[] | null = null;
+  private lookedFor: ReadonlySet<string> | undefined;
 
   constructor(private readonly relight: SurfaceRelight, private readonly probeSpacing = DEFAULT_PROBE_SPACING) {}
 
   /** The lights now, and the ids of the suns materials draw per pixel (absent: every sun). Every frame; cheap when nothing changed. */
   setLights(lights: readonly CacheLight[], drawnSuns?: ReadonlySet<string>): void {
+    // The very list looked at before: its lights are what `lit` holds.
+    if (lights === this.lookedAt && drawnSuns === this.lookedFor) return;
+    this.lookedAt = lights;
+    this.lookedFor = drawnSuns;
     const seen = new Set<string>();
     const marks: CacheLight[] = [];
     let suns = 0;
