@@ -157,6 +157,17 @@ export function volumeStripBoxes(slot: number, count: number): { readonly from: 
   return boxes;
 }
 
+/** Rows in any order as runs of neighbours: each one's first row and how many it holds. */
+export function volumeRowRuns(rows: Iterable<number>): [first: number, count: number][] {
+  const runs: [number, number][] = [];
+  for (const y of [...rows].sort((a, b) => a - b)) {
+    const last = runs[runs.length - 1];
+    if (last !== undefined && last[0] + last[1] === y) last[1]++;
+    else runs.push([y, 1]);
+  }
+  return runs;
+}
+
 /** A world brick's place in the window's index (each axis modulo the window), as the index texture's texel. */
 export function volumeIndexTexel(bx: number, by: number, bz: number, dims: readonly number[] = VOLUME_WINDOW_BRICKS): [number, number] {
   const m = (v: number, n: number): number => ((v % n) + n) % n;
