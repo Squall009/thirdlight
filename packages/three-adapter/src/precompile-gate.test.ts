@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Precompile } from './environment-nodes';
@@ -482,6 +483,47 @@ describe('the precompile gate', () => {
     expect(gate.holds(() => false, () => job().job)).toBe(false);
     expect(told).toEqual(['one there', 'two not there']);
     vi.restoreAllMocks();
+  });
+
+  it('builds nothing for what left the scene before its turn, and says so; what never was in a scene is built', async () => {
+    const gate = new PrecompileGate(() => false);
+    const start = job();
+    gate.holds(() => false, () => start.job);
+    start.settle();
+    await flush();
+    gate.holds(() => false, null);
+    gate.presented();
+    const scene = new THREE.Scene();
+    const hand = new THREE.Group();
+    scene.add(hand);
+    const mesh = (name: string, parent: THREE.Object3D | null): THREE.Mesh => {
+      const m = new THREE.Mesh();
+      m.name = name;
+      parent?.add(m);
+      return m;
+    };
+    const [stays, alone, half, shadow] = [mesh('stays', scene), mesh('alone', null), mesh('half', scene), mesh('shadow', hand)];
+    const gun = mesh('gun', hand);
+    const told: string[] = [];
+    const say = (name: string) => (ok: boolean): void => void told.push(`${name} ${ok ? 'built' : 'not built'}`);
+    const built: string[] = [];
+    const compile = (objects?: readonly THREE.Object3D[]): Precompile => {
+      built.push(...(objects ?? []).map((o) => o.name));
+      return { ...job().job, done: Promise.resolve() };
+    };
+    gate.wantBackground([[gun]], say('gun'), 'ahead', true);
+    gate.wantBackground([[stays]], say('stays'));
+    gate.wantBackground([[half, mesh('its other half', hand)]], say('half'));
+    gate.wantBackground([[alone]], say('alone'));
+    gate.wantShadows([[shadow]], true, say('shadow'));
+    scene.remove(hand);
+    for (let i = 0; i < 12 && !gate.idle(); i += 1) {
+      gate.holds(() => false, compile, compile);
+      await flush();
+    }
+    expect(gate.idle()).toBe(true);
+    expect(built.sort()).toEqual(['alone', 'half', 'stays']);
+    expect(told.sort()).toEqual(['alone built', 'gun not built', 'half built', 'shadow not built', 'stays built']);
   });
 
   it('holds the first present for start content that arrives while the start compile runs', async () => {

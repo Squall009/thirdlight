@@ -36,6 +36,7 @@
  * holds it, and no frame presents between two such groups. The pass's pipelines are left to
  * the device's own threads once frames present: the group's draws wait for
  * them, the frames and the groups after it do not.
+ * What left the scene before its turn is not built (`still-shown.ts`).
  * Shadow and background groups are built in the order they were handed, those
  * the picture waits for ahead of the rest ({@link BackgroundNeed}), and a group
  * handed with a `done` reports itself built, so the draws handed first can show
@@ -64,6 +65,7 @@ import type * as THREE from 'three';
 
 import { FIRST_PICTURE_LATE_MS, PRECOMPILE_STALL_MS, PRECOMPILE_WAIT_MS, QUALITY_HOLD_MS } from './adapter-types';
 import type { Precompile } from './environment-nodes';
+import { StillShown } from './still-shown';
 
 /** Draws of waiting background groups built in one run. */
 const BACKGROUND_RUN_DRAWS = 6;
@@ -161,6 +163,8 @@ export class PrecompileGate {
   /** The order shadow and background groups were handed in: built in that order, so draws handed first show first. */
   private readonly seqOf = new WeakMap<readonly THREE.Object3D[], number>();
   private seq = 0;
+  /** What left its scene while its program waited is not built (still-shown.ts). */
+  private readonly still = new StillShown();
   /** Background groups built alone: asked to be, or a run of several they were in failed. */
   private readonly alone = new WeakSet<readonly THREE.Object3D[]>();
   /** Runs through but for the pipelines the device still makes, and since when. */
@@ -293,6 +297,7 @@ export class PrecompileGate {
   private queue<T>(to: T[], g: readonly THREE.Object3D[], done: ((ok: boolean) => void) | undefined, entry: T = g as T): void {
     to.push(entry);
     this.seqOf.set(g, (this.seq += 1));
+    this.still.handed(g);
     if (done !== undefined) this.doneOf.set(g, done);
   }
 
@@ -337,13 +342,23 @@ export class PrecompileGate {
       taken.push(next);
     }
     if (taken.length === 1) return first;
-    const run = taken.flat();
+    const run = taken.flatMap((g) => this.still.of(g));
     this.doneOf.set(run, (ok) => {
       if (ok) for (const g of taken) this.doneOf.get(g)?.(true);
       // One that cannot be built takes the run with it: each again, alone.
       else this[from].unshift(...taken.map((g) => (this.alone.add(g), g)));
     });
     return run;
+  }
+
+  /** Groups of which nothing is in the scene any more are let go: whoever waits for one hears that it was not built. */
+  private dropGone(): void {
+    const gone: (readonly THREE.Object3D[])[] = [];
+    const there = (g: readonly THREE.Object3D[]): boolean => this.still.of(g).length > 0 || (gone.push(g), false);
+    this.groups = this.groups.filter(there);
+    this.background = this.background.filter(there);
+    this.shadows = this.shadows.filter((s) => there(s.group));
+    for (const g of gone) this.doneOf.get(g)?.(false);
   }
 
   private clearChain(): void {
@@ -514,6 +529,7 @@ export class PrecompileGate {
     }
     // The picture's own programs come first: what it does not wait for is begun once it is out.
     if (this.awaitsDevice() && !this.hasHeldWork(shadows !== null)) return true;
+    this.dropGone();
     const shadowsNow = this.shadows.length > 0 && shadows !== null;
     if ((this.wanted === null && this.groups.length === 0 && this.world.length === 0 && this.background.length === 0 && !shadowsNow) || compile === null) return false;
     if (this.wanted === 'start' && startHeld()) {
@@ -560,7 +576,8 @@ export class PrecompileGate {
     }
     let job: Precompile;
     try {
-      job = group !== undefined ? (reason === 'shadows' ? shadows!(group) : compile(group, reason)) : compile(undefined, reason);
+      const objects = group === undefined ? undefined : this.still.of(group);
+      job = objects !== undefined ? (reason === 'shadows' ? shadows!(objects) : compile(objects, reason)) : compile(undefined, reason);
       if (reason === 'shadows') this.counts.shadowMs += performance.now() - now;
     } catch {
       this.epoch += 1;
