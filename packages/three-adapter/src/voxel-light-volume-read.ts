@@ -17,13 +17,13 @@ import { KEPT_IRRADIANCE } from './probe-lighting';
 import { ProgramFunctionNode } from './program-function';
 import { deviceGpuInfoOf } from './quality-control';
 import { texelTexture } from './texel-texture-node';
-import { ambientCubeSteps, towardEyeSteps, VOLUME_BRICK_CELLS, VOLUME_BRICK_TEXELS, VOLUME_FACES, VOLUME_FULL_WEIGHT, VOLUME_INDEX_ROW_BASE, VOLUME_LEFT_MIN, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KEY, VOLUME_READ_KIND_KEY, VOLUME_READ_KINDS, VOLUME_READ_MIN_WEIGHT, VOLUME_READ_OFF_SURFACE, VOLUME_READ_OFFSET_CELLS, VOLUME_STAND_IN_REACH_M, VOLUME_WORD, volumeCellM, volumeCoarseCap, volumeReadFlag, volumeStandInShare, type VolumeReadFlag, type VolumeReadKind } from './voxel-light-volume-layout';
+import { ambientCubeSteps, towardEyeSteps, VOLUME_BRICK_CELLS, VOLUME_BRICK_SHIFT, VOLUME_BRICK_TEXELS, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_FULL_WEIGHT, VOLUME_INDEX_ROW_BASE, VOLUME_LEFT_MIN, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, VOLUME_PARTICLE_CENTRE_KEY, VOLUME_READ_KEY, VOLUME_READ_KIND_KEY, VOLUME_READ_KINDS, VOLUME_READ_MIN_WEIGHT, VOLUME_READ_OFF_SURFACE, VOLUME_READ_OFFSET_CELLS, VOLUME_STAND_IN_REACH_M, VOLUME_WORD, volumeCellM, volumeCoarseCap, volumeReadFlag, volumeStandInShare, type VolumeReadFlag, type VolumeReadKind } from './voxel-light-volume-layout';
 import { TSL_SCALAR_OPS } from './field-ops';
 import { VOXEL_KIT_PIECE_KEY } from './voxel-piece-draw';
 import { sunFieldCover } from './voxel-sun-field';
 
 const TSL: N = TSLTyped;
-const { Break, Fn, If, Loop, cameraPosition, float, int, ivec2, luminance, max, mix, normalWorld, normalWorldGeometry, positionWorld, renderGroup, select, smoothstep, uint, uniform, vec3, vec4, vertexStage } = TSL;
+const { Break, Fn, If, Loop, cameraPosition, float, int, ivec2, ivec3, luminance, max, mix, normalWorld, normalWorldGeometry, positionWorld, renderGroup, select, smoothstep, uint, uintBitsToFloat, uniform, uvec2, uvec3, vec3, vec4, vertexStage } = TSL;
 
 /** What the read reads of the store: its pool and index textures and each level's window corner (uniforms). */
 export interface VolumeReadSource {
@@ -313,11 +313,10 @@ function levelRead(r: LevelRead): N {
     const known = float(0).toVar('tlVolumeKnown');
     const b0 = i0.div(VOLUME_BRICK_CELLS).floor();
     const b1 = i0.add(1).div(VOLUME_BRICK_CELLS).floor();
-    const counted = (): N => (r.surface ? reach(held, f, ng, 'tlVolume', r.cells) : held);
     // The level's window holds one of the bricks the eight cells lie in.
     If(b1.greaterThanEqual(origin).all().and(b0.lessThan(origin.add(dims)).all()), () => {
-      if (r.cells !== null) cellsInLoop(own, r.cells, { i0, f, sum, ws, held, known }, counted);
-      else cellsByCall(own, { i0, f, sum, ws, held, known }, counted);
+      if (r.cells !== null) cellsInLoop(own, r.cells, { i0, f, sum, ws, held, known });
+      else cellsByCall(own, { i0, f, sum, ws, held, known });
     });
     return vec4(sum.div(max(ws, float(1e-4))), r.surface ? select(ws.greaterThan(0), known, float(0)) : ws);
   });
@@ -345,7 +344,7 @@ function takeCell({ held, known }: CellsSum, light: N, w: N, bit: N): void {
 }
 
 /** The eight cells, a call each. */
-function cellsByCall(r: LevelRead, s: CellsSum, counted: () => N): void {
+function cellsByCall(r: LevelRead, s: CellsSum): void {
   const { i0, f, sum, ws } = s;
   const lights = Array.from({ length: CELLS }, (_, k) => vec4(0).toVar(`tlVolumeLight${k}`));
   const weights = Array.from({ length: CELLS }, (_, k) => float(0).toVar(`tlVolumeW${k}`));
@@ -359,7 +358,7 @@ function cellsByCall(r: LevelRead, s: CellsSum, counted: () => N): void {
       takeCell(s, light, w, uint(1 << k));
     });
   }
-  const m = counted();
+  const m = r.surface ? reach(s.held, f, r.ng, 'tlVolume', null) : s.held;
   for (let k = 0; k < CELLS; k++) {
     const w = weights[k]!.mul(float(m.shiftRight(uint(k)).bitAnd(uint(1))));
     sum.addAssign(lights[k]!.xyz.mul(w));
@@ -367,30 +366,103 @@ function cellsByCall(r: LevelRead, s: CellsSum, counted: () => N): void {
   }
 }
 
-/** The eight cells in one loop, which ends at `end`: each one's light times its weight, and the weight, kept until the cells that count are known. */
-function cellsInLoop(r: LevelRead, end: N, s: CellsSum, counted: () => N): void {
-  const { i0, f, sum, ws } = s;
-  const lights = TSL.array('vec4', CELLS).toVar('tlVolumeLights');
-  Loop({ start: uint(0), end, type: 'uint', condition: '<', name: 'tlCellAt' }, ({ tlCellAt: k }: { tlCellAt: N }) => {
-    const bit = (n: number): N => float(k.shiftRight(uint(n)).bitAnd(uint(1)));
-    const step = vec3(bit(0), bit(1), bit(2)).toVar('tlCellStep');
-    const share = mix(f.oneMinus(), f, step).toVar('tlCellShare');
-    const w = share.x.mul(share.y).mul(share.z).toVar('tlCellWeight');
-    const kept = vec4(0).toVar('tlCellKept');
-    If(w.greaterThan(VOLUME_READ_MIN_WEIGHT), () => {
-      const light = cellRead(r, i0.add(step)).toVar('tlCellLight');
-      takeCell(s, light, w, uint(1).shiftLeft(k));
-      kept.assign(vec4(light.xyz, 1).mul(w));
+/** What a word's exponent bits are raised by to be a float's own: the power of two its three parts are of. */
+const WORD_TO_FLOAT_EXPONENT = 127 - VOLUME_WORD.expBias - VOLUME_WORD.mantissaBits;
+
+/**
+ * The eight cells in one loop, which ends at `end`. A cell takes over the slot of the one before it where both lie in
+ * one brick, and its light is added as it comes: that is the light of the cells that count wherever each cell with a
+ * weight holds some (a wall, a floor, most of a picture). Elsewhere the cells a surface may read are worked out then
+ * ({@link reach}), and only where one that holds light is not among them does the loop run again, for those that are.
+ * (The eight lights kept until the cells that count were known were an array gone through by number in every pixel,
+ * which a graphics card keeps in its memory and not beside what it works with.)
+ */
+function cellsInLoop(r: LevelRead, end: N, s: CellsSum): void {
+  const { n, probe, index, pool } = r;
+  const { i0, f, sum, ws, held, known } = s;
+  const ALL = uint((1 << CELLS) - 1);
+  // The first cell's brick and its place in it; the brick's place in the window, and in the index (wrapped).
+  const first = ivec3(i0).toVar('tlCellFirst');
+  const brick = first.shiftRight(uvec3(VOLUME_BRICK_SHIFT)).toVar('tlCellBrick');
+  const inBrick = first.bitAnd(ivec3(VOLUME_BRICK_CELLS - 1)).toVar('tlCellInBrick');
+  const dims = ivec3(r.dims).toVar('tlCellDims');
+  const inWindow = brick.sub(ivec3(r.origin)).toVar('tlCellInWindow');
+  const wrapped = brick.sub(dims.mul(ivec3(vec3(brick).div(r.dims).floor()))).toVar('tlCellWrapped');
+  // The three faces toward the normal and what each counts (the ambient cube's: the normal's square along its axis).
+  const faces = uvec3(select(n.x.lessThan(0), uint(1), uint(0)), select(n.y.lessThan(0), uint(3), uint(2)), select(n.z.lessThan(0), uint(5), uint(4))).toVar('tlCellFaces');
+  const by = n.mul(n).toVar('tlCellBy');
+  const wanted = ALL.toVar('tlCellWanted');
+  // The brick the slot is of (a bit an axis: the first cell's or the next one along it).
+  const of = uint(CELLS).toVar('tlCellSlotOf');
+  const at = uvec2(0).toVar('tlCellSlotAt');
+  const known1 = uint(0).toVar('tlCellSlotKnown');
+  const light = (word: N, share: N): N => {
+    if (probe === 'nodecode') return vec3(float(word.bitAnd(uint(511))).mul(1 / 511)).mul(share);
+    const scale = uintBitsToFloat(word.shiftRight(uint(27)).add(uint(WORD_TO_FLOAT_EXPONENT)).shiftLeft(uint(23)));
+    return vec3(float(word.bitAnd(uint(511))), float(word.shiftRight(uint(9)).bitAnd(uint(511))), float(word.shiftRight(uint(18)).bitAnd(uint(511)))).mul(scale.mul(share));
+  };
+  const add = (w: N, k: N, cell: N): void => {
+    If(known1.notEqual(uint(0)), () => {
+      known.addAssign(select(wanted.equal(ALL), w, float(0)));
+      if (probe === 'index') {
+        held.bitOrAssign(uint(1).shiftLeft(k));
+        sum.addAssign(vec3(w.mul(0.3)));
+        ws.addAssign(w);
+        return;
+      }
+      const l = uvec3(cell.bitAnd(ivec3(VOLUME_BRICK_CELLS - 1)));
+      const x = at.x.add(l.x.add(l.y.mul(uint(VOLUME_BRICK_CELLS))).add(l.z.mul(uint(VOLUME_BRICK_CELLS ** 2))).mul(uint(VOLUME_FACES))).toVar('tlCellAtX');
+      const word = (face: N): N => pool.load(ivec2(int(x.add(face)), int(at.y))).x;
+      const wx = word(faces.x).toVar('tlCellX');
+      If(wx.notEqual(uint(0)), () => {
+        const wy = word(faces.y).toVar('tlCellY');
+        const wz = word(faces.z).toVar('tlCellZ');
+        held.bitOrAssign(uint(1).shiftLeft(k));
+        sum.addAssign(light(wx, by.x.mul(w)).add(light(wy, by.y.mul(w))).add(light(wz, by.z.mul(w))));
+        ws.addAssign(w);
+      });
     });
-    lights.element(k).assign(kept);
-  });
-  const m = counted();
-  Loop({ start: uint(0), end, type: 'uint', condition: '<', name: 'tlCellOf' }, ({ tlCellOf: k }: { tlCellOf: N }) => {
-    If(m.shiftRight(k).bitAnd(uint(1)).equal(uint(1)), () => {
-      const kept = lights.element(k);
-      sum.addAssign(kept.xyz);
-      ws.addAssign(kept.w);
+  };
+  Loop(wanted.notEqual(uint(0)), () => {
+    sum.assign(vec3(0));
+    ws.assign(0);
+    const met = uint(0).toVar('tlCellMet');
+    Loop({ start: uint(0), end, type: 'uint', condition: '<', name: 'tlCellAt' }, ({ tlCellAt: k }: { tlCellAt: N }) => {
+      const step = ivec3(int(k.bitAnd(uint(1))), int(k.shiftRight(uint(1)).bitAnd(uint(1))), int(k.shiftRight(uint(2)).bitAnd(uint(1)))).toVar('tlCellStep');
+      const share = select(step.x.equal(int(1)), f.x, f.x.oneMinus()).mul(select(step.y.equal(int(1)), f.y, f.y.oneMinus())).mul(select(step.z.equal(int(1)), f.z, f.z.oneMinus())).toVar('tlCellWeight');
+      If(share.greaterThan(VOLUME_READ_MIN_WEIGHT).and(wanted.shiftRight(k).bitAnd(uint(1)).equal(uint(1))), () => {
+        met.bitOrAssign(uint(1).shiftLeft(k));
+        const cell = inBrick.add(step).toVar('tlCellPlace');
+        const next = cell.shiftRight(uvec3(VOLUME_BRICK_SHIFT)).toVar('tlCellNext');
+        const which = uint(next.x.bitOr(next.y.shiftLeft(uint(1))).bitOr(next.z.shiftLeft(uint(2)))).toVar('tlCellWhich');
+        If(which.notEqual(of), () => {
+          of.assign(which);
+          known1.assign(uint(0));
+          const w = inWindow.add(next).toVar('tlCellWindow');
+          If(w.greaterThanEqual(ivec3(0)).all().and(w.lessThan(dims).all()), () => {
+            const i = wrapped.add(next).toVar('tlCellIndex');
+            i.mulAssign(ivec3(i.notEqual(dims)));
+            const slot = index.load(ivec2(i.x.add(i.z.mul(dims.x)), i.y.add(r.row))).x.toVar('tlCellSlot');
+            If(slot.greaterThan(uint(0)), () => {
+              known1.assign(uint(1));
+              const b = slot.sub(uint(1)).toVar('tlCellSlotNumber');
+              at.assign(uvec2(b.mod(uint(VOLUME_BRICKS_PER_ROW)).mul(uint(VOLUME_BRICK_TEXELS)), b.div(uint(VOLUME_BRICKS_PER_ROW))));
+            });
+          });
+        });
+        add(share, k, cell);
+      });
     });
+    const left = uint(0).toVar('tlCellLeft');
+    if (r.surface) {
+      If(wanted.equal(ALL).and(held.notEqual(met)), () => {
+        const m = reach(held, f, r.ng, 'tlVolume', end);
+        If(m.notEqual(held), () => {
+          left.assign(m);
+        });
+      });
+    }
+    wanted.assign(left);
   });
 }
 

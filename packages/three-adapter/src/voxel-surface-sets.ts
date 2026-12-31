@@ -9,7 +9,9 @@ import * as TSLTyped from 'three/tsl';
 
 import { VOXEL_MATERIAL_LIMITS, VOXEL_ORM_ABSENT, type VoxelTextureMap } from '@thirdlight/project-model';
 
+import { pageFlagOn } from '@thirdlight/shared';
 import type { N } from './effects-tsl';
+import { pageSearch } from './renderer-factory';
 import { VOXEL_QUARTER_LEVELS } from './voxel-material-levels';
 import { footprintSquare, gridFrame, gridStep, tileUv, widening, type ProjectionOps } from './voxel-surface-projection';
 
@@ -103,9 +105,9 @@ interface SetProjection {
   /**
    * Reads an array on the projection's three UVs from its slot (`level`: an explicit mip level of the full class's
    * slots; absent: the implicit one), never finer than the slot holds; `shift`: levels the array's slots sit below the
-   * full class's (the quarter albedo's).
+   * full class's (the quarter albedo's); `unread`: what stands for a read that weighs nothing and is not made.
    */
-  read(map: N, slot: SlotRead, level?: N, shift?: number): [N, N, N];
+  read(map: N, slot: SlotRead, level?: N, shift?: number, unread?: N): [N, N, N];
   /** The three reads weighted by the projection (construction: the first alone; terrain: triplanar). */
   weighted(r: [N, N, N]): N;
   /** One read a map (`axis`): the largest axis as a one-hot vector (its triplanar weights); null: triplanar. */
@@ -205,7 +207,17 @@ function limitedGrad(t: N, by: Footprint, limit: N, edge: N | undefined): N {
   return select(wider.greaterThan(1), t.grad(by.across.mul(wider), by.above.mul(wider)), own);
 }
 
-function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: SetProjectionMode = 'blend', lod?: TileLevel): SetProjection {
+/** The page flag of the surface program's short ways, for a comparison: `off` reads and blends everything in every pixel. */
+export const SHORT_SURFACE_URL_PARAM = 'shortSurface';
+let short: boolean | undefined;
+/** Whether the surface program leaves out what weighs nothing in a pixel. */
+export const shortSurface = (): boolean => (short ??= pageFlagOn(pageSearch(), SHORT_SURFACE_URL_PARAM));
+
+/** The least weight of a projection's axis that is read (of 1 for all three): under it nothing of the read shows. */
+const AXIS_WEIGHT_MIN = 1 / 1024;
+
+/** `inBranch`: the reads sit in a branch of a function (a flow is there to put branches of their own into), and an axis that weighs nothing is not read. */
+function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: SetProjectionMode = 'blend', lod?: TileLevel, inBranch = false): SetProjection {
   const { look, matMask } = src;
   const { n, gn, p, dp, gu, gv, bn } = at;
   const id = mod(m, matMask);
@@ -316,19 +328,24 @@ function setProjection(src: TextureSetSource, m: N, at: TextureSetPoint, mode: S
     };
   }
   const uvs = [mix(up(pt.zy), up(gt), onBuilt).toVar(), up(pt.xz).toVar(), up(pt.xy).toVar()];
-  const wx = mix(bn.x, float(1), onBuilt);
-  const wy = bn.y.mul(onBuilt.oneMinus());
-  const wz = bn.z.mul(onBuilt.oneMinus());
+  const weights = [mix(bn.x, float(1), onBuilt), bn.y.mul(onBuilt.oneMinus()), bn.z.mul(onBuilt.oneMinus())].map((w) => (inBranch ? w.toVar() : w)) as [N, N, N];
   const steps = stepsOf((x, y, z, g) => [mix(x, g, onBuilt), y, z]);
   return {
     ...common,
     axis: null,
-    read: (map, slot, level, shift = 0) => uvs.map((uv, i) => {
+    read: (map, slot, level, shift = 0, unread) => uvs.map((uv, i) => {
       const t = texture(map, uv).depth(slot.layer);
       const at = level ?? fixed;
-      return (at === undefined ? byStep(t, steps?.[i], slot, shift) : t.level(max(levelIn(at, shift), slot.limit))).toVar();
+      const make = (): N => (at === undefined ? byStep(t, steps?.[i], slot, shift) : t.level(max(levelIn(at, shift), slot.limit)));
+      if (!inBranch) return make().toVar();
+      // Construction shows its one projection and level ground one axis: the others' reads are of no weight.
+      const r = (unread ?? vec4(0)).toVar();
+      If(weights[i]!.greaterThan(AXIS_WEIGHT_MIN), () => {
+        r.assign(make());
+      });
+      return r;
     }) as [N, N, N],
-    weighted: (r) => r[0].mul(wx).add(r[1].mul(wy)).add(r[2].mul(wz)),
+    weighted: (r) => r[0].mul(weights[0]).add(r[1].mul(weights[1])).add(r[2].mul(weights[2])),
   };
 }
 
@@ -356,7 +373,7 @@ export type SetMaps = 'full' | 'albedo';
  */
 export function textureSetAt(src: TextureSetSource, m: N, at: TextureSetPoint, mode: SetProjectionMode = 'blend', lod?: TileLevel, maps: SetMaps = 'full', shows?: N): { albedo: N; normal: N; orm: N; height: N; glowRB: N; glowMask: N } {
   const { n } = at;
-  const P = setProjection(src, m, at, mode, lod);
+  const P = setProjection(src, m, at, mode, lod, maps === 'full' && shortSurface());
   const { l, tiles, ls, built, onBuilt, slots, gt, frame, read, weighted, axis } = P;
   // The glow's r and b ride the a of the tiles and layers texels read here (its g the relief texel's: the caller's).
   const glowRB = vec2(tiles.w, ls.w);
@@ -382,7 +399,7 @@ export function textureSetAt(src: TextureSetSource, m: N, at: TextureSetPoint, m
     a.assign(weighted(read(src.maps.albedo, slots.albedo)));
     // On one axis the read is turned by that axis's frame alone (its weight 1).
     const bn = axis ?? at.bn;
-    const t = read(src.maps.normal, slots.normal).map((x) => x.xyz.mul(2).sub(1)) as [N, N, N];
+    const t = read(src.maps.normal, slots.normal, undefined, 0, vec4(0.5, 0.5, 1, 1)).map((x) => x.xyz.mul(2).sub(1)) as [N, N, N];
     const o = weighted(read(src.maps.orm, slots.orm)).toVar();
     // The grid projection: tangent U, bitangent V (voxel-surface-projection.ts), the face normal.
     const onGrid = vec3(...frame.u).mul(t[0].x).add(vec3(...frame.v).mul(t[0].y)).add(n.mul(t[0].z));

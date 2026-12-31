@@ -119,7 +119,7 @@ import { BAR_ORM, crackDarkening, damagedColour, faceDamage, materialsShown } fr
 import { declareVertexReach } from './vertex-reach';
 import { VoxelPieceTint } from './voxel-piece-tint';
 import { CoverTintNodes, type CoverTint } from './voxel-cover-tint';
-import { addHeaviest, COVER_TINT_BLOCK, heaviestTwo, MEAN_BLOCK, TEXTURE_ANISOTROPY, NEUTRAL_TEXELS, NODE_OPS, NORMAL_LAYER_BLOCK, ORM_LAYER_BLOCK, ORM_MEAN_BLOCK, QUARTER_LAYER_BLOCK, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS, textureSetAt, triplanarWeights, VOXEL_ARRAY_IDS, type SetProjectionMode, type TextureSetSource, type VoxelArrayId } from './voxel-surface-sets';
+import { addHeaviest, COVER_TINT_BLOCK, heaviestTwo, MEAN_BLOCK, TEXTURE_ANISOTROPY, NEUTRAL_TEXELS, NODE_OPS, NORMAL_LAYER_BLOCK, ORM_LAYER_BLOCK, ORM_MEAN_BLOCK, QUARTER_LAYER_BLOCK, shortSurface, TABLE_BLOCK_ENTRIES, TABLE_BLOCKS, textureSetAt, triplanarWeights, VOXEL_ARRAY_IDS, type SetProjectionMode, type TextureSetSource, type VoxelArrayId } from './voxel-surface-sets';
 import { VOXEL_LEVEL_HYSTERESIS, VOXEL_POOL_NEAR_METRES, VOXEL_QUARTER_LEVELS } from './voxel-material-levels';
 import type { VoxelSlotValues } from './voxel-material-pool';
 import { seamBlendMetres, type BlendCell } from './voxel-surface-blend';
@@ -131,7 +131,7 @@ import { DECAL_LAYERS_KEY } from './projected-decals';
 import { markFixedNodes, type FixedNodesTracker } from './static-draws';
 
 const TSL: N = TSLTyped;
-const { Fn, attribute, clamp, faceDirection, float, floor, int, ivec2, ivec3, log2, max, min, mix, mod, normalLocal, normalView, positionGeometry, positionLocal, positionView, property, select, smoothstep, sqrt, texture, transformNormalToView, uniform, vec2, vec3, vec4 } = TSL;
+const { Fn, If, attribute, clamp, faceDirection, float, floor, int, ivec2, ivec3, log2, max, min, mix, mod, normalLocal, normalView, positionGeometry, positionLocal, positionView, property, select, smoothstep, sqrt, texture, transformNormalToView, uniform, vec2, vec3, vec4 } = TSL;
 
 /** The object `userData` key holding a voxel surface's per-object values ({@link VoxelSurfaceObject}). */
 export const VOXEL_SURFACE_KEY = 'tlVoxelSurface';
@@ -606,25 +606,15 @@ function surfaceBlend(ctx: BlendInputs, pos: N, n: N, owner: N | null = ownerOff
   const hi = int(layout.side - 1);
   const slot = slotU;
   const o = ivec3(slot.xyz);
-  // The eight cells round the point, read once: their materials say how wide the blend between them is.
-  const cells: { mat: N; wet: N }[] = [];
-  const asks: BlendCell<N, N>[] = [];
+  // The eight cells round the point, read once.
+  const entries: N[] = [];
   for (let k = 0; k < 8; k++) {
     const gx = min(g0.x.add(k & 1), hi);
     const gy = min(g0.y.add((k >> 1) & 1), hi);
     const gz = min(g0.z.add((k >> 2) & 1), hi);
     // Texture x, y, z are grid y, z, x (the grid's memory order).
-    const texel = gridNode.load(ivec3(o.x.add(gy), o.y.add(gz), o.z.add(gx)));
-    const e = decode(entryOf(texel));
-    const cell = { mat: e.mat.toVar(), wet: e.wet.toVar() };
-    cells.push(cell);
-    asks.push({ own: blendOf(cell.mat).toVar(), solid: cell.mat.greaterThan(0.5) });
+    entries.push(entryOf(gridNode.load(ivec3(o.x.add(gy), o.y.add(gz), o.z.add(gx)))).toVar());
   }
-  // Where materials meet the smallest blend wins (voxel-surface-blend.ts); in this grid's cells (at most one cell):
-  // the same width in metres at every level.
-  const blendCells = clamp(seamBlendMetres(NODE_OPS, asks, blendM).toVar().div(cellU), 1e-3, 1);
-  const w1 = clamp(f.sub(0.5).div(blendCells).add(0.5), 0, 1);
-  const w0 = vec3(1).sub(w1);
   const top = heaviestTwo();
   const { m1, v1, m2 } = top;
   const wetSum = float(0).toVar();
@@ -633,25 +623,39 @@ function surfaceBlend(ctx: BlendInputs, pos: N, n: N, owner: N | null = ownerOff
   const nm = float(-1).toVar();
   const nw = float(0).toVar();
   const nWet = float(0).toVar();
-  for (let k = 0; k < 8; k++) {
-    const dx = k & 1;
-    const dy = (k >> 1) & 1;
-    const dz = (k >> 2) & 1;
-    const { mat, wet } = cells[k]!;
-    const isSolid = select(mat.greaterThan(0.5), float(1), float(0));
-    const w = (dx ? w1.x : w0.x).mul(dy ? w1.y : w0.y).mul(dz ? w1.z : w0.z).mul(isSolid).toVar();
-    wetSum.addAssign(w.mul(wet));
-    total.addAssign(w);
-    const tw = (dx ? f.x : f0.x).mul(dy ? f.y : f0.y).mul(dz ? f.z : f0.z).mul(isSolid).add(isSolid.mul(1e-6)).toVar();
-    const nearer = tw.greaterThan(nw);
-    nm.assign(select(nearer, mat, nm));
-    nWet.assign(select(nearer, wet, nWet));
-    nw.assign(max(nw, tw));
-    addHeaviest(top, mat, w);
-  }
-  // An even roof's ridge and hip apex run a whole cell above the roof's top voxels, so the eight cells round such a
-  // pixel are all air: the cell under them in the pixel's nearest column is the roof's own, taken only then.
-  {
+  const blendAll = (): void => {
+    // The cells' materials say how wide the blend between them is.
+    const cells: { mat: N; wet: N }[] = [];
+    const asks: BlendCell<N, N>[] = [];
+    for (let k = 0; k < 8; k++) {
+      const e = decode(entries[k]!);
+      const cell = { mat: e.mat.toVar(), wet: e.wet.toVar() };
+      cells.push(cell);
+      asks.push({ own: blendOf(cell.mat).toVar(), solid: cell.mat.greaterThan(0.5) });
+    }
+    // Where materials meet the smallest blend wins (voxel-surface-blend.ts); in this grid's cells (at most one cell):
+    // the same width in metres at every level.
+    const blendCells = clamp(seamBlendMetres(NODE_OPS, asks, blendM).toVar().div(cellU), 1e-3, 1);
+    const w1 = clamp(f.sub(0.5).div(blendCells).add(0.5), 0, 1);
+    const w0 = vec3(1).sub(w1);
+    for (let k = 0; k < 8; k++) {
+      const dx = k & 1;
+      const dy = (k >> 1) & 1;
+      const dz = (k >> 2) & 1;
+      const { mat, wet } = cells[k]!;
+      const isSolid = select(mat.greaterThan(0.5), float(1), float(0));
+      const w = (dx ? w1.x : w0.x).mul(dy ? w1.y : w0.y).mul(dz ? w1.z : w0.z).mul(isSolid).toVar();
+      wetSum.addAssign(w.mul(wet));
+      total.addAssign(w);
+      const tw = (dx ? f.x : f0.x).mul(dy ? f.y : f0.y).mul(dz ? f.z : f0.z).mul(isSolid).add(isSolid.mul(1e-6)).toVar();
+      const nearer = tw.greaterThan(nw);
+      nm.assign(select(nearer, mat, nm));
+      nWet.assign(select(nearer, wet, nWet));
+      nw.assign(max(nw, tw));
+      addHeaviest(top, mat, w);
+    }
+    // An even roof's ridge and hip apex run a whole cell above the roof's top voxels, so the eight cells round such a
+    // pixel are all air: the cell under them in the pixel's nearest column is the roof's own, taken only then.
     const bx = min(g0.x.add(select(f.x.greaterThanEqual(0.5), int(1), int(0))), hi);
     const bz = min(g0.z.add(select(f.z.greaterThanEqual(0.5), int(1), int(0))), hi);
     const by = max(g0.y.sub(1), int(0));
@@ -661,6 +665,24 @@ function surfaceBlend(ctx: BlendInputs, pos: N, n: N, owner: N | null = ownerOff
     nm.assign(select(takes, mat, nm));
     nWet.assign(select(takes, wet, nWet));
     nw.assign(select(takes, float(1e-6), nw));
+  };
+  if (!shortSurface()) blendAll();
+  else {
+    // One material as wet all round (a wall, a floor, most of a picture) is the blend, whatever each cell weighs.
+    const most = entries.reduce((a, b) => max(a, b)).toVar();
+    const one = decode(most);
+    const mat = one.mat.toVar();
+    const alike = entries.map((e) => e.equal(most).or(e.equal(0))).reduce((a, b) => a.and(b));
+    If(mat.greaterThan(0.5).and(alike), () => {
+      const wet = one.wet.toVar();
+      m1.assign(mat);
+      v1.assign(1);
+      wetSum.assign(wet);
+      total.assign(1);
+      nm.assign(mat);
+      nWet.assign(wet);
+      nw.assign(1);
+    }).Else(blendAll);
   }
   // An owned face: the cell its pixel's position plus the interpolated offset lies in, alone (no blend).
   const own = ((): { mat: N; wet: N; is: N } | null => {
