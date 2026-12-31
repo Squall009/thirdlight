@@ -281,7 +281,9 @@ on an export's URL they apply directly):
   pipeline);
 - `?buildKeep=N` — holds a released node program or pipeline N ms (0 to the
   default 30,000) for a re-bake to reuse, then releases it (leak tests read
-  the renderer's counts back sooner);
+  the renderer's counts back sooner). At the default, the 512 node programs
+  and 256 pipelines let go last stay on: the programs while their scenes are
+  loaded, so what a loading screen made is there when it is first seen;
 - `?workers=off` (editor only) — the editor's jobs inline.
 
 `node tools/perf/run.mjs village --switches 'batching=off,merging=off,shadowcache=off,threads=off'`
