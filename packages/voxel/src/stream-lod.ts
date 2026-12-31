@@ -13,7 +13,10 @@
  *   there is nothing to keep drawing, and what stands in comes with the next
  *   swap.
  * - **When to choose.** Again after a focus moved a cell or more, a node
- *   became ready or left, or the rings changed; otherwise the drawn choice
+ *   became ready or left, or the rings changed, but at most every
+ *   {@link CHOICE_REST_MS}: among two dozen foci one crosses a cell at
+ *   nearly every step, and a level a few steps late is not seen. A view that
+ *   jumped, came or went is followed at once. Otherwise the drawn choice
  *   stands (it is cheap when nothing changed).
  * - **Several views.** A split screen's stream has a view a picture: the
  *   levels are chosen by the distance from the nearest of them, over what is
