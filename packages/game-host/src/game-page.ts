@@ -233,6 +233,8 @@ export interface GamePageOptions {
   readonly voxels?: PageVoxels;
   /** Reads the export's list of the game's GPU programs (absent, as in Play: a script that asks for all is told at once that there are none). */
   readonly shaderList?: () => Promise<ArrayBuffer>;
+  /** Reads how sharp the export's textures were needed (absent, as in Play: nothing is read ahead or remembered). */
+  readonly textureLevels?: () => Promise<ArrayBuffer>;
 }
 
 export interface GamePageHandle {
@@ -790,7 +792,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   // Streamed textures load the mips their size on screen needs, inside the project's texture budget
   // (the manager's texture entries follow their resident size). The images model files carry inside
   // them are textures on the GPU like any other: the budget counts them, so they press on the streamed ones.
-  const reached = o.shaderList !== undefined ? pageTextureLevels(o.saveNamespace) : null;
+  const reached = o.textureLevels !== undefined ? pageTextureLevels(o.saveNamespace, o.textureLevels) : null;
   const textureStreamer = createTextureStreamer({
     fill: new URLSearchParams(pageSearch()).get('textures') === 'all', ...(reached !== null ? { reached } : {}), budgetBytes: textureBudget, boundBytes: textureBudgetBoundOf(settings as unknown as Readonly<Record<string, unknown>>),
     textureBytes: () => textureBytesOf(resources.observe()),

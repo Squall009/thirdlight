@@ -7,7 +7,7 @@ import { gzipSync } from 'node:zlib';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { EMPTY, lacking, merged, readList } from './shader-list.mjs';
+import { EMPTY, lacking, merged, readList, readLevels, sharper } from './shader-list.mjs';
 import { fewest, handed, handedLater, shapeOf, survey } from './shader-list/survey.mjs';
 
 const list = (...programs) => ({ v: 1, texts: Object.fromEntries(programs.map(([key]) => [`t${key}`, `wgsl ${key}`])), layouts: {}, programs: programs.map(([key, ...levels]) => ({ key, name: `name ${key}`, levels, of: { compute: { module: `t${key}` } } })) });
@@ -155,5 +155,15 @@ describe('what is shown of an export', () => {
   it('has what is new in the middle, where shadows are drawn', () => {
     const at = shownIn(survey(exported([['#ff0000', true]]))).filter((c) => c.materials !== undefined).map((c) => Math.abs(c.transform.position[0]));
     expect(Math.max(...at)).toBeLessThan(5);
+  });
+});
+
+describe('how sharp textures are needed', () => {
+  it('is the sharper of what two runs asked for, by name', () => {
+    expect(JSON.stringify(sharper({ wall: 2, bark: 0 }, { wall: 1, sky: 3 }))).toBe('{"bark":0,"sky":3,"wall":1}');
+  });
+
+  it('is nothing where nothing was written down', () => {
+    expect(readLevels('/nowhere/textures.json')).toEqual({});
   });
 });

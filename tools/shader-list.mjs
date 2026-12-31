@@ -17,7 +17,8 @@
  * build). `--level`: this quality level alone.
  * `--browser`: this Chromium instead of Playwright's own (or THIRDLIGHT_BROWSER in the environment).
  *
- * `--play`: plays the game instead, and adds what it meets. With `--check` it writes nothing, and fails when anything is
+ * `--play`: plays the game instead, and adds what it meets. It also writes down how sharp the game's textures were needed
+ * on a large screen (`textures.json`, beside the list and in the `--keep` folders): the page reads those ahead. With `--check` it writes nothing, and fails when anything is
  * met that the list lacks: something a script makes that no file of the game has. PLAY.mjs says how to see what there is:
  *   export const levels = ['low', 'medium', 'high'];          the quality levels to play at
  *   export const runs = { solo: async (game) => { ... } };    each played once at each level, in a page of its own;
@@ -43,7 +44,9 @@ import { survey } from './shader-list/survey.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The list's file (packages/shared/src/shader-list-file.ts) and the page script whose build it belongs to. */
-const [FILE, SCRIPT] = ['shaders.bin', 'js/main.js'];
+const [FILE, LEVELS, SCRIPT] = ['shaders.bin', 'textures.json', 'js/main.js'];
+/** The page's size: a room's shaders are the same on any, a game's textures are as sharp as a large one shows them. */
+const [ROOM_VIEW, GAME_VIEW] = [{ width: 640, height: 360 }, { width: 3840, height: 2160 }];
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.wasm': 'application/wasm' };
 const USAGE = 'usage: shader-list.mjs EXPORT [--anew] [--play PLAY.mjs [--check]] [--keep FOLDER]... [--level NAME]... [--at-once N] [--browser FILE]';
 
@@ -94,10 +97,39 @@ function serve(root, commands, instead = new Map()) {
 
 const wait = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000));
 
-/** Plays one run at one level; answers what the page had the card compile. */
-async function record(browser, url, query, level, name, play) {
+/** The levels of `a` and `b` as one: of each texture the sharper. */
+export const sharper = (a, b) => Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].sort().map((id) => [id, Math.min(a[id] ?? Infinity, b[id] ?? Infinity)]));
+
+/** The texture levels in a folder (none where there is no such file). */
+export function readLevels(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')).levels ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** What the page keeps of its textures' levels in the browser (game-host's shader-lists.ts). In the page. */
+const keptLevels = () => new Promise((done) => {
+  const open = indexedDB.open('thirdlight-shaders', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('lists');
+  open.onerror = () => done({});
+  open.onsuccess = () => {
+    const lists = open.result.transaction('lists').objectStore('lists');
+    const keys = lists.getAllKeys();
+    keys.onsuccess = () => {
+      const key = keys.result.find((k) => String(k).endsWith('|textures'));
+      if (key === undefined) return done({});
+      const had = lists.get(key);
+      had.onsuccess = () => done(had.result ?? {});
+    };
+  };
+});
+
+/** Plays one run at one level; answers what the page had the card compile, and how sharp its textures were needed. */
+async function record(browser, url, query, level, name, play, viewport) {
   const began = Date.now();
-  const context = await browser.newContext({ viewport: { width: 640, height: 360 } });
+  const context = await browser.newContext({ viewport });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -132,7 +164,7 @@ async function record(browser, url, query, level, name, play) {
     });
     const list = await page.evaluate(() => window.__thirdlightShaders?.() ?? null);
     if (list === null) throw new Error('the page has no list of its shaders: it did not start, or its engine is older than this tool');
-    return list.made;
+    return { made: list.made, sharp: await page.evaluate(keptLevels) };
   } catch (e) {
     throw new Error(`${name} at ${level}: ${e instanceof Error ? e.message : String(e)}${errors.length > 0 ? `\n  the page: ${errors.slice(-3).join('\n  ')}` : ''}`);
   } finally {
@@ -183,12 +215,14 @@ async function main(args) {
   const had = anew ? EMPTY : readList(join(folder, FILE), engine);
   const { levels, at, commands = false } = plays.length === 0 ? surveyed(folder, had) : played(await import(pathToFileURL(resolve(plays[0])).href));
   let list = had;
+  let sharp = readLevels(join(folder, LEVELS));
   const missed = new Set();
   const failed = [];
   // After each run, so that what one saw is kept when a later one is stopped.
   const write = () => {
     const bytes = gzipSync(JSON.stringify({ engine, ...list }), { level: 9 });
     for (const to of [folder, ...keeps.map((k) => resolve(k))].map((f) => join(f, FILE))) if (!existsSync(to) || !readFileSync(to).equals(bytes)) writeFileSync(to, bytes);
+    if (plays.length > 0) for (const to of [folder, ...keeps.map((k) => resolve(k))]) writeFileSync(join(to, LEVELS), `${JSON.stringify({ v: 1, levels: sharp }, null, 1)}\n`);
     return bytes.length;
   };
   const toDo = new Map();
@@ -213,7 +247,8 @@ async function main(args) {
       try {
         site = await serve(folder, commands, run.files);
         browser = await chromium.launch({ ...(executablePath ? { executablePath } : {}), args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
-        const made = await record(browser, site.url, run.query, run.level, run.name, run.play);
+        const { made, sharp: needed } = await record(browser, site.url, run.query, run.level, run.name, run.play, plays.length > 0 ? GAME_VIEW : ROOM_VIEW);
+        sharp = sharper(sharp, needed);
         for (const m of lacking(had, made)) missed.add(m);
         const more = lacking(list, made);
         list = merged(list, made);

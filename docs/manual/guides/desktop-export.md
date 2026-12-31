@@ -281,6 +281,14 @@ with nothing new the tool is done in a second. Another kind of lamp, sky, fog,
 water or block world changes every shader, and all of it is shown again. `--anew`
 makes the list afresh, without the shaders of what the game no longer has.
 
+Played on a large screen that nothing is drawn on, a game also tells how sharp
+each of its textures is needed: `node tools/shader-list.mjs EXPORT --play
+PLAY.mjs --keep PROJECT` writes `textures.json` next to the list. The exports
+ship it, and the page reads those textures in the menu and behind loading
+screens, as far as the texture budget has room, instead of when the player gets
+there. Without the file each machine finds out as the game is played, and has
+them early from its next start on.
+
 What no file of the game says, the tool cannot know: a material or a look that
 a script puts together while the game runs. Make it a material, a prefab or an
 environment preset of the project, and the list has it. To check a game, let the
