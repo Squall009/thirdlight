@@ -4,7 +4,7 @@ import { pageVoxelWorkers } from '@thirdlight/voxel';
 import type { RuntimeArgs } from './runtime-args';
 import { RuntimeVoxels } from './voxel-worlds';
 import { modelBoundsBox, propLightShape } from './prop-light-shape';
-import { worldTransformOf } from './world-transform';
+import { WorldPlace, worldTransformOf } from './world-transform';
 import type { RuntimeSim } from './runtime-sim';
 import type { RuntimeFaults } from './runtime-faults';
 import type { RuntimeCharacters } from './runtime-characters';
@@ -33,6 +33,7 @@ export interface RuntimeVoxelsOwner {
 export function runtimeVoxels(args: RuntimeArgs, rt: RuntimeVoxelsOwner): RuntimeVoxels {
   // The project's voxel worker cap: the pools of the worlds this thread opens lease from its budget.
   if (args.voxels !== undefined) pageVoxelWorkers.setLimit(voxelWorkersOf(args.settings));
+  const parentOf = (id: string): string | null | undefined => rt.sim.parentOf(id);
   return new RuntimeVoxels(args.voxels ?? null, args.physics3d, {
     // Worlds stream around where the first player's camera looks (its target, else itself), else around their objects.
     cameras: () => rt.views.looks((id) => rt.sim.curr.get(id)?.position),
@@ -49,7 +50,11 @@ export function runtimeVoxels(args: RuntimeArgs, rt: RuntimeVoxelsOwner): Runtim
       return [(b[0]! - a[0]!) * hz, (b[1]! - a[1]!) * hz, (b[2]! - a[2]!) * hz];
     },
     loose: (id) => rt.chars.bodies.has(id),
-    worldTransform: (id) => worldTransformOf(id, rt.sim.curr, (x) => rt.sim.parentOf(x)),
+    worldTransform: (id) => worldTransformOf(id, rt.sim.curr, parentOf),
+    worldPlace: (id) => {
+      const place = new WorldPlace(id);
+      return () => place.now(rt.sim.curr, parentOf);
+    },
     propShape: (id, components, world) => propLightShape(id, components, world, rt.chars.colliders.ctx, args.modelBounds)?.shape ?? null,
     stampBox: (components, world) => modelBoundsBox(components, world, args.modelBounds),
     portalOpen: (id) => rt.entityAccess.portalOpen(id),

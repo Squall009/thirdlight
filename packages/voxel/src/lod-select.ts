@@ -102,10 +102,17 @@ export class DrawnLevels implements LevelSelection {
     for (const m of this.byLevel) yield* m.values();
   }
 
+  /** Tells every node drawn, in the order of {@link nodes} (thousands, several times a second: a generator makes an object for each). */
+  eachNode(tell: (n: LevelNode) => void): void {
+    for (let l = 0; l < this.byLevel.length; l++) this.byLevel[l]!.forEach(tell);
+  }
+
   /** Nodes drawn here and not in `other`. */
   minus(other: DrawnLevels): LevelNode[] {
     const out: LevelNode[] = [];
-    for (const n of this.nodes()) if (!other.drawn(n.level, n.nx, n.ny, n.nz)) out.push(n);
+    this.eachNode((n) => {
+      if (!other.drawn(n.level, n.nx, n.ny, n.nz)) out.push(n);
+    });
     return out;
   }
 
@@ -177,30 +184,34 @@ const inWorldAt = (grid: ChunkGrid, level: number, nx: number, ny: number, nz: n
 
 const child = (n: LevelNode, o: number): LevelNode => ({ level: n.level - 1, nx: 2 * n.nx + (o & 1), ny: 2 * n.ny + ((o >> 1) & 1), nz: 2 * n.nz + ((o >> 2) & 1) });
 
-/** Horizontal box distance (cells) from the nearest focus to a node, one with level 0 held back counted `held` further off. */
-function nodeDist(grid: ChunkGrid, foci: readonly LevelFocus[], level: number, nx: number, nz: number, held = 0): number {
-  const size = grid.edge << level;
+/** Squared horizontal box distance (cells²) from a point to a node whose sides are `size` cells. */
+function boxDistance2(f: Focus, size: number, nx: number, nz: number): number {
   const x0 = nx * size;
-  const x1 = x0 + size;
   const z0 = nz * size;
-  const z1 = z0 + size;
-  let best = Infinity;
-  let bestHeld = Infinity;
+  const dx = f.x < x0 ? x0 - f.x : f.x > x0 + size ? f.x - x0 - size : 0;
+  const dz = f.z < z0 ? z0 - f.z : f.z > z0 + size ? f.z - z0 - size : 0;
+  return dx * dx + dz * dz;
+}
+
+/**
+ * Whether a node lies less than `r` cells from a focus, one with level 0 held back counted `held` further off. (Asked of
+ * every node in reach at each choice: the answer is yes or no, so that no distance has to be handed back.)
+ */
+function within(grid: ChunkGrid, foci: readonly LevelFocus[], level: number, nx: number, nz: number, held: number, r: number): boolean {
+  const size = grid.edge << level;
   for (let i = 0; i < foci.length; i++) {
     const f = foci[i]!;
-    const dx = f.x < x0 ? x0 - f.x : f.x > x1 ? f.x - x1 : 0;
-    const dz = f.z < z0 ? z0 - f.z : f.z > z1 ? f.z - z1 : 0;
-    const d2 = dx * dx + dz * dz;
-    if (held > 0 && f.held === true) {
-      if (d2 < bestHeld) bestHeld = d2;
-    } else if (d2 < best) best = d2;
+    const reach = held > 0 && f.held === true ? r - held : r;
+    if (reach > 0 && boxDistance2(f, size, nx, nz) < reach * reach) return true;
   }
-  return Math.min(Math.sqrt(best), Math.sqrt(bestHeld) + held);
+  return false;
 }
 
 /** Horizontal box distance (cells) from the nearest focus to a node. */
 export function levelNodeDistance(grid: ChunkGrid, foci: readonly Focus[], n: LevelNode): number {
-  return nodeDist(grid, foci, n.level, n.nx, n.nz);
+  let best = Infinity;
+  for (const f of foci) best = Math.min(best, boxDistance2(f, grid.edge << n.level, n.nx, n.nz));
+  return Math.sqrt(best);
 }
 
 /** The drawn nodes for `c` (see the file comment), and what could not be balanced. */
@@ -208,10 +219,8 @@ export function chooseLevels(c: LevelChoice): { readonly drawn: DrawnLevels; rea
   if (c.rings.radii.length < c.maxLevel) throw new RangeError(`${c.rings.radii.length} level radii for ${c.maxLevel} levels`);
   const g = c.grid;
   const out = new DrawnLevels(g, c.maxLevel);
-  const foci = c.foci;
-  const hasFoci = foci.length > 0;
-  // Against level `ring`'s radius: what holds level 0 back is as far off as if its level-0 ring were nothing.
-  const dist = (level: number, nx: number, nz: number, ring: number): number => (hasFoci ? nodeDist(g, foci, level, nx, nz, ring === 0 ? c.rings.radii[0]! : 0) : Infinity);
+  // Within `r` cells, held against level `ring`'s radius: what holds level 0 back is as far off as if its level-0 ring were nothing.
+  const near = (level: number, nx: number, nz: number, ring: number, r: number): boolean => within(g, c.foci, level, nx, nz, ring === 0 ? c.rings.radii[0]! : 0, r);
   const ready = (n: LevelNode): boolean => c.ready(n.level, n.nx, n.ny, n.nz);
   const e = c.extent ?? null;
   const outside = (level: number, nx: number, ny: number, nz: number): boolean => {
@@ -221,7 +230,7 @@ export function chooseLevels(c: LevelChoice): { readonly drawn: DrawnLevels; rea
   const standIn = (level: number, nx: number, ny: number, nz: number): boolean => {
     if (level >= c.maxLevel) return true;
     const kept = c.previous?.drawn(level, nx, ny, nz) === true ? c.rings.hysteresis : 0;
-    return dist(level, nx, nz, level) < c.rings.radii[level]! + (g.edge << (level + 1)) + kept;
+    return near(level, nx, nz, level, c.rings.radii[level]! + (g.edge << (level + 1)) + kept);
   };
 
   // Most of what is chosen was drawn before: a walk through a world chooses thousands of nodes several times a second,
@@ -237,7 +246,7 @@ export function chooseLevels(c: LevelChoice): { readonly drawn: DrawnLevels; rea
       return true;
     }
     const r = c.rings.radii[level - 1]! + (c.previous?.wasSplit(level, nx, ny, nz) === true ? c.rings.hysteresis : 0);
-    const split = dist(level, nx, nz, level - 1) < r;
+    const split = near(level, nx, nz, level - 1, r);
     if (split) out.markSplitAt(level, nx, ny, nz);
     const mark = list.length;
     let all = true;
@@ -300,7 +309,11 @@ function finerAcross(drawn: DrawnLevels, n: LevelNode, d: readonly [number, numb
 /** Splits drawn nodes that touch nodes two or more levels finer while their children are ready; returns the nodes left so. */
 function balance(drawn: DrawnLevels, c: LevelChoice, ready: (n: LevelNode) => boolean): number {
   let unbalanced = 0;
-  const queue = [...drawn.nodes()].filter((n) => n.level >= 2).sort((a, b) => b.level - a.level);
+  const queue: LevelNode[] = [];
+  drawn.eachNode((n) => {
+    if (n.level >= 2) queue.push(n);
+  });
+  queue.sort((a, b) => b.level - a.level);
   let head = 0;
   while (head < queue.length) {
     const n = queue[head++]!;

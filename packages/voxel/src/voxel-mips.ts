@@ -221,21 +221,26 @@ function exposureOf(grid: ChunkGrid, children: ReadonlyArray<DenseChunk | null>,
   return best;
 }
 
+/** Which cells {@link dominantCell} counts: those of every solid role (else a role's number: those of that role). */
+const SOLID_ROLES = -1;
+/** Whether a cell's role is one of those counted. (Asked of every cell of a node: a number, where a function made for each parent cell was most of what a downsample threw away.) */
+const roleCounts = (counts: number, role: number): boolean => (counts === SOLID_ROLES ? OPEN_ROLE[role] !== 1 : role === counts);
+
 /**
- * The material the 8 cells at `cells` show (those whose role passes
- * `counts`): among the cells nearest the surface ({@link EXPOSURE}; `near`
+ * The material the 8 cells at `cells` show (those whose role `counts`,
+ * {@link roleCounts}): among the cells nearest the surface ({@link EXPOSURE}; `near`
  * null: all alike), the material of the most cells, then of the largest
  * summed fill, then the lower id; returns the index of that material's
  * first such cell in `child`.
  */
-function dominantCell(child: DenseChunk, cells: Int32Array, counts: (role: number) => boolean, near: Uint8Array | null): number {
+function dominantCell(child: DenseChunk, cells: Int32Array, counts: number, near: Uint8Array | null): number {
   let top = 0;
-  if (near !== null) for (let c = 0; c < 8; c++) if (near[c]! > top && child.material[cells[c]!] !== MATERIAL_AIR && counts(child.role[cells[c]!]!)) top = near[c]!;
+  if (near !== null) for (let c = 0; c < 8; c++) if (near[c]! > top && child.material[cells[c]!] !== MATERIAL_AIR && roleCounts(counts, child.role[cells[c]!]!)) top = near[c]!;
   let k = 0;
   for (let c = 0; c < 8; c++) {
     const ci = cells[c]!;
     const m = child.material[ci]!;
-    if (m === MATERIAL_AIR || !counts(child.role[ci]!) || (near !== null && near[c] !== top)) continue;
+    if (m === MATERIAL_AIR || !roleCounts(counts, child.role[ci]!) || (near !== null && near[c] !== top)) continue;
     let j = 0;
     while (j < k && mats[j] !== m) j++;
     if (j === k) {
@@ -657,7 +662,6 @@ function closeNarrowOpenings(grid: ChunkGrid, children: ReadonlyArray<DenseChunk
   return out;
 }
 
-const solidRole = (r: number): boolean => OPEN_ROLE[r] !== 1;
 const downsampleCells = new Int32Array(8);
 
 /**
@@ -776,7 +780,7 @@ export function downsampleMip(grid: ChunkGrid, given: ReadonlyArray<DenseChunk |
         }
         if (roleCells[VOXEL_ROLE.roof]! > 0) roofs = true;
         let solid = 0;
-        for (const r of MIP_ROLE_PRIORITY) solid += roleFill[r]!;
+        for (let k = 0; k < MIP_ROLE_PRIORITY.length; k++) solid += roleFill[MIP_ROLE_PRIORITY[k]!]!;
         let held = bodies >= HALF_PARENT_CELLS;
         if (!held && bodies >= MIP_SHEET_CELLS) {
           let sheets = 0;
@@ -787,19 +791,21 @@ export function downsampleMip(grid: ChunkGrid, given: ReadonlyArray<DenseChunk |
         }
         // The first body role that holds the parent: a whole-cell body by its cells, one drawn from its fill with any.
         let role = -1;
-        for (const r of MIP_ROLE_PRIORITY) {
+        for (let k = 0; k < MIP_ROLE_PRIORITY.length; k++) {
+          const r = MIP_ROLE_PRIORITY[k]!;
           if (WHOLE_CELL[r] !== 1 ? roleFill[r] === 0 : !held || roleCells[r] === 0) continue;
           role = r;
           break;
         }
         let shape = role < 0 ? 0 : Math.round(solid / 8);
-        let counts = solidRole;
+        let counts = SOLID_ROLES;
         // No other body holds it: a body drawn only far with the mean coverage of the 8 (at least one step while any
         // cell has cover). One under the hold share is not drawn, so a medium or an opening of the 8 takes it first.
         let farRole = -1;
         let farShape = 0;
         if (shape === 0) {
-          for (const r of MIP_FAR_ROLES) {
+          for (let k = 0; k < MIP_FAR_ROLES.length; k++) {
+            const r = MIP_FAR_ROLES[k]!;
             let sum = 0;
             for (let c = 0; c < 8; c++) if (roles[cells[c]!] === r && material[cells[c]!] !== MATERIAL_AIR) sum += shapes[cells[c]!]!;
             if (sum === 0) continue;
@@ -810,13 +816,14 @@ export function downsampleMip(grid: ChunkGrid, given: ReadonlyArray<DenseChunk |
           if (farShape >= MIP_FAR_HOLD_SHAPE) {
             role = farRole;
             shape = farShape;
-            counts = (x: number): boolean => x === farRole;
+            counts = farRole;
           }
         }
         if (shape === 0) {
           // No body holds it: the first open role that does, a medium by its share, an opening by any cell of it.
           let opening = -1;
-          for (const m of MIP_OPEN_ROLES) {
+          for (let k = 0; k < MIP_OPEN_ROLES.length; k++) {
+            const m = MIP_OPEN_ROLES[k]!;
             if (GAP_ROLE[m] === 1) {
               for (let c = 0; c < 8 && opening < 0; c++) if (roles[cells[c]!] === m && material[cells[c]!] !== MATERIAL_AIR) opening = cells[c]!;
               if (opening >= 0) break;
@@ -826,13 +833,13 @@ export function downsampleMip(grid: ChunkGrid, given: ReadonlyArray<DenseChunk |
             if (share === 0) continue;
             shape = share;
             role = m;
-            counts = (r: number): boolean => r === m;
+            counts = m;
             break;
           }
           if (shape === 0 && opening < 0 && farRole >= 0) {
             role = farRole;
             shape = farShape;
-            counts = (x: number): boolean => x === farRole;
+            counts = farRole;
           }
           if (opening >= 0) {
             // An opening stays an opening (drawn as open space), so the levels above still see how wide it is.
@@ -862,11 +869,11 @@ export function downsampleMip(grid: ChunkGrid, given: ReadonlyArray<DenseChunk |
         for (let c = 0; c < 8 && !mixed; c++) {
           const ci = cells[c]!;
           const m = material[ci]!;
-          if (m === MATERIAL_AIR || !counts(roles[ci]!)) continue;
+          if (m === MATERIAL_AIR || !roleCounts(counts, roles[ci]!)) continue;
           if (m1 === MATERIAL_AIR) m1 = m;
           else mixed = m !== m1;
         }
-        if (mixed && counts === solidRole) {
+        if (mixed && counts === SOLID_ROLES) {
           for (let c = 0; c < 8; c++) exposure[c] = exposureOf(grid, children, ox * 2 + 2 * x + (c & 1), oy * 2 + 2 * y + ((c >> 1) & 1), oz * 2 + 2 * z + ((c >> 2) & 1));
           near = exposure;
         }

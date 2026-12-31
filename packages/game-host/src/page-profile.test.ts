@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { frameArbiter, SpanRecorder, threadProfiler, wallClock } from '@thirdlight/shared';
+import { frameArbiter, PROFILE_FRAMES, SpanRecorder, threadProfiler, wallClock } from '@thirdlight/shared';
 import { PageProfile, PROFILE_HOOK, PROFILE_SPIKE_FACTOR, PROFILE_SPIKES } from './page-profile';
 
 /** A page frame from `at` (wall ms) with one span of `ms` in it, ended now. */
@@ -49,6 +49,60 @@ describe('the page profile', () => {
     expect(r.gpu).toEqual({ timestamps: false, shares: null, room: 'not measurable here', measure: { state: 'idle' } });
     expect(r.cost.nsPerSpan).toBeGreaterThan(0);
     expect(JSON.parse(JSON.stringify(r))).toEqual(r);
+  });
+
+  it('has a spike\'s own frames however long after it the profile is read, and makes objects of none that goes unread for newer ones', () => {
+    const p = new PageProfile();
+    p.follow(30, 'low');
+    const worker = new SpanRecorder('sim');
+    const step = worker.span('step', 'other');
+    /** The worker's step at `at`, posted as a worker posts it. */
+    const tick = (at: number, n: number, steps = 1): void => {
+      for (let k = 0; k < steps; k++) {
+        worker.beginFrame(at + k * 8);
+        worker.tick(n + k);
+        worker.add(step, at + k * 8, 3);
+        worker.endFrame(at + k * 8 + 5);
+      }
+      p.simFrames(worker.pack()!, undefined);
+    };
+    let t = wallClock() - 60_000;
+    let n = 1;
+    for (let i = 0; i < 5; i++) {
+      tick(t, n++);
+      frame(p, t, `early ${i}`);
+      t += 33.3;
+    }
+    tick(t + 100, 1000);
+    t += 200;
+    frame(p, t, 'after the long one');
+    // The rings go on far past it: the page's one frame at a time, the simulation's several in one message.
+    for (let i = 0; i < 2 * PROFILE_FRAMES; i++) {
+      t += 33.3;
+      tick(t, 2000 + i * 3, 3);
+      frame(p, t);
+    }
+    const [s] = p.read().spikes;
+    expect(s!.threads.page.flatMap((f) => f.spans.map((x) => x.name))).toEqual(['early 4', 'after the long one']);
+    expect(s!.threads.sim.map((f) => f.tick)).toEqual([5, 1000]);
+    // Read again it says the same.
+    expect(p.read().spikes[0]).toEqual(s);
+    // Every frame a long one: the newest are kept, and no recorder is read for those that went.
+    const read = vi.spyOn(SpanRecorder.prototype, 'read');
+    try {
+      for (let i = 0; i < PROFILE_FRAMES; i++) {
+        t += 100;
+        tick(t - 50, 5000 + i);
+        frame(p, t, `long ${i}`);
+      }
+      expect(read).not.toHaveBeenCalled();
+      const r = p.read();
+      expect(r.spikes.length).toBe(PROFILE_SPIKES);
+      expect(r.seq.spikes).toBeGreaterThan(20);
+      expect(r.spikes.at(-1)!.threads.page.at(-1)!.spans[0]!.name).toBe(`long ${PROFILE_FRAMES - 1}`);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it('keeps only the newest spikes, and a frame within its interval is none', () => {

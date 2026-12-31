@@ -474,12 +474,13 @@ describe('chooseLevels and StreamLod swap dirtiness', () => {
     try {
       const seams = { setSelection: (_sel: DrawnLevels, cb: () => void) => cb(), nodeChanged: () => {} } as unknown as StreamSeams;
       const ready = new Set<number>();
+      let at = { x: 16, y: 16, z: 16 };
       const lod = new StreamLod(
         {
           grid,
           maxLevel: 1,
           seams,
-          views: () => [{ at: { x: 16, y: 16, z: 16 }, ring: { ...DEFAULT_STREAM_RING, unloadRadius: 1024, unloadHeight: 32 } }],
+          views: () => [{ at, ring: { ...DEFAULT_STREAM_RING, unloadRadius: 1024, unloadHeight: 32 } }],
           ready: (l, nx, ny, nz) => l === 0 && ny === 0 && ready.has(chunkKey(grid, nx, ny, nz)),
           emit: () => {},
         },
@@ -506,11 +507,30 @@ describe('chooseLevels and StreamLod swap dirtiness', () => {
         const c = chunkOfKey(grid, k, { cx: 0, cy: 0, cz: 0 });
         expect(lod.drawn.drawn(0, c.cx, c.cy, c.cz)).toBe(true);
       }
-      // A view that moves is followed at once.
-      const still = lod.counters.choices;
-      lod.setFoci([{ x: 80, y: 16, z: 16 }]);
+      // A view and characters that go on are followed as often (a run of a second, a cell every 40 ms).
+      vi.advanceTimersByTime(100);
+      let still = lod.counters.choices;
+      for (let i = 0; i < 200; i++) {
+        at = { ...at, x: 16 + i / 8 };
+        lod.setFoci([{ x: 80 - i / 8, y: 16, z: 16 }]);
+        lod.update();
+        vi.advanceTimersByTime(5);
+      }
+      expect(lod.counters.choices - still).toBeGreaterThan(5);
+      expect(lod.counters.choices - still).toBeLessThanOrEqual(11);
+      // The last of the way is waited for, too.
+      vi.advanceTimersByTime(100);
+      lod.update();
+      expect(lod.pending()).toBe(false);
+      // A view that is put elsewhere is followed at once, one that comes too.
+      still = lod.counters.choices;
+      at = { ...at, x: 200 };
       lod.update();
       expect(lod.counters.choices).toBe(still + 1);
+      at = { ...at, x: 201 };
+      lod.update();
+      expect(lod.counters.choices).toBe(still + 1);
+      expect(lod.pending()).toBe(true);
     } finally {
       vi.useRealTimers();
     }

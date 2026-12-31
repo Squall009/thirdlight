@@ -723,6 +723,27 @@ function eighthBoxes(eighths: number): readonly number[] {
   return (eighthBoxCache[eighths] = parts.flat().map((v) => v * half));
 }
 
+/**
+ * The slabs of whole cells at one x (a run of y over a run of z), in the order they start: by z, then y. Reused from chunk
+ * to chunk ({@link mergeWholeCells} walks every column of one).
+ */
+interface Slabs {
+  n: number;
+  readonly y0: Uint8Array;
+  readonly y1: Uint8Array;
+  readonly z0: Uint8Array;
+  readonly z1: Uint8Array;
+  /** The box each became part of. */
+  readonly box: Int32Array;
+}
+/** At most every other cell of a column starts a run: 16 a column of the widest chunk, in each of its 32. */
+const MOST_SLABS = 512;
+const newSlabs = (): Slabs => ({ n: 0, y0: new Uint8Array(MOST_SLABS), y1: new Uint8Array(MOST_SLABS), z0: new Uint8Array(MOST_SLABS), z1: new Uint8Array(MOST_SLABS), box: new Int32Array(MOST_SLABS) });
+let slabsNow = newSlabs();
+let slabsBefore = newSlabs();
+/** By the y a run starts at: the slab last grown or begun there (its other numbers say whether it is this one that goes on). */
+const slabFrom = new Int32Array(64);
+
 /** The whole-box cells `take` holds (by padded index) merged into boxes appended to `boxes`; how many. */
 function mergeWholeCells(n: Neighbourhood, forms: Uint8Array, roofs: Uint32Array, take: (i: number) => boolean, boxes: number[]): number {
   const e = n.edge;
@@ -730,16 +751,15 @@ function mergeWholeCells(n: Neighbourhood, forms: Uint8Array, roofs: Uint32Array
   const s = n.side;
   const S = COLLISION_STEPS_PER_CELL;
   const whole = (i: number): boolean => formShapeOf(forms[i]!) === FORM_SHAPE.box && roofs[i] === 0 && take(i);
-  // Slabs of one x: [y0, y1, z0, z1] in cells.
-  type Slab = [number, number, number, number];
   const first = boxes.length / 6;
   let count = first;
-  let prev = new Map<string, number>();
+  slabsBefore.n = 0;
   for (let x = 0; x < e; x++) {
-    const slabs: Slab[] = [];
-    let open = new Map<number, Slab>();
+    const now = slabsNow;
+    const before = slabsBefore;
+    now.n = 0;
+    slabFrom.fill(-1);
     for (let z = 0; z < e; z++) {
-      const next = new Map<number, Slab>();
       const col = ((x + p) * s + (z + p)) * s + p;
       let y = 0;
       while (y < e) {
@@ -749,34 +769,37 @@ function mergeWholeCells(n: Neighbourhood, forms: Uint8Array, roofs: Uint32Array
         }
         let y1 = y + 1;
         while (y1 < e && whole(col + y1)) y1++;
-        const key = y * 64 + y1;
-        const slab = open.get(key);
-        if (slab !== undefined && slab[3] === z) {
-          slab[3] = z + 1;
-          next.set(key, slab);
-        } else {
-          const fresh: Slab = [y, y1, z, z + 1];
-          slabs.push(fresh);
-          next.set(key, fresh);
+        // The same run one z back goes on, else a slab begins.
+        const open = slabFrom[y]!;
+        if (open >= 0 && now.y1[open] === y1 && now.z1[open] === z) now.z1[open] = z + 1;
+        else {
+          const k = now.n++;
+          now.y0[k] = y;
+          now.y1[k] = y1;
+          now.z0[k] = z;
+          now.z1[k] = z + 1;
+          slabFrom[y] = k;
         }
         y = y1;
       }
-      open = next;
     }
-    // Extend last x's box where this x has the same slab, else start a box.
-    const now = new Map<string, number>();
-    for (const [y0, y1, z0, z1] of slabs) {
-      const key = `${y0},${y1},${z0},${z1}`;
-      const b = prev.get(key);
-      if (b !== undefined) {
-        boxes[b * 6 + 3] = (x + 1) * S;
-        now.set(key, b);
+    // Extend last x's box where this x has the same slab, else start a box. Both lists go by z0, then y0.
+    let b = 0;
+    for (let k = 0; k < now.n; k++) {
+      const z0 = now.z0[k]!;
+      const y0 = now.y0[k]!;
+      while (b < before.n && (before.z0[b]! < z0 || (before.z0[b] === z0 && before.y0[b]! < y0))) b++;
+      if (b < before.n && before.z0[b] === z0 && before.y0[b] === y0 && before.y1[b] === now.y1[k] && before.z1[b] === now.z1[k]) {
+        const box = before.box[b]!;
+        boxes[box * 6 + 3] = (x + 1) * S;
+        now.box[k] = box;
       } else {
-        now.set(key, count++);
-        boxes.push(x * S, y0 * S, z0 * S, (x + 1) * S, y1 * S, z1 * S);
+        now.box[k] = count++;
+        boxes.push(x * S, y0 * S, z0 * S, (x + 1) * S, now.y1[k]! * S, now.z1[k]! * S);
       }
     }
-    prev = now;
+    slabsNow = before;
+    slabsBefore = now;
   }
   return count - first;
 }

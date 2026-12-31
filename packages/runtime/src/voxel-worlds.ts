@@ -73,6 +73,8 @@ export interface VoxelWorldsView {
   loose?(entityId: string): boolean;
   /** An object's world transform this step (undefined: not loaded). */
   worldTransform(entityId: string): WorldTransform | undefined;
+  /** The same for who asks at every step ({@link WorldPlace}): the very object given the last time while it stands where it stood (absent: `worldTransform` is asked). */
+  worldPlace?(entityId: string): () => WorldTransform | undefined;
   /** The active scene (its look's wind is what the waves read; absent or null: none known). */
   activeScene?(): string | null;
   /** An object's lighting shape where it is (null: it has neither a collider nor recorded model bounds). */
@@ -91,6 +93,10 @@ export interface VoxelWorldsView {
 /** A prop marked `affectsLighting`: its components, and the world transform its stamp was made at. */
 interface LitProp {
   readonly components: Readonly<Record<string, unknown>>;
+  /** Where it is now. */
+  readonly now: () => WorldTransform | undefined;
+  /** Where it was when last looked at. */
+  seen: WorldTransform | undefined;
   /** Position, rotation and scale as stamped (null: not yet). */
   pose: number[] | null;
   shape: PropShape | null;
@@ -402,7 +408,7 @@ export class RuntimeVoxels {
       }
       // A prop with a portal is not stamped by its shape: its opening does the stopping, whatever its thickness.
       if (portal !== null && !this.portals.has(e.id)) this.portals.set(e.id, { authored: portal, components: e.components as unknown as Readonly<Record<string, unknown>>, sent: null, shape: null, pose: null });
-      else if (model?.affectsLighting === true && !stamped && !this.props.has(e.id)) this.props.set(e.id, { components: e.components as unknown as Readonly<Record<string, unknown>>, pose: null, shape: null });
+      else if (model?.affectsLighting === true && !stamped && !this.props.has(e.id)) this.props.set(e.id, { components: e.components as unknown as Readonly<Record<string, unknown>>, now: this.view.worldPlace?.(e.id) ?? (() => this.view.worldTransform(e.id)), seen: undefined, pose: null, shape: null });
       if (this.growsCover && !stamped && !this.clears.has(e.id) && coverKeepsClearOf(e as unknown as { static?: boolean; components: Readonly<Record<string, unknown>> })) {
         this.clears.set(e.id, { components: e.components as unknown as Readonly<Record<string, unknown>>, box: null });
         this.clearsDirty = true;
@@ -617,17 +623,19 @@ export class RuntimeVoxels {
   private stampProps(): void {
     if (this.props.size === 0) return;
     const changes: (readonly [string, PropShape | null])[] = [];
-    for (const [id, p] of this.props) {
-      const w = this.view.worldTransform(id);
-      if (w === undefined) continue;
+    this.props.forEach((p, id) => {
+      const w = p.now();
+      // Where it was looked at before, it was stamped or had moved too little: so it is now.
+      if (w === undefined || (w === p.seen && p.pose !== null)) return;
+      p.seen = w;
       const pose = [...w.position, ...w.rotation, ...w.scale];
-      if (p.pose !== null && poseMoved(pose, p.pose, shapeReach(p.shape)) < RESTAMP_M) continue;
+      if (p.pose !== null && poseMoved(pose, p.pose, shapeReach(p.shape)) < RESTAMP_M) return;
       const first = p.pose === null;
       p.pose = pose;
       p.shape = this.view.propShape(id, p.components, w);
       if (p.shape === null && first) this.view.warn(`"${id}" affects lighting but has neither a collider nor recorded model bounds; it blocks no light`);
       changes.push([id, p.shape]);
-    }
+    });
     for (const held of this.worlds.values()) held.host.stampProps(changes);
   }
 
