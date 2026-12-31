@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { pageShaderLists, type KeptLists } from './shader-lists';
+import { holdReachedTextures, pageShaderLists, pageTextureLevels, type KeptLists } from './shader-lists';
 
 const list = (key: string) => ({ v: 1 as const, texts: { t: 'wgsl' }, layouts: {}, programs: [{ key, name: key, levels: ['high'], of: { layout: 'auto' as const, compute: { module: 't' } } }] });
 const file = async (engine: string, of = list('shipped')): Promise<ArrayBuffer> => new Response(new Blob([JSON.stringify({ engine, ...of })]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
@@ -36,5 +36,60 @@ describe('an exported page\'s shader lists', () => {
     expect(await gone(null).read()).toEqual([]);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+});
+
+describe('the levels a game\'s textures reached', () => {
+  const file = (levels: object) => async () => new TextEncoder().encode(JSON.stringify({ v: 1, levels })).buffer as ArrayBuffer;
+  const none = () => Promise.reject(new Error('404'));
+
+  it('are there at its next start, beside its shaders and apart from another game\'s; what is no level is left out', async () => {
+    const kept = machine();
+    expect((await pageTextureLevels('a', none, kept).read()).size).toBe(0);
+    pageTextureLevels('a', none, kept).keep(new Map([['bark', 0], ['wall', 2]]));
+    expect(await pageTextureLevels('a', none, kept).read()).toEqual(new Map([['bark', 0], ['wall', 2]]));
+    expect((await pageTextureLevels('b', none, kept).read()).size).toBe(0);
+    await kept.put('b|textures', { bark: -1, wall: 'x', sky: 1 });
+    expect(await pageTextureLevels('b', none, kept).read()).toEqual(new Map([['sky', 1]]));
+  });
+
+  it('are those the game ships at its first start, and the sharper of both later', async () => {
+    const kept = machine();
+    const shipped = file({ bark: 1, wall: 1, door: 'x' });
+    expect(await pageTextureLevels('a', shipped, null).read()).toEqual(new Map([['bark', 1], ['wall', 1]]));
+    await kept.put('a|textures', { bark: 0, wall: 3 });
+    expect(await pageTextureLevels('a', shipped, kept).read()).toEqual(new Map([['bark', 0], ['wall', 1]]));
+  });
+});
+
+describe('the textures a game reached, held ahead', () => {
+  const page = () => {
+    const opened: string[][] = [];
+    const waits: (() => void)[] = [];
+    let gone = 0;
+    return { opened, waits, released: () => gone, adapter: { holdAssets: (_models: readonly string[], textures: readonly string[]) => { opened.push([...textures]); return { ready: new Promise<void>((ok) => void waits.push(ok)), release: () => void (gone += 1) }; } } };
+  };
+  const levels = (n: number) => ({ read: async () => new Map(Array.from({ length: n }, (_, i) => [`t${i}`, 0])) });
+  const turn = () => new Promise((ok) => setTimeout(ok, 0));
+
+  it('are opened a few at a time, all of them, and let go together', async () => {
+    const p = page();
+    const release = holdReachedTextures(levels(19), p.adapter);
+    await turn();
+    expect(p.opened.map((o) => o.length)).toEqual([8]);
+    for (let i = 0; i < 3; i++) { p.waits[i]?.(); await turn(); }
+    expect(p.opened.flat()).toEqual(Array.from({ length: 19 }, (_, i) => `t${i}`));
+    release();
+    expect(p.released()).toBe(3);
+  });
+
+  it('are opened no further once the page goes', async () => {
+    const p = page();
+    const release = holdReachedTextures(levels(19), p.adapter);
+    await turn();
+    release();
+    p.waits[0]!();
+    await turn();
+    expect([p.opened.length, p.released()]).toEqual([1, 1]);
   });
 });

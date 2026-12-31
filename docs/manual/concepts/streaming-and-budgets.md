@@ -22,6 +22,10 @@ each:
   textures stream inside their own pool the same way: smallest levels first,
   nearest first, and beyond about 64 m from a copy a quarter of their size —
   see [voxel materials](../features/voxel/materials.md).
+  An exported game remembers in the browser how sharp each texture was needed,
+  and at its next start reads those levels ahead while the budget has room:
+  in the menu, behind loading screens and beside play, after what is seen. A
+  build can [ship them](../guides/desktop-export.md) for its first start.
 - **Voxel worlds** stream round the camera inside their own budget, one a
   world (768 MiB at low), which counts their cells, the game's changes, meshes and
   colliders — see [voxel worlds](../features/voxel/streaming.md#streaming-and-memory).

@@ -98,6 +98,8 @@ export interface ExportContext {
    * with a warning when another engine build recorded it.
    */
   shaderList?: () => Uint8Array | null;
+  /** How sharp the game's textures were needed when it was played (`textures.json` in its folder; null: not recorded). */
+  textureLevels?: () => Uint8Array | null;
   /**
    * Makes a draft: an export nobody ships, for a tool that looks at one on this machine. Files that are on disk already
    * are put at their place by this (a link) and not read, so its files are not checked and its size is not known.

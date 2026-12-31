@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { SHADER_LIST_STALE, shippedShaderList } from './shader-list-file';
+import { SHADER_LIST_STALE, shippedShaderList, shippedTextureLevels } from './shader-list-file';
 
 /** Stands in for the backend's gzip: a mark before the bytes. */
 const MARK = 31;
@@ -34,5 +34,15 @@ describe('the shader list an export ships', () => {
     const broken = shippedShaderList({ gzip, shaderList: () => new Uint8Array([1, 2, 3]) }, 'e1');
     expect(read(broken.file).programs).toEqual([]);
     expect(broken.warnings.map((w) => w.code)).toEqual([SHADER_LIST_STALE]);
+  });
+});
+
+describe('the texture levels an export ships', () => {
+  it('are the project\'s own as they are, and none where they are not there or no such file', () => {
+    const file = new TextEncoder().encode('{"v":1,"levels":{"bark":0}}');
+    expect(shippedTextureLevels({ textureLevels: () => file })).toBe(file);
+    for (const other of [null, new Uint8Array([1, 2]), new TextEncoder().encode('{"v":2}'), new TextEncoder().encode('null')]) {
+      expect(JSON.parse(new TextDecoder().decode(shippedTextureLevels({ textureLevels: () => other })))).toEqual({ v: 1, levels: {} });
+    }
   });
 });

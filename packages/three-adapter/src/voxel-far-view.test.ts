@@ -944,6 +944,11 @@ describe('the far bricks before the first palette', () => {
     const clearWrites = r.uploads.slice(fromClear).filter((u) => u.bytes.length === DISTANCE_BRICK_SAMPLES);
     expect(clearWrites).toHaveLength(16);
     expect(clearWrites.every((u) => u.bytes.every((v) => v === 0))).toBe(true);
+    // Its regions given back and handed out again, it is as few writes.
+    atlas.remove(regions);
+    const again = r.writes;
+    atlas.add(r, node.bricks!, { palette, glow: emptyGlow, glowing: false });
+    expect(r.writes - again).toBeLessThanOrEqual(3 * 4);
     atlas.dispose();
   });
 });
