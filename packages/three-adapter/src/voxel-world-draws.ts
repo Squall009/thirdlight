@@ -456,16 +456,16 @@ export class VoxelWorldDraws {
   private readonly places = new Map<string, Pick<GridPlaceWire, 'position' | 'yawRad'>>();
   /** Batches waiting for the renderer (the adapter starts asynchronously) or for their draws to be made, oldest first. */
   private readonly waiting: Waiting[] = [];
-  /** ms spent making and showing batches since the last animation frame. */
-  private spent = 0;
-  /** Batches made over more than one frame, the most frames one took, and the longest ms showing one took (its commit) and making a step of one. */
-  readonly staging = { spread: 0, framesMax: 0, commitMsMax: 0, prepareMsMax: 0 };
   private readonly tickState = {
+    /** ms spent making and showing batches since the last animation frame. */
+    spent: 0,
     frameTimes: [] as number[],
     unseen: [] as { e: Omit<VoxelEditToScreen, 'visibleMs' | 'frames'>; editAt: number }[],
     usesScratch: [] as ResidencyUse[],
     usesResult: { eye: [0, 0, 0], beside: [], uses: [], sight: null } as { -readonly [K in keyof LooksUses]-?: Exclude<LooksUses[K], undefined> },
   };
+  /** Batches made over more than one frame, the most frames one took, and the longest ms showing one took (its commit) and making a step of one. */
+  readonly staging = { spread: 0, framesMax: 0, commitMsMax: 0, prepareMsMax: 0 };
   /** The pictures these worlds are shown in. */
   readonly pictures = new WorldPictures(this.worlds, () => this.opts.eye?.() ?? null);
   /** How their near surfaces are carved. */
@@ -764,7 +764,7 @@ export class VoxelWorldDraws {
   private pumpWithin(): void {
     const frames = typeof requestAnimationFrame === 'function';
     const interval = frameInterval(this.tickState.frameTimes);
-    let left = frames ? voxelBatchFrameMs(interval) - this.spent : Infinity;
+    let left = frames ? voxelBatchFrameMs(interval) - this.tickState.spent : Infinity;
     if (left <= 0) return;
     if (frames && !this.waiting.some((w) => w.b.swaps.length > 0)) left = Math.min(left, pageGrantMs('voxelBatch', interval));
     const from = performance.now();
@@ -778,7 +778,7 @@ export class VoxelWorldDraws {
       if (!shown) break;
       this.waiting.shift();
     }
-    this.spent += at - from;
+    this.tickState.spent += at - from;
     if (frames) frameArbiter.took('voxelBatch', at - from);
   }
 
@@ -799,7 +799,7 @@ export class VoxelWorldDraws {
       unseen.length = 0;
       if (this.edits.length > EDITS_KEPT) this.edits.splice(0, this.edits.length - EDITS_KEPT);
     }
-    this.spent = 0;
+    this.tickState.spent = 0;
     this.pump();
     threadProfiler.begin(VOXEL_GRIDS_SPAN);
     this.storesFrame();
@@ -929,6 +929,11 @@ export class VoxelWorldDraws {
    */
   nearSettled(): boolean {
     return this.nearLightSettled() && this.looks.ready() && this.pictures.grounded;
+  }
+
+  /** Behind a loading screen: whether what the worlds' surfaces will need elsewhere is in as well ({@link WorldLooks.aheadIn}). */
+  aheadIn(): boolean {
+    return this.looks.aheadIn();
   }
 
   /** Fog drawn by its density (an editor's overlay) or as a game draws it, in every world's views now and those made later. */

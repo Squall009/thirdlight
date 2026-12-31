@@ -27,7 +27,7 @@ interface Asked {
 }
 
 /** A pool of `count` near textures whose files' parts come when they are told to, its means known without a read. */
-function heldPool(count: number): { pool: VoxelMaterialPool; asked: Asked[]; decodes: () => number; frame(now: number, renderer?: Parameters<VoxelMaterialPool['frame']>[0]): Promise<void>; give(which?: (a: Asked) => boolean): Promise<number> } {
+function heldPool(count: number, tile?: (material: number) => number): { pool: VoxelMaterialPool; asked: Asked[]; decodes: () => number; frame(now: number, renderer?: Parameters<VoxelMaterialPool['frame']>[0]): Promise<void>; give(which?: (a: Asked) => boolean): Promise<number> } {
   const asked: Asked[] = [];
   let decodes = 0;
   const pool = new VoxelMaterialPool(
@@ -43,7 +43,7 @@ function heldPool(count: number): { pool: VoxelMaterialPool; asked: Asked[]; dec
     new VoxelMaterialMeans({ file: () => Promise.resolve(MAP_FILE_UNLISTED), decodeRgba: rgba }),
   );
   const ids = Array.from({ length: count }, (_, i) => i + 1);
-  pool.setFaces(new Map(ids.map((m) => [m, [{ albedo: `t${m}` }, null, null] as VoxelMaterialFaces])));
+  pool.setFaces(new Map(ids.map((m) => [m, [{ albedo: `t${m}` }, null, null] as VoxelMaterialFaces])), tile);
   const uses = ids.map((m) => ({ x: m, y: 0, z: 0, radius: 0.1, materials: [m] }));
   const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
   return {
@@ -158,5 +158,35 @@ describe('the material pool reads its files', () => {
     expect(p.pool.stats.stalls).toBe(1);
     await p.frame(later + VOXEL_LOAD_STALL_MS + 1);
     expect(p.pool.stats.stalls).toBe(2);
+  });
+
+  it('behind a loading screen sharpens every remaining slot four at a time once near and quarter levels are in, and reports aheadIn only at the end', async () => {
+    frameArbiter.cover(true);
+    const p = heldPool(10, () => 2);
+    const { renderer } = countingRenderer();
+    const sight = { first: 2048, whole: 4096 };
+    const uses = Array.from({ length: 10 }, (_, i) => ({ x: 30 + i, y: 0, z: 0, radius: 0.1, materials: [i + 1], boxes: Uint8Array.of(0, 0, 0, 0, 0, 16, 16, 16) }));
+    const step = async (now: number): Promise<void> => {
+      p.pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, now, 64 * MIB, sight);
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    let t = 0;
+    for (let i = 0; i < 8 && !p.pool.ready(); i++) {
+      await step((t += 33));
+      await p.give();
+    }
+    expect(p.pool.ready()).toBe(true);
+    expect(p.pool.aheadIn()).toBe(false);
+    // Once near + quarter levels are in, one frame asks for the remaining finest parts of at most 4 slots at once.
+    let peakSlots = 0;
+    for (let i = 0; i < 20 && !p.pool.aheadIn(); i++) {
+      await step((t += 33));
+      const slots = new Set(p.asked.filter((a) => a.part >= QUARTER_PARTS).map((a) => a.texture));
+      peakSlots = Math.max(peakSlots, slots.size);
+      expect(slots.size).toBeLessThanOrEqual(4);
+      await p.give();
+    }
+    expect(p.pool.aheadIn()).toBe(true);
+    expect(peakSlots).toBe(4);
   });
 });

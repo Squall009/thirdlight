@@ -721,4 +721,59 @@ describe('levels reached when the game was played before', () => {
       frameArbiter.cover(false);
     }
   });
+
+  it('report aheadIn false until the reached store resolves and its levels load, and true when none, disposed, before a frame, or in backoff', async () => {
+    let resolveRead!: (m: ReadonlyMap<string, number>) => void;
+    const deferred: ReachedLevels = {
+      read: () => new Promise((r) => (resolveRead = r)),
+      keep: () => undefined,
+    };
+    const p = await page(PICTURE, { reached: deferred });
+    // Before any GPU frame is given, aheadIn is trivially true.
+    expect(p.streamer.aheadIn()).toBe(true);
+    p.mesh.position.z = 400;
+    await p.frame();
+    // Now gpu is known, but the reached store has not resolved yet.
+    expect(p.streamer.aheadIn()).toBe(false);
+    resolveRead(new Map([['texture', 0]]));
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+    await p.frame();
+    expect(p.streamer.aheadIn()).toBe(false);
+    await p.until(() => p.state().resident === 0);
+    expect(p.streamer.aheadIn()).toBe(true);
+    p.streamer.dispose();
+    expect(p.streamer.aheadIn()).toBe(true);
+
+    // Without a reached store, aheadIn is true immediately after a GPU frame.
+    const none = await page(PICTURE);
+    none.mesh.position.z = 400;
+    await none.frame();
+    expect(none.streamer.aheadIn()).toBe(true);
+    none.streamer.dispose();
+
+    // A texture waiting in retry backoff does not block aheadIn forever.
+    const file = PICTURE.source();
+    let fail = true;
+    const flaky = createTextureStreamer({
+      budgetBytes: 1 << 30,
+      reached: store({ texture: 0 }),
+      now: () => 1000,
+      decode: PICTURE.decode,
+    });
+    const fake = fakeRenderer(PICTURE);
+    const root = await flaky.open('texture', { parts: file.parts, read: (i) => (fail && i > 0 ? Promise.reject(new Error('offline')) : file.read(i)) });
+    const map = root.clone() as AnyStreamed;
+    const scene = new THREE.Scene();
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map }));
+    mesh.position.z = 400;
+    scene.add(mesh);
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 5000);
+    for (let i = 0; i < 6; i++) {
+      flaky.update(scene, [{ camera, lines: 720 }], false, undefined, fake.renderer);
+      for (let j = 0; j < 12; j++) await Promise.resolve();
+    }
+    expect(flaky.aheadIn()).toBe(true);
+    fail = false;
+    flaky.dispose();
+  });
 });

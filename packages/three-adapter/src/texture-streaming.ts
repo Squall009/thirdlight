@@ -331,6 +331,8 @@ export interface TextureStreamer {
   observe(): TextureStreamingObservation;
   /** Levels loads in flight or waiting (tests wait for them). */
   pending(): number;
+  /** Whether the levels the textures here reached before are in, as far as there is room for them (true where none are read ahead). */
+  aheadIn(): boolean;
   dispose(): void;
 }
 
@@ -403,6 +405,18 @@ function heed(streams: Iterable<TextureStream>, whole: boolean): boolean {
     s.weight = whole ? s.askedWeight : Math.max(s.weight, s.askedWeight);
   }
   return more;
+}
+
+function reachedAheadIn(target: ReadonlyMap<TextureStream, number>, reached: TextureReached, at: number): boolean {
+  if (!reached.known) return false;
+  for (const [s, t] of target) if (!s.closed && s.resident > Math.max(t, reached.of(s.id)) && at >= s.retryAt) return false;
+  return true;
+}
+
+function pendingLoads(target: ReadonlyMap<TextureStream, number>, loads: number): number {
+  let n = loads;
+  for (const [s, t] of target) if (!s.closed && t < s.resident && s.loading === null) n += 1;
+  return n;
 }
 
 export function createTextureStreamer(options: TextureStreamerOptions): TextureStreamer {
@@ -789,11 +803,8 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
       return { budgetBytes: budget, residentBytes: streamed + fixed, streamedBytes: streamed, fixedBytes: fixed, over: streamed + fixed > budget, loading: loads, upgrades, drops, textures };
     },
 
-    pending() {
-      let n = loads;
-      for (const [s, t] of target) if (!s.closed && t < s.resident && s.loading === null) n += 1;
-      return n;
-    },
+    pending: () => pendingLoads(target, loads),
+    aheadIn: () => gpu === null || disposed || reachedAheadIn(target, reached, now()),
 
     dispose() {
       disposed = true;

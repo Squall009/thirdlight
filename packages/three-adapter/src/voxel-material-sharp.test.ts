@@ -226,4 +226,17 @@ describe('the material pool\'s slots by how near they are seen', () => {
     for (let i = 0; i < 12; i += 1) await s.frame(0, 0, null);
     expect(s.limit(1)).toBe(0);
   });
+
+  it('behind a loading screen sharpen far surfaces to their finest level and report aheadIn only once done, and never while seen', async () => {
+    const seen = stage([30]);
+    await seen.frames(12, 0);
+    expect([seen.pool.ready(), seen.pool.aheadIn(), seen.limit(1)]).toEqual([true, false, 2]);
+    seen.pool.hold(true);
+    expect(seen.pool.aheadIn()).toBe(true);
+
+    frameArbiter.cover(true);
+    const hidden = stage([30]);
+    await hidden.frames(12, 0);
+    expect([hidden.pool.ready(), hidden.pool.aheadIn(), hidden.limit(1)]).toEqual([true, true, 0]);
+  });
 });

@@ -18,14 +18,18 @@ export class TextureReached {
   private readonly levels = new Map<string, number>();
   private keptAt: number;
   private changed = false;
+  /** Whether what was kept is there (or there is nothing to come). */
+  known: boolean;
 
   /** `store` absent: nothing is remembered. `came`: what was kept is there. */
   constructor(private readonly store: ReachedLevels | undefined, private readonly now: () => number, came: () => void) {
     this.keptAt = now();
+    this.known = store === undefined;
     store?.read().then((had) => {
       for (const [id, level] of had) this.levels.set(id, Math.min(level, this.of(id)));
+      this.known = true;
       came();
-    }, () => undefined);
+    }, () => void (this.known = true));
   }
 
   /** The largest level a texture was asked for (∞: none is known). */

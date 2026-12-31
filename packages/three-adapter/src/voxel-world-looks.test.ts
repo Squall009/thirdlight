@@ -164,4 +164,29 @@ describe('WorldLooks and the material pool', () => {
     // Turned, its boxes are not upright any more.
     expect([u.boxes, u.from]).toEqual([undefined, 8]);
   });
+
+  it('reports aheadIn true without map files or faces, and follows the pool once loaded', () => {
+    const level = { id: 'low', lighting: 'low' } as unknown as QualityLevelConfig;
+    const noFiles = new WorldLooks({
+      ...host(() => level, false, []),
+      opts: { residency: { level: () => level } },
+      maxLayers: () => 4,
+      uses: () => null,
+      problem: () => undefined,
+    });
+    expect(noFiles.aheadIn()).toBe(true);
+
+    const looks = new WorldLooks({
+      ...host(() => level, false, []),
+      opts: { mapFile: () => Promise.resolve(null), residency: { level: () => level } },
+      maxLayers: () => 4,
+      uses: () => null,
+      problem: () => undefined,
+    });
+    expect(looks.aheadIn()).toBe(true);
+    looks.load(RECORDS);
+    expect(looks.aheadIn()).toBe(false);
+    looks.frame(0);
+    expect(looks.aheadIn()).toBe(looks.pool!.aheadIn());
+  });
 });
