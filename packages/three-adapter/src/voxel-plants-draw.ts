@@ -352,16 +352,19 @@ export class VoxelPlants {
       this.watcher?.(name, Array.from({ length: eyes.count }, (_, i): [number, number] => [eyes.eyes[i * EYE]!, eyes.eyes[i * EYE + 2]!]), outer >= 0 ? outer : null);
       const changes: Array<readonly [string, ScatterCell | null]> = [];
       for (const [k, t] of w.tiles) {
-        const keep = new Set<number>();
         const inReach = outer >= 0 && tileWithin(t.tile, eyes, outer);
-        if (inReach) {
-          for (let i = 0; i < t.plants.length; i++) {
-            const p = t.plants[i]!.at;
-            const dist = nearestAcross(eyes, p[0], p[2]);
-            const model = draw === null ? dist <= reach : modelDrawnAt(mask!.levels.at(name, p[0], p[1], p[2]) ?? null, dist, draw.bandEndM, draw.propCellsLevel);
-            if (model) keep.add(i);
-          }
+        const asModel = (i: number): boolean => {
+          const p = t.plants[i]!.at;
+          const dist = nearestAcross(eyes, p[0], p[2]);
+          return draw === null ? dist <= reach : modelDrawnAt(mask!.levels.at(name, p[0], p[1], p[2]) ?? null, dist, draw.bandEndM, draw.propCellsLevel);
+        };
+        // Most of a world's tiles are out of reach with nothing of them drawn, and of those in reach most show what they showed.
+        if (this.stands(t, inReach, asModel)) {
+          drawn += t.drawn;
+          continue;
         }
+        const keep = new Set<number>();
+        if (inReach) for (let i = 0; i < t.plants.length; i++) if (asModel(i)) keep.add(i);
         // Without the mask (the cut by distance round the eyes) a plant comes and goes whole, as before it.
         const out = this.flip(t, inReach ? keep : null, nowS, draw?.fadeS ?? null);
         if (out.expires < w.expires) w.expires = out.expires;
@@ -395,6 +398,26 @@ export class VoxelPlants {
       }
     }
     this.counts = { worlds: this.worlds.size, plants, drawn, cut: plants - drawn, leaving, coming, tilesSent: this.sent };
+  }
+
+  /** Whether a tile shows just what it showed after the last update, with nothing on its way in or out (`asModel`: whether a plant of it is drawn as a model now). */
+  private stands(t: PlantTile, inReach: boolean, asModel: (i: number) => boolean): boolean {
+    if (t.fades.size > 0) return false;
+    if (!inReach) {
+      if (t.sent !== null) return false;
+      t.models = null;
+      t.drawn = t.leaving = t.coming = 0;
+      return true;
+    }
+    const was = t.models;
+    if (was === null || (t.sent === null) !== (was.size === 0)) return false;
+    let n = 0;
+    for (let i = 0; i < t.plants.length; i++) {
+      if (!asModel(i)) continue;
+      if (!was.has(i)) return false;
+      n += 1;
+    }
+    return n === was.size;
   }
 
   /**
