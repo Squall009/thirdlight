@@ -159,4 +159,25 @@ describe('the echo of a place', () => {
     paths.room('main', [40, 1.6, 2.5], 2);
     expect(paths.rays - first).toBe(4 + first);
   });
+
+  it('leaves zero-muffle objects out of echo so walls behind them still respond and open air stays silent', () => {
+    const fence = { id: 'fence', min: [1, 0, -5], max: [1.05, 3, 5], muffle: 0 } as const;
+    const open = roomOf((_x, y) => (y < 0 ? GROUND : null), [0, 1.7, 0]);
+    const withFence = new SoundPaths(worldOf((_x, y) => (y < 0 ? GROUND : null), [fence])).room('main', [0, 1.7, 0], 2);
+    expect(withFence).toEqual(open);
+
+    const whole = roomOf(box(5, 3, 5, TILES), [2.5, 1.6, 2.5]);
+    const capsule = { id: 'npc', min: [3.2, 0, 1.2], max: [3.8, 1.8, 1.8], muffle: 0 } as const;
+    const withNpc = new SoundPaths(worldOf(box(5, 3, 5, TILES), [capsule])).room('main', [2.5, 1.6, 2.5], 2);
+    expect(withNpc).toEqual(whole);
+  });
+});
+
+describe('adjacent seam deduplication', () => {
+  it('does not double-muffle two object hits at the same surface distance', () => {
+    const leafL = { id: 'leaf-l', min: [5, 0, -0.6], max: [5.1, 2, 0.6], muffle: 0.5 } as const;
+    const leafR = { id: 'leaf-r', min: [5, 0, -0.6], max: [5.1, 2, 0.6], muffle: 0.5 } as const;
+    const doorway = (y: number, z: number): boolean => y < 2 && Math.abs(z) < 0.6;
+    expect(settled(new SoundPaths(worldOf(walled(BRICK, doorway), [leafL, leafR])), ear, shot)).toBeCloseTo(0.5, 1);
+  });
 });

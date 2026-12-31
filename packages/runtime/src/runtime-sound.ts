@@ -8,7 +8,7 @@
  * again by the page ({@link RuntimeSound.hear}), a few sounds at a time.
  * Neither is simulation state: no digest, no script reads it.
  */
-import { colliderMuffleOf, OBJECT_ACOUSTICS, soundStrengthOf, type GameplaySettings } from '@thirdlight/project-model';
+import { colliderEchoOf, colliderMuffleOf, OBJECT_ACOUSTICS, soundStrengthOf, type ColliderAcousticContext, type GameplaySettings } from '@thirdlight/project-model';
 
 import type { AudioCommand, AudioMixer } from './audio-mixer';
 import { isUnder } from './parent-frame';
@@ -47,6 +47,7 @@ export interface RuntimeSoundHost {
   };
   voxels(): BehaviorVoxels;
   colliderOf(id: string): unknown;
+  soundColliderOf?(id: string): { readonly collider: unknown; readonly context?: ColliderAcousticContext };
 }
 
 /** Rays round each ear per ask: every direction is looked in again about twice a second. */
@@ -60,6 +61,8 @@ const CELL = 0.5;
 const COARSE = 2;
 /** m a sound is over the point it is played at: a footstep is heard over the ground, not through it. */
 const OVER_GROUND = 0.3;
+/** m: radius of the sphere swept for object hits so a ray does not slip through a narrow seam (e.g. a 4 mm gap between closed door leaves). */
+const SOUND_GAP_RADIUS = 0.025;
 
 export class RuntimeSound {
   private readonly paths: SoundPaths;
@@ -136,19 +139,28 @@ export class RuntimeSound {
       },
       object: (from, along, far, past, of) => {
         const port = host.sim.physics3d;
-        if (port?.raycast === undefined || !(far > 0)) return null;
+        if (port === undefined || (port.castSphere === undefined && port.raycast === undefined) || !(far > 0)) return null;
         const o = { x: from[0], y: from[1], z: from[2] };
         const d = { x: along[0], y: along[1], z: along[2] };
         const parentOf = (id: string): string | null | undefined => host.sim.parentOf(id);
-        // A voxel world's bodies are its cells, which are met as such; what sounds is not in its own way.
-        const skipped = (id: string): boolean => past.has(id) || voxelWorldOf(id) !== null || (of !== undefined && (isUnder(id, of, parentOf) || isUnder(of, id, parentOf)));
+        const acousticsOf = (id: string): { readonly muffle: number; readonly echo: number } => {
+          const entry = host.soundColliderOf?.(id);
+          const collider = entry !== undefined ? entry.collider : host.colliderOf(id);
+          const muffle = colliderMuffleOf(collider, entry?.context);
+          return { muffle, echo: muffle > 0 ? colliderEchoOf(collider) : 0 };
+        };
+        // A voxel world's bodies are its cells, which are met as such; what sounds is not in its own way; zero-muffle colliders neither muffle nor echo.
+        const skipped = (id: string): boolean => past.has(id) || voxelWorldOf(id) !== null || (of !== undefined && (isUnder(id, of, parentOf) || isUnder(of, id, parentOf))) || acousticsOf(id).muffle === 0;
+        const cast = (filter: typeof WHAT_HOLDS): { readonly entityId: string; readonly distance: number } | null =>
+          port.castSphere !== undefined ? port.castSphere(o, d, SOUND_GAP_RADIUS, far, filter) : port.raycast!(o, d, far, filter);
         // Mostly nothing is there, or nothing to skip: only then is every collider asked for its name.
-        let hit: { readonly entityId: string; readonly distance: number } | null = past.size === 0 ? port.raycast(o, d, far, WHAT_HOLDS) : null;
+        let hit = past.size === 0 ? cast(WHAT_HOLDS) : null;
         if (past.size === 0 && hit === null) return null;
-        if (hit === null || skipped(hit.entityId)) hit = port.raycast(o, d, far, { ...WHAT_HOLDS, accept: (id) => !skipped(id) });
+        if (hit === null || skipped(hit.entityId)) hit = cast({ ...WHAT_HOLDS, accept: (id) => !skipped(id) });
         if (hit === null) return null;
         past.add(hit.entityId);
-        return { distance: hit.distance, depth: 0, muffle: colliderMuffleOf(host.colliderOf(hit.entityId)), echo: OBJECT_ACOUSTICS.echo };
+        const a = acousticsOf(hit.entityId);
+        return { distance: hit.distance, depth: 0, muffle: a.muffle, echo: a.echo };
       },
     };
   }

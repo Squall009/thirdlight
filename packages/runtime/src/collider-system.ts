@@ -26,7 +26,7 @@
  * goes with them and holds no player: `character-bodies.ts` works out who
  * gives way.
  */
-import { colliderCameraOf, colliderSeenThrough, physicsBodyOf, impactSoundOf, type ModelColliderTable, type ImpactSound } from '@thirdlight/project-model';
+import { colliderCameraOf, colliderSeenThrough, physicsBodyOf, impactSoundOf, type ColliderAcousticContext, type ModelColliderTable, type ImpactSound } from '@thirdlight/project-model';
 
 import { carrierKindOf, carrierOf, isSolid, partProblem, withParts, type CarrierKind } from './body-shapes';
 import { colliderSpecs3D, shapeAabb3, staticColliderOf3D, type ColliderContext } from './collider-specs';
@@ -294,6 +294,29 @@ export class ColliderSystem {
   /** An object's `collider` as its scene has it (undefined: none). */
   colliderOf(id: string): unknown {
     return this.components.get(id)?.['collider'];
+  }
+
+  /** An object's collider together with how it moves and its world scale, for sound muffling and echo. */
+  soundColliderOf(id: string): { readonly collider: unknown; readonly context: ColliderAcousticContext } {
+    const collider = this.components.get(id)?.['collider'];
+    const moving = this.moving.has(id) || this.movers.has(id) || this.kinds.get(id) === 'body' || this.netMoved.has(id) || this.timelineMoved.has(id);
+    const character = this.theirs.has(id);
+    const world = worldTransformOf(id, this.host.curr(), this.parentOf);
+    const isModel = typeof collider === 'object' && collider !== null && (collider as { shape?: { type?: unknown } }).shape?.type === 'model';
+    let size: [number, number, number] | undefined;
+    if (isModel && world !== undefined) {
+      const box = this.boxOf(id, world.rotation);
+      if (box !== null) size = [box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]];
+    }
+    return {
+      collider,
+      context: {
+        moving,
+        character,
+        ...(world !== undefined ? { scale: world.scale } : {}),
+        ...(size !== undefined ? { size } : {}),
+      },
+    };
   }
 
   /** Whether one sees through an object's collider: it says so (glass, a fence). */

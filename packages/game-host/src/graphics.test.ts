@@ -79,6 +79,20 @@ describe('a preset with changes of the player’s own', () => {
     for (const text of ['{', '[]', '"high"', JSON.stringify({ quality: 7, set: 'all' })]) expect(graphicsFixture({ kept: new Map([['game:graphics', text]]) }).graphics.touched).toBe(false);
   });
 
+  it('falls back to legacy shell-settings quality only when the graphics record is absent', () => {
+    const legacy = graphicsFixture({ starts: 'high', kept: new Map([['game:shell-settings', JSON.stringify({ quality: 'low', volumes: { sfx: 0.5 } })]]) });
+    expect([legacy.graphics.automatic, legacy.told.quality, legacy.graphics.level.id]).toEqual([false, 'low', 'low']);
+
+    const explicitAuto = graphicsFixture({ starts: 'high', kept: new Map([['game:graphics', JSON.stringify({})], ['game:shell-settings', JSON.stringify({ quality: 'low' })]]) });
+    expect([explicitAuto.graphics.automatic, explicitAuto.told.quality, explicitAuto.graphics.level.id]).toEqual([true, null, 'high']);
+
+    const unknownLegacy = graphicsFixture({ starts: 'medium', kept: new Map([['game:shell-settings', JSON.stringify({ quality: 'ultra' })]]) });
+    expect([unknownLegacy.graphics.automatic, unknownLegacy.told.quality]).toEqual([true, null]);
+
+    const brokenLegacy = graphicsFixture({ starts: 'medium', kept: new Map([['game:shell-settings', '{']]) });
+    expect([brokenLegacy.graphics.automatic, brokenLegacy.told.quality]).toEqual([true, null]);
+  });
+
   it('holds for the page when the browser keeps nothing, and says so', () => {
     const { graphics, told, kept } = graphicsFixture({ full: true });
     graphics.pick('low');
