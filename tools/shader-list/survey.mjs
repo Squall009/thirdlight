@@ -268,12 +268,13 @@ export function survey(folder, seen = null) {
     { name: 'all, as it comes', files: overGround, query: many },
     { name: 'all, with marks', files: overGround, query: `${many}&decals=all` },
     { name: 'all, with marks, by the water', files: overWater, query: `${many}&decals=all&everyShader=on` },
-    { name: 'all, without marks', files: overGround, query: `${many}&decals=off` },
+    { name: 'all, without marks', files: overGround, query: `${many}&decals=off&everyShader=on` },
     // What the engine joins into one mesh here is moved in a game, or has more to it: drawn as copies. Where they are many
     // the graphics card picks those in view, by another shader than a few have, and a game can have many or few of anything.
-    ...[['many', 'everyShader=on'], ['few', 'occlusion=off']].flatMap(([copies, way]) => [
+    // (What is built there is many in the room above.)
+    ...[['many', 'everyShader=on', overWater], ['few', 'occlusion=off', overGround]].flatMap(([copies, way, unmarked]) => [
       { name: `${copies} copies, with marks`, files: overGround, query: `${many}&merging=off&decals=all&${way}` },
-      { name: `${copies} copies, without marks`, files: overWater, query: `${many}&merging=off&decals=off&${way}` },
+      { name: `${copies} copies, without marks`, files: unmarked, query: `${many}&merging=off&decals=off&${way}` },
     ]),
     { name: 'each alone', files: overWater, query: `${alone}&decals=off` },
     { name: 'each alone, with marks', files: overGround, query: `${alone}&decals=all` },

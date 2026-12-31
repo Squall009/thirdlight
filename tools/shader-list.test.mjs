@@ -113,6 +113,11 @@ describe('what is shown of an export', () => {
   it('is each as many copies and as few, with marks and without: they are drawn by other shaders', () => {
     const asked = survey(exported([['#ff0000', true]])).rooms.map((r) => new URLSearchParams(r.query)).filter((q) => q.get('batching') === 'on' && q.get('merging') === 'off');
     expect(asked.map((q) => [q.get('everyShader') === 'on' && q.get('occlusion') === null, q.get('occlusion') === 'off', q.get('decals')])).toEqual([[true, false, 'all'], [true, false, 'off'], [false, true, 'all'], [false, true, 'off']]);
+    // Also what a world has built itself, which stands where a player starts.
+    const { rooms } = survey(exported([['#ff0000', true]]));
+    const at = (name) => rooms.find((r) => r.name === name);
+    expect(at('all, without marks').query).toContain('everyShader=on');
+    expect([at('all, without marks'), at('few copies, without marks')].map((r) => r.files)).toEqual([at('all, as it comes').files, at('all, as it comes').files]);
   });
 
   it('is only what is new after that: another colour is not, another way to draw is', () => {
