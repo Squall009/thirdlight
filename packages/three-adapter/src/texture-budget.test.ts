@@ -93,14 +93,16 @@ describe('texture budget: which mips fit', () => {
     expect(reversed.bytes).toBe(plan.bytes);
   });
 
-  it('`fill` asks for all of every texture while there is room, what is seen first', () => {
-    const [seen, away] = [tex('seen', 2048, { wanted: 1, weight: 5 }), tex('away', 2048, { wanted: 4, weight: -3 })];
-    expect([...planMipLevels([away, seen], 64 * MiB, 0, true).target.values()]).toEqual([0, 0]);
+  it('asks for what is wanted ahead of the need while there is room, what is seen first', () => {
+    const [seen, away] = [tex('seen', 2048, { wanted: 1, weight: 5, ahead: 0 }), tex('away', 2048, { wanted: 4, weight: -3, ahead: 0 })];
+    expect([...planMipLevels([away, seen], 64 * MiB).target.values()]).toEqual([0, 0]);
     // Room for one of them: the one that is seen.
-    const plan = planMipLevels([away, seen], residentBytes(seen, 0) + residentBytes(away, 1), 0, true);
+    const plan = planMipLevels([away, seen], residentBytes(seen, 0) + residentBytes(away, 1));
     expect([plan.target.get('seen'), plan.target.get('away')]).toEqual([0, 1]);
-    // Never past a cap, and nothing without it.
-    expect(planMipLevels([{ ...away, top: 2 }], 64 * MiB, 0, true).target.get('away')).toBe(2);
-    expect(planMipLevels([away], 64 * MiB).target.get('away')).toBe(Math.min(away.tail, away.wanted));
+    // As far as it is wanted, never past a cap, and nothing without it.
+    expect(planMipLevels([{ ...away, ahead: 1 }], 64 * MiB).target.get('away')).toBe(1);
+    expect(planMipLevels([{ ...away, top: 2 }], 64 * MiB).target.get('away')).toBe(2);
+    const { ahead: _, ...plain } = away;
+    expect(planMipLevels([plain], 64 * MiB).target.get('away')).toBe(Math.min(away.tail, away.wanted));
   });
 });

@@ -34,7 +34,7 @@ import { frameTurns, pageFlagOn, sha256HexAsync, turnsFromUrl, type DesktopWindo
 import { audioSpatialOf, resolvePlayerScreen, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, scanDependencies, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, graphicsBaseOf, type MaterialDef, type PadStyle, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, type VoxelCoverTable, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
 import { attachBrowserInput, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
-import { pageShaderLists } from './shader-lists';
+import { holdReachedTextures, pageShaderLists, pageTextureLevels } from './shader-lists';
 import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, rowMergeFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, createModelFileReader, type ModelFileReader, SCATTER_URL_PARAM, SPLINES_URL_PARAM, SPRINGS_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, staticShiftFromUrl, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { coverTintOffFromUrl, CoverTintsHeld, type CoverTint, type CoverTintHost, drawnLevelsOf, farSolidAt, fineBricksFromUrl, propCellsFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
@@ -437,6 +437,9 @@ function pageAssetLoader(o: {
   };
 }
 
+/** Bytes of every texture held, those inside model files too. */
+const textureBytesOf = (o: ResourceObservation): number => (o.resident.texture?.bytes ?? 0) + embeddedTextureBytes(o);
+
 /**
  * A texture asset, decoded from the verified bytes: read (once, checked) when
  * a material, a model's extracted image, a bake, the sky or a spot cookie first
@@ -787,12 +790,10 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   // Streamed textures load the mips their size on screen needs, inside the project's texture budget
   // (the manager's texture entries follow their resident size). The images model files carry inside
   // them are textures on the GPU like any other: the budget counts them, so they press on the streamed ones.
+  const reached = o.shaderList !== undefined ? pageTextureLevels(o.saveNamespace) : null;
   const textureStreamer = createTextureStreamer({
-    fill: new URLSearchParams(pageSearch()).get('textures') === 'all', budgetBytes: textureBudget, boundBytes: textureBudgetBoundOf(settings as unknown as Readonly<Record<string, unknown>>),
-    textureBytes: () => {
-      const o = resources.observe();
-      return (o.resident.texture?.bytes ?? 0) + embeddedTextureBytes(o);
-    },
+    fill: new URLSearchParams(pageSearch()).get('textures') === 'all', ...(reached !== null ? { reached } : {}), budgetBytes: textureBudget, boundBytes: textureBudgetBoundOf(settings as unknown as Readonly<Record<string, unknown>>),
+    textureBytes: () => textureBytesOf(resources.observe()),
     onResize: (id, texture, bytes) => resources.resize('texture', id, texture, bytes),
   });
   const moduleIds = moduleIdsOf(manifest);
@@ -1089,6 +1090,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     // The start's bytes are let go once the renderer draws and the models settled: what the
     // start scenes use has taken its own holds by then (a decoder that did not is read again).
     releaseStartWhenDrawn(adapterNow, models !== null, assetReader);
+    if (reached !== null && adapterNow !== null) releases.push(holdReachedTextures(reached, adapterNow));
     const identity = identityOf(snapshot, manifest, host);
     const stepHz = fixedStepHzOf(settings);
     let access: SimAccess | null = null;

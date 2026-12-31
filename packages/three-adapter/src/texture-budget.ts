@@ -31,6 +31,8 @@ export interface MipCandidate {
   readonly weight: number;
   /** The largest level it may hold (a quality level's cap; absent or 0: none). */
   readonly top?: number;
+  /** A level it is to hold ahead of the need, while there is room (absent: none). */
+  readonly ahead?: number;
 }
 
 /** Bytes of a texture resident down to `level` (every level from it to the smallest, all copies). */
@@ -72,11 +74,11 @@ const byNeed = (a: MipCandidate, b: MipCandidate): number => b.weight - a.weight
 
 /**
  * The plan for `candidates` under `budgetBytes`, of which `fixedBytes` are
- * textures that do not stream (counted, never dropped). `fill`: what nothing needs is asked for too while there is room.
+ * textures that do not stream (counted, never dropped). What is wanted `ahead` of the need is asked for while there is room for it beside the rest.
  */
-export function planMipLevels(candidates: readonly MipCandidate[], budgetBytes: number, fixedBytes = 0, fill = false): MipPlan {
+export function planMipLevels(candidates: readonly MipCandidate[], budgetBytes: number, fixedBytes = 0): MipPlan {
   const plan = planNeeded(candidates, budgetBytes, fixedBytes);
-  return fill ? filled(candidates, plan, budgetBytes) : plan;
+  return candidates.some((c) => c.ahead !== undefined && c.ahead < c.tail) ? withAhead(candidates, plan, budgetBytes) : plan;
 }
 
 function planNeeded(candidates: readonly MipCandidate[], budgetBytes: number, fixedBytes: number): MipPlan {
@@ -124,13 +126,13 @@ function planNeeded(candidates: readonly MipCandidate[], budgetBytes: number, fi
   return { target, bytes: used, over };
 }
 
-/** `target` with every texture raised to the largest level it may hold while there is room, the most needed first. */
-function filled(candidates: readonly MipCandidate[], plan: MipPlan, budgetBytes: number): MipPlan {
+/** `plan` with every texture raised to the level wanted ahead (within its cap) while there is room, the most needed first. */
+function withAhead(candidates: readonly MipCandidate[], plan: MipPlan, budgetBytes: number): MipPlan {
   const target = new Map(plan.target);
   let bytes = plan.bytes;
   for (const c of [...candidates].sort(byNeed)) {
     let t = target.get(c.id)!;
-    const top = Math.min(c.tail, c.top ?? 0);
+    const top = Math.max(c.ahead ?? c.tail, Math.min(c.tail, c.top ?? 0));
     for (; t > top; t -= 1) {
       const n = c.levelBytes[t - 1]! * Math.max(1, c.copies);
       if (bytes + n > budgetBytes) break;

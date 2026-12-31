@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { EMPTY, lacking, merged, readList } from './shader-list.mjs';
-import { fewest, handed, shapeOf, survey } from './shader-list/survey.mjs';
+import { fewest, handed, handedLater, shapeOf, survey } from './shader-list/survey.mjs';
 
 const list = (...programs) => ({ v: 1, texts: Object.fromEntries(programs.map(([key]) => [`t${key}`, `wgsl ${key}`])), layouts: {}, programs: programs.map(([key, ...levels]) => ({ key, name: `name ${key}`, levels, of: { compute: { module: `t${key}` } } })) });
 
@@ -76,6 +76,15 @@ describe('one of each kind', () => {
     const model = { asset: { assetId: 'm' } };
     const held = handed([of('gun', { model, viewAttach }), of('sight', { model, socketAttach: { target: 'gun', socket: 'rail' } }), of('dot', { model }, 'sight'), of('crate', { model }), of('lid', { model }, 'crate'), of('hand', { light: {} }, 'gun')]);
     expect(held.map((c) => c.viewAttach !== undefined)).toEqual([true, true, true, false, false, false]);
+  });
+
+  it('has what a script can hang there as held too: what lies in the light layers of something held', () => {
+    const viewAttach = { camera: 'eye' };
+    const of = (assetId, lightLayers) => ({ model: { asset: { assetId }, ...(lightLayers ? { lightLayers } : {}) } });
+    const shown = [{ ...of('gun', 2), viewAttach }, of('sight', 2), of('crate'), of('lamp', 4)];
+    expect(handedLater(shown)).toEqual([{ ...of('sight', 2), viewAttach }]);
+    // A held thing without layers of its own says nothing of the rest.
+    expect(handedLater([{ ...of('gun'), viewAttach }, of('crate')])).toEqual([]);
   });
 
   it('is as few as have everything', () => {
