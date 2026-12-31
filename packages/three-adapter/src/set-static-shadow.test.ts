@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import { MeshStandardNodeMaterial, RenderTarget, WebGPUCoordinateSystem } from 'three/webgpu';
 import { positionLocal } from 'three/tsl';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 
 import { CachedShadowNode, type CachedShadowCounts } from './cached-shadow';
@@ -22,7 +22,7 @@ import { STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
 import { SetStaticCast, type SetCasterCounts } from './set-static-cast';
 import { MERGE_QUIET_MS, STATIC_KEY } from './static-merge';
 import { wgslRenderer } from './test-wgsl';
-import { STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, ViewCuller, type ViewCullable } from './view-cull';
+import { nextGuardPart, restTurns, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, ViewCuller, type ViewCullable } from './view-cull';
 import type { ModelInstance } from './visual';
 import { shadowInside } from './shadow-renderer-fixture';
 
@@ -238,6 +238,8 @@ describe('instance sets in the cached static shadow map', () => {
   /** Two stages with the sets of `fill`, those of the second culled for every view; and what each draws of a frame. */
   function pair(fill: (s: ReturnType<typeof stage>) => void): { stages: ReturnType<typeof stage>[]; frame(deg: number, at: THREE.Vector3, local?: boolean): { static: string; dynamic: string; shown: string; listed: number }[] } {
     const stages = [true, false].map((tells) => {
+      // Both begin with the same part of the view: a set of the one is culled in the same frames as its twin.
+      while (nextGuardPart() !== 0);
       const s = stage({ statics: true });
       fill(s);
       if (!tells) for (const set of s.sets) delete (set.group.children.map((o) => o.userData[VIEW_CULL_KEY] as ViewCullable | undefined).find((c) => c !== undefined)!.group as { asBefore?: unknown }).asBefore;
@@ -293,6 +295,22 @@ describe('instance sets in the cached static shadow map', () => {
     }
     expect(changes).toBeGreaterThan(50);
     stages.forEach((s) => s.dispose());
+  });
+
+  it('are not culled again for a static map that is drawn again and holds of them what it held', () => {
+    const s = stage({ statics: true });
+    ring(s, 24);
+    for (let i = 0; i < 40; i += 1) s.frame(0);
+    const stamp = s.revision.drawnStamp;
+    const sides = [...s.culler.view.parts, s.culler.view].map((view) => vi.spyOn(view, 'side'));
+    // (Long enough for each of those at rest to have its turn, twice.)
+    for (let i = 0; i < 2 * restTurns(); i += 1) {
+      s.revision.bump();
+      expect(s.frame(0).draws.dynamic.filter((d) => d.mesh.userData[STATIC_CASTER_KEY] === true)).toEqual([]);
+    }
+    expect(s.revision.drawnStamp).toBeGreaterThan(stamp + restTurns());
+    for (const side of sides) expect(side).not.toHaveBeenCalled();
+    s.dispose();
   });
 
   it('the same sets marked static as today (their entity), without their own casting: what the view hid is drawn over the map as turning shows it', () => {

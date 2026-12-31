@@ -341,10 +341,82 @@ describe('the guarded view', () => {
     expect(guard.stamp, 'another near plane is another lens').not.toBe(was);
   });
 
+  it('is kept once for each part of what rests, and no two are taken again in one picture of a walk', () => {
+    const culler = new ViewCuller();
+    const cam = viewCamera();
+    culler.update(cam);
+    const views = [...culler.view.parts, culler.view.guard!];
+    const walk = (pictures: number, go: (i: number) => void): { most: number; taken: number } => {
+      let stamps = views.map((v) => v.stamp);
+      let most = 0;
+      let taken = 0;
+      for (let i = 1; i <= pictures; i += 1) {
+        go(i);
+        cam.updateMatrixWorld();
+        culler.update(cam);
+        const now = views.map((v) => v.stamp);
+        const again = now.filter((stamp, k) => stamp !== stamps[k]).length;
+        stamps = now;
+        most = Math.max(most, again);
+        taken += again;
+        for (const v of views) {
+          expect(Math.hypot(v.eyes[0]! - cam.position.x, v.eyes[2]! - cam.position.z)).toBeLessThanOrEqual(0.75);
+          expect(v.side(cam.position.x - 40 * Math.sin(cam.rotation.y), 0, cam.position.z - 40 * Math.cos(cam.rotation.y), 0.1)).not.toBe(SphereSide.Outside);
+        }
+      }
+      return { most, taken };
+    };
+    expect(views.length).toBeGreaterThan(3);
+    expect(new Set(views).size).toBe(views.length);
+    // Ten metres in bands of 0.75 m: hardly more often than one that is taken only once it is left.
+    const straight = walk(200, (i) => void (cam.position.x = i * 0.05));
+    expect(straight.most).toBe(1);
+    expect(straight.taken).toBeGreaterThanOrEqual(views.length * 12);
+    expect(straight.taken).toBeLessThanOrEqual(views.length * 15);
+    // A band of 0.06 rad is turned through in three pictures, then in two: more than one leaves its own in some, never all.
+    const turned = walk(300, (i) => void (cam.rotation.y = i * 0.018));
+    expect(turned.most).toBeLessThanOrEqual(2);
+    const from = cam.rotation.y;
+    const fast = walk(300, (i) => void (cam.rotation.y = from + i * 0.035));
+    expect(fast.most).toBeLessThanOrEqual(3);
+    expect(fast.taken).toBeLessThanOrEqual((300 * views.length) / 2 + views.length);
+    // Standing takes none.
+    expect(walk(20, () => undefined).taken).toBe(0);
+  });
+
+  it('is asked again of a draw in the picture in which its own part is taken again', () => {
+    const culler = new ViewCuller();
+    const cam = viewCamera();
+    const culled: number[] = [];
+    [0, 1, 2, 3].forEach((part) => {
+      const draw: ViewCullable = { cull: () => (culled.push(part), (draw.rest!.still = true), false), rest: { still: false, visited: false, news: 0, part } };
+      const o = new THREE.Object3D();
+      o.userData[VIEW_CULL_KEY] = draw;
+      culler.listed(o);
+    });
+    culler.update(cam);
+    expect(culled).toEqual([0, 1, 2, 3]);
+    let stamps = culler.view.parts.map((v) => v.stamp);
+    let apart = 0;
+    for (let i = 1; i <= 80; i += 1) {
+      cam.position.x = i * 0.05;
+      cam.updateMatrixWorld();
+      culled.length = 0;
+      culler.update(cam);
+      const now = culler.view.parts.map((v) => v.stamp);
+      const again = [0, 1, 2, 3].filter((part) => now[part] !== stamps[part]);
+      stamps = now;
+      for (const part of again) expect(culled).toContain(part);
+      // (Beside those whose turn it is, one in so many pictures.)
+      if (again.length > 0 && culled.length <= again.length + 1) apart += 1;
+    }
+    expect(apart).toBeGreaterThan(10);
+  });
+
   it("is taken again once the key light's cover moved past the band, its point and its direction together", () => {
     const culler = new ViewCuller();
     const cam = viewCamera();
-    const cover = (x: number, tilt: number): ShadowCover => ({ point: [x, 0, 0], direction: [Math.sin(tilt), -Math.cos(tilt), 0], across: 50 });
+    const cover = (x: number, tilt: number, across = 50): ShadowCover => ({ point: [x, 0, 0], direction: [Math.sin(tilt), -Math.cos(tilt), 0], across });
     const frame = (c: ShadowCover): number => {
       culler.view.setShadowCover(c);
       culler.update(cam);
@@ -353,7 +425,9 @@ describe('the guarded view', () => {
     const taken = frame(cover(0, 0));
     expect(frame(cover(0.7, 0))).toBe(taken);
     expect(frame(cover(0.3, 0.008))).toBe(taken);
-    expect(frame(cover(0.7, 0.008))).not.toBe(taken);
+    const past = frame(cover(0.7, 0.008));
+    expect(past).not.toBe(taken);
+    expect(frame(cover(0.7, 0.008, 60)), 'and once it is another size').not.toBe(past);
   });
 
   it("asks of the nearest of the key light's maps, and is taken again when one of them moved past the band or came", () => {

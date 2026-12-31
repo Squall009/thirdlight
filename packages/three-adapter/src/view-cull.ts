@@ -95,6 +95,8 @@ export interface ViewCullRest {
    * into the scene or leaves it. Who reads what it holds has to only then.
    */
   news: number;
+  /** Which of the view's parts it is culled with ({@link CullView.parts}, {@link nextGuardPart}; absent: none). */
+  readonly part?: number;
 }
 
 /**
@@ -275,10 +277,17 @@ export class CullView {
    * guard band and not on every frame it moves.
    */
   guard: GuardedView | null = null;
+  /** More of them, each for a part of the many that are culled for one ({@link ViewCullRest.part}): not all are taken again in one picture. */
+  parts: readonly GuardedView[] = [];
   /** How far (metres) an eye may have moved since this view was taken: what is measured from the eyes is grown by it. */
   readonly guardM: number = 0;
   /** And how far (radians) it may have turned: a sphere is grown by that of its distance as well. */
   readonly guardRad: number = 0;
+
+  /** The guarded view for what is culled with `part` (null: none is kept). */
+  guardFor(part: number | undefined): GuardedView | null {
+    return (part === undefined ? undefined : this.parts[part]) ?? this.guard;
+  }
 
   /** The key light's cover and local-shadow presence for this frame; a change makes every draw cull again (a new stamp). */
   setShadowCover(cover: ShadowCover | null, hasLocalShadows = false): void {
@@ -475,20 +484,30 @@ export class GuardedView extends CullView {
     super();
   }
 
-  /** After the exact view was set for the frame: taken again when one of its cameras left the guard band. */
-  follow(): void {
+  /**
+   * After the exact view was set for the frame: taken again when one of its cameras left the guard band. Returns how much
+   * of the band is used up (0: it was taken now, 1: at its edge).
+   */
+  follow(): number {
     const e = this.exact;
     this.now = e.now;
     if (e.camera === null) {
       this.clear();
-      return;
+      return 0;
     }
-    if (!this.held()) {
-      this.cameras.length = 0;
-      for (let i = 0; i < e.count; i += 1) this.cameras.push(e.cameraOf(i)!);
-      this.set(this.cameras);
-      this.setShadowCover(e.shadowCover, e.hasLocalShadows);
-    }
+    const used = this.used();
+    if (used <= 1) return used;
+    this.again();
+    return 0;
+  }
+
+  /** Taken again as the exact view is now. */
+  again(): void {
+    const e = this.exact;
+    this.cameras.length = 0;
+    for (let i = 0; i < e.count; i += 1) this.cameras.push(e.cameraOf(i)!);
+    this.set(this.cameras);
+    this.setShadowCover(e.shadowCover, e.hasLocalShadows);
   }
 
   protected override take(view: number, camera: THREE.Camera): void {
@@ -516,36 +535,127 @@ export class GuardedView extends CullView {
     return beforeFar < grown + 2 * GUARD_FAR_M ? SphereSide.Crossing : side;
   }
 
-  /** Whether every camera of the exact view is still within the band round this one (its lens and the key light's cover too). */
-  private held(): boolean {
+  /**
+   * How much of the band round this view the cameras of the exact one have used up, its lens and the key light's cover
+   * too: 1 at its edge, more or no number at all past it.
+   */
+  private used(): number {
     const e = this.exact;
-    if (e.count !== this.count || e.hasLocalShadows !== this.hasLocalShadows) return false;
-    for (let i = 0; i < e.count; i += 1) if (!this.holds(i)) return false;
-    return coverHeld(this.shadowCover, e.shadowCover);
+    if (e.count !== this.count || e.hasLocalShadows !== this.hasLocalShadows) return Infinity;
+    let most = coverUsed(this.shadowCover, e.shadowCover);
+    for (let i = 0; i < e.count; i += 1) most = Math.max(most, this.usedBy(i));
+    return most;
   }
 
-  private holds(view: number): boolean {
+  private usedBy(view: number): number {
     const e = this.exact;
     const camera = e.cameraOf(view)!;
-    if (camera !== this.cameraOf(view)) return false;
+    if (camera !== this.cameraOf(view)) return Infinity;
     const { near, far } = camera as THREE.PerspectiveCamera;
-    if (near !== this.ranges[view * 2] || !(Math.abs(far - this.ranges[view * 2 + 1]!) <= GUARD_FAR_M)) return false;
-    const at = view * EYE;
-    const dx = e.eyes[at]! - this.eyes[at]!, dy = e.eyes[at + 1]! - this.eyes[at + 1]!, dz = e.eyes[at + 2]! - this.eyes[at + 2]!;
-    if (dx * dx + dy * dy + dz * dz > GUARD_M * GUARD_M) return false;
+    if (near !== this.ranges[view * 2]) return Infinity;
     // (The sides of a view without a vanishing point do not go through its eye: another lens moves them without turning them.)
-    if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera !== true && !this.taken[view]!.sameLens(camera)) return false;
-    return planesTurned(this.planes, e.planes, view) <= GUARD_RAD;
+    if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera !== true && !this.taken[view]!.sameLens(camera)) return Infinity;
+    const at = view * EYE;
+    const way = Math.hypot(e.eyes[at]! - this.eyes[at]!, e.eyes[at + 1]! - this.eyes[at + 1]!, e.eyes[at + 2]! - this.eyes[at + 2]!);
+    return Math.max(Math.abs(far - this.ranges[view * 2 + 1]!) / GUARD_FAR_M, way / GUARD_M, planesTurned(this.planes, e.planes, view) / GUARD_RAD);
   }
 }
 
-/** Whether the key light takes casters where it did, within the guard's metres (its point's shift and its direction's, at its reach). */
-function coverHeld(was: ShadowCover | null, now: ShadowCover | null): boolean {
-  if (was === null || now === null || was === now) return was === now;
-  if (was.across !== now.across || was.moving !== now.moving) return false;
+/** How much of the guard's metres the place where the key light takes casters has used up (its point's shift and its direction's, at its reach). */
+function coverUsed(was: ShadowCover | null, now: ShadowCover | null): number {
+  if (was === now) return 0;
+  if (was === null || now === null || was.across !== now.across || was.moving !== now.moving) return Infinity;
   const p = coverMoved(was, now);
   const d = Math.hypot(was.direction[0] - now.direction[0], was.direction[1] - now.direction[1], was.direction[2] - now.direction[2]);
-  return p + d * was.across <= GUARD_M;
+  return (p + d * was.across) / GUARD_M;
+}
+
+/** In how many parts what rests is culled ({@link CullView.parts}). */
+const GUARD_PARTS = 4;
+/** Where in its band a view counts as leaving it when it is asked whether several will at once: no two pictures go on by quite the same. */
+const NEARLY_OUT = 0.95;
+/** The share of what the views' bands use up that is taken again in each picture of a fast turn (a little less than all: some last for one picture more). */
+const EVENLY = 0.9;
+let partsGiven = 0;
+
+/** The part of the next one that asks for one: they are dealt out in turn, so that each part has about as much to do. */
+export function nextGuardPart(): number {
+  partsGiven = (partsGiven + 1) % GUARD_PARTS;
+  return partsGiven;
+}
+
+/**
+ * The guarded views of one exact view: one for each part of what rests, and the one whatever else asks reads.
+ *
+ * What was decided for a guarded view is decided again in the picture in which it is taken again. With one for all, that
+ * picture had everything to do at once and came late, several times a second while a player walks and in every third
+ * picture while they turn. So each part has its own, and one is taken before it has to be where several would leave their
+ * bands in the same picture. A view that turns fast leaves more than one behind in a picture: as even a number as can be.
+ */
+class GuardParts {
+  readonly parts: readonly GuardedView[];
+  /** (Never taken early: it counts for when the others are.) */
+  readonly other: GuardedView;
+  private readonly all: readonly GuardedView[];
+  private readonly used: Float64Array;
+  private readonly sorted: Float64Array;
+  /** Each one's stamp in the last picture, and whether it is still that. */
+  private readonly stamps: Float64Array;
+  private readonly held: Uint8Array;
+
+  constructor(exact: CullView) {
+    this.parts = Array.from({ length: GUARD_PARTS }, () => new GuardedView(exact));
+    this.other = new GuardedView(exact);
+    this.all = [...this.parts, this.other];
+    this.used = new Float64Array(this.all.length);
+    this.sorted = new Float64Array(this.all.length);
+    this.stamps = new Float64Array(this.all.length).fill(-1);
+    this.held = new Uint8Array(this.all.length);
+  }
+
+  /** Once a picture, after the exact view was set for it. */
+  follow(): void {
+    const { all, used } = this;
+    let grown = 0;
+    let taken = 0;
+    for (let i = 0; i < all.length; i += 1) {
+      const { stamp } = all[i]!;
+      const now = all[i]!.follow();
+      if (all[i]!.stamp !== stamp) taken += 1;
+      else grown = Math.max(grown, now - used[i]!);
+      used[i] = now;
+    }
+    // One in a picture is enough while a band lasts for as many pictures as there are views; a fast turn needs more.
+    const each = Math.max(1, Math.round(EVENLY * all.length * grown));
+    while (taken < each && this.crowded(grown, each)) {
+      let most = 0;
+      for (let i = 1; i < this.parts.length; i += 1) if (used[i]! > used[most]!) most = i;
+      if (used[most] === 0) break;
+      all[most]!.again();
+      used[most] = 0;
+      taken += 1;
+    }
+    for (let i = 0; i < all.length; i += 1) {
+      const { stamp } = all[i]!;
+      this.held[i] = stamp === this.stamps[i] ? 1 : 0;
+      this.stamps[i] = stamp;
+    }
+  }
+
+  /** Whether the view of `part` (absent: the one of whatever else asks) is the one of the picture before. */
+  heldFor(part: number | undefined): boolean {
+    return this.held[part ?? GUARD_PARTS] === 1;
+  }
+
+  /** Whether more of them will have left their bands within some pictures than are taken by then at `each` in one, when every picture uses up `grown` of a band. */
+  private crowded(grown: number, each: number): boolean {
+    if (!(grown > 0)) return false;
+    const { sorted } = this;
+    sorted.set(this.used);
+    sorted.sort();
+    for (let k = each; k < sorted.length; k += 1) if (sorted[sorted.length - 1 - k]! + Math.floor(k / each) * grown > NEARLY_OUT) return true;
+    return false;
+  }
 }
 
 /** The largest axis scale of a column-major 4×4 matrix (three's bound for a transformed sphere). */
@@ -572,10 +682,9 @@ const NONE: readonly ViewCullable[] = [];
  */
 export class ViewCuller implements BatchMembership {
   readonly view = new CullView();
-  private readonly guarded = new GuardedView(this.view);
+  private readonly guards = new GuardParts(this.view);
   private readonly items = new Set<ViewCullable>();
-  /** The guarded view's stamp at the last frame, and whose turn it is among the draws at rest. */
-  private restedAt = -1;
+  /** Whose turn it is among the draws at rest. */
   private turn = 0;
   private readonly byRoot = new Map<THREE.Object3D, ViewCullable[]>();
   /** How many listed objects hold each cullable found below them (a chunk's group: one per draw). */
@@ -646,11 +755,9 @@ export class ViewCuller implements BatchMembership {
     this.reorders = 0;
     this.view.now = this.clock();
     this.view.set(cameras);
-    this.view.guard = this.guarded;
-    this.guarded.follow();
-    const taken = this.guarded.stamp;
-    const rests = this.view.guard !== null && taken === this.restedAt;
-    this.restedAt = taken;
+    this.view.guard = this.guards.other;
+    this.view.parts = this.guards.parts;
+    this.guards.follow();
     const turns = restTurns();
     this.turn = (this.turn + 1) % turns;
     let turn = this.turn;
@@ -659,7 +766,7 @@ export class ViewCuller implements BatchMembership {
       if (rest !== undefined) {
         rest.visited = true;
         turn = turn === 0 ? turns - 1 : turn - 1;
-        if (rest.still && turn !== 0 && (rests || c.asBefore?.(this.view) === true)) continue;
+        if (rest.still && turn !== 0 && (this.guards.heldFor(rest.part) || c.asBefore?.(this.view) === true)) continue;
       }
       if (c.cull(this.view)) this.reorders += 1;
     }
