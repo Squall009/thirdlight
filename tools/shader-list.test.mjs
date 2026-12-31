@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { EMPTY, lacking, merged, readList } from './shader-list.mjs';
-import { fewest, shapeOf, survey } from './shader-list/survey.mjs';
+import { fewest, handed, shapeOf, survey } from './shader-list/survey.mjs';
 
 const list = (...programs) => ({ v: 1, texts: Object.fromEntries(programs.map(([key]) => [`t${key}`, `wgsl ${key}`])), layouts: {}, programs: programs.map(([key, ...levels]) => ({ key, name: `name ${key}`, levels, of: { compute: { module: `t${key}` } } })) });
 
@@ -34,6 +34,8 @@ describe('the recorded list of a game\'s shaders', () => {
     writeFileSync(file, gzipSync(JSON.stringify({ engine: 'e1', ...list(['a', 'high']) })));
     expect(readList(file, 'e1')).toEqual(list(['a', 'high']));
     expect(readList(file, 'e2')).toEqual(EMPTY);
+    writeFileSync(file, 'damaged');
+    expect(readList(file, 'e1')).toEqual(EMPTY);
   });
 
   it('keeps what it says to have the shaders of, each level by itself', () => {
@@ -68,6 +70,14 @@ describe('one of each kind', () => {
     expect(lamp(4, true)).not.toEqual(lamp(4, false));
   });
 
+  it('has what hangs on something in the hands as held itself', () => {
+    const viewAttach = { camera: 'eye' };
+    const of = (id, components, parentId) => ({ id, ...(parentId ? { parentId } : {}), components });
+    const model = { asset: { assetId: 'm' } };
+    const held = handed([of('gun', { model, viewAttach }), of('sight', { model, socketAttach: { target: 'gun', socket: 'rail' } }), of('dot', { model }, 'sight'), of('crate', { model }), of('lid', { model }, 'crate'), of('hand', { light: {} }, 'gun')]);
+    expect(held.map((c) => c.viewAttach !== undefined)).toEqual([true, true, true, false, false, false]);
+  });
+
   it('is as few as have everything', () => {
     expect(fewest(['ab', 'a', 'bcd', 'd', 'e'], (x) => [...x])).toEqual(['bcd', 'ab', 'e']);
   });
@@ -98,6 +108,16 @@ describe('what is shown of an export', () => {
     const first = survey(folder);
     expect(said(first)).toEqual([true, '2']);
     expect(said(survey(folder, first))).toEqual([false, '0']);
+  });
+
+  it('is each as many copies and as few, with marks and without: they are drawn by other shaders', () => {
+    const asked = survey(exported([['#ff0000', true]])).rooms.map((r) => new URLSearchParams(r.query)).filter((q) => q.get('batching') === 'on' && q.get('merging') === 'off');
+    expect(asked.map((q) => [q.get('everyShader') === 'on' && q.get('occlusion') === null, q.get('occlusion') === 'off', q.get('decals')])).toEqual([[true, false, 'all'], [true, false, 'off'], [false, true, 'all'], [false, true, 'off']]);
+    // Also what a world has built itself, which stands where a player starts.
+    const { rooms } = survey(exported([['#ff0000', true]]));
+    const at = (name) => rooms.find((r) => r.name === name);
+    expect(at('all, without marks').query).toContain('everyShader=on');
+    expect([at('all, without marks'), at('few copies, without marks')].map((r) => r.files)).toEqual([at('all, as it comes').files, at('all, as it comes').files]);
   });
 
   it('is only what is new after that: another colour is not, another way to draw is', () => {

@@ -56,6 +56,7 @@ import * as THREE from 'three';
 import { IndirectStorageBufferAttribute, ReadbackBuffer, StorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
 
 import { CULLABLE_COPIES_KEY, CULLED_COPIES_KEY, culledCopiesSupported, INSTANCE_CULLER_KEY, type CullableCopies, type CulledCopies, type CulledDepth, type InstanceCullerHost, type InstanceViewDraw } from './attribute-instancing';
+import { everyShaderWanted } from './every-shader';
 import { readbackOwner } from './frame-parts';
 import { releaseReadback, releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
@@ -620,7 +621,8 @@ export class InstanceOcclusion implements InstanceCullerHost {
     // Vertices moved with no known bound (a graph's vertex offset, a billboard): never culled (terrain pages bound their own).
     const bounded = mesh.userData[OCCLUDEE_KIND_KEY] === 'terrain' || vertexReachOf(mesh) !== null;
     const transparent = materials.some((m) => m.transparent);
-    const worth = bounded && (handle.fragmentBound === true ? !transparent : copiesWorthCulling(triangles, items, transparent));
+    // While a game's shaders are recorded, how many copies there are decides nothing: a game can have many of anything.
+    const worth = bounded && (handle.fragmentBound === true || everyShaderWanted() ? !transparent : copiesWorthCulling(triangles, items, transparent));
     if (!worth) {
       this.passed.set(handle, mesh.material);
       return;

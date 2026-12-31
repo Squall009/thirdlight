@@ -31,6 +31,8 @@
  *   THIRDLIGHT_HEADLESS           optional; `off` = never open a headless editor for MCP play
  *   THIRDLIGHT_BROWSER_LIBS       optional; an extracted library tree for Chromium (hosts without browser libraries)
  *   THIRDLIGHT_HEADLESS_IDLE_SECONDS optional; close an idle headless editor after this long (default 300)
+ *   THIRDLIGHT_SHADER_LISTS       optional; `off` = do not keep the games' lists of shaders up to date by itself (nor with THIRDLIGHT_HEADLESS=off: it takes a browser)
+ *   THIRDLIGHT_SHADER_LISTS_IDLE_SECONDS optional; how long a project was left alone before its list is looked at (default 60)
  *   THIRDLIGHT_QUEUE_TRACE        optional; a file a bench reads: who held the voxel worlds' queues (queue-trace.ts)
  */
 import { parseBackendConfig, type BackendTokenEntry } from './config';
@@ -87,6 +89,7 @@ const config = parseBackendConfig({
     ...(env.THIRDLIGHT_BROWSER_LIBS !== undefined && env.THIRDLIGHT_BROWSER_LIBS !== '' ? { libs: env.THIRDLIGHT_BROWSER_LIBS } : {}),
     idleMs: Math.max(30, Number(env.THIRDLIGHT_HEADLESS_IDLE_SECONDS ?? 300) || 300) * 1000,
   },
+  ...(env.THIRDLIGHT_SHADER_LISTS === 'off' || env.THIRDLIGHT_HEADLESS === 'off' ? {} : { shaderLists: { idleMs: Math.max(1, Number(env.THIRDLIGHT_SHADER_LISTS_IDLE_SECONDS ?? 60) || 60) * 1000 } }),
 });
 if (!config.ok) {
   fail(`backend config invalid: ${config.error.message}`);

@@ -5,7 +5,7 @@
  * editor's feeds, and the files an export ships with each overlay laid into
  * its lattice's own region files.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chunkKey, chunkOfKey, composePropCells, createDenseChunk, DERIVED_PART, exportOrAir, type CellBox, type ChunkCoord, type DenseChunk } from '@thirdlight/voxel';
 import { sha256HexNative } from './digest';
@@ -82,37 +82,83 @@ export function chunksBox(shift: number, chunks: readonly ChunkCoord[]): CellBox
   return chunks.length === 0 ? { minX: 0, minY: 0, minZ: 0, maxX: -1, maxY: -1, maxZ: -1 } : b;
 }
 
+/** What a flattened file was made from (the hash of each lattice's own file, null: it has none) and what came of it (null: nothing but air). */
+interface FlatEntry {
+  readonly base: string | null;
+  readonly overlay: string;
+  readonly made: { readonly digest: string; readonly byteLength: number } | null;
+}
+const FLAT_INDEX = 'flat.json';
+/** To be raised when the same two files would be laid into each other in another way. */
+const FLAT_VERSION = 1;
+
+const hasDirty = (w: RegionWorld): boolean => {
+  for (const _d of w.tracker.dirty()) return true;
+  return false;
+};
+
+function readFlatIndex(dir: string): Map<string, FlatEntry> {
+  try {
+    const doc = JSON.parse(readFileSync(join(dir, FLAT_INDEX), 'utf8')) as { v?: unknown; files?: Record<string, FlatEntry> };
+    return new Map(doc.v === FLAT_VERSION ? Object.entries(doc.files ?? {}) : []);
+  } catch {
+    return new Map();
+  }
+}
+
 /**
  * A lattice's region files as an export ships them, with its prop overlay
  * laid in: a region the overlay holds nothing in ships as it is; one it
- * does is written again into `outDir` (emptied first) with every chunk of
+ * does is written again into `outDir` with every chunk of
  * the base's file composed with the overlay's (`composePropCells`), and a
  * region only the overlay holds is written there too. By file name: the
  * path, its digest and length.
+ *
+ * What was made of the same two files before is taken as it is: laying a
+ * city's props in takes minutes, and an edit changes a few of its files.
  */
 export async function flattenedFiles(base: RegionWorld, overlay: RegionWorld | undefined, outDir: string): Promise<Map<string, { path: string; digest: string; byteLength: number }>> {
   const out = new Map<string, { path: string; digest: string; byteLength: number }>();
-  if (overlay === undefined) return out;
-  await overlay.ensureAll();
-  const grid = base.opts.grid;
-  const o = base.opts;
-  const regionOf = (c: ChunkCoord): string => addressName(addressOf(grid, o.layout, o.footprint, c));
-  const byRegion = new Map<string, ChunkCoord[]>();
-  for (const key of overlay.store.chunkKeys()) {
-    const c = chunkOfKey(grid, key);
-    (byRegion.get(regionOf(c)) ?? byRegion.set(regionOf(c), []).get(regionOf(c))!).push(c);
+  const listed = overlay?.listedRegions() ?? [];
+  if (overlay === undefined || listed.length === 0) return out;
+  // Cells that are not in a file yet are in no hash either.
+  const saved = !hasDirty(base) && !hasDirty(overlay);
+  const before = saved ? readFlatIndex(outDir) : new Map<string, FlatEntry>();
+  const index: Record<string, FlatEntry> = {};
+  const sizeOf = (name: string): number => statSync(join(outDir, name), { throwIfNoEntry: false })?.size ?? -1;
+  const toMake: string[] = [];
+  for (const name of listed) {
+    const from = { base: base.files.get(name)?.hash ?? null, overlay: overlay.files.get(name)?.hash ?? '' };
+    const had = before.get(name);
+    const same = from.overlay !== '' && had?.base === from.base && had.overlay === from.overlay && (had.made === null || sizeOf(name) === had.made.byteLength);
+    if (same) index[name] = had;
+    else toMake.push(name);
   }
-  if (byRegion.size === 0) return out;
-  rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
+  for (const name of readdirSync(outDir)) if (index[name]?.made == null) rmSync(join(outDir, name), { recursive: true, force: true });
+  if (toMake.length > 0) await flatten(base, overlay, outDir, toMake, index);
+  if (saved) writeFileSync(join(outDir, FLAT_INDEX), JSON.stringify({ v: FLAT_VERSION, files: index }));
+  for (const name of listed) {
+    const made = index[name]?.made;
+    if (made != null) out.set(name, { path: join(outDir, name), digest: made.digest, byteLength: made.byteLength });
+  }
+  return out;
+}
+
+/** Writes the named region files of `base` into `outDir` with the overlay's cells laid in, and what came of each into `index`. */
+async function flatten(base: RegionWorld, overlay: RegionWorld, outDir: string, names: readonly string[], index: Record<string, FlatEntry>): Promise<void> {
+  const grid = base.opts.grid;
   const cells = createDenseChunk(grid);
   const prop = createDenseChunk(grid);
-  for (const [name, overlaid] of [...byRegion].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
-    await base.ensure(overlaid);
+  for (const name of names) {
+    // What else the process does goes on between two files. It may drop what this one needs, so that is made sure of
+    // here, and nothing waits again until the file is written.
+    await new Promise<void>((ok) => setImmediate(ok));
+    await base.ensureAll([name]);
+    await overlay.ensureAll([name]);
+    const from = { base: base.files.get(name)?.hash ?? null, overlay: overlay.files.get(name)?.hash ?? '' };
     const store = pickStore(grid);
-    const keys = new Set<number>();
-    for (const key of base.store.chunkKeys()) if (regionOf(chunkOfKey(grid, key)) === name) keys.add(key);
-    for (const c of overlaid) keys.add(chunkKey(grid, c.cx, c.cy, c.cz));
+    const keys = new Set([...(base.files.get(name)?.entries.keys() ?? []), ...(overlay.files.get(name)?.entries.keys() ?? [])]);
     for (const key of [...keys].sort((a, b) => a - b)) {
       const c = chunkOfKey(grid, key);
       exportOrAir(base.store, c.cx, c.cy, c.cz, cells);
@@ -120,12 +166,10 @@ export async function flattenedFiles(base: RegionWorld, overlay: RegionWorld | u
       composePropCells(cells, prop);
       if (!isAir(cells)) store.importChunk(c.cx, c.cy, c.cz, cells);
     }
-    RegionWorld.create(outDir, o, store);
+    RegionWorld.create(outDir, base.opts, store);
     const path = join(outDir, name);
-    if (!existsSync(path)) continue;
-    out.set(name, { path, digest: sha256HexNative(readFileSync(path)), byteLength: statSync(path).size });
+    index[name] = { ...from, made: existsSync(path) ? { digest: sha256HexNative(readFileSync(path)), byteLength: statSync(path).size } : null };
   }
   base.trim();
   overlay.trim();
-  return out;
 }

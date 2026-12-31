@@ -246,9 +246,16 @@ a match meets none it has to wait for. Three things make that up:
    threads, and again by itself when the player chooses another level. `total`
    is known as soon as the list is read and does not grow. In the editor's Play
    there is no list, and it is ready at once.
-2. **The export has the list of them**, `shaders.bin` beside `index.html`. A
-   tool works it out from the finished export, on any machine (no graphics card
-   is needed), in some minutes:
+2. **The export has the list of them**, `shaders.bin` beside `index.html`. The
+   editor's server keeps it by itself: once a project was left alone for a
+   minute it looks at what is new, in the background, and puts the list into the
+   project's folder, from where the exports take it. The first list of a game,
+   and the first one after an engine update, takes some minutes, and after a new
+   material or model about a minute for each quality level. An export made before the
+   last changes are in says so (`export_shader_list_behind`).
+
+   The same tool makes it by hand, where no editor is running, from a finished
+   export on any machine (no graphics card is needed):
 
    ```sh
    node tools/shader-list.mjs EXPORT --keep PROJECT

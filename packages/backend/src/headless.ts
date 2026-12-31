@@ -22,6 +22,8 @@ import { execFileSync } from 'node:child_process';
 import { accessSync, constants as fsConstants, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { BackendConfig } from './config';
+
 export interface HeadlessConfig {
   /** false: never start a headless editor (THIRDLIGHT_HEADLESS=off). */
   enabled: boolean;
@@ -122,6 +124,15 @@ function libraryPath(dataRoot: string, libs: string | undefined, log: (m: string
   return `${stubs}:${libs}`;
 }
 
+/** The environment a Chromium of this host is started with. */
+export function browserEnv(dataRoot: string, libs: string | undefined, log: (m: string) => void): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (typeof v === 'string') env[k] = v;
+  const ld = libraryPath(dataRoot, libs, log);
+  if (ld !== null) env['LD_LIBRARY_PATH'] = [ld, env['LD_LIBRARY_PATH']].filter(Boolean).join(':');
+  return env;
+}
+
 export function createHeadlessEditors(deps: HeadlessDeps): HeadlessEditors {
   const opened = new Map<string, Opened>();
   const starting = new Map<string, Promise<{ ok: true; headless: boolean } | { ok: false; reason: string }>>();
@@ -153,10 +164,7 @@ export function createHeadlessEditors(deps: HeadlessDeps): HeadlessEditors {
     } catch {
       return { ok: false, reason: 'playwright-core is not installed next to the backend (npm ci in the engine checkout)' };
     }
-    const env: Record<string, string> = {};
-    for (const [k, v] of Object.entries(process.env)) if (typeof v === 'string') env[k] = v;
-    const ld = libraryPath(deps.dataRoot, deps.config.libs, deps.log);
-    if (ld !== null) env['LD_LIBRARY_PATH'] = [ld, env['LD_LIBRARY_PATH']].filter(Boolean).join(':');
+    const env = browserEnv(deps.dataRoot, deps.config.libs, deps.log);
     let browser: Awaited<ReturnType<typeof pw.chromium.launch>>;
     try {
       browser = await pw.chromium.launch({ headless: true, env, args: chromiumArgs() });
@@ -220,4 +228,15 @@ export function createHeadlessEditors(deps: HeadlessDeps): HeadlessEditors {
       await Promise.all([...opened.keys()].map((id) => close(id, 'backend closing')));
     },
   };
+}
+
+/** The headless editors of this server. */
+export function headlessEditorsOf({ config, ownerToken, ...deps }: Omit<HeadlessDeps, 'config' | 'dataRoot' | 'editorUrl'> & { readonly config: BackendConfig; readonly ownerToken: string }): HeadlessEditors {
+  return createHeadlessEditors({
+    ...deps,
+    // Off unless configured (the process entry turns it on; tests and embeddings do not).
+    config: config.headless ?? { enabled: false, idleMs: 300_000 },
+    dataRoot: config.dataRoot,
+    editorUrl: (projectId) => `${config.authoringOrigin}/?project=${encodeURIComponent(projectId)}&headless=1#token=${ownerToken}`,
+  });
 }

@@ -10,7 +10,7 @@
  *   directory and leaves the previous output byte-untouched.
  */
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { testTempBase } from './testing';
@@ -81,6 +81,22 @@ describe('the export streams its files to disk', () => {
     }
     expect(Object.keys(files).sort()).toEqual(Object.keys((r.json as { files: Record<string, number> }).files).sort());
     expect(litter()).toEqual([]);
+  }, 240_000);
+
+  it('a draft is the same export with its files on disk linked, and taking it away leaves them', async () => {
+    const r = await exportNow();
+    const { outputDir } = r.json as { outputDir: string };
+    const drafts = mkdtempSync(join(testTempBase(), 'tl-export-draft-'));
+    const linked: string[] = [];
+    const draft = await tb.backend._test.exportInto(PID, REPO, drafts, (from, to) => { linked.push(from); symlinkSync(from, to); });
+    expect(draft).toMatchObject({ ok: true, outputDir });
+    expect(linked).toHaveLength(SOUNDS);
+    const [whole, made] = [tree(join(exportRoot, outputDir)), tree(join(drafts, outputDir))];
+    // When it was made is in these.
+    const same = (files: Record<string, string>): string[] => Object.entries(files).filter(([f]) => f !== 'manifest.json' && f !== 'meta.json').map(([f, digest]) => `${f} ${digest}`);
+    expect(same(made)).toEqual(expect.arrayContaining(same(whole)));
+    rmSync(drafts, { recursive: true });
+    for (let i = 0; i < SOUNDS; i += 1) expect(sha(readFileSync(game('assets', 'sfx', `s${i}.wav`)))).toBe(sha(variant(i)));
   }, 240_000);
 
   it('an export that fails while it copies the files leaves no temp directory and the previous output untouched', async () => {

@@ -245,6 +245,8 @@ export async function exportProjectM3(
     // Per-layer texture slots ship as arrays assembled now: the game runs without the backend.
     ...(ctx.textureSlots !== undefined ? { textureSlots: ctx.textureSlots } : {}),
     ...(voxels.worlds.length > 0 ? { voxelWorlds: voxels.worlds } : {}),
+    // A draft is made while somebody works.
+    ...(ctx.link !== undefined ? { background: true } : {}),
   });
   if (!closureResult.ok) {
     const e = closureResult.error;
@@ -398,6 +400,8 @@ export async function exportProjectM3(
   // gate, not an exact re-measurement of the recorded-exception counts, is the
   // binding security check here (minified code keeps every string and call).
   for (const sc of scripts) {
+    // (Each a few MB of text.)
+    if (ctx.link !== undefined) await new Promise<void>((resolve) => setTimeout(resolve, 0));
     for (const [file, bytes] of [[sc.name, sc.built.bytes], [`${sc.name}.map`, sc.built.map]] as const) {
       const c = textPatternCounts(new TextDecoder().decode(bytes), patterns);
       if (c.a + c.b + c.c + c.e + c.g + c.i !== 0) {
@@ -512,6 +516,9 @@ async function writeOutput(
     staging.write(name, bytes);
     entries.push({ path: name, digest: digest ?? digestBytes(bytes), byteLength: bytes.length });
   };
+  // A draft is made while somebody works: what else the process does goes on between its files.
+  const { link } = ctx;
+  const breathe = async (): Promise<void> => (link === undefined ? undefined : new Promise<void>((resolve) => setTimeout(resolve, 0)));
   put('index.html', parts.index);
   // Each script, its source map and the WASM it fetches, side by side.
   for (const sc of parts.scripts) {
@@ -524,6 +531,7 @@ async function writeOutput(
   for (const a of [...closure.behaviorArtifacts, ...closure.libraryArtifacts, ...closure.sceneArtifacts, ...closure.bufferArtifacts]) put(a.path, a.bytes, a.digest);
   // The catalog's files are JSON text (the rules manifest.json's text has), scanned one at a time.
   for (const f of closure.contentFileArtifacts) {
+    await breathe();
     const text = new TextDecoder().decode(f.bytes);
     const c = textPatternCounts(text, patterns);
     if (c.a + c.b + c.c + c.e + c.g + c.i !== 0 || digestBytes(f.bytes) !== f.digest) {
@@ -539,7 +547,14 @@ async function writeOutput(
   const decoders = new Set<'draco' | 'basis'>();
   let assetBytes = 0;
   const assetPaths = new Set(closure.assetFiles.map((a) => a.path));
-  for (const a of [...closure.assetFiles, ...closure.bufferFiles]) {
+  await breathe();
+  if (link !== undefined) {
+    for (const f of [...closure.assetFiles, ...closure.bufferFiles, ...closure.streamedTextures.flatMap((t) => t.parts)]) staging.place(f.path, f.byteLength, (to) => link(f.file.real, to));
+    for (const f of parts.voxelFiles) staging.place(f.path, f.byteLength, (to) => link(f.source, to));
+    // Which decoders the files need is read from them: here it gets all.
+    decoders.add('draco').add('basis');
+  }
+  for (const a of link !== undefined ? [] : [...closure.assetFiles, ...closure.bufferFiles]) {
     if (staging.files[a.path] !== undefined) continue; // the same bytes named twice (an asset and a buffer)
     const isAsset = assetPaths.has(a.path);
     const opened = ctx.service.openBlobFile(ctx.projectId, a.file);
@@ -573,7 +588,7 @@ async function writeOutput(
 
   // A streamed texture's parts, copied from disk in file order; together they are
   // its KTX2, checked as one container (a part alone is not a file of any format).
-  for (const t of closure.streamedTextures) {
+  for (const t of link !== undefined ? [] : closure.streamedTextures) {
     const held: Uint8Array[] = [];
     let total = 0;
     for (const p of t.parts) {
@@ -604,7 +619,7 @@ async function writeOutput(
   }
 
   // The voxel worlds' region files, one at a time, each the bytes the build listed (a world edited meanwhile fails the export).
-  for (const f of parts.voxelFiles) {
+  for (const f of link !== undefined ? [] : parts.voxelFiles) {
     let bytes: Uint8Array;
     try {
       bytes = ctx.fs.read(f.source);
@@ -683,7 +698,10 @@ async function writeOutput(
   staging.write(NET_DEPLOY_FILE, new TextEncoder().encode(netDeployFileText(endpoints)));
   // The list of the game's GPU programs, beside index.html and outside the digest as well: it is recorded by playing
   // the finished export (tools/shader-list.mjs writes it there), so the build cannot depend on it.
-  const shaders = shippedShaderList(ctx, digestBytes(parts.scripts[0]!.built.bytes));
+  await breathe();
+  // A draft is looked at by that tool, which tells by itself what a list that is there is worth.
+  const recorded = link === undefined ? null : ctx.shaderList?.() ?? null;
+  const shaders = recorded !== null ? { file: recorded, warnings: [] } : shippedShaderList(ctx, digestBytes(parts.scripts[0]!.built.bytes));
   if (shaders.file !== null) staging.write(SHADER_LIST_FILE, shaders.file);
   return { ok: true, outputDigest, warnings: shaders.warnings };
 }
