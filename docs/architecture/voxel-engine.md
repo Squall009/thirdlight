@@ -1941,7 +1941,8 @@ for a target's formats, so a lamp's is not the sun's), their pipelines on the dr
 first picture, or of `WARM_SET_SHADOW_GROUP_DRAWS` (one) draw a presented frame, a set's or a later stand-in's, shadow and background groups in the order handed, those
 the first picture waits for ahead of the rest; each
 held draw shows once the groups it waits for are built (its own, and another's building a key it skipped), not when the
-gate is idle, and a set shows once both kinds are built. Both maps' and the atlas's passes, drawn and warm, hand three
+gate is idle, and a set shows once both kinds are built. Behind a loading screen one caster of each shadow key is drawn so
+as well (`dedupedSceneCasters`), or the first lamp to come near has them all built in one picture. Both maps' and the atlas's passes, drawn and warm, hand three
 each caster's shadow source (`shadow-source.ts` `shadowSourceOf`, counted in `shadowMaps.shadowSources`), and every
 light's shadow material has the one plain colour (`withPlainShadow`), so the sun's two maps share a program: a plain look (nothing that
 changes a shadow's coverage or shape) a shared source per sides, a cut-out one per sides and kind of map (its texture and threshold read from the caster
