@@ -8,8 +8,9 @@
  * - **Opacity** from the density the ray gathers through a box (a few steps
  *   along its span) × the gas's full density a metre (its material's
  *   extinction, as the march takes it): a box is drawn by its faces toward
- *   the eye (the faces away from it where the eye stands inside it), so each
- *   ray takes each box once.
+ *   the eye, and turned inside out where the eye stands inside it (by the
+ *   faces away from it then), so each ray takes each box once and no face is
+ *   shaded for nothing.
  * - **Shape** ({@link farGasShape}): a box is not a slab of one density. Each
  *   side blends its density toward its neighbour's (the columns just past it,
  *   at whatever level is drawn there): to their mean at the face where gas
@@ -31,7 +32,9 @@
  *   crosses inside the window's box is taken off (the march draws that), so
  *   the hand-over at the window's edge has neither a gap nor a double, at
  *   whatever size the tier gives the window; with no window (no gas near)
- *   every box is drawn whole. Not the detail ring's edge: fog between the
+ *   every box is drawn whole. A box wholly inside the window has no corner to
+ *   draw: standing in a haze, all of it lies there, and each of its boxes
+ *   would cover the picture. Not the detail ring's edge: fog between the
  *   window and the ring would be lost.
  * - **Looks** are a vertex's (the gas's colour, extinction, lit share and
  *   glow from the surface's material table), made again when the table is
@@ -58,7 +61,7 @@ import { farClipPosition } from './voxel-far-common';
 import { VOLUME_READ_KEY } from './voxel-light-volume-layout';
 
 const TSL: N = TSLTyped;
-const { Discard, Fn, If, Loop, attribute, cameraPosition, float, frontFacing, int, max, modelWorldMatrix, normalize, positionWorld, uniform, varying, vec3, vec4 } = TSL;
+const { Discard, Fn, If, Loop, attribute, cameraPosition, float, int, max, mix, modelWorldMatrix, normalize, positionGeometry, positionWorld, uniform, varying, vec3, vec4 } = TSL;
 
 /** Node columns a side one far fog draw holds (one level, every height): as the far water's groups. */
 export const FAR_GAS_GROUP_NODES = 8;
@@ -172,9 +175,22 @@ export function farGasLightPoint<F, B>(o: FogOps<F, B>, eye: readonly F[], dir: 
   return [0, 1, 2].map((k) => o.add(eye[k]!, o.mul(dir[k]!, along))) as [F, F, F];
 }
 
-/** Whether a face's fragment takes its box's span: a face toward the eye while the eye is outside the box, a face away from it while inside. */
-export function farGasFaceCounts(front: boolean, entry: number): boolean {
-  return front === entry > 0;
+/**
+ * Where a box's corner at `x` is drawn: mirrored in the box where the eye stands inside it (which turns every face the
+ * other way round: the ones away from the eye are drawn then, the only ones there are), as it is where the eye is outside.
+ */
+export function farGasCornerX<F, B>(o: FogOps<F, B>, x: F, lo: F, hi: F, inside: F): F {
+  return o.add(o.mul(x, o.sub(o.n(1), inside)), o.mul(o.sub(o.add(lo, hi), x), inside));
+}
+
+/** 1 where the eye stands inside the box `lo` … `hi`, 0 elsewhere. */
+export function farGasInside<F, B>(o: FogOps<F, B>, eye: readonly F[], lo: readonly F[], hi: readonly F[]): F {
+  return [0, 1, 2].reduce((inside, k) => o.mul(inside, o.select(o.lt(lo[k]!, eye[k]!), o.select(o.lt(eye[k]!, hi[k]!), o.n(1), o.n(0)), o.n(0))), o.n(1));
+}
+
+/** 1 where the box `lo` … `hi` lies wholly inside the window's box `wlo` … `whi` and `on` is 1 (nothing of it is far fog), 0 elsewhere. */
+export function farGasNearOnly<F, B>(o: FogOps<F, B>, lo: readonly F[], hi: readonly F[], wlo: readonly F[], whi: readonly F[], on: F): F {
+  return [0, 1, 2].reduce((near, k) => o.mul(near, o.select(o.lt(lo[k]!, wlo[k]!), o.n(0), o.select(o.lt(whi[k]!, hi[k]!), o.n(0), o.n(1)))), on);
 }
 
 /** The opacity of `length` metres of gas at `density` (0 … 1 of full) and `perMetre` extinction at full density. */
@@ -480,7 +496,7 @@ export class FarGasView {
     m.name = 'voxel far fog';
     m.transparent = true;
     m.depthWrite = false;
-    m.side = THREE.DoubleSide;
+    m.side = THREE.FrontSide;
     m.fog = false;
     // Unlit as a basic material would light it (its light map, environment and the scene's shadows): fog's own term
     // reads the lights it takes.
@@ -490,8 +506,10 @@ export class FarGasView {
     const hiA = attribute(HI_ATTRIBUTE, 'vec4');
     const look = attribute(LOOK_ATTRIBUTE, 'vec4');
     // The box's corners in world metres (a group's draw is moved, never turned or scaled).
-    const lo = varying(modelWorldMatrix.mul(vec4(loA.xyz, 1)).xyz);
-    const hi = varying(modelWorldMatrix.mul(vec4(hiA.xyz, 1)).xyz);
+    const loW = modelWorldMatrix.mul(vec4(loA.xyz, 1)).xyz;
+    const hiW = modelWorldMatrix.mul(vec4(hiA.xyz, 1)).xyz;
+    const lo = varying(loW);
+    const hi = varying(hiW);
     const sigma = varying(loA.w);
     const lit = varying(hiA.w);
     const colourGlow = varying(look);
@@ -500,42 +518,51 @@ export class FarGasView {
     const { winLo, winHi, winOn } = this;
     const o = TSL_FOG_OPS;
     const xyz = (v: N): N[] => [v.x, v.y, v.z];
+    m.positionNode = Fn(() => {
+      const at = positionGeometry;
+      const x = farGasCornerX(o, at.x, loA.x, hiA.x, farGasInside(o, xyz(cameraPosition), xyz(loW), xyz(hiW)));
+      // (All corners of a box with nothing to draw at one place: no face is left of it.)
+      return mix(vec3(x, at.y, at.z), loA.xyz, farGasNearOnly(o, xyz(loW), xyz(hiW), xyz(winLo), xyz(winHi), winOn));
+    })();
     m.colorNode = fogLitNode(cameraPosition, null, 'vec4', (t) =>
       Fn(() => {
         const eye = vec3(cameraPosition).toVar();
         const dir = normalize(positionWorld.sub(eye)).toVar();
         const box = { lo: xyz(lo), hi: xyz(hi) };
         const s = farGasSpan(o, xyz(eye), xyz(dir), box.lo, box.hi, xyz(winLo), xyz(winHi), winOn);
-        const entry = s.t0.toVar();
-        // A face toward the eye takes the span while the eye is outside the box, a face away from it while inside.
-        If(frontFacing.equal(entry.greaterThan(0)).not(), () => {
-          Discard();
-        });
+        const [t0, t1, w0, w1, length] = [s.t0, s.t1, s.w0, s.w1, s.length].map((v: N) => v.toVar()) as [N, N, N, N, N];
         const shape: FarGasShape<N> = { side: [side.x, side.y, side.z, side.w], fade: [fade.x, fade.y, fade.z] };
-        const depth = farGasDepth(o, xyz(eye), xyz(dir), box.lo, box.hi, entry, s.t1, s.w0, s.w1, winOn, shape);
-        const alpha = farGasOpacity(o, depth, float(1), sigma).toVar();
+        const alpha = float(0).toVar();
+        const colour = vec3(0).toVar();
+        // (Each part worked out only where the one before leaves something to see: a program runs on past a discard.)
+        If(length.greaterThan(0), () => {
+          const depth = farGasDepth(o, xyz(eye), xyz(dir), box.lo, box.hi, t0, t1, w0, w1, winOn, shape);
+          alpha.assign(farGasOpacity(o, depth, float(1), sigma));
+        });
         If(alpha.lessThan(1 / 512), () => {
           Discard();
+        }).Else(() => {
+          const p = vec3(...farGasLightPoint(o, xyz(eye), xyz(dir), t0, t1, sigma)).toVar();
+          // The sun's part through the box's own fog above it: half its mean density on the way (the top thins).
+          const selfShade = TSL.exp(farGasSunDepth(o, xyz(p), xyz(t.toSun), box.hi).mul(sigma).mul(-0.5));
+          let lamps: N | undefined;
+          if (t.lamps) {
+            // The lamps gathered at the depth's steps, each by its share of what the eye sees.
+            const sum = vec3(0).toVar();
+            const seen = float(1).toVar();
+            Loop({ start: int(0), end: int(FAR_GAS_STEPS), type: 'int', condition: '<', name: 'farGasLamp' }, ({ farGasLamp }: { farGasLamp: N }) => {
+              const step = farGasStep(o, xyz(eye), xyz(dir), box.lo, box.hi, t0, t1, w0, w1, winOn, shape, float(farGasLamp));
+              const share = fogStepShare(o, seen, step.depth.mul(sigma));
+              const w = share.w.toVar();
+              seen.assign(share.seen);
+              sum.addAssign(t.lampsAt(vec3(...step.p)).mul(w));
+            });
+            lamps = sum.div(max(float(1).sub(seen), 1e-6));
+          }
+          const light = t.light(t.shadeAt(p).mul(selfShade), t.ambientAt(p), lamps);
+          colour.assign(gasLitColour(o, colourGlow.xyz, light, lit, colourGlow.w));
         });
-        const p = vec3(...farGasLightPoint(o, xyz(eye), xyz(dir), entry, s.t1, sigma)).toVar();
-        // The sun's part through the box's own fog above it: half its mean density on the way (the top thins).
-        const selfShade = TSL.exp(farGasSunDepth(o, xyz(p), xyz(t.toSun), box.hi).mul(sigma).mul(-0.5));
-        let lamps: N | undefined;
-        if (t.lamps) {
-          // The lamps gathered at the depth's steps, each by its share of what the eye sees.
-          const sum = vec3(0).toVar();
-          const seen = float(1).toVar();
-          Loop({ start: int(0), end: int(FAR_GAS_STEPS), type: 'int', condition: '<', name: 'farGasLamp' }, ({ farGasLamp }: { farGasLamp: N }) => {
-            const step = farGasStep(o, xyz(eye), xyz(dir), box.lo, box.hi, entry, s.t1, s.w0, s.w1, winOn, shape, float(farGasLamp));
-            const share = fogStepShare(o, seen, step.depth.mul(sigma));
-            const w = share.w.toVar();
-            seen.assign(share.seen);
-            sum.addAssign(t.lampsAt(vec3(...step.p)).mul(w));
-          });
-          lamps = sum.div(max(float(1).sub(seen), 1e-6));
-        }
-        const light = t.light(t.shadeAt(p).mul(selfShade), t.ambientAt(p), lamps);
-        return vec4(gasLitColour(o, colourGlow.xyz, light, lit, colourGlow.w), alpha);
+        return vec4(colour, alpha);
       })(),
     );
     m.vertexNode = farClipPosition();

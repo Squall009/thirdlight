@@ -3,8 +3,9 @@
  * off where it lies inside the density window's box, so a bank wholly inside the window draws nothing far (the march
  * draws it), one wholly outside draws whole, and one across the window's edge draws exactly the part outside: the
  * window's part and the far part add up to the whole span, for rays from inside the window out in every direction
- * (no gap, no double at the hand-over). With no window every box draws whole. A face takes its box's span once: the
- * face toward the eye from outside, the face away from it from inside. The opacity is 1 − e^(−length × density ×
+ * (no gap, no double at the hand-over). With no window every box draws whole; a box wholly inside it is not drawn at
+ * all. A ray meets one face turned toward the eye of every box it goes through, whether the eye stands outside the box
+ * or in it. The opacity is 1 − e^(−length × density ×
  * extinction). A node's boxes become one box each in its group's geometry (36 indices), at their heights in eighths of
  * the node's cell, with the run's density × the gas's full extinction a metre; nodes taken away leave nothing drawn.
  *
@@ -17,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 import { chunkGrid, FloatingOrigin, type FarNodeDraw } from '@thirdlight/voxel';
 import { CPU_FOG_OPS, type FogSlotLook } from './fog-march';
 import * as THREE from 'three/webgpu';
-import { farGasFaceCounts, farGasGeometry, farGasOpacity, farGasPixel, farGasSpan, farGasSunDepth, FarGasView, type FarGasShape } from './voxel-far-gas';
+import { farGasCornerX, farGasGeometry, farGasInside, farGasNearOnly, farGasOpacity, farGasPixel, farGasSpan, farGasSunDepth, FarGasView, type FarGasShape } from './voxel-far-gas';
 
 const grid = chunkGrid(32);
 const MIST = 31;
@@ -71,8 +72,50 @@ describe('the far fog', () => {
     expect(crossed, 'rays handed over at the edge').toBeGreaterThan(20);
   });
 
-  it('takes a box once a ray (the face toward the eye from outside, away from it from inside) and its opacity by length, density and extinction', () => {
-    expect([farGasFaceCounts(true, 3), farGasFaceCounts(false, 3), farGasFaceCounts(true, 0), farGasFaceCounts(false, 0)]).toEqual([true, false, false, true]);
+  it('shows a ray one face of each box it goes through, from outside the box and from inside it', () => {
+    const node = { level: 2, nx: 1, ny: 0, nz: 2 };
+    const geo = farGasGeometry(grid, { level: 2, cell: [0, 0, 0] }, [{ node, boxes: Uint16Array.of(3, 7, 6, 9, 8, 40, 128, MIST) }], () => LOOK);
+    const [at, index] = [geo.getAttribute('position'), geo.index!];
+    const [lo, hi] = [[70, 2, 142], [76, 10, 146]];
+    let s = 11;
+    const next = (): number => (s = (s * 16807) % 2147483647) / 2147483647;
+    const between = (a: number[], b: number[], over: number): number[] => a.map((v, k) => v - over + (b[k]! - v + 2 * over) * next());
+    const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    const met = { inside: 0, outside: 0 };
+    for (let k = 0; k < 400; k++) {
+      const eye = k % 2 === 0 ? between(lo, hi, -0.01) : between(lo, hi, 9);
+      const inside = farGasInside(CPU_FOG_OPS, eye, lo, hi);
+      expect(inside).toBe(eye.every((v, i) => v > lo[i]! && v < hi[i]!) ? 1 : 0);
+      const dir = norm(between(lo, hi, -0.5).map((v, i) => v - eye[i]! + (inside === 1 ? next() - 0.5 : 0)));
+      const ray = new THREE.Ray(new THREE.Vector3(...eye), new THREE.Vector3(...dir));
+      const corner = (i: number, out: THREE.Vector3): THREE.Vector3 => {
+        const v = index.getX(i);
+        return out.set(farGasCornerX(CPU_FOG_OPS, at.getX(v), lo[0]!, hi[0]!, inside), at.getY(v), at.getZ(v));
+      };
+      // (Three's own test of a ray: the faces turned toward it alone.)
+      let faces = 0;
+      for (let t = 0; t < index.count; t += 3) if (ray.intersectTriangle(corner(t, a), corner(t + 1, b), corner(t + 2, c), true, new THREE.Vector3()) !== null) faces++;
+      expect(faces, `ray ${k}, ${inside === 1 ? 'inside' : 'outside'}`).toBe(1);
+      met[inside === 1 ? 'inside' : 'outside']++;
+    }
+    expect(Math.min(met.inside, met.outside)).toBeGreaterThan(100);
+  });
+
+  it('draws nothing of a box wholly inside the window', () => {
+    const near = (lo: number[], hi: number[], on = 1): number => farGasNearOnly(CPU_FOG_OPS, lo, hi, [-32, -16, -32], [32, 16, 32], on);
+    expect(near([5, 0, -4], [15, 4, 4])).toBe(1);
+    expect(near([-32, -16, -32], [32, 16, 32])).toBe(1);
+    expect(near([5, 0, -4], [15, 4, 4], 0), 'no window').toBe(0);
+    for (const k of [0, 1, 2]) {
+      const [lo, hi] = [[-5, -5, -5], [5, 5, 5]];
+      lo[k] = -40;
+      expect(near(lo, [5, 5, 5]), `past its low side on ${k}`).toBe(0);
+      hi[k] = 40;
+      expect(near([-5, -5, -5], hi), `past its high side on ${k}`).toBe(0);
+    }
+  });
+
+  it('takes a box\'s opacity by length, density and extinction, from where the ray meets it or from the eye', () => {
     // The eye inside a box: the span starts at the eye.
     const s = farGasSpan(CPU_FOG_OPS, [0, 0, 0], [1, 0, 0], [-5, -5, -5], [10, 5, 5], [0, 0, 0], [0, 0, 0], 0);
     expect([s.t0, s.t1, s.length]).toEqual([0, 10, 10]);

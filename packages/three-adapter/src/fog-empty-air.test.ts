@@ -90,7 +90,7 @@ describe("fog's empty air", () => {
   it('notes gas that needs short steps where it takes the place of a thin one, and the other way', () => {
     const size: Size = [32, 16, 32];
     const air = new FogEmptyAir(size);
-    const gas = (slot: number): void => air.filled(Uint8Array.from({ length: 2 * 512 }, (_, i) => (i & 1 ? slot : 7)), { lo: [8, 8, 8], hi: [16, 16, 16] }, SHORT);
+    const gas = (slot: number, last = slot): void => air.filled(Uint8Array.from({ length: 2 * 512 }, (_, i) => (i & 1 ? (i === 1023 ? last : slot) : 7)), { lo: [8, 8, 8], hi: [16, 16, 16] }, SHORT);
     const at = (): number[] => (air.settle(), [air.far[1 + 4 * (1 + 2 * 1)]! % 16, air.far[1 + 4 * (1 + 2 * 1)]! >> 4]);
     gas(4);
     expect(at()).toEqual([0, AIR_FAR]);
@@ -98,6 +98,8 @@ describe("fog's empty air", () => {
     expect(at()).toEqual([0, 0]);
     gas(2);
     expect(at()).toEqual([0, AIR_FAR]);
+    gas(2, 5);
+    expect(at(), 'one texel of it, the last of a cell of thin gas').toEqual([0, 0]);
   });
 
   it('is kept by the window: after moves and changes its texture holds what the gas in the window measures', () => {
