@@ -1384,9 +1384,11 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   runs the rounds of the tick's steps after that, for a few ms, then one in each task of its own while it waits for the
   next tick (game-host `sim-streaming.ts`, `nextTask`: a tick that has come is heard before the next round), so a page
   whose frames are long while a level loads does not hold up the level. A round costs what changed: whether something
-  became ready is asked only of what is not known to be, the levels are chosen again for what became ready at most
-  every `READY_REST_MS`, and the far field puts its work in order again at most every `FAR_ORDER_MS` while the old
-  order has some left (a view that moved is followed at once by both).
+  became ready is asked only of what is not known to be, the levels are chosen again at most every `CHOICE_REST_MS` for
+  a few nodes that became ready or a view that went a cell, at once for `READY_AT_ONCE` of them or a view that went
+  `RUN_CELLS` (a swap of levels is drawn as a whole: a large one makes one long picture), and the far field puts its
+  work in order again at most every `FAR_ORDER_MS` while the old order has some left (a view that moved it follows at
+  once).
 - **Job size.** A streaming level-0 derive's cost is estimated on the page from the payload it sends (`derive-cost.ts`:
   a section counts its cells when it is not uniform, twice when it holds a kitted material; a packed payload counts
   every section; nothing stored). Over `JOB_COST_UNITS` the chunk's sections go as the fewest section jobs that fit
