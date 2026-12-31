@@ -73,6 +73,8 @@ export interface BackendConfig {
    * (absent = on, with defaults; see headless.ts).
    */
   headless?: { enabled: boolean; libs?: string; idleMs: number };
+  /** Keep the games' lists of shaders up to date by itself, once a project was left alone this long (absent: off; shader-list-keeper.ts). */
+  shaderLists?: { idleMs: number };
   /**
    * Optional. Comma-separated IPv4 ranges whose requests count as the owner
    * without a token (THIRDLIGHT_TRUSTED_NETWORKS), for a single-user install
@@ -119,7 +121,7 @@ export function parseBackendConfig(value: unknown):
     'authoringOrigin', 'previewOrigin', 'authoringBind', 'previewBind',
     'authoringOrigins', 'editorStaticDir', 'previewStaticDir', 'exportRoot', 'backups',
     'engineRoot', 'desktopCacheRoot', 'desktopElectronPin', 'serverNodePin', 'blenderPath', 'trustedNetworks', 'trustedProxies', 'studioUrl',
-    'tokens', 'timeouts', 'headless', 'crossOriginIsolation', 'fileWatch',
+    'tokens', 'timeouts', 'headless', 'shaderLists', 'crossOriginIsolation', 'fileWatch',
   ]);
   for (const k of Object.keys(obj)) {
     if (!allowed.has(k)) {
@@ -275,6 +277,11 @@ export function parseBackendConfig(value: unknown):
       return { ok: false, error: sessionError('field_value', 'validation', 'headless must be { enabled: boolean, libs?: string, idleMs: number > 0 }', { path: '/headless' }) };
     }
     config.headless = { enabled: h.enabled, ...(h.libs !== undefined ? { libs: h.libs } : {}), idleMs: h.idleMs };
+  }
+  if (obj.shaderLists !== undefined) {
+    const { idleMs } = (obj.shaderLists ?? {}) as { idleMs?: unknown };
+    if (typeof idleMs !== 'number' || !(idleMs > 0)) return { ok: false, error: sessionError('field_value', 'validation', 'shaderLists must be { idleMs: number > 0 }', { path: '/shaderLists' }) };
+    config.shaderLists = { idleMs };
   }
   for (const key of ['trustedNetworks', 'trustedProxies'] as const) {
     const v = str(key, false);

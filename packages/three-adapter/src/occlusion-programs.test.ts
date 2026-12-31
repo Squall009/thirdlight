@@ -5,10 +5,11 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 
+import { createAttributeInstancedMesh, CULLED_COPIES_ATTRIBUTE } from './attribute-instancing';
 import { buildsBeside, computeTestRenderer, settled } from './compute-device-fixture';
-import type { InstanceOcclusion, WholeRow } from './occlusion-instances';
+import { InstanceOcclusion, type WholeRow } from './occlusion-instances';
 import { DepthPyramid, type PyramidSource } from './occlusion-pyramid';
-import { computeWgsl } from './test-wgsl';
+import { computeWgsl, wgslRenderer } from './test-wgsl';
 import { threeStandIn, twoPassScene } from './two-pass-fixture';
 import { CullView } from './view-cull';
 
@@ -167,6 +168,24 @@ describe('a two-pass frame', () => {
       expect(occ.secondListed).toBe(true);
       frame.dispose();
       occ.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('takes a few small copies as it takes many while a game\'s shaders are recorded: a game can have either', () => {
+    const taken = (transparent: boolean): boolean => {
+      const occ = new InstanceOcclusion(wgslRenderer(), { drawing: 0, firstPass: () => true });
+      const { mesh } = createAttributeInstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ transparent }), 2);
+      const worth = occ.worthTesting([mesh]).length === 1;
+      expect(mesh.geometry.getAttribute(CULLED_COPIES_ATTRIBUTE) !== undefined, 'the program that reads the list').toBe(worth);
+      occ.dispose();
+      return worth;
+    };
+    expect(taken(false)).toBe(false);
+    vi.stubGlobal('location', { search: '?everyShader=on' });
+    try {
+      expect([taken(false), taken(true)]).toEqual([true, false]);
     } finally {
       vi.unstubAllGlobals();
     }

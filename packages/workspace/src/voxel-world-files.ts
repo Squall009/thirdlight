@@ -800,13 +800,14 @@ export class RegionWorld {
     }
   }
 
-  /** Loads every listed region file's chunks (a structure's grid is read whole before it is regenerated). */
-  async ensureAll(): Promise<void> {
+  /** Loads every listed region file's chunks (a structure's grid is read whole before it is regenerated), or those of the named files. */
+  async ensureAll(names?: readonly string[]): Promise<void> {
     if (this.budget === null) return;
     const c: ChunkCoord = { cx: 0, cy: 0, cz: 0 };
     const chunks: ChunkCoord[] = [];
-    for (const [name, f] of this.files) {
-      if (f.loaded || f.hash === null || this.damagedRegions.has(name)) continue;
+    for (const name of names ?? this.files.keys()) {
+      const f = this.files.get(name);
+      if (f === undefined || f.loaded || f.hash === null || this.damagedRegions.has(name)) continue;
       // One chunk of a file names it: its region's lowest corner.
       const a = f.address;
       const side = chunksPerRegionSide(this.opts.grid, this.opts.footprint);

@@ -227,6 +227,19 @@ compiles two no-op libavahi stubs into `<dataRoot>/.browser-stubs` with gcc.
 WebGL runs on SwiftShader there, so the headless play is slower than a
 desktop GPU.
 
+### The games' lists of shaders
+
+The same Chromium keeps each open game's list of shaders (`shaders.bin` in the
+game's folder) up to date: once a project was left alone for a minute
+(`THIRDLIGHT_SHADER_LISTS_IDLE_SECONDS`) and is not being played, the backend
+makes a draft of its export under `<dataRoot>/.shader-lists` (links to the
+project's files, not copies; it goes when done) and runs
+`tools/shader-list.mjs` on it at the lowest priority (with the Chromium
+`THIRDLIGHT_BROWSER` names, else Playwright's own). Its log says what came of
+it. `THIRDLIGHT_SHADER_LISTS=off` switches it off, and so does
+`THIRDLIGHT_HEADLESS=off`. See
+[the desktop export guide](manual/guides/desktop-export.md).
+
 ## Thirdlight Studio (optional)
 
 With the address of a Thirdlight Studio, the editor adds what is saved there to

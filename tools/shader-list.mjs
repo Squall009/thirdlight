@@ -15,7 +15,7 @@
  * is where there is nothing new. `--anew`: starts it afresh, without what the game no longer
  * has. `--keep`: also into this folder (the project's own: its next exports ship the list; another export of the same
  * build). `--level`: this quality level alone.
- * `--browser`: this Chromium instead of Playwright's own.
+ * `--browser`: this Chromium instead of Playwright's own (or THIRDLIGHT_BROWSER in the environment).
  *
  * `--play`: plays the game instead, and adds what it meets. With `--check` it writes nothing, and fails when anything is
  * met that the list lacks: something a script makes that no file of the game has. PLAY.mjs says how to see what there is:
@@ -37,7 +37,7 @@ import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-import { chromium } from 'playwright';
+import { chromium } from 'playwright-core';
 
 import { survey } from './shader-list/survey.mjs';
 
@@ -66,8 +66,13 @@ export function lacking(list, made) {
 /** The list in a folder, when it is of this engine. */
 export function readList(file, engine) {
   if (!existsSync(file)) return EMPTY;
-  const { engine: of, ...list } = JSON.parse(gunzipSync(readFileSync(file)).toString());
-  return of === engine ? list : EMPTY;
+  try {
+    const { engine: of, ...list } = JSON.parse(gunzipSync(readFileSync(file)).toString());
+    return of === engine ? list : EMPTY;
+  } catch {
+    // Damaged: it is made anew.
+    return EMPTY;
+  }
 }
 
 export const engineOf = (folder) => createHash('sha256').update(readFileSync(join(folder, SCRIPT))).digest('hex');
@@ -183,7 +188,7 @@ async function main(args) {
   // After each run, so that what one saw is kept when a later one is stopped.
   const write = () => {
     const bytes = gzipSync(JSON.stringify({ engine, ...list }), { level: 9 });
-    for (const to of [folder, ...keeps.map((k) => resolve(k))]) writeFileSync(join(to, FILE), bytes);
+    for (const to of [folder, ...keeps.map((k) => resolve(k))].map((f) => join(f, FILE))) if (!existsSync(to) || !readFileSync(to).equals(bytes)) writeFileSync(to, bytes);
     return bytes.length;
   };
   const toDo = new Map();
@@ -198,6 +203,7 @@ async function main(args) {
     if (keeps.length > 0) write();
     return;
   }
+  const executablePath = browsers[0] ?? process.env.THIRDLIGHT_BROWSER;
   // A page a few cores: the game's simulation, its workers and its own thread.
   const lanes = Number(atOnce[0]) || Math.max(1, Math.floor(availableParallelism() / 4));
   const lane = async () => {
@@ -206,7 +212,7 @@ async function main(args) {
       let [browser, site] = [undefined, undefined];
       try {
         site = await serve(folder, commands, run.files);
-        browser = await chromium.launch({ ...(browsers[0] !== undefined ? { executablePath: browsers[0] } : {}), args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
+        browser = await chromium.launch({ ...(executablePath ? { executablePath } : {}), args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'] });
         const made = await record(browser, site.url, run.query, run.level, run.name, run.play);
         for (const m of lacking(had, made)) missed.add(m);
         const more = lacking(list, made);
@@ -217,8 +223,9 @@ async function main(args) {
         if (!check) write();
         console.log(`${run.level}, ${run.name}: ${made.programs.length} shaders, ${more.length} of them new here${more.length > 0 && more.length <= 30 ? `\n  ${more.join('\n  ')}` : ''}`);
       } catch (e) {
+        // What Playwright adds below its first line is a picture of what it said.
         failed.push(e.message);
-        console.error(e.message);
+        console.error(e.message.split('\n')[0]);
       } finally {
         await browser?.close();
         site?.close();

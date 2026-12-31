@@ -74,8 +74,9 @@ measuring). This file says what to do.
   with and without a decal. Load it behind the first loading screen, keep it until
   the level is in, and fill it by a script, so new models are not forgotten.
 - **Every shader is compiled in the start menu**: call `ctx.app.compileShaders()` in
-  the first scene, wait until `ctx.stats` says `shaders.ready`, and make the export's list
-  with `tools/shader-list.mjs` after new materials, models, effects or an engine update
+  the first scene and wait until `ctx.stats` says `shaders.ready`. The editor's server keeps
+  the export's list by itself in the background; where none runs, make it with
+  `tools/shader-list.mjs` after new materials, models, effects or an engine update
   (`guides/desktop-export`, "All shaders in the start menu").
 - The loading screen is solid and covers the whole view (loading is several
   times slower behind a see-through one), and stays until `ctx.scenes` `ready`
