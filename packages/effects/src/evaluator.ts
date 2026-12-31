@@ -174,6 +174,8 @@ export class SystemState {
   rateCarry = 0;
   distanceCarry = 0;
   nextSerial = 0;
+  /** Its Spawn chain reads wires: what they give may be chosen by chance, anew in each step. */
+  readonly spawnWired: boolean;
 
   constructor(
     readonly program: SystemProgram,
@@ -181,6 +183,7 @@ export class SystemState {
   ) {
     const c = capacity;
     this.capacity = c;
+    this.spawnWired = program.chains.spawn.some((b) => Object.keys(b.wired).length > 0);
     this.position = new Float32Array(c * 3);
     this.velocity = new Float32Array(c * 3);
     this.color = new Float32Array(c * 4);
@@ -904,7 +907,7 @@ export class EffectInstance {
   private planBirths(sys: SystemState, index: number, t0: number, t1: number, dt: number, prev: EffectOrigin): Birth[] {
     const chain = sys.program.chains.spawn;
     if (chain.length === 0) return [];
-    const ctx: EvalCtx = { sys, p: -1, seed: hash32(this.effect.seed, index, this.stepIndex, 0x5ea) };
+    const ctx: EvalCtx = { sys, p: -1, seed: sys.spawnWired ? hash32(this.effect.seed, index, this.stepIndex, 0x5ea) : 0 };
     const births: Birth[] = [];
     const active = this.spawning();
     for (const b of chain) {

@@ -5,10 +5,10 @@
 import * as THREE from 'three/webgpu';
 import { controllerCapsuleOf, controllerCapsuleOffsetZ } from '@thirdlight/project-model';
 
+import { unionPlacedBox } from './placed-box';
 import type { RenderGraph } from './render-graph';
 
 const _box = new THREE.Box3();
-const _part = new THREE.Box3();
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
@@ -97,7 +97,7 @@ export function subjectExtent(matrix: THREE.Matrix4, drawn: readonly THREE.Objec
     for (const o of sizingMeshes(root)) {
       const g = o.geometry;
       if (g.boundingBox === null) g.computeBoundingBox();
-      if (g.boundingBox !== null && !g.boundingBox.isEmpty()) _box.union(_part.copy(g.boundingBox).applyMatrix4(o.matrixWorld));
+      if (g.boundingBox !== null && !g.boundingBox.isEmpty()) unionPlacedBox(_box, g.boundingBox, o.matrixWorld);
     }
   }
   if (_box.isEmpty()) {

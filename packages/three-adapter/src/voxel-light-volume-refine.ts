@@ -8,6 +8,8 @@
  * Several players look at one volume: what goes by the eye here and in the other orders goes by the eye nearest to a
  * brick ({@link nearestEye}). Eyes and the ways they look are lists of three numbers an eye.
  */
+import { frameTurns } from '@thirdlight/shared';
+
 import { volumeCellM } from './voxel-light-volume-layout';
 
 /** A brick as the refining reads it. */
@@ -33,7 +35,10 @@ const REFINE_BEHIND_UPDATES = 16;
  * past this the share falls as they do.
  */
 const REFINE_WHOLE_SHARE_UPDATES = 32;
-/** Frames' worth of bricks the refining orders at a time. */
+/**
+ * Frames' worth of bricks the refining orders at a time (for each frame a turn has: an order is no older on a fast
+ * display). Every kept brick is looked at for an order, a few thousand of them: in parts, over the frames of the one before.
+ */
 const REFINE_LOOKAHEAD = 4;
 
 /** Metres a level-0 brick spans. */
@@ -89,7 +94,12 @@ export class VolumeRefiner<B extends RefineBrick> {
   private first = 0;
   /** Frames' worth of the idle share saved toward a dispatch of its own. */
   private saved = 0;
+  /** The bricks looked at for the next order, by their place in it. */
   private readonly buckets: B[][] = [];
+  /** How far the next order is made (null: not begun): the bricks still to look at, how many were, and the last place taken. */
+  private pass: { readonly left: Iterator<B>; looked: number; most: number } | null = null;
+  /** How many bricks the last order looked at. */
+  private all = 0;
 
   /** A brick was made stale (nothing is refined while it waits; the refining starts again after). */
   changed(): void {
@@ -144,6 +154,7 @@ export class VolumeRefiner<B extends RefineBrick> {
     // A brick once a call: the order gone through again, or made again, may hold one that this call has already.
     let taken: ReadonlySet<B> | null = null;
     let left = count;
+    const look = (most: number): void => this.look(bricks, idle, eyes, forwards, history, most);
     const next = (): void => {
       while (this.at < this.queue.length && left > 0) {
         const b = this.queue[this.at++]!;
@@ -156,44 +167,63 @@ export class VolumeRefiner<B extends RefineBrick> {
     if (left > 0) {
       if (this.again > 0) this.again--;
       else {
-        const want = REFINE_LOOKAHEAD * count;
-        this.queue = this.order(bricks(), idle, eyes, forwards, want, history);
+        const frames = REFINE_LOOKAHEAD * frameTurns.of;
+        const want = frames * count;
+        const ahead = this.pass !== null;
+        look(Infinity);
+        this.queue = this.sorted(want);
+        // (What was looked at ahead may have found none, and another be short of its history since.)
+        if (ahead && this.queue.length === 0) {
+          look(Infinity);
+          this.queue = this.sorted(want);
+        }
         const found = this.queue.length;
         if (found === 0) this.refinedAt = this.changes;
         // They were all there are: the same ones again, for the frames an order is made for. (Finding them looks at every brick.)
-        this.again = found > 0 && found < want ? REFINE_LOOKAHEAD - 1 : 0;
+        this.again = found > 0 && found < want ? frames - 1 : 0;
       }
       this.at = 0;
       if (list.length > from) taken = new Set(list.slice(from));
       next();
     }
+    // The next order is made in even parts in the frames this one holds for, the last of them being this.
+    if (!this.refined) look(Math.ceil((this.all - (this.pass?.looked ?? 0)) / ((this.again > 0 ? this.again : Math.floor(this.ordered / count)) + 1)));
   }
 
-  /** Up to `want` bricks in order: by their updates, plus {@link REFINE_UPDATES_A_BRICK} for every level-0 brick from the eye, plus {@link REFINE_BEHIND_UPDATES} behind the camera. */
-  private order(bricks: Iterable<B>, idle: (b: B) => boolean, eyes: readonly number[], forwards: readonly number[], want: number, history: number): B[] {
+  /**
+   * Looks at up to `most` more bricks for the next order, each one's place in it being its updates, plus
+   * {@link REFINE_UPDATES_A_BRICK} for every level-0 brick from the eye, plus {@link REFINE_BEHIND_UPDATES} behind the
+   * camera.
+   */
+  private look(bricks: () => Iterable<B>, idle: (b: B) => boolean, eyes: readonly number[], forwards: readonly number[], history: number, most: number): void {
+    const pass = (this.pass ??= { left: bricks()[Symbol.iterator](), looked: 0, most: -1 });
     const e = eyeBricks(eyes);
-    const buckets = this.buckets;
-    let maxKey = -1;
-    for (const b of bricks) {
+    const { buckets } = this;
+    for (let n = 0; n < most; n++) {
+      const { done, value: b } = pass.left.next();
+      if (done === true) return;
+      pass.looked++;
       if (!idle(b)) continue;
       const k = nearestEye(b, e);
       const key = Math.min(b.updates, history) + REFINE_UPDATES_A_BRICK * brickGap3(b, e[k]!, e[k + 1]!, e[k + 2]!) + (behindEye(b, e, forwards, k) ? REFINE_BEHIND_UPDATES : 0);
-      if (key > maxKey) maxKey = key;
+      if (key > pass.most) pass.most = key;
       (buckets[key] ??= []).push(b);
     }
+  }
+
+  /** Up to `want` of the bricks looked at, in order: the next look begins with the first brick again. */
+  private sorted(want: number): B[] {
+    const { buckets, pass } = this;
     const out: B[] = [];
-    for (let k = 0; k <= maxKey; k++) {
+    for (let k = 0; k <= pass!.most; k++) {
       const bucket = buckets[k];
       if (bucket === undefined || bucket.length === 0) continue;
       if (out.length === 0) this.first = k;
-      if (out.length < want) {
-        for (let i = 0; i < bucket.length; i++) {
-          out.push(bucket[i]!);
-          if (out.length >= want) break;
-        }
-      }
+      for (let i = 0; i < bucket.length && out.length < want; i++) out.push(bucket[i]!);
       bucket.length = 0;
     }
+    this.all = pass!.looked;
+    this.pass = null;
     return out;
   }
 }

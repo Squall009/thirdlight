@@ -313,8 +313,9 @@ they are lit (*Alpha* and *Additive* blends), so what is left empty round a
 puff costs little; `?effectHoles=off` lights them too, to compare. Output block inputs (a billboard's axis, soft distance, a
 ribbon's width, a light's intensity and range) are read once per frame
 (their field, or their wire in the spawn context), not per particle.
-Effects outside their bounds box (around their origin) are not drawn (they
-keep simulating).
+An effect whose bounds box (around its origin) is in no picture is not drawn.
+It keeps simulating, in one step for four frames, and is as old as it should
+be when it comes into view.
 
 ## Diagnostics and the API
 

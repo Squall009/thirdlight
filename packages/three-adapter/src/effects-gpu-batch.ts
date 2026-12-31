@@ -180,26 +180,30 @@ export function writeSlotConstants(t: SlotTable, slot: number, params: (key: str
 
 /** Free slots handed out lowest first (the table's uploaded prefix stays short). */
 export class SlotPool {
+  /** The free ones, highest first. */
   private readonly free: number[];
+  /** One past the highest slot in use (0: none). Every step of every batch asks for it. */
+  extent = 0;
   constructor(readonly size: number) {
     this.free = Array.from({ length: size }, (_, i) => size - 1 - i);
   }
   acquire(): number | null {
-    return this.free.pop() ?? null;
+    const slot = this.free.pop() ?? null;
+    if (slot !== null) this.extent = Math.max(this.extent, slot + 1);
+    return slot;
   }
   release(slot: number): void {
     this.free.push(slot);
     this.free.sort((a, b) => b - a);
+    let end = this.size;
+    for (const f of this.free) {
+      if (f !== end - 1) break;
+      end = f;
+    }
+    this.extent = end;
   }
   get used(): number {
     return this.size - this.free.length;
-  }
-  /** One past the highest slot in use (0: none). */
-  get extent(): number {
-    const free = new Set(this.free);
-    let end = this.size;
-    while (end > 0 && free.has(end - 1)) end -= 1;
-    return end;
   }
 }
 

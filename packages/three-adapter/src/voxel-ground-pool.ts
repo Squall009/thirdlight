@@ -37,7 +37,8 @@ import { decalProgramsOf } from './decal-programs';
 import { standAside } from './flat-scene';
 import { drawnLive, programRefused } from './node-builds';
 import { DECAL_LAYERS_KEY, DECALS_REACH_KEY, DRAWS_SURFACES_KEY } from './projected-decals';
-import { EYE, SphereSide, type CullView } from './view-cull';
+import { meetsAny, SphereList, type Listed, type WorldBox } from './sphere-list';
+import type { CullView } from './view-cull';
 import { HIDDEN_BY_ISOLATION, HIDDEN_BY_POOL, hiddenFromView, hideFromView, hidingStamp, mayBeShown, viewNumberOf, viewsLeftOut } from './view-hidden';
 import { GroundCasters } from './voxel-ground-casters';
 import { GROUND_ROWS } from './voxel-ground-rows';
@@ -80,20 +81,6 @@ export interface OwnDraws {
   changedSince(stamp: number): readonly WorldBox[] | null;
 }
 
-export interface WorldBox {
-  readonly min: readonly number[];
-  readonly max: readonly number[];
-}
-
-/** Whether any of `boxes` meets the box round the sphere at `x`, `y`, `z` of radius `r`. */
-export function meetsAny(x: number, y: number, z: number, r: number, boxes: readonly WorldBox[]): boolean {
-  for (let i = 0; i < boxes.length; i += 1) {
-    const { min, max } = boxes[i]!;
-    if (min[0]! <= x + r && max[0]! >= x - r && min[1]! <= y + r && max[1]! >= y - r && min[2]! <= z + r && max[2]! >= z - r) return true;
-  }
-  return false;
-}
-
 const changedNear = ({ center, radius }: THREE.Sphere, boxes: readonly WorldBox[]): boolean => meetsAny(center.x, center.y, center.z, radius, boxes);
 
 /** What one picture draws of a group. */
@@ -116,7 +103,7 @@ interface SharedDraw {
 /** The surfaces of one program and one buffer. */
 interface Group {
   readonly key: string;
-  readonly members: Set<Member>;
+  readonly members: SphereList<Member>;
   /** Draws those no decal lies on. */
   readonly plain: SharedDraw;
   /** Draws those that decals lie on, with these (null: there was none yet), and whether its program is there: until then it draws nothing. */
@@ -126,7 +113,7 @@ interface Group {
 
 const drawsOf = (g: Group): readonly SharedDraw[] => (g.marked === null ? [g.plain] : [g.plain, g.marked]);
 
-interface Member {
+interface Member extends Listed {
   readonly mesh: THREE.Mesh;
   /** Its material as pooled (a surface given another program changes group). */
   material: THREE.Material | null;
@@ -141,7 +128,6 @@ interface Member {
   shared: boolean;
   /** It came or changed since it was asked about. */
   fresh: boolean;
-  readonly sphere: THREE.Sphere;
   distance: number;
   /** A level-0 chunk's surface with bodies, which may be drawn carved (null: another's). */
   readonly relief: ReliefSurface | null;
@@ -247,7 +233,7 @@ export class VoxelGroundPool implements NearSurfaces {
 
   add(mesh: THREE.Mesh, bodies: SurfaceBodies | null = null): void {
     const relief = bodies === null ? null : reliefSurface(mesh, bodies, false, () => m.now, () => m.now === 'marks' && !m.shared);
-    const m: Member = { mesh, material: null, group: null, lease: null, row: -1, why: null, now: 'hidden', shared: false, fresh: true, sphere: relief?.sphere ?? new THREE.Sphere(), distance: 0, relief };
+    const m: Member = { mesh, material: null, group: null, lease: null, row: -1, why: null, now: 'hidden', shared: false, fresh: true, sphere: relief?.sphere ?? new THREE.Sphere(), listedAt: -1, distance: 0, relief };
     if (relief !== null) this.bodied.set(reliefPlaceKey(...relief.at), relief);
     this.members.set(mesh, m);
     this.came.add(m);
@@ -368,29 +354,12 @@ export class VoxelGroundPool implements NearSurfaces {
     this.asked = stamp;
     this.hidings = hidings;
     this.asking = { turn: this.asking.turn + 1, own: asks ? own : null, view, again, near };
-    for (const m of all || (asks && again && near!.length > 0) ? this.members.values() : came) {
-      if (m.group === null) continue;
-      const ask = asks && (m.fresh || (again && (near === null || changedNear(m.sphere, near))));
-      if (!all && !ask && !m.fresh) continue;
-      const { mesh } = m;
-      if (all || m.fresh) this.cast(m);
-      m.fresh = false;
-      // Hidden for another reason it is drawn by neither; one that must draw itself is the view's again.
-      if (!asks) m.why = null;
-      else if (ask) m.why = reasonOf(own, mesh, view);
-      const { why } = m;
-      const shared = why === null || (why === 'marks' && this.marksOf(m.group, mesh));
-      hideFromView(mesh, HIDDEN_BY_POOL, shared);
-      this.setAside(m, shared);
-      const now = mayBeShown(mesh) ? why : 'hidden';
-      if (now === m.now && shared === m.shared) continue;
-      m.now = now;
-      m.shared = shared;
-      this.relist = true;
-    }
+    for (const m of all ? this.members.values() : came) this.settle(m, all, m.fresh || (again && (near === null || changedNear(m.sphere, near))));
+    if (!all && near !== null && near.length > 0) for (const g of this.groups.values()) g.members.near(near, (m) => this.settle(m, false, true));
     if (!this.relist && this.relief?.outdated === true) this.relist = true;
     const seen = view.guard ?? view;
-    if (!this.relist && seen.stamp === this.stamp && this.drawnFor(view)) return;
+    const { relist } = this;
+    if (!relist && seen.stamp === this.stamp && this.drawnFor(view)) return;
     this.relist = false;
     this.stamp = seen.stamp;
     this.cameras.length = 0;
@@ -402,8 +371,29 @@ export class VoxelGroundPool implements NearSurfaces {
       this.relief.choose([{ root: this.root, surfaces: this.bodied }, ...grids], seen);
       for (const g of grids) g.list(seen, carved);
     }
-    for (const g of this.groups.values()) this.list(g, seen, carved);
+    for (const g of this.groups.values()) this.list(g, seen, carved, relist);
     this.relief?.list(carved, [...this.cameras]);
+  }
+
+  /** Who draws `m`: the shared draw, itself or nothing. `ask`: why it may draw itself is asked anew; `all`: so are all of them. */
+  private settle(m: Member, all: boolean, ask: boolean): void {
+    if (m.group === null) return;
+    const { own, view } = this.asking;
+    const { mesh } = m;
+    if (all || m.fresh) this.cast(m);
+    m.fresh = false;
+    // Hidden for another reason it is drawn by neither; one that must draw itself is the view's again.
+    if (own === null) m.why = null;
+    else if (ask) m.why = reasonOf(own, mesh, view!);
+    const { why } = m;
+    const shared = why === null || (why === 'marks' && this.marksOf(m.group, mesh));
+    hideFromView(mesh, HIDDEN_BY_POOL, shared);
+    this.setAside(m, shared);
+    const now = mayBeShown(mesh) ? why : 'hidden';
+    if (now === m.now && shared === m.shared) return;
+    m.now = now;
+    m.shared = shared;
+    this.relist = true;
   }
 
   /** What {@link OwnDraws} says in this frame of a structure grid's surface (which draws itself whatever it is). */
@@ -476,7 +466,6 @@ export class VoxelGroundPool implements NearSurfaces {
       m.row = row;
       m.lease = lease;
       m.group = this.groupOf(pooled, lease, mesh);
-      m.group.members.add(m);
       this.writeArgs(row, lease, lease.indexCount);
       const bodies = m.relief?.part?.bodyIndices ?? 0;
       if (bodies > 0) this.writeArgs(GROUND_ROWS + row, lease, lease.indexCount - bodies, row);
@@ -492,6 +481,7 @@ export class VoxelGroundPool implements NearSurfaces {
     const g = mesh.geometry;
     if (g.boundingSphere === null) g.computeBoundingSphere();
     m.sphere.copy(g.boundingSphere!).applyMatrix4(mesh.matrixWorld);
+    m.group.members.put(m);
     this.relist = true;
   }
 
@@ -521,7 +511,7 @@ export class VoxelGroundPool implements NearSurfaces {
     this.casters?.leave(m);
     hideFromView(m.mesh, HIDDEN_BY_POOL, false);
     this.setAside(m, false);
-    g.members.delete(m);
+    g.members.drop(m);
     m.lease?.release();
     this.surface.groundRows.give(m.row);
     m.group = null;
@@ -534,7 +524,7 @@ export class VoxelGroundPool implements NearSurfaces {
       m.relief.row = -1;
     }
     this.relist = true;
-    if (g.members.size > 0) return;
+    if (g.members.all.length > 0) return;
     this.groups.delete(g.key);
     for (const { mesh } of drawsOf(g)) {
       mesh.removeFromParent();
@@ -554,7 +544,7 @@ export class VoxelGroundPool implements NearSurfaces {
     const key = `${material.uuid}|${lease.chunk.id}`;
     const known = this.groups.get(key);
     if (known !== undefined) return known;
-    const g: Group = { key, members: new Set(), plain: this.sharedDraw(lease.chunk.geometry, material, like), marked: null, marks: false };
+    const g: Group = { key, members: new SphereList(), plain: this.sharedDraw(lease.chunk.geometry, material, like), marked: null, marks: false };
     // Those that decals lie on have a draw of their own: nothing drawn here takes one.
     g.plain.mesh.userData[DECAL_LAYERS_KEY] = 0;
     this.groups.set(key, g);
@@ -634,32 +624,29 @@ export class VoxelGroundPool implements NearSurfaces {
     mesh.worldToLocal(center);
   }
 
-  /** What each picture draws of a group; the surfaces of it that are drawn carved go into `carved`, by picture. */
-  private list(g: Group, view: CullView, carved: readonly ReliefSurface[][]): void {
+  /** What each picture draws of a group; the surfaces of it that are drawn carved go into `carved`, by picture. `relist`: what it has changed, not the view alone. */
+  private list(g: Group, view: CullView, carved: readonly ReliefSurface[][], relist: boolean): void {
     const { plain, marked } = g;
     const draws = drawsOf(g);
     for (const d of draws) {
-      d.all.length = 0;
       while (d.views.length < view.count) d.views.push({ inView: [], alone: [], offsets: [] });
       d.views.length = view.count;
       for (const v of d.views) v.inView.length = v.alone.length = v.offsets.length = 0;
+      if (relist) d.all.length = 0;
     }
     /** The shared draw that has `m`. */
     const drawOf = (m: Member): SharedDraw => (m.now === null ? plain : marked!);
-    for (const m of g.members) if (m.shared && m.now !== 'hidden') drawOf(m).all.push(offsetOf(m));
+    if (relist) for (const m of g.members.all) if (m.shared && m.now !== 'hidden') drawOf(m).all.push(offsetOf(m));
     let alone = false;
     for (let i = 0; i < view.count; i += 1) {
       const picture = 1 << viewNumberOf(view.cameraOf(i)!);
-      const ex = view.eyes[i * EYE]!, ey = view.eyes[i * EYE + 1]!, ez = view.eyes[i * EYE + 2]!;
-      for (const m of g.members) {
-        if (m.now === 'hidden' || (viewsLeftOut(m.mesh) & picture) !== 0) continue;
-        const { center: c, radius } = m.sphere;
-        if (view.sideOf(i, c.x, c.y, c.z, radius) === SphereSide.Outside) continue;
-        m.distance = Math.hypot(c.x - ex, c.y - ey, c.z - ez) - radius;
+      g.members.inView(view, i, (m, away) => {
+        if (m.now === 'hidden' || (viewsLeftOut(m.mesh) & picture) !== 0) return;
+        m.distance = away;
         // (What stands in for one whose own program is missing is the plain draw.)
         if (m.shared) drawOf(m).views[i]!.inView.push(m);
         else plain.views[i]!.alone.push(m);
-      }
+      });
       const seen = plain.views[i]!.alone.slice();
       alone ||= seen.length > 0;
       for (const d of draws) {

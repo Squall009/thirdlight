@@ -22,7 +22,7 @@ import { STATIC_CASTER_KEY, StaticShadowRevision } from './shadow-casters';
 import { SetStaticCast, type SetCasterCounts } from './set-static-cast';
 import { MERGE_QUIET_MS, STATIC_KEY } from './static-merge';
 import { wgslRenderer } from './test-wgsl';
-import { STATIC_SHADOW_CAMERA_KEY, ViewCuller } from './view-cull';
+import { STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, ViewCuller, type ViewCullable } from './view-cull';
 import type { ModelInstance } from './visual';
 import { shadowInside } from './shadow-renderer-fixture';
 
@@ -148,17 +148,17 @@ function stage(opts: { statics: boolean; sun?: THREE.Vector3 }) {
       culler.unlisted(set.group);
       set.dispose();
     },
-    /** One frame with the follow camera `deg` round the walker (4.5 m behind it, 2.2 m up, looking at it). */
-    frame(deg: number, hasLocalShadows = false, others: readonly THREE.Camera[] = []): { draws: { static: PassDraw[]; dynamic: PassDraw[] }; shadow: CachedShadowCounts } {
+    /** One frame with the follow camera `deg` round the walker at `at` (4.5 m behind it, 2.2 m up, looking at it). */
+    frame(deg: number, hasLocalShadows = false, others: readonly THREE.Camera[] = [], at: THREE.Vector3 = WALKER): { draws: { static: PassDraw[]; dynamic: PassDraw[] }; shadow: CachedShadowCounts } {
       const a = THREE.MathUtils.degToRad(deg);
-      cam.position.set(WALKER.x + Math.sin(a) * 4.5, 2.2, WALKER.z + Math.cos(a) * 4.5);
-      cam.lookAt(WALKER.x - Math.sin(a) * 10, 1, WALKER.z - Math.cos(a) * 10);
+      cam.position.set(at.x + Math.sin(a) * 4.5, 2.2, at.z + Math.cos(a) * 4.5);
+      cam.lookAt(at.x - Math.sin(a) * 10, 1, at.z - Math.cos(a) * 10);
       scene.updateMatrixWorld(true);
       cam.updateMatrixWorld(true);
-      culler.view.setShadowCover({ point: [WALKER.x, WALKER.y, WALKER.z], direction: [sun.x, sun.y, sun.z], across: Math.SQRT2 * node.coverHalf() }, hasLocalShadows);
+      culler.view.setShadowCover({ point: [at.x, at.y, at.z], direction: [sun.x, sun.y, sun.z], across: Math.SQRT2 * node.coverHalf() }, hasLocalShadows);
       culler.update(cam);
       occ.update([], cam, undefined, culler.view);
-      node.follow(WALKER, WALKER, sun);
+      node.follow(at, at, sun);
       node.roll();
       drawn = { static: [], dynamic: [] };
       node.updateBefore({ renderer, scene, camera: cam, frameId: (frameId += 1) });
@@ -230,6 +230,69 @@ describe('instance sets in the cached static shadow map', () => {
     expect(f.draws.dynamic.filter((d) => d.mesh.userData[STATIC_CASTER_KEY] === true)).toEqual([]);
     expect(f.shadow.waiting).toBe(0);
     s.dispose();
+  });
+
+  /** One level of detail: what a view needs of a set of these is told without how far each of its copies is. */
+  const single = (): ModelInstance => ({ glbRoot: new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), MATERIAL)) }) as unknown as ModelInstance;
+
+  /** Two stages with the sets of `fill`, those of the second culled for every view; and what each draws of a frame. */
+  function pair(fill: (s: ReturnType<typeof stage>) => void): { stages: ReturnType<typeof stage>[]; frame(deg: number, at: THREE.Vector3, local?: boolean): { static: string; dynamic: string; shown: string; listed: number }[] } {
+    const stages = [true, false].map((tells) => {
+      const s = stage({ statics: true });
+      fill(s);
+      if (!tells) for (const set of s.sets) delete (set.group.children.map((o) => o.userData[VIEW_CULL_KEY] as ViewCullable | undefined).find((c) => c !== undefined)!.group as { asBefore?: unknown }).asBefore;
+      return s;
+    });
+    return {
+      stages,
+      frame: (deg, at, local = false) =>
+        stages.map((s) => {
+          const { draws } = s.frame(deg, local, [], at);
+          const names = new Map<THREE.Object3D, number>();
+          s.scene.traverse((o) => names.set(o, names.size));
+          const cast = (list: readonly PassDraw[]): string => list.map((d) => `${names.get(d.mesh)}x${d.instances}`).sort().join(' ');
+          const shown = [...names.keys()].filter((o) => (o as THREE.Mesh).isMesh === true && o.visible).map((o) => `${names.get(o)}@${String(((o as THREE.Mesh).geometry as THREE.BufferGeometry & { indirectOffset?: number }).indirectOffset)}`);
+          return { static: cast(draws.static), dynamic: cast(draws.dynamic), shown: shown.join(' '), listed: s.occ.diagnostics().copies.lists };
+        }),
+    };
+  }
+
+  it('sets at rest cast and are seen while the camera goes on as if each were culled for every view', () => {
+    // 80 sets over 300 m, some seen wherever they stand and some of three ends; every third draws through the shared draws of its model's three.
+    const { stages, frame } = pair((s) => {
+      const models = Array.from({ length: 9 }, (_, i) => (i % 3 === 0 ? template() : single()));
+      for (let i = 0; i < 80; i += 1) {
+        const of = i % 3 === 0 ? (i / 3) % 9 : null;
+        const seenAfar = of === null ? i % 4 === 3 : of % 2 === 1;
+        const end = seenAfar ? { metresPerSize: 1000, max: 1000 } : { metresPerSize: 8 + (i % 3) * 20, max: 90 };
+        s.add(scattered(((i * 37) % 80) * 3.75 - 150, ((i * 53) % 80) * 3.75 - 150, 8, i + 1), { end: { ...BAND, ...end } }, undefined, of === null ? undefined : models[of]);
+      }
+    });
+    const at = new THREE.Vector3(-120, 0, -120);
+    for (let i = 0; i < 40; i += 1) frame(0, at);
+    let deg = 0, changes = 0, was = '';
+    // At the end one of each model's three is moved: none of theirs stays in the static map until it was still for a
+    // while (which those at rest find in their turns, and no more in the same frame).
+    const still = Math.floor(MERGE_QUIET_MS / FRAME_MS);
+    for (let i = 0; i < 500 + still; i += 1) {
+      deg += i % 100 < 50 ? 3 : -1;
+      at.x += 0.45;
+      at.z += i % 200 < 100 ? 0.6 : 0.2;
+      if (i >= 500 && i < 509)
+        for (const s of stages) {
+          const { group } = s.sets[(i - 500) * 3]!;
+          group.position.x += 1;
+          // (As the scene's matrices tell it.)
+          s.culler.moved(group);
+        }
+      const [a, b] = frame(deg, at, i % 60 > 45);
+      expect(a, `frame ${i}`).toEqual(b);
+      const now = JSON.stringify(a);
+      if (now !== was) changes += 1;
+      was = now;
+    }
+    expect(changes).toBeGreaterThan(50);
+    stages.forEach((s) => s.dispose());
   });
 
   it('the same sets marked static as today (their entity), without their own casting: what the view hid is drawn over the map as turning shows it', () => {

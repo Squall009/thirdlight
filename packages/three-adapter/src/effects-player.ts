@@ -105,6 +105,13 @@ export const POOL_PER_EFFECT = 4;
 const MAX_STEP = 1 / 30;
 const MAX_SUBSTEPS = 4;
 
+/**
+ * A play in no picture goes on in one step for the frames of as many, as long as that is no longer than a step may be:
+ * its particles are where they are nobody's business until it comes into view, when it takes the step it is owed at
+ * once. Each has its own turn, so the frames share the work.
+ */
+const UNSEEN_TURNS = 4;
+
 export interface EffectsDiagnostics {
   /** The executor for this backend: `webgpu` on WebGPU, `cpu` on WebGL 2 (null: no renderer yet). */
   executor: 'webgpu' | 'cpu' | null;
@@ -233,6 +240,12 @@ interface Playing extends EffectPlayParts {
   /** Its passes' programs are being built (effects-passes.ts): it starts when they are there. */
   building: boolean;
   hidden: boolean;
+  /** Seconds since its last step (0 while it steps in every frame). */
+  owed: number;
+  /** Its draws were prepared to be seen the last time (true at first: it takes a step at once, and is hidden where no picture sees it). */
+  drawn: boolean;
+  /** Which of {@link UNSEEN_TURNS} frames is its own while no picture sees it. */
+  readonly turn: number;
   /** Disposed: nothing more is built for it. */
   gone?: true;
 }
@@ -333,6 +346,8 @@ function boundsAt(def: EffectDefLike, origin: THREE.Matrix4, out: THREE.Box3): T
   return out.setFromCenterAndSize(new THREE.Vector3(c[0], c[1], c[2]), new THREE.Vector3(s[0], s[1], s[2])).applyMatrix4(origin);
 }
 
+let nextTurn = 0;
+
 /** A play as it is made: of no object yet, placed at the origin. */
 const playOf = (def: EffectDefLike, params: Playing['overrides'], parts: EffectPlayParts, pending: boolean): Playing => ({
   ...parts,
@@ -351,7 +366,23 @@ const playOf = (def: EffectDefLike, params: Playing['overrides'], parts: EffectP
   pending,
   building: false,
   hidden: false,
+  owed: 0,
+  drawn: true,
+  turn: (nextTurn = (nextTurn + 1) % UNSEEN_TURNS),
 });
+
+const NO_STEPS = { steps: 0, dt: 0 };
+
+/** The steps `rec` takes in a frame of `dtAll` seconds that `seen` of the pictures show it in, and how long each is; it owes what it does not take. `turns`: whose turn it is ({@link UNSEEN_TURNS}). */
+function stepsOf(rec: Playing, dtAll: number, seen: number, turns: number): { readonly steps: number; readonly dt: number } {
+  rec.owed += dtAll;
+  const waits = seen === 0 && !rec.drawn && rec.turn !== turns && rec.owed + dtAll <= MAX_STEP + 1e-9;
+  if (waits || rec.owed <= 0) return NO_STEPS;
+  const steps = Math.max(1, Math.ceil(rec.owed / MAX_STEP - 1e-9));
+  const dt = rec.owed / steps;
+  rec.owed = 0;
+  return { steps, dt };
+}
 
 export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlayer {
   const scene = options.scene;
@@ -374,6 +405,8 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
   const unknown = new Set<string>();
   const problems = new Set<string>();
   let clock = 0;
+  /** Whose turn it is among the plays that no picture sees. */
+  let turns = 0;
   /** `meshes`: what the models read so far give to sample. */
   const { load: loadModel, meshes } = modelReads((id) => options.loadModel?.(id) ?? Promise.resolve(null));
   /** The effects asked to be made ahead (by id and parameters), made again on a new renderer. */
@@ -459,6 +492,8 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     rec.finished = false;
     rec.gpuLiving = 0;
     rec.gpuReadAt = clock;
+    rec.owed = 0;
+    rec.drawn = true;
   }
 
   function stopSpawning(rec: Playing): void {
@@ -559,7 +594,9 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     ordered = [];
     lights.begin();
     cpuStat.gpuPlays = playing.reduce((n, r) => n + (r.gpu !== null ? 1 : 0), 0);
-    const ready: { rec: Playing; input: StepInput; matrix: THREE.Matrix4 }[] = [];
+    turns = (turns + 1) % UNSEEN_TURNS;
+    const ready: { rec: Playing; input: StepInput; matrix: THREE.Matrix4; seen: number; steps: number; dt: number }[] = [];
+    let most = 0;
     for (const rec of playing) {
       if (rec.pending) {
         rec.pending = shapeModels(rec.def).some((m) => !meshes.has(m));
@@ -567,30 +604,36 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       }
       if (passBuilds.holds(rec, renderer)) continue;
       const matrix = (originMatrices[ready.length] ??= new THREE.Matrix4());
-      const input: StepInput = { origin: originOf(rec, matrix), ...(rec.flees && movers !== undefined ? { movers: moversNear(movers(), boundsAt(rec.def, matrix, box), views.eyes) } : {}) };
-      ready.push({ rec, input, matrix });
+      const origin = originOf(rec, matrix);
+      const seen = rec.hidden ? 0 : views.seeing(boundsAt(rec.def, matrix, box));
+      const { steps, dt } = stepsOf(rec, dtAll, seen, turns);
+      most = Math.max(most, steps);
+      const input: StepInput = { origin, ...(steps > 0 && rec.flees && movers !== undefined ? { movers: moversNear(movers(), box, views.eyes) } : {}) };
+      ready.push({ rec, input, matrix, seen, steps, dt });
     }
-    // Every play takes the same substeps; each substep's GPU work for all plays is one dispatch (the batches).
-    const steps = dtAll > 0 ? Math.max(1, Math.ceil(dtAll / MAX_STEP - 1e-9)) : 0;
-    const dt = steps > 0 ? dtAll / steps : 0;
-    for (let k = 0; k < steps; k++) {
-      const wt = worldTime !== undefined ? { worldTime: worldTime - dtAll + dt * (k + 1) } : {};
-      for (const { rec, input } of ready) {
+    // Plays take their substeps together: each substep's GPU work for all of them is one dispatch (the batches).
+    for (let k = 0; k < most; k++) {
+      for (const { rec, input, steps, dt } of ready) {
+        if (k >= steps) continue;
+        const wt = worldTime !== undefined ? { worldTime: worldTime - dt * (steps - k - 1) } : {};
         if (rec.cpu !== null) rec.cpu.step(dt, { ...input, ...wt });
         else if (rec.gpu !== null) rec.gpu.step(renderer, dt, { ...input, ...wt });
       }
       batches.flushStep(renderer);
     }
-    for (const { rec, matrix } of ready) {
-      const seen = rec.hidden ? 0 : views.seeing(boundsAt(rec.def, matrix, box));
-      if (seen !== 0) placeEffectDraws(rec.group, box);
-      prepareEffectPlay(rec, renderer, matrix, { visible: seen !== 0, leftOut: seen === 0 ? 0 : views.every & ~seen }, dtAll);
+    for (const { rec, matrix, seen } of ready) {
+      if (seen !== 0) placeEffectDraws(rec.group, boundsAt(rec.def, matrix, box));
+      // (Of one no picture sees, only that it is hidden.)
+      if (seen !== 0 || rec.drawn) {
+        prepareEffectPlay(rec, renderer, matrix, { visible: seen !== 0, leftOut: seen === 0 ? 0 : views.every & ~seen }, dtAll);
+        rec.drawn = seen !== 0;
+      }
       if (seen !== 0 && ordersParticles(rec)) {
         if (views.all.length === 1) orderEffectPlay(rec, renderer, matrix, views.all[0]!.eye);
         else ordered.push({ rec, matrix, seen });
       }
       // Finished: a one-shot whose spawning ended and whose particles are gone.
-      if (rec.cpu !== null && !rec.cpu.alive) rec.finished = true;
+      if (rec.cpu !== null && rec.owed === 0 && !rec.cpu.alive) rec.finished = true;
       countLiving(rec, renderer, clock);
       if (rec.finished && !rec.component) release(rec, true);
       else if (rec.finished && rec.component && options.replayFinished === true) restart(rec);

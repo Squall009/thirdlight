@@ -46,7 +46,8 @@ import { SURFACE_READ } from './surface-cache-lookup';
 import { SURFACE_SLOT_ATTRIBUTE } from './surface-cache-read';
 import { PAINT_ATTRIBUTE } from './vertex-paint-draw';
 import { DRAWN_WITHIN_KEY, vertexReachOf } from './vertex-reach';
-import { meetsAny, type OwnDraws, type WorldBox } from './voxel-ground-pool';
+import { meetsAny, type WorldBox } from './sphere-list';
+import type { OwnDraws } from './voxel-ground-pool';
 import type { OwnReason } from './voxel-relief-draw';
 
 /** The page flag that draws every see-through thing by itself (`?transparentRuns=off`: a diagnostic comparison). */

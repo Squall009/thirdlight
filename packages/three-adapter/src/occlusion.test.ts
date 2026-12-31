@@ -10,8 +10,9 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { occludeeClassOf } from '@thirdlight/runtime';
 import { type OcclusionCulling } from '@thirdlight/project-model';
 
-import { markHostDrawing, markOccludee, markOccludeeGroup, OccludeeArrivals, occludeeCandidates, occludeeCandidatesAt, followOccludees, occludeeFactsOf, occludeeKindOf, OccludeeRegistry, occludeeWorldBounds, type Occludee } from './occludees';
+import { markHostDrawing, markOccludee, markOccludeeGroup, OccludeeArrivals, occludeeCandidates, occludeeCandidatesAt, followOccludees, occludeeFactsOf, occludeeKindOf, OccludeeRegistry, OccludeeRound, occludeeWorldBounds, type Occludee } from './occludees';
 import { OCCLUSION_NO_PATH_PROBLEM, OCCLUSION_SWITCH_KEY, OcclusionCuller, occlusionFromUrl, occlusionPyramidFromUrl, type OcclusionSwitch } from './occlusion';
+import { OCCLUDER_STANDIN_KEY } from './occluders';
 import { InstanceOcclusion } from './occlusion-instances';
 import { createQualityControl } from './quality-control';
 import { createRenderControl } from './render-control';
@@ -180,15 +181,14 @@ describe('what comes and goes, followed on its own', () => {
     expect(frame()).toEqual([[2], 5]);
     scene.remove(other, first[1]!);
     expect(frame()).toEqual([[], 3]);
-    // Another material of one is found by the next walk of the scene.
+    // Another material of one is found as the scene is gone through: that one is asked, and once through it all are.
     first[2]!.material = new THREE.MeshBasicMaterial();
-    let frames = 0;
-    let now = frame();
-    while (now[0].length === 0 && frames < 20) {
-      now = frame();
-      frames += 1;
+    const found: ReturnType<typeof frame>[] = [];
+    for (let k = 0; k < 20; k += 1) {
+      const now = frame();
+      if (now[0].length > 0) found.push(now);
     }
-    expect(now).toEqual([[5], 4]);
+    expect(found).toEqual([[[1], 2], [[5], 4]]);
     gpu = {};
     expect(frame()).toEqual([[5], 4]);
     gpu = null;
@@ -249,6 +249,130 @@ describe('what comes and goes, followed on its own', () => {
     expect(most).toBeGreaterThan(8);
     own.clear();
     expect(told.size).toBe(0);
+  });
+
+  it('gone through in parts comes to what a walk of the whole scene finds, whatever changes in place meanwhile', () => {
+    const scene = new THREE.Scene();
+    followOccludees(scene);
+    const arrivals = new OccludeeArrivals();
+    arrivals.listen(true);
+    onTestFinished(() => arrivals.listen(false));
+    const own = new OccludeeRegistry();
+    const told = new Set<Occludee>();
+    own.reader = { came: (o) => void told.add(o), left: (o) => expect(told.delete(o)).toBe(true) };
+    const round = new OccludeeRound();
+    const out: THREE.Object3D[] = [];
+    const at = (o: THREE.Object3D): THREE.Object3D[] => occludeeCandidatesAt(scene, o, out);
+    const groups = [new THREE.Group(), new THREE.Group()];
+    for (const g of groups) markOccludeeGroup(g);
+    const meshes: THREE.Mesh[] = [];
+    const nodes: THREE.Group[] = [];
+    for (let k = 0; k < 40; k += 1) {
+      const m = box(1, k % 7 === 0);
+      if (k % 3 > 0) markOccludee(m, 'single');
+      meshes.push(m);
+      const node = new THREE.Group();
+      if (k % 2 === 0) nodes.push(node.add(m));
+      [scene, groups[0]!, groups[1]!][k % 5 > 2 ? 0 : (k % 5) % 3]!.add(k % 2 === 0 ? node : m);
+    }
+    scene.add(...groups);
+    arrivals.take(() => undefined);
+    own.sync(occludeeCandidates(scene.children, out));
+    round.begin(out.length);
+    let looks = 0;
+    let rounds = 0;
+    const frame = (n: number): void => {
+      expect(arrivals.take((o) => void own.came(o, at(o)))).toBe(true);
+      looks = 0;
+      if (round.next(scene, n, (o) => (looks += 1, own.again(o)))) {
+        own.roundDone(at);
+        rounds += 1;
+      }
+      expect(looks).toBeLessThanOrEqual(n);
+      expect(told).toEqual(new Set(own.values()));
+    };
+    let seed = 5;
+    const rnd = (n: number): number => (seed = (seed * 16807) % 2147483647) % n;
+    const found = new Set<string>();
+    for (let k = 0; k < 60; k += 1) {
+      for (let f = rnd(12); f > 0; f -= 1) {
+        const m = meshes[rnd(meshes.length)]!;
+        const what = rnd(5);
+        if (what === 0) m.material = new THREE.MeshBasicMaterial({ transparent: rnd(2) === 0 });
+        else if (what === 1) m.visible = !m.visible;
+        else if (what === 2) nodes[rnd(nodes.length)]!.visible = rnd(2) === 0;
+        // Below a node nobody is told of what comes and goes.
+        else if (what === 3) nodes[rnd(nodes.length)]!.add(m);
+        else scene.add(m);
+        frame(1 + rnd(7));
+      }
+      const from = rounds;
+      while (rounds < from + 3) frame(5);
+      const whole = new OccludeeRegistry();
+      whole.sync(occludeeCandidates(scene.children, out));
+      const ids = (r: OccludeeRegistry): number[] => [...r.values()].map((o) => o.object.id).sort((a, b) => a - b);
+      expect(ids(own), `after ${k}`).toEqual(ids(whole));
+      expect([own.counts(), own.roleCounts()]).toEqual([whole.counts(), whole.roleCounts()]);
+      found.add(ids(own).join());
+    }
+    expect(found.size).toBeGreaterThan(20);
+  });
+
+  it('of what is gone through in parts drops nothing it passed over, others having left before it', () => {
+    const scene = new THREE.Scene();
+    followOccludees(scene);
+    const boxes = Array.from({ length: 12 }, () => box());
+    scene.add(...boxes);
+    const r = new OccludeeRegistry();
+    r.sync(scene.children);
+    const left: Occludee[] = [];
+    r.reader = { came: () => undefined, left: (o) => void left.push(o) };
+    const round = new OccludeeRound();
+    round.begin(12);
+    const met: THREE.Object3D[] = [];
+    const again = (o: THREE.Object3D): void => {
+      met.push(o);
+      r.again(o);
+    };
+    expect(round.next(scene, 6, again)).toBe(false);
+    scene.remove(...boxes.slice(0, 3));
+    for (const b of boxes.slice(0, 3)) r.came(b, []);
+    const { revision } = r;
+    expect(round.next(scene, 6, again)).toBe(true);
+    expect(met.length, 'three were passed over').toBe(9);
+    expect(r.roundDone((o) => occludeeCandidatesAt(scene, o, []))).toBe(false);
+    expect([r.size, left.length, r.revision]).toEqual([9, 3, revision]);
+    expect(round.size).toBe(9);
+    // One that left with nobody told is gone with the round after.
+    scene.children.splice(4, 1);
+    boxes[7]!.parent = null;
+    while (!round.next(scene, 4, again));
+    expect(r.roundDone((o) => occludeeCandidatesAt(scene, o, []))).toBe(true);
+    expect([r.size, left.length]).toEqual([8, 4]);
+  });
+
+  it('gone through in parts knows of stand-ins as long as the scene has some', () => {
+    const scene = new THREE.Scene();
+    const standin = box();
+    standin.userData[OCCLUDER_STANDIN_KEY] = true;
+    scene.add(box(), standin, box());
+    const r = new OccludeeRegistry();
+    r.sync(scene.children);
+    expect(r.hasStandins).toBe(true);
+    const round = new OccludeeRound();
+    const once = (): void => {
+      while (!round.next(scene, 2, (o) => r.again(o)));
+      r.roundDone((o) => occludeeCandidatesAt(scene, o, []));
+    };
+    once();
+    once();
+    expect(r.hasStandins).toBe(true);
+    scene.remove(standin);
+    once();
+    expect(r.hasStandins).toBe(false);
+    scene.add(standin);
+    round.next(scene, 3, (o) => r.again(o));
+    expect(r.hasStandins, 'at once').toBe(true);
   });
 
   it('tells its revision only when something changed, and gives up telling apart past a flood', () => {
