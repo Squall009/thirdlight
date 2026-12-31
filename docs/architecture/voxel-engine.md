@@ -1694,6 +1694,13 @@ what a frame asks holds until something it reads changed:
 - *Side by side* (`sphere-list.ts` `SphereList`): of thousands of things asked at once (the pool's ground surfaces: which
   are in view, which lie near a decal) the places and sizes lie one after the other in one array of numbers, and a thing
   itself is read only where the answer is about it.
+- *Projected decals far from every eye* (`decal-looks.ts` `LevelDecals`) are not in the table the marked programs read:
+  one that fades out with the distance is taken in 8 m before anything of it can be seen and let go of 24 m past that,
+  asked for all of them once an eye has gone 4 m. What only such ones reach draws as if there were none, and with its
+  plain program. One that comes, goes or moves writes its own row and the cells it left and entered, and only those are
+  sent (`dirty-ranges.ts`); an index is built whole where its cells no longer suit those near (`decal-index.ts`), or an
+  eye jumps. Which channels the programs have goes by all of a level's, those far off too: else a program would be made
+  on the way.
 - *Effects no picture sees* (`effects-player.ts` `UNSEEN_TURNS`) go on in one step for four frames, each play in its own
   turn, never in a longer one than any play may take; what they would be drawn with is not worked out. One that comes
   into view takes the step it is owed first.

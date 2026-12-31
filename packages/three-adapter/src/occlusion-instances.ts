@@ -60,6 +60,7 @@ import { everyShaderWanted } from './every-shader';
 import { readbackOwner } from './frame-parts';
 import { releaseReadback, releaseStorage } from './dispose';
 import type { N } from './effects-tsl';
+import { DirtyRanges } from './dirty-ranges';
 import { drawTrianglesOf, OCCLUDEE_KIND_KEY } from './occludees';
 import { copiesInViewWorthCulling, copiesWorthCulling, COPY_BOX_FLOAT, COPY_BYTES, COPY_FLOATS, type CopyMergedPath, drawsFirstInstance, LARGE_SCENE_ROWS, LIST_WORDS, PLACE_BYTES, poolCopiesLimit, type PoolDeviceLimits, poolPlacesLimit, PoolRefusals, selectCopyMergedPath } from './occlusion-instances-rule';
 import { LargeSceneRoom, PoolPlaces } from './pool-places';
@@ -202,30 +203,6 @@ export interface CopyRowBinding {
   /** Where its pass list starts in the pools' lists (0: none: its order is read as drawn). */
   list: number;
   row: CopyRow | null;
-}
-
-/** Each range of a pool written since its last upload ([start, end) in array elements), joined when they touch. */
-class DirtyRanges {
-  private readonly ranges: [number, number][] = [];
-  add(start: number, end: number): void {
-    if (end > start) this.ranges.push([start, end]);
-  }
-  flush(attr: THREE.BufferAttribute): void {
-    if (this.ranges.length === 0) return;
-    this.ranges.sort((a, b) => a[0] - b[0]);
-    let [s, e] = this.ranges[0]!;
-    for (let i = 1; i < this.ranges.length; i += 1) {
-      const r = this.ranges[i]!;
-      if (r[0] <= e) e = Math.max(e, r[1]);
-      else {
-        attr.addUpdateRange(s, e - s);
-        [s, e] = r;
-      }
-    }
-    attr.addUpdateRange(s, e - s);
-    attr.needsUpdate = true;
-    this.ranges.length = 0;
-  }
 }
 
 const syncOptsByTable = new WeakMap<

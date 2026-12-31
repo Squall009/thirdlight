@@ -134,6 +134,11 @@ By hand, or to set what the editor does not:
 5. Keep a mark off an object: give the decal a **layer** the object is not
    in (the object's **Decal layers**). Characters (skinned models) take no
    projected decal unless their decal layers are set.
+6. Set **Fade distance**: how far off the mark is still worth seeing (a crack
+   25 m, a road marking or a large stain 70 to 100 m). In a level with more
+   than a few dozen marks every one should have it: only those near enough to
+   be seen then cost anything, however many the level has
+   ("What it costs" under [Projected decals](../features/decals.md#projected-decals)).
 
 Overlapping decals blend lowest **sortOrder** first. A spot covered by more
 than 16 decals

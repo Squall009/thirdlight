@@ -73,11 +73,11 @@ describe('the decal index', () => {
   it('cells follow the decals\' sizes however far apart they are; only cells with decals are stored', () => {
     const near = buildDecalIndex([row([0, 0, 0]), row([3, 0, 0])], DECAL_CELL_BUDGET);
     expect(near.invCell[0]).toBeCloseTo(1);
-    // Kilometres apart: still metre cells, a few slots, a texture of a few lines with room for changes (a dense grid would be 10^10 cells).
+    // Kilometres apart: still metre cells, and no more room than for the two side by side (a dense grid would be 10^10 cells).
     const spread = buildDecalIndex([row([0, 0, 0]), row([5000, 400, 5000])], DECAL_CELL_BUDGET);
     expect(spread.invCell[0]).toBeCloseTo(1);
     expect(spread.cells).toBeLessThanOrEqual(16);
-    expect(spread.height).toBeLessThanOrEqual(2);
+    expect(spread.height).toBe(near.height);
     expect(decalRowsAt(spread, { x: 5000, y: 400, z: 5000 })).toEqual([1]);
     expect(decalRowsAt(spread, { x: 2500, y: 200, z: 2500 })).toEqual([]);
     // One huge decal among small ones makes the cells larger rather than reaching into millions.
