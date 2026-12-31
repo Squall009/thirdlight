@@ -127,6 +127,8 @@ export interface VoxelFarViewOptions {
    * default on). Off, or on WebGL 2, each brick fragment shades its own hit in the frame.
    */
   readonly visibility?: boolean;
+  /** Whether near chunks that come and go fade into the far field (voxel-near-fades.ts; default false). */
+  readonly fade?: boolean;
   /**
    * Where the visibility feedback's rounds go (voxel-far-feedback.ts: what the far nodes were seen at, for the far
    * field's selection); absent, or without the visibility pass, none are made.
@@ -305,7 +307,7 @@ export class VoxelFarView {
     this.root.raycast = () => false;
     this.palette = new FarBrickPalette(opts.surface, opts.glows, opts.looks);
     const { grid, origin, liquids } = opts;
-    this.cover = new FarCover(grid, origin, opts.renderer, opts.parts);
+    this.cover = new FarCover(grid, origin, opts.renderer, opts.parts, opts.fade === true);
     // Handed before its first frame, as the far draws are: its programs are built ahead.
     const fresh = (mesh: THREE.Mesh, alive: () => boolean): void => {
       const warm = opts.warm?.() ?? null;

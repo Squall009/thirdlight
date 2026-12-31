@@ -340,6 +340,12 @@ distance and a dense one stays.
   never a hole; along the near field's edge both draw for one chunk, the far
   field behind all of the near field there, so the near ground always wins
   where it has geometry and the far field only fills gaps.
+  A piece of ground that comes into the near field, or leaves it, dissolves
+  from one to the other over a quarter of a second, pixel by pixel, as trees
+  do between their levels. Ground with water or gas in it, a change between
+  two near levels, the views of a split screen and moving structures change
+  between two frames. The page flag `?voxelFade=off` turns the dissolve off,
+  to compare.
 - **Its light.** With a baked far light (Window → Lighting, [Bake far
   light](../lighting.md#the-far-light-of-voxel-worlds)) the shadows and the
   indirect light of everything out there are traced ones, for each of the

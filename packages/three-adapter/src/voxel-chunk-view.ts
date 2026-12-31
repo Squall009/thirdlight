@@ -359,6 +359,8 @@ export interface VoxelChunkViewOptions {
   readonly staticShadows?: VoxelShadowChanges | null;
   /** Whether the far bricks draw as a visibility pass and one shade on WebGPU (default on; `VoxelFarViewOptions.visibility`). */
   readonly farVisibility?: boolean;
+  /** Whether a chunk that comes or goes at the near field's edge dissolves into the far field's look of it (voxel-near-fades.ts; default false: it changes between two frames). */
+  readonly fade?: boolean;
   /** Where the far field's visibility feedback goes (`VoxelFarViewOptions.onSeen`; absent: none is made). */
   readonly onFarSeen?: (seen: FarSeenWire) => void;
   /** What fine far bricks read of the texture sets (default `full`; voxel-far-fine-shade.ts). */
@@ -511,6 +513,16 @@ export class VoxelChunkView {
       }
       for (const s of this.seams.values()) hideInViews(s.mesh, shown.leftOut(s.cell, s.level));
       this.near?.listAgain();
+    }, {
+      has: (at) => this.far.nodes > 0 && levelZeroAt(...at) !== undefined,
+      // What lies under a liquid or a gas would show through it.
+      whole: (at) => {
+        const m = levelZeroAt(...at);
+        return m !== undefined && (m.liquidPart !== null || m.gasPart !== null);
+      },
+      remove: (chunks) => this.inBatch(() => {
+        for (const at of chunks) this.remove(...at);
+      }),
     });
     this.liquids = new VoxelLiquidDraws(opts.fluids ?? null, this.shadows, opts.liquid !== false, levelZeroAt, (mesh) => this.warming.sink?.(awaitedWarmDraw('first-draw', mesh, () => undefined)), () => this.shown.parts.empty);
     this.gases = new VoxelGasDraws({ surface: opts.surface, grid: opts.grid, origin: opts.origin, root: this.root, drawn: opts.gas !== false, find: levelZeroAt, ...(opts.gasChanged !== undefined ? { onChanged: opts.gasChanged } : {}) });
@@ -526,7 +538,7 @@ export class VoxelChunkView {
     markOwnMatrices(this.root);
     this.ground = opts.sharedPieces === undefined && drawsFirstInstance(opts.renderer) ? new VoxelGroundPool(this.root, opts.surface) : null;
     this.near = this.ground ?? opts.sharedGround?.grid(this.root) ?? null;
-    this.far = new VoxelFarView({ warm: () => this.warming.far, parts: this.shown.parts, grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.farLooks !== undefined ? { looks: opts.farLooks } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquids: opts.fluids, shadows: this.shadows } : {}), ...(opts.gas !== false ? { gasLook: (id: number) => this.gases.gasLook(id) } : {}) });
+    this.far = new VoxelFarView({ warm: () => this.warming.far, parts: this.shown.parts, grid: opts.grid, origin: opts.origin, surface: opts.surface, renderer: opts.renderer, visibility: opts.farVisibility !== false, fade: opts.fade === true, ...(opts.onFarSeen !== undefined ? { onSeen: opts.onFarSeen } : {}), ...(opts.onFineUnavailable !== undefined ? { onFineUnavailable: opts.onFineUnavailable } : {}), ...(opts.fineTexture !== undefined ? { fineTexture: opts.fineTexture } : {}), ...(opts.farGlows !== undefined ? { glows: opts.farGlows } : {}), ...(opts.farLooks !== undefined ? { looks: opts.farLooks } : {}), ...(opts.fluids != null && opts.liquid !== false ? { liquids: opts.fluids, shadows: this.shadows } : {}), ...(opts.gas !== false ? { gasLook: (id: number) => this.gases.gasLook(id) } : {}) });
     this.root.add(this.far.root);
     const { liquids, far } = this;
     const farLiquid = far.media.liquid;
@@ -1047,6 +1059,7 @@ export class VoxelChunkView {
     const map = this.levels[level];
     const key = chunkKey(this.grid, cx, cy, cz);
     const m = map?.get(key);
+    if (level === 0) this.shown.gone(cx, cy, cz);
     if (m === undefined) return;
     map!.delete(key);
     touchSeams(this.near, this.seams, level, cx, cy, cz);

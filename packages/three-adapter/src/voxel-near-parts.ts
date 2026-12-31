@@ -8,10 +8,11 @@
  * picture shows all there is.
  */
 import type * as THREE from 'three';
-import { inViewPart, type NearCoverWire, type ViewPart, type ViewPartWire } from '@thirdlight/voxel';
+import { inViewPart, NEAR_LEVEL_NONE, type NearCoverWire, type ViewPart, type ViewPartWire } from '@thirdlight/voxel';
 
 import { MOST_VIEWS } from './view-cull';
 import type { FarCover } from './voxel-far-common';
+import { LeavingChunks, levelInWire, type ChunkAt, type FadingDraws } from './voxel-near-fades';
 
 /** A picture that shows the voxel worlds. */
 export interface WorldPicture {
@@ -107,6 +108,8 @@ export class NearParts {
  */
 export class NearShown {
   readonly parts = new NearParts();
+  /** Chunks that are gone and still fade out. */
+  private readonly leaving: LeavingChunks;
 
   constructor(
     /** A chunk's side (cells). */
@@ -115,7 +118,11 @@ export class NearShown {
     private readonly cover: () => FarCover,
     /** Puts every near draw into the pictures that show it (each by {@link leftOut}). */
     private readonly show: () => void,
-  ) {}
+    /** Its chunks, which fade in and out. */
+    private readonly draws: FadingDraws,
+  ) {
+    this.leaving = new LeavingChunks(draws);
+  }
 
   /** The pictures that show the world from now on: each draws the part of the near field that is its view's, and the far field where that ends. */
   seat(pictures: readonly WorldPicture[]): void {
@@ -126,15 +133,46 @@ export class NearShown {
 
   /**
    * A batch's near cover, where its draws are everybody's, or its views' parts of them (after the draws themselves are
-   * shown): each is in the pictures of the views it is in the part of.
+   * shown): each is in the pictures of the views it is in the part of. Everybody's chunks begin to fade in, or out.
    */
   tell(cover: NearCoverWire | undefined, parts: readonly ViewPartWire[] | undefined): void {
     const told = parts ?? (cover === undefined ? undefined : []);
-    if (told === undefined) return;
-    const changed = this.parts.tell(told);
-    if (parts !== undefined) this.cover().setParts(parts);
-    else this.cover().set(cover!);
-    if (changed) this.show();
+    if (told !== undefined) {
+      const changed = this.parts.tell(told);
+      if (parts !== undefined) this.cover().setParts(parts);
+      else this.cover().set(cover!, this.leaving.all(), (at) => this.draws.whole(at));
+      if (changed) this.show();
+    }
+    this.settle();
+  }
+
+  /**
+   * A level-0 chunk goes, and the near field draws as `cover` says from now on ({@link tell} is told so after): where
+   * nothing near takes its place its draw stays until it has faded into the far field. False: it does not fade, and is
+   * to be removed.
+   */
+  leave(at: ChunkAt, cover: NearCoverWire | undefined): boolean {
+    const { fading, last } = this.cover();
+    if (!fading || last === null || cover === undefined || !this.draws.has(at) || this.draws.whole(at)) return false;
+    if (levelInWire(last, ...at) === NEAR_LEVEL_NONE || levelInWire(cover, ...at) !== NEAR_LEVEL_NONE) return false;
+    this.leaving.keep(at);
+    return true;
+  }
+
+  /** A chunk's draw is taken away, or another takes its place. */
+  gone(cx: number, cy: number, cz: number): void {
+    this.leaving.forget(cx, cy, cz);
+  }
+
+  /** Once a frame: chunks that have faded out are taken away. Whether any still fades, in or out. */
+  fadeFrame(): boolean {
+    const fades = this.cover().fadeFrame();
+    this.settle();
+    return fades;
+  }
+
+  private settle(): void {
+    this.leaving.settle((key) => this.cover().leaves(key));
   }
 
   /** The pictures (bits by their numbers) that do not show a draw of `level` at `cell` (its corner, level-0 cells). */

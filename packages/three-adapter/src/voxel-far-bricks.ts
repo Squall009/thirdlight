@@ -674,7 +674,7 @@ export class FarBrickMaterial {
         hitColour.assign(flat.colour);
         hitGlow.assign(flat.glow);
       });
-      hitViewZ.assign(cover.behindNear(world, view.z));
+      hitViewZ.assign(cover.behindNear(world, view.z, dot(hitNormal, normalize(view.xyz))));
       return farFragmentDepth(hitViewZ);
     })();
     if (output === 'visibility') {

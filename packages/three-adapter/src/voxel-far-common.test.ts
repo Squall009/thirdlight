@@ -10,13 +10,13 @@ import { chunkGrid, FloatingOrigin, NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEV
 
 import type { RegionUploadRenderer } from './region-texture';
 import { EVERY_VIEW, seesAsView } from './view-hidden';
-import { FarCover } from './voxel-far-common';
+import { COVER_TEXEL_BYTES, FarCover } from './voxel-far-common';
 import { NearParts } from './voxel-near-parts';
 
 const grid = chunkGrid(32);
 const CHUNK_M = grid.edge * VOXEL_SIZE_M;
 
-/** A GPU that keeps its textures' texels (two bytes each), and counts what it is asked. */
+/** A GPU that keeps its textures' texels, and counts what it is asked. */
 class FakeGpu {
   readonly live = new Map<object, { readonly size: readonly [number, number, number]; readonly texels: Uint8Array }>();
   made = 0;
@@ -31,7 +31,7 @@ class FakeGpu {
             const [w, h] = dst.texture.size;
             for (let z = 0; z < size.depthOrArrayLayers; z++) for (let y = 0; y < size.height; y++) {
               const from = layout.bytesPerRow * (y + layout.rowsPerImage * z);
-              dst.texture.texels.set(data.subarray(from, from + size.width * 2), 2 * (dst.origin.x + w * (dst.origin.y + y + h * (dst.origin.z + z))));
+              dst.texture.texels.set(data.subarray(from, from + size.width * COVER_TEXEL_BYTES), COVER_TEXEL_BYTES * (dst.origin.x + w * (dst.origin.y + y + h * (dst.origin.z + z))));
             }
           },
         },
@@ -42,7 +42,7 @@ class FakeGpu {
       if (this.live.has(t)) return;
       const { width, height, depth } = t.image;
       this.made++;
-      this.live.set(t, { size: [width, height, depth], texels: new Uint8Array(width * height * depth * 2) });
+      this.live.set(t, { size: [width, height, depth], texels: new Uint8Array(width * height * depth * COVER_TEXEL_BYTES) });
       t.addEventListener('dispose', () => this.live.delete(t));
     },
   } as unknown as RegionUploadRenderer;
@@ -74,7 +74,7 @@ function wrong(gpu: FakeGpu, cover: FarCover, c: NearCoverWire, slot = 0): numbe
   expect(own.size.toArray()).toEqual(c.size);
   let n = 0;
   for (let z = 0; z < c.size[2]; z++) for (let y = 0; y < c.size[1]; y++) for (let x = 0; x < c.size[0]; x++) {
-    const at = 2 * (x + texture!.size[0] * (y + texture!.size[1] * (z + own.at.w)));
+    const at = COVER_TEXEL_BYTES * (x + texture!.size[0] * (y + texture!.size[1] * (z + own.at.w)));
     const lo = [c.min[0] + x, c.min[1] + y, c.min[2] + z].map((v) => v * CHUNK_M);
     const hidden = (cover.hides(lo, lo.map((v) => v + CHUNK_M)) & (1 << slot)) !== 0;
     const edge = c.cells[x + c.size[0] * (y + c.size[1] * z)] === NEAR_COVER_EDGE;

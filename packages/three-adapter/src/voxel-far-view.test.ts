@@ -61,9 +61,9 @@ function gpuRecorder(): ReturnType<typeof recorder> {
   return { ...r, backend: { isWebGPUBackend: true, device, get: () => ({ texture: {} }), copyTextureToTexture: () => undefined } as VoxelGridRenderer['backend'] };
 }
 
-function view(renderer: VoxelGridRenderer, looks?: FarLooks, warm?: VoxelFarViewOptions['warm']): VoxelFarView {
+function view(renderer: VoxelGridRenderer, looks?: FarLooks, warm?: VoxelFarViewOptions['warm'], fade = false): VoxelFarView {
   const surface = createVoxelSurface({ cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS }, { look: voxelStandInLook, blendMetres: 0.25 });
-  return new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer, ...(looks !== undefined ? { looks } : {}), ...(warm !== undefined ? { warm } : {}) });
+  return new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer, fade, ...(looks !== undefined ? { looks } : {}), ...(warm !== undefined ? { warm } : {}) });
 }
 
 /** Frames of a far field nothing changes in, until its atlas has given back what it does not need. */
@@ -408,6 +408,22 @@ describe('the far view', () => {
     expect(shade, 'the frame\'s depth goes behind the near field in its edge ring').toContain(BEHIND_NEAR_NAME);
     // The march shading in the frame (no target of its own) writes the frame's depth, so it keeps the push.
     expect(lit).toContain(BEHIND_NEAR_NAME);
+    // With fades, the shade alone knows the dither: the march, which every far pixel of the frame costs, is as it was.
+    const fading = view(gpuRecorder(), undefined, undefined, true);
+    fading.apply({ added: [brickNode(0)], removed: [] });
+    const fadeScene = litScene();
+    fadeScene.add(fading.root);
+    const fadeShade = fragmentWgslOf(wgslRenderer(), fadeScene, fading.root.children[0] as THREE.Mesh);
+    const fadePass = new THREE.Scene();
+    fadePass.add(fading.visibilityScene!);
+    const fadeBricks: THREE.Mesh[] = [];
+    fading.visibilityScene!.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) fadeBricks.push(o as THREE.Mesh);
+    });
+    const fadeMarch = fragmentWgslOf(wgslRenderer(), fadePass, fadeBricks[0]!);
+    expect([shade, march, fadeShade, fadeMarch].map((w) => w.includes('52.98'))).toEqual([false, false, true, false]);
+    expect(samplesTop(fadeShade), 'no read more of any texture').toBe(samplesTop(shade));
+    expect(fading.root.children.length, 'no draw more').toBe(v.root.children.length);
     // A fine brick's hit (its own branch, only its pixels): the occlusion and, nearer than the fade's end, the two
     // materials' quarter albedo at an explicit level, on the three triplanar axes (a fine field's normal flips its
     // largest axis on a slope; its ORM is the side's mean from the table, no normal or ORM array read); the two words'

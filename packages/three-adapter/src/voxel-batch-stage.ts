@@ -105,7 +105,8 @@ export class VoxelBatchStage {
         const level = c.level ?? 0;
         replaced++;
         if (c.kind === 'remove') {
-          view.remove(c.cx, c.cy, c.cz, level);
+          // (Where each view has a part of its own, nothing fades: a chunk leaves the one and stays in the other.)
+          if (level > 0 || b.parts !== undefined || !view.shown.leave([c.cx, c.cy, c.cz], b.nearCover)) view.remove(c.cx, c.cy, c.cz, level);
           return;
         }
         let n: number;
