@@ -331,6 +331,8 @@ export interface TextureStreamer {
   observe(): TextureStreamingObservation;
   /** Levels loads in flight or waiting (tests wait for them). */
   pending(): number;
+  /** Whether the levels the textures here reached before are in, as far as there is room for them (true where none are read ahead). */
+  aheadIn(): boolean;
   dispose(): void;
 }
 
@@ -793,6 +795,14 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
       let n = loads;
       for (const [s, t] of target) if (!s.closed && t < s.resident && s.loading === null) n += 1;
       return n;
+    },
+
+    aheadIn() {
+      if (gpu === null || disposed) return true;
+      if (!reached.known) return false;
+      const at = now();
+      for (const [s, t] of target) if (!s.closed && s.resident > Math.max(t, reached.of(s.id)) && at >= s.retryAt) return false;
+      return true;
     },
 
     dispose() {

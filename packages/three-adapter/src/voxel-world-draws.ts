@@ -931,6 +931,11 @@ export class VoxelWorldDraws {
     return this.nearLightSettled() && this.looks.ready() && this.pictures.grounded;
   }
 
+  /** Behind a loading screen: whether what the worlds' surfaces will need elsewhere is in as well ({@link WorldLooks.aheadIn}). */
+  aheadIn(): boolean {
+    return this.looks.aheadIn();
+  }
+
   /** Fog drawn by its density (an editor's overlay) or as a game draws it, in every world's views now and those made later. */
   setGasOverlay(on: boolean): void {
     this.shown.gasOverlay = on;

@@ -315,6 +315,11 @@ export class WorldLooks {
     return this.pool?.ready() ?? false;
   }
 
+  /** Behind a loading screen: whether every texture the pool has a slot for is in, all there is of it (`VoxelMaterialPool.aheadIn`). */
+  aheadIn(): boolean {
+    return this.host.opts.mapFile === undefined || this.faces.size === 0 || this.pool?.aheadIn() === true;
+  }
+
   /** The pool's counts (null: none), its bytes with a filling pool's. */
   stats(): WorldLooksStats | null {
     const p = this.pool;

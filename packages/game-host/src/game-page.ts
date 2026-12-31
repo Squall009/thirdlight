@@ -45,6 +45,7 @@ import type { FollowedVoxelPorts, PlayVoxelChange, VoxelStreamsReport } from './
 import { voxelMeter } from './voxel-meter';
 import { createRelayPageInput } from './relay-page';
 import { pagePictures, type PagePicturesOptions } from './page-pictures';
+import { AheadWait, aheadWaitFromUrl } from './ahead-wait';
 import { withNearLight } from './frame-stats';
 import { pageVoxelWorlds, type PageVoxelKits, type PageVoxels, type PageVoxelTextures, type PageVoxelWorlds, type PageVoxelWorldsOptions } from './page-voxel-worlds';
 import { startAudioUnlock, type AudioUnlockTarget, type AutoplayPolicy } from './audio-unlock';
@@ -835,6 +836,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     const adapterRef: { current: SceneAdapter | null } = { current: null };
     // The voxel worlds run with the simulation; the page draws the chunks each swap sends.
     const voxels = voxelWorldsOf(o, manifest, content, assetReader, loader, textureStreamer, { adapter: () => adapterRef.current, qualityLevels, startLevel: pinnedQuality ?? manifest.environment?.quality });
+    const aheadWait = new AheadWait({ parts: { surfacesAhead: () => voxels?.draws.aheadIn() ?? true, texturesAhead: () => textureStreamer.aheadIn() }, mostMs: aheadWaitFromUrl(pageSearch()), timings });
     if (voxels !== null) releases.push(() => voxels.dispose());
     const startWorker = (): Promise<RemoteSimulation> | null => {
       const worker = voxels === null ? createBrowserSimWorker(o.workerUrl) : voxels.worker(createBrowserSimWorker(o.workerUrl));
@@ -1013,7 +1015,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
             // The visual effects (textures and models from the verified bytes).
             ...pageEffectsOption(manifest, environment?.wind ?? null, content.catalog, assetReader, loader, problem),
           }),
-          voxels?.draws ?? null,
+          voxels?.draws ?? null, aheadWait,
         );
         adapterRef.current = pagePictures({ runtime, canvas: o.canvas, screen: resolvePlayerScreen(manifest.players?.screen), make, ...(o.onProblem !== undefined ? { onProblem: o.onProblem } : {}) });
         return (voxels?.adapterReady(), adapterRef.current);

@@ -130,6 +130,11 @@ export const UNSEEN_LOADS = 32;
 /** Slots sharpened at once, an array, beside its loads, while someone looks on: a finest level is as many bytes as eight pictures send. */
 const SEEN_SHARPENS = 1;
 
+/** The same behind a loading screen for what lies nowhere near: each holds its file and its finest levels in the page's memory meanwhile, tens of megabytes. */
+const AHEAD_SHARPENS = 4;
+/** As far away (metres) is what is filled whole ahead of being seen near: past all that is seen of anything. */
+const AHEAD_SEEN_METRES = Number.MAX_VALUE;
+
 /** A map's counts. */
 export interface VoxelMapPoolStats extends ResidencyStats {
   /** Textures refused a slot, by why. */
@@ -527,6 +532,8 @@ export class VoxelMaterialPool {
   /** The eye at the last frame (where a write whose texture no use ranks is placed). */
   private eye: readonly number[] = [0, 0, 0];
   private readyNow = false;
+  /** Behind a loading screen: `rest`, what is not near was asked for; `in`, all there is of every texture came. */
+  private readonly ahead = { rest: false, in: false };
   /** Set when the table must be written again (a slot's limit changed, a texture came or left, a mean was read). */
   changed = false;
   /** The voxel ids whose values changed since {@link takeDirty} (all: every id with a set). */
@@ -820,6 +827,11 @@ export class VoxelMaterialPool {
     return this.readyNow;
   }
 
+  /** Behind a loading screen: whether every texture it has a slot for is in, all there is of it. (True of a pool held as it is.) */
+  aheadIn(): boolean {
+    return this.held || this.ahead.in;
+  }
+
   /**
    * One frame: each map's residency updated from the drawn uses (eye and velocity in the uses' metres), loads started,
    * and up to `uploadBytes` of levels written (at least one band). `now` is the page's clock (ms); `sight`: what the
@@ -873,6 +885,9 @@ export class VoxelMaterialPool {
     // (its slots as every slot is filled: of a game's whole ground and walls a few pictures' worth of bytes): later it
     // would come while someone looks on, all of it at once where a match lands in the middle of a city.
     const ahead = unseen && this.readyNow;
+    // And with all of that in, all there is of each: a walk along the first street would bring it otherwise, tens of
+    // megabytes for every wall come near for the first time, unpacked and sent while pictures are drawn.
+    const whole = ahead && this.ahead.rest && this.states.every((s) => s.residency.misses === 0);
     const speed = Math.hypot(velocity[0] ?? 0, velocity[1] ?? 0, velocity[2] ?? 0);
     const edge = this.edge > 0 ? this.edge : this.opts.slotEdge;
     const within = this.tiles.finerWithin(VOXEL_QUARTER_LEVELS, edge, sight);
@@ -880,7 +895,7 @@ export class VoxelMaterialPool {
     const drawn = materialDistances(eye, velocity, q.residency.opts.lookAheadSeconds, uses, within === null ? null : { metres: within, seconds: secondsAhead(speed) });
     const mats = this.drawn.after(drawn, ahead && within !== null ? this.faces.keys() : null);
     // What is seen of each texture: of the drawn surface that wears it nearest to them. With nothing to go by, all there is.
-    for (const s of this.states) s.look(within === null || s === q ? 0 : VOXEL_QUARTER_LEVELS, within === null ? 0 : Infinity, s.capOf(this.cap));
+    for (const s of this.states) s.look(within === null || s === q || whole ? 0 : VOXEL_QUARTER_LEVELS, within === null ? 0 : whole ? AHEAD_SEEN_METRES : Infinity, s.capOf(this.cap));
     for (const [m, metres] of mats.close) {
       const { first, whole } = this.tiles.seen(m, edge, metres, sight!);
       for (const map of VOXEL_TEXTURE_MAPS) this.maps[map].sees(m, metres, first, whole);
@@ -951,7 +966,9 @@ export class VoxelMaterialPool {
         this.counts.demotions += dropped.length;
       }
     }
-    this.sharpen(unseen ? UNSEEN_LOADS : SEEN_SHARPENS, now);
+    this.sharpen(whole ? AHEAD_SHARPENS : unseen ? UNSEEN_LOADS : SEEN_SHARPENS, now);
+    this.ahead.rest = ahead;
+    this.ahead.in = whole && this.states.every((s) => s.loads.size === 0 && s.blurred('first', now) === null);
     // The means the drawn materials name are read before every other waiting, nearest first (the albedos' ranking).
     if (this.means.waiting > 0) {
       this.means.ask(this.pairsOf(mats.distances.keys()), now);
