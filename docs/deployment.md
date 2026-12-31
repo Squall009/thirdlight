@@ -236,7 +236,8 @@ makes a draft of its export under `<dataRoot>/.shader-lists` (links to the
 project's files, not copies; it goes when done) and runs
 `tools/shader-list.mjs` on it at the lowest priority (with the Chromium
 `THIRDLIGHT_BROWSER` names, else Playwright's own). Its log says what came of
-it. `THIRDLIGHT_SHADER_LISTS=off` switches it off, and so does
+it. While a voxel world's far field is still being built it waits for that:
+it looks again after two minutes, then four, up to about an hour. `THIRDLIGHT_SHADER_LISTS=off` switches it off, and so does
 `THIRDLIGHT_HEADLESS=off`. See
 [the desktop export guide](manual/guides/desktop-export.md).
 

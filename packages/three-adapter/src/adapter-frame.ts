@@ -675,7 +675,7 @@ export class AdapterFrame {
       p.renderer.canvas.setAttribute('data-tl-decal-pages', `${o.pages}|${o.layers}|${o.bytes}|${o.onGpu}`);
     }
     // Moved, added, spawned by scripts, their images arrived.
-    p.materials.projectors?.beforeFrame(renderer as never, this.waitingDecals.ready(this.rt.takeDecalRequests?.() ?? []), (id) => p.graph.node(id) ?? null, this.rt.isPaused === true);
+    p.materials.projectors?.beforeFrame(renderer as never, this.waitingDecals.ready(this.rt.takeDecalRequests?.() ?? []), (id) => p.graph.node(id) ?? null, this.rt.isPaused === true, p.pictures.places);
   }
 
   /** Material swaps whose materials have loaded, then the parameters scripts changed, then the looks, which go on copies of what the objects wear (before regrouping). */

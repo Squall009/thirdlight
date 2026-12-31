@@ -15,15 +15,22 @@
  * than the one bound (a build whose pages were split past what one array
  * takes) is not drawn and counted (`unplaced`).
  *
+ * Of the level's decals that fade out with the distance only those are in the
+ * table that an eye is near enough to see anything of (decal-looks.ts): what
+ * a map of kilometres has elsewhere is neither listed nor sent, and an object
+ * only those reach is drawn as one without decals.
+ *
  * Changes are applied in place: a decal that moved (its entity, or the
- * object a spawned decal sticks to), a decal added or removed, a spawned one
- * fading, rewrites its own table row and the index cells it left and
- * entered, and the objects it can reach are found again only near it; a still
- * frame compares the decals' world matrices and their sources, nothing more.
- * The table and the index are built whole when the images or the materials
- * change (a new page array, an image arriving, a material edited), when a
- * decal of a material not placed yet comes, and when the index's layout
- * cannot take a change (decal-index.ts).
+ * object a spawned decal sticks to), one added or removed, one an eye came
+ * near to or left behind, one whose image arrived and a spawned one fading
+ * rewrite their own table row and the index cells they left and entered, only
+ * that is sent, and the objects they can reach are found again only near
+ * them; a still frame looks at a share of the decals, nothing more. The table
+ * and the index are built whole when the materials are edited, when images
+ * are not on the page array the others are on (and with this view's own
+ * pages, which are laid out for all at once), when more change than are drawn
+ * (an eye that jumps), and when the index's layout cannot take a change
+ * (decal-index.ts).
  *
  * Spawned decals are presentation: they never reach the simulation. Past the
  * transient budget (project-model `DECAL_TRANSIENT_BUDGET`) the oldest fade
@@ -33,14 +40,16 @@
  */
 import * as THREE from 'three/webgpu';
 import { DECAL_CELL_BUDGET, DECAL_DEFAULTS, DECAL_FADE, DECAL_LAYERS_ALL, DECAL_TRANSIENT_BUDGET, DECAL_TRANSIENT_FADE_SECONDS, decalEdgeFade, decalLayersOf, decalNormalFade } from '@thirdlight/project-model';
-import { emptied, RESTLESS_FRAMES } from '@thirdlight/shared';
+import { emptied } from '@thirdlight/shared';
 
+import { type DecalImagePlace, DecalImagePlaces } from './decal-image-places';
+import { DecalGrid, DECAL_ROW_TEXELS, DECAL_TEXTURE_WIDTH, decalIndexTexelsMost, packDecalOpacity, packDecalRow, type DecalRow } from './decal-index';
+import { elsewhere, LevelDecals, type LevelDecal, WornMaterials } from './decal-looks';
 import { decalReach, type DecalReach, type DecalReachSummary } from './decal-reach';
-import { DecalGrid, DECAL_ROW_TEXELS, DECAL_TEXTURE_WIDTH, decalIndexTexelsMost, packDecalRow, type DecalRow } from './decal-index';
-import { lookWhoMoved, type LookedAtDecal, WornMaterials } from './decal-looks';
-import { createDecalViewPages, DECAL_VIEW_PAGE_SIZE, type DecalViewPages } from './decal-view-pages';
+import { DirtyRanges } from './dirty-ranges';
+import type { EyePlaces } from './eye-places';
 import { decalSourceOf, type DecalSource } from './material-library';
-import { attachProjectedDecals, DECAL_LAYER_TEST_BIT, DECAL_PAGE_BITS, decalDataBuffer, ProjectedDecals } from './projected-decals';
+import { attachProjectedDecals, DECAL_LAYER_TEST_BIT, DECAL_PAGE_BITS, decalDataBuffer, decalsEverywhere, ProjectedDecals } from './projected-decals';
 
 /** The decal component as the renderer reads it (project-model `DecalComponent`). */
 export interface ProjectedDecalLike {
@@ -68,9 +77,11 @@ export interface DecalRequestLike {
 
 /** What the decals cost and hold (diagnostics `renderer.projectedDecals`). */
 export interface DecalProjectorsObservation {
-  /** Projected decals loaded (spawned ones included), and of them those drawn (their images here, their arrays bound). */
+  /** Projected decals loaded (spawned ones included), and of them those drawn (their images here, their arrays bound, an eye near enough). */
   readonly decals: number;
   readonly drawn: number;
+  /** Not drawn: every eye is too far away for anything of it to be seen (it fades out with the distance). */
+  readonly far: number;
   /** Not drawn: an image on an array other than its set's. */
   readonly unplaced: number;
   /** The index: cells, entries, entries dropped over the overlap budget; whole builds and how long the last took (ms). */
@@ -113,8 +124,10 @@ export interface DecalProjectors {
    * Before a frame: take scripts' requests (`objectOf` finds the object a
    * spawn sticks to), age the spawned decals (not while `paused`), apply what
    * changed, draw view pages, attach the decals to the scene or detach them.
+   * `eyes`: where the frame is seen from: of the level's decals that fade out
+   * with the distance those near enough count (absent: all do).
    */
-  beforeFrame(renderer: THREE.Renderer, requests?: readonly DecalRequestLike[], objectOf?: (entityId: string) => THREE.Object3D | null, paused?: boolean): void;
+  beforeFrame(renderer: THREE.Renderer, requests?: readonly DecalRequestLike[], objectOf?: (entityId: string) => THREE.Object3D | null, paused?: boolean, eyes?: EyePlaces): void;
   observe(): DecalProjectorsObservation;
   dispose(): void;
 }
@@ -133,7 +146,7 @@ interface Spawn {
   fadeLength: number;
 }
 
-interface Entry extends LookedAtDecal {
+interface Entry extends LevelDecal {
   readonly id: string;
   node: THREE.Object3D;
   decal: ProjectedDecalLike;
@@ -146,16 +159,13 @@ interface Entry extends LookedAtDecal {
   readonly spawn: Spawn | null;
 }
 
-/** Where a source's images are: each set's layer, the rectangle, the read's longest footprint (null: not placed). */
-interface Place {
-  readonly layers: readonly [number, number, number];
-  readonly rect: readonly [number, number, number, number];
-  readonly footprint: number;
-}
-
 const RAD = Math.PI / 180;
-/** Table rows a build leaves room for beyond its decals (spawns and new decals go in without a build). */
-const ROWS_MIN = 64;
+/** Table rows there is room for at least: what an eye comes near to on its way through a level goes in without a build. */
+const ROWS_MIN = 1024;
+/** From so many decals changed at once, and more than are drawn, all are built: a place an eye jumps to holds none of those there were. */
+const WHOLE_FROM = 64;
+/** Two parts of the data this many floats (4 KiB) apart or less are sent as one: the bytes between cost less than another write. */
+const SENT_APART = 1024;
 /** The lines the decals' data has at least (1 MiB: a level whose decals stream in seldom outgrows it). */
 const LINES_MIN = 64;
 const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -189,14 +199,37 @@ const rgb = (c: unknown): [number, number, number] => {
   return col?.isColor === true ? [col.r, col.g, col.b] : [1, 1, 1];
 };
 
-/** The channels and page sets a row reads, and its layer test (decal programs build only what some decal uses). */
-const usesOf = (r: DecalRow): number => {
+/** How much `e` changes each channel. */
+const opacityOf = (e: Entry, s: DecalSource, place: DecalImagePlace): DecalRow['opacity'] => {
+  const op = e.decal.opacity ?? {};
+  const m = e.material as (THREE.Material & { emissive?: THREE.Color; emissiveIntensity?: number }) | null;
+  const hasAlbedo = place.layers[0] >= 0 || s.params['color'] !== undefined;
+  // The ORM set may carry only an emissive mask: roughness, metalness and occlusion then come from values or not at all.
+  const hasOrm = place.layers[2] >= 0;
+  const hasOrmImage = hasOrm && s.ormImage;
+  return [
+    // A channel the decal has no image (or set value) for is left alone: a stain does not flatten the normal map or
+    // the ORM under it, and a wet patch (roughness only) or a crack (normal only) does not paint its tint.
+    hasAlbedo ? num(op.albedo, 1) : 0,
+    place.layers[1] >= 0 ? num(op.normal, 1) : 0,
+    hasOrmImage || s.params['roughness'] !== undefined ? num(op.roughness, 1) : 0,
+    hasOrmImage || s.params['metalness'] !== undefined ? num(op.metalness, 1) : 0,
+    hasOrmImage ? num(op.occlusion, 1) : 0,
+    hasOrm && num(m?.emissiveIntensity, 0) > 0 && Math.max(...rgb(m?.emissive)) > 0 ? num(op.emission, 1) : 0,
+  ];
+};
+/** Its material's opacity, less what it has faded: a spawned decal that fades out fades its whole mark, every channel goes with this one. */
+const opacityNow = (e: Entry): number => num(e.material?.opacity, 1) * e.alpha;
+const layersOf = (e: Entry): number => decalLayersOf(e.decal.layers) || DECAL_LAYERS_ALL;
+
+/** The channels and page sets `e` reads, and its layer test (decal programs build only what some decal uses). */
+const usesOf = (e: Entry, s: DecalSource, place: DecalImagePlace): number => {
   let u = 0;
-  r.opacity.forEach((v, k) => (u |= v > 0 ? 1 << k : 0));
-  if (r.layerMask !== DECAL_LAYERS_ALL) u |= DECAL_LAYER_TEST_BIT;
-  if (r.layers[0] >= 0) u |= DECAL_PAGE_BITS.albedo;
-  if (r.layers[1] >= 0) u |= DECAL_PAGE_BITS.normal;
-  if (r.layers[2] >= 0) u |= DECAL_PAGE_BITS.orm;
+  opacityOf(e, s, place).forEach((v, k) => (u |= v > 0 ? 1 << k : 0));
+  if (layersOf(e) !== DECAL_LAYERS_ALL) u |= DECAL_LAYER_TEST_BIT;
+  if (place.layers[0] >= 0) u |= DECAL_PAGE_BITS.albedo;
+  if (place.layers[1] >= 0) u |= DECAL_PAGE_BITS.normal;
+  if (place.layers[2] >= 0) u |= DECAL_PAGE_BITS.orm;
   return u;
 };
 
@@ -213,24 +246,24 @@ export function createDecalProjectors(o: {
   readonly now?: () => number;
 }): DecalProjectors {
   const now = o.now ?? (() => performance.now());
+  const everywhere = decalsEverywhere();
   const entries = new Map<string, Entry>();
   /** Spawned decals not fading, oldest first (the budget fades them in this order), and every spawned decal alive. */
   const spawnOrder: Entry[] = [];
   const spawns = new Set<Entry>();
   let decals: ProjectedDecals | null = null;
-  let view: DecalViewPages | null = null;
   let dirty = true;
   const grid = new DecalGrid(DECAL_CELL_BUDGET);
+  /** What of the decals' data was written since it was last sent. */
+  const written = new DirtyRanges(SENT_APART);
   /** The table's rows (capacity), lines, the rows free for new decals, the next never used. */
   let rowCap = 0;
   let tableLines = 0;
   const freeRows: number[] = [];
   let nextRow = 0;
-  /** What the last build placed: each source's place (null: unplaced), the bound arrays, the pages' side. */
-  let places = new Map<DecalSource, Place | null>();
+  const places = new DecalImagePlaces();
   let uses = 0;
   let drawn = 0;
-  let unplaced = 0;
   let builds = 0;
   let buildMs = 0;
   let updates = 0;
@@ -239,8 +272,9 @@ export function createDecalProjectors(o: {
   let seq = 0;
   let lastNow: number | null = null;
   let overlapReported = false;
-  const worn = new WornMaterials();
-  /** Entries whose row is to be written again this frame (moved, fading, new); a row let go since the last upload. */
+  const level = new LevelDecals<Entry>();
+  const worn = new WornMaterials<Entry>();
+  /** Entries whose row is to be written again this frame (moved, fading, new, near or no longer); a row let go since the last upload. */
   let touched = new Set<Entry>();
   let pending = false;
   const holder = (id: string): string => `projected:${id}`;
@@ -254,7 +288,15 @@ export function createDecalProjectors(o: {
     return s === null || (s.images.albedo === null && s.images.albedoComing) ? null : s;
   };
 
-  const rowOf = (e: Entry, s: DecalSource, place: Place): DecalRow => {
+  /** `e` wears `material` from now on (null: it goes). */
+  const wear = (e: Entry, material: THREE.Material | null): void => {
+    const gone = worn.take(e);
+    if (gone !== null) places.forget(gone);
+    e.material = material;
+    worn.put(e);
+  };
+
+  const rowOf = (e: Entry, s: DecalSource, place: DecalImagePlace): DecalRow => {
     const d = e.decal;
     const size = [Math.max(1e-6, num(d.size[0], 1)), Math.max(1e-6, num(d.size[1], 1)), Math.max(1e-6, num(d.size[2], 1))];
     m4.copy(e.node.matrixWorld);
@@ -273,17 +315,11 @@ export function createDecalProjectors(o: {
       max[1] = Math.max(max[1], corner.y);
       max[2] = Math.max(max[2], corner.z);
     }
-    const op = d.opacity ?? {};
     const fade = decalNormalFade(d.normalFade);
     const m = e.material as (THREE.Material & { color?: THREE.Color; emissive?: THREE.Color; emissiveIntensity?: number; roughness?: number; metalness?: number; normalScale?: THREE.Vector2 }) | null;
     const glow = rgb(m?.emissive);
     const gi = num(m?.emissiveIntensity, 0);
     const scale = Math.abs(num(m?.normalScale?.x, 1));
-    const hasAlbedo = place.layers[0] >= 0 || s.params['color'] !== undefined;
-    const hasNormal = place.layers[1] >= 0;
-    // The ORM set may carry only an emissive mask: roughness, metalness and occlusion then come from values or not at all.
-    const hasOrm = place.layers[2] >= 0;
-    const hasOrmImage = hasOrm && s.ormImage;
     return {
       worldToBox,
       min,
@@ -291,23 +327,13 @@ export function createDecalProjectors(o: {
       rect: place.rect,
       layers: [place.layers[0], place.layers[1], place.layers[2]],
       footprint: place.footprint,
-      opacity: [
-        // A channel the decal has no image (or set value) for is left alone: a stain does not flatten the normal map or
-        // the ORM under it, and a wet patch (roughness only) or a crack (normal only) does not paint its tint.
-        hasAlbedo ? num(op.albedo, 1) : 0,
-        hasNormal ? num(op.normal, 1) : 0,
-        hasOrmImage || s.params['roughness'] !== undefined ? num(op.roughness, 1) : 0,
-        hasOrmImage || s.params['metalness'] !== undefined ? num(op.metalness, 1) : 0,
-        hasOrmImage ? num(op.occlusion, 1) : 0,
-        hasOrm && gi > 0 && Math.max(...glow) > 0 ? num(op.emission, 1) : 0,
-      ],
+      opacity: opacityOf(e, s, place),
       // At the largest angle every facing is marked, back faces too (as the clipper keeps them): below any cosine.
       normalFadeCos: fade.all ? [-3, -2] : [Math.cos(fade.degrees * RAD), Math.cos(fade.degrees * DECAL_FADE.fullMarkShare * RAD)],
       edgeFade: decalEdgeFade(d.edgeFade),
       fadeDistance: Math.max(0, num(d.fadeDistance, 0)),
-      layerMask: decalLayersOf(d.layers) || DECAL_LAYERS_ALL,
-      // A spawned decal fading out fades its whole mark (every channel goes with the material's opacity).
-      tint: [...rgb(m?.color), num(m?.opacity, 1) * e.alpha],
+      layerMask: layersOf(e),
+      tint: [...rgb(m?.color), opacityNow(e)],
       emissive: [glow[0] * gi, glow[1] * gi, glow[2] * gi],
       aoIntensity: num(s.params['aoIntensity'], 1),
       roughness: num(m?.roughness, 1),
@@ -317,15 +343,17 @@ export function createDecalProjectors(o: {
     };
   };
 
+  /** Have `e`'s row sent. */
+  const wroteRow = (e: Entry): void => written.add(e.row * DECAL_ROW_TEXELS * 4, (e.row + 1) * DECAL_ROW_TEXELS * 4);
+
   /** Write `e`'s row (its place known) into the data and the index; false: a whole build is needed. */
-  const writeRow = (e: Entry, s: DecalSource, place: Place): boolean => {
+  const writeRow = (e: Entry, s: DecalSource, place: DecalImagePlace): boolean => {
     if (decals === null) return false;
     const r = rowOf(e, s, place);
     packDecalRow(decals.data.array as Float32Array, e.row, r);
+    wroteRow(e);
     if (!grid.set(e.row, r, e.seq)) return false;
     decals.setBox(e.row, r);
-    // Channels only ever join until the next build: a decal that comes and goes does not make programs again each time.
-    uses |= usesOf(r);
     return true;
   };
 
@@ -339,17 +367,24 @@ export function createDecalProjectors(o: {
     }
     freeRows.push(e.row);
     e.row = -1;
+    drawn -= 1;
   };
 
-  /** Copy what the index wrote into the data's index lines; mark the buffer for upload. */
+  /** Copy what the index wrote into the data's index lines; have what was written sent. */
   const flush = (): void => {
     if (decals === null) return;
     const out = decals.data.array as Float32Array;
-    const at = tableLines * DECAL_TEXTURE_WIDTH;
-    const d = grid.takeDirty();
-    if (d !== null) out.set(grid.data.subarray(d.from * 4, d.to * 4), (at + d.from) * 4);
-    sendLines(decals.data, tableLines + grid.height);
+    const at = tableLines * DECAL_TEXTURE_WIDTH * 4;
+    const { data } = grid;
+    for (const [from, to] of grid.takeWritten()) {
+      for (let i = from * 4; i < to * 4; i += 1) out[at + i] = data[i]!;
+      written.add(at + from * 4, at + to * 4);
+    }
+    written.flush(decals.data);
     decals.invCell.w = grid.probes;
+    decals.layout.y = places.side;
+    decals.setPages(places.pages);
+    decals.setUses(uses);
   };
 
   /**
@@ -373,39 +408,15 @@ export function createDecalProjectors(o: {
       if (s !== null) live.push({ e, s });
     }
     freeRows.length = 0;
-    // Pages: the build's (an image with a layer is on a page array) or this view's own.
-    const paged = live.filter(({ s }) => [s.images.albedo, s.images.normal, s.images.orm].some((i) => i !== null && i.layer !== null));
-    // One array holds every set's pages (project-model `decalPageArrays`): a decal whose sets are on another is not placed.
-    let pages: THREE.Texture | null = null;
-    let side = 1;
-    places = new Map();
-    if (paged.length > 0 || live.every(({ s }) => s.images.albedo === null && s.images.normal === null && s.images.orm === null && s.images.emissive === null)) {
-      for (const { s } of live) {
-        if (places.has(s)) continue;
-        const imgs = [s.images.albedo, s.images.normal, s.images.orm] as const;
-        let ok = true;
-        const layers = imgs.map((img) => {
-          if (img === null) return -1;
-          if (img.layer === null) ok = false;
-          else if (pages === null) pages = img.texture;
-          else if (pages !== img.texture) ok = false;
-          return img.layer ?? -1;
-        }) as [number, number, number];
-        places.set(s, ok ? { layers, rect: s.place.rect, footprint: s.place.mip === null ? 1e9 : 2 ** s.place.mip } : null);
-        if (ok) side = Math.max(side, s.place.size[0]);
-      }
-      view?.dispose();
-      view = null;
-    } else {
-      view ??= createDecalViewPages();
-      const layersOf = view.update(renderer, new Set(live.map(({ s }) => s)));
-      const h = 0.5 / DECAL_VIEW_PAGE_SIZE;
-      for (const { s } of live) places.set(s, { layers: layersOf.get(s) ?? [-1, -1, -1], rect: [h, h, 1 - h, 1 - h], footprint: 1e9 });
-      pages = view.array;
-      side = DECAL_VIEW_PAGE_SIZE;
-    }
-    const placed = live.filter(({ s }) => places.get(s) !== null);
-    unplaced = live.length - placed.length;
+    places.layOut(renderer, new Set(live.map(({ s }) => s)));
+    uses = 0;
+    const placed = live.filter(({ e, s }) => {
+      const place = places.of(s) ?? null;
+      // What those too far away to be drawn use counts too: programs are made for all a level's decals change, not
+      // again each time an eye comes near one that changes more.
+      if (place !== null) uses |= usesOf(e, s, place);
+      return place !== null && e.near;
+    });
     drawn = placed.length;
     if (placed.length === 0) {
       attach(false);
@@ -420,11 +431,12 @@ export function createDecalProjectors(o: {
       const rows: DecalRow[] = [];
       placed.forEach(({ e, s }, i) => {
         e.row = i;
-        rows.push(rowOf(e, s, places.get(s)!));
+        rows.push(rowOf(e, s, places.of(s)!));
       });
       nextRow = placed.length;
       grid.build(rows, placed.map(({ e }) => e.seq));
-      grid.takeDirty();
+      grid.takeWritten();
+      written.clear();
       tableLines = Math.ceil((rowCap * DECAL_ROW_TEXELS) / DECAL_TEXTURE_WIDTH);
       const lines = tableLines + grid.height;
       const tex = roomFor(decals.data, lines, tableLines + Math.ceil(decalIndexTexelsMost(placed.length) / DECAL_TEXTURE_WIDTH));
@@ -437,14 +449,12 @@ export function createDecalProjectors(o: {
         decals.setData(tex);
         old.dispose();
       }
-      decals.setPages(pages);
+      decals.setPages(places.pages);
       decals.setBoxes(rows);
-      uses = 0;
-      for (const r of rows) uses |= usesOf(r);
       decals.setUses(uses);
       decals.origin.set(grid.origin[0], grid.origin[1], grid.origin[2], grid.mask);
       decals.invCell.set(1 / grid.cell[0], 1 / grid.cell[1], 1 / grid.cell[2], grid.probes);
-      decals.layout.set(tableLines * DECAL_TEXTURE_WIDTH, side, 0, 0);
+      decals.layout.set(tableLines * DECAL_TEXTURE_WIDTH, places.side, 0, 0);
     }
     touched = emptied(touched);
     pending = false;
@@ -454,18 +464,19 @@ export function createDecalProjectors(o: {
 
   /** Apply the decals touched since the last frame in place; false: a whole build is needed. */
   const applyTouched = (): boolean => {
-    if (decals === null) return touched.size === 0 || [...touched].every((e) => !entries.has(e.id) || liveSource(e) === null);
+    if (touched.size > Math.max(WHOLE_FROM, drawn)) return false;
     for (const e of touched) {
       if (!entries.has(e.id)) continue;
       const s = liveSource(e);
-      if (s === null) {
-        if (e.row >= 0) drawn -= 1;
+      const place = s === null ? null : places.take(s);
+      // Images the build's pages do not hold beside the others': all are placed again.
+      if (place === undefined) return false;
+      // (Channels only ever join until the next build: a decal that comes and goes does not make programs again each time.)
+      if (s !== null && place !== null) uses |= usesOf(e, s, place);
+      if (s === null || place === null || !e.near) {
         releaseRow(e);
         continue;
       }
-      const place = places.get(s);
-      // A material not placed by the last build (or one it could not place): build again.
-      if (place === undefined || place === null) return false;
       if (e.row < 0) {
         const row = freeRows.pop() ?? (nextRow < rowCap ? nextRow++ : -1);
         if (row < 0) return false;
@@ -475,16 +486,14 @@ export function createDecalProjectors(o: {
       if (!writeRow(e, s, place)) return false;
     }
     // A removal above asked for a build.
-    if (dirty) return false;
-    decals.setUses(uses);
-    return true;
+    return !dirty;
   };
 
   /** Take a spawned or entity decal out at once (no fade). */
   const drop = (e: Entry): void => {
     if (!entries.delete(e.id)) return;
-    worn.drop();
-    if (e.row >= 0) drawn -= 1;
+    level.remove(e);
+    wear(e, null);
     releaseRow(e);
     touched.delete(e);
     o.materialOf(holder(e.id), null);
@@ -526,14 +535,16 @@ export function createDecalProjectors(o: {
       row: -1,
       alpha: 1,
       seq: seq++,
-      spawn: { handle: req.handle, parent, parentId: req.entityId, local, age: 0, lifetime: Math.max(0, num(req.lifetime, 0)), fading: null, fadeLength: DECAL_TRANSIENT_FADE_SECONDS },
       restless: 0,
+      at: -1,
+      near: true,
+      spawn: { handle: req.handle, parent, parentId: req.entityId, local, age: 0, lifetime: Math.max(0, num(req.lifetime, 0)), fading: null, fadeLength: DECAL_TRANSIENT_FADE_SECONDS },
     };
     // In world space it stays where it was left: placed once (one on an object follows it as the frames age it).
     if (parent === null) node.matrixWorld.copy(local);
     o.holdPages?.(holder(id), req.decal.material);
     entries.set(id, e);
-    worn.drop();
+    worn.put(e);
     spawns.add(e);
     spawnOrder.push(e);
     touched.add(e);
@@ -573,12 +584,18 @@ export function createDecalProjectors(o: {
         }
         if (alpha !== e.alpha) {
           e.alpha = alpha;
-          touched.add(e);
+          // It stays where it is: a firefight's marks fade by the dozen.
+          if (e.row >= 0 && decals !== null) {
+            packDecalOpacity(decals.data.array as Float32Array, e.row, opacityNow(e));
+            wroteRow(e);
+            pending = true;
+          }
         }
       }
       if (s.parent !== null) {
         s.parent.updateWorldMatrix(true, false);
         e.node.matrixWorld.multiplyMatrices(s.parent.matrixWorld, s.local);
+        if (elsewhere(e)) touched.add(e);
       }
     }
   };
@@ -587,9 +604,9 @@ export function createDecalProjectors(o: {
   const reachOfEntries = (): DecalReachSummary =>
     decalReach(o.scene, decals?.pages ?? null, decals?.lastDrawnObjects ?? null, [...entries.values()].map((e) => {
       const s = liveSource(e);
-      const place = s === null ? undefined : places.get(s);
+      const place = s === null ? undefined : places.of(s);
       const box = e.row >= 0 ? decals?.boxAt(e.row) : undefined;
-      return { id: e.id, handle: e.spawn?.handle ?? null, on: e.spawn?.parentId ?? null, arrived: s !== null && place !== undefined, box, row: s !== null && place !== undefined && place !== null && box !== undefined ? rowOf(e, s, place) : null };
+      return { id: e.id, handle: e.spawn?.handle ?? null, on: e.spawn?.parentId ?? null, arrived: s !== null && place !== undefined, near: e.near, box, row: s !== null && place !== undefined && place !== null && box !== undefined ? rowOf(e, s, place) : null };
     }));
 
   const api: DecalProjectors = {
@@ -605,21 +622,21 @@ export function createDecalProjectors(o: {
         // The same decal changed (a field, its node): its row is written again in place.
         known.node = node;
         known.decal = decal;
-        known.material = material;
-        known.seen.fill(NaN);
-        known.restless = RESTLESS_FRAMES;
+        wear(known, material);
+        level.put(known);
         touched.add(known);
       } else {
-        const e: Entry = { id: entityId, node, decal, material, seen: new Float64Array(16).fill(NaN), row: -1, alpha: 1, seq: seq++, spawn: null, restless: RESTLESS_FRAMES };
+        const e: Entry = { id: entityId, node, decal, material, seen: new Float64Array(16), row: -1, alpha: 1, seq: seq++, spawn: null, restless: 0, at: -1, near: false };
         entries.set(entityId, e);
+        worn.put(e);
+        level.put(e);
         touched.add(e);
       }
-      worn.drop();
       o.onChange?.();
     },
     moved(entityId) {
       const e = entries.get(entityId);
-      if (e !== undefined) e.restless = RESTLESS_FRAMES;
+      if (e !== undefined) level.stir(e);
     },
     remove(entityId) {
       const e = entries.get(entityId);
@@ -630,11 +647,10 @@ export function createDecalProjectors(o: {
       o.onChange?.();
     },
     refresh() {
-      for (const [id, e] of entries) e.material = o.materialOf(holder(id), e.decal.material);
-      worn.drop();
+      for (const [id, e] of entries) wear(e, o.materialOf(holder(id), e.decal.material));
       dirty = true;
     },
-    beforeFrame(renderer, requests, objectOf, paused) {
+    beforeFrame(renderer, requests, objectOf, paused, eyes) {
       const t0 = performance.now();
       const clock = now();
       if (decals !== null) {
@@ -645,10 +661,10 @@ export function createDecalProjectors(o: {
       lastNow = clock;
       if (spawns.size > 0) age(dt, objectOf);
       if (entries.size === 0 && decals === null) return;
-      lookWhoMoved(entries.values(), touched);
+      level.look(everywhere ? undefined : eyes, touched);
       // An image of theirs arrived or changed, or this view's pages went with a lost device.
-      if (worn.changed(entries.values())) dirty = true;
-      if (view?.drawnOn(renderer) === false) dirty = true;
+      worn.look(touched, (source) => places.forget(source));
+      if (places.lostOn(renderer)) dirty = true;
       if (!dirty && touched.size === 0 && !pending) return;
       if (!dirty && applyTouched()) {
         flush();
@@ -674,7 +690,14 @@ export function createDecalProjectors(o: {
       const dataBytes = decals === null ? 0 : decals.data.array.byteLength;
       const spawned = spawns.size;
       const fading = spawned - spawnOrder.length;
-      return { decals: entries.size, drawn, unplaced, cells: grid.cellCount, entries: grid.entries, dropped: grid.dropped, builds, buildMs, updates, updateMs, spawned, fading, dataBytes, viewPageBytes: view?.bytes() ?? 0, receiverDraws, ...reachOfEntries() };
+      let far = 0;
+      let unplaced = 0;
+      for (const e of entries.values()) {
+        const s = liveSource(e);
+        if (s !== null && places.of(s) === null) unplaced += 1;
+        else if (!e.near) far += 1;
+      }
+      return { decals: entries.size, drawn, far, unplaced, cells: grid.cellCount, entries: grid.entries, dropped: grid.dropped, builds, buildMs, updates, updateMs, spawned, fading, dataBytes, viewPageBytes: places.bytes(), receiverDraws, ...reachOfEntries() };
     },
     dispose() {
       for (const e of [...entries.values()]) drop(e);
@@ -682,8 +705,7 @@ export function createDecalProjectors(o: {
       attach(false);
       decals?.dispose();
       decals = null;
-      view?.dispose();
-      view = null;
+      places.dispose();
       delete o.scene.userData[PROJECTED_DECALS_KEY];
     },
   };

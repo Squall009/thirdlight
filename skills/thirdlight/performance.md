@@ -60,6 +60,10 @@ measuring). This file says what to do.
   from one file too (`features/voxel/edits`).
 - Levels of detail on everything seen from afar. Switch off effects, sounds
   and moving parts too far away to notice.
+- A `fadeDistance` on every projected decal of a level (25 m for a crack, 70 to
+  100 m for a road marking): only those near enough to be seen cost anything
+  then, and thousands are fine. One without it counts from everywhere
+  (`features/decals#projected-decals`, "What it costs").
 - Put a range on every light and shadows on few; none from small moving things.
   Lamps nothing switches are mixed, so a bake holds their bounce.
 - Bake far and near light last, when the map stands, and export from the same
