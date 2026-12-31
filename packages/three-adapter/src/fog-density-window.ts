@@ -52,6 +52,7 @@ import { fillGasWindowBox, GAS_WINDOW_SLOTS, GAS_WINDOW_TEXEL_BYTES, gasBoxMeet,
 
 import { CameraWindow } from './camera-window';
 import type { N } from './effects-tsl';
+import { AIR_BLOCK_TEXELS, AIR_CELL_TEXELS, emptyAirTexture, FogEmptyAir } from './fog-empty-air';
 import { freshTexture, uploadTextureRegion, type RegionTextureRenderer } from './region-texture';
 
 const TSL: N = TSLTyped;
@@ -134,6 +135,9 @@ export class FogDensityWindow {
   readonly place: CameraWindow;
   /** The texture (null until the first upload). */
   texture: THREE.Data3DTexture | null = null;
+  /** Where the window holds no gas, and its texture (null: a window or chunks not whole blocks, or no upload yet): what the march steps over. */
+  readonly air: FogEmptyAir | null;
+  airTexture: THREE.Data3DTexture | null = null;
   /** Slot → gas material id (0: no gas). */
   readonly slotMaterials = new Uint16Array(GAS_WINDOW_SLOTS + 1);
   /** Bumped when a slot is given (a reader of {@link slotMaterials} uploads it again). */
@@ -174,6 +178,7 @@ export class FogDensityWindow {
     this.size = [x, y, z];
     this.texelM = shape.windowCellM;
     this.place = new CameraWindow({ texels: x, cellM: this.k, stepCells: FOG_WINDOW_STEP_TEXELS, layers: y });
+    this.air = this.size.every((n) => n % AIR_BLOCK_TEXELS === 0) && (source.chunkEdge / this.k) % AIR_CELL_TEXELS === 0 ? new FogEmptyAir(this.size) : null;
     this.unregister = residentBytes.register('fogWindow', () => this.bytes());
   }
 
@@ -192,6 +197,7 @@ export class FogDensityWindow {
     this.gridsDue.clear();
     for (const id of from.gridsDue) this.gridsDue.add(id);
     this.slotMaterials.set(from.slotMaterials);
+    if (from.air !== null) this.air?.startFrom(from.air);
     this.slotsVersion++;
     if (from.texture === null) {
       this.clearDue = this.written;
@@ -206,7 +212,7 @@ export class FogDensityWindow {
 
   /** GPU bytes held (0 before the first upload). */
   bytes(): number {
-    return this.texture === null ? 0 : this.size[0] * this.size[1] * this.size[2] * GAS_WINDOW_TEXEL_BYTES;
+    return this.texture === null ? 0 : this.size[0] * this.size[1] * this.size[2] * GAS_WINDOW_TEXEL_BYTES + (this.airTexture === null ? 0 : this.air!.far.length);
   }
 
   /** Whether no chunk holds gas and none is to be read, and no grid holds gas: the window can go. */
@@ -279,6 +285,7 @@ export class FogDensityWindow {
       if (now !== undefined) frameArbiter.took('fogWindow', now() - t0);
     }
     this.readGrids(renderer, box);
+    this.sendAir(renderer);
     this.bounds = this.gasMeet(box, origin);
     for (let a = 0; a < 3; a++) this.eyeM[a] = (eye[a]! - origin[a]!) * VOXEL_SIZE_M;
     const b = this.box.value as THREE.Vector4;
@@ -420,6 +427,7 @@ export class FogDensityWindow {
     if (this.out.length < texels * GAS_WINDOW_TEXEL_BYTES) this.out = new Uint8Array(texels * GAS_WINDOW_TEXEL_BYTES);
     fillGasWindowBox(this.out, b, this.k, this.source.chunkEdge, chunks, this.slotOf, this.scratch);
     this.stats.gridTexels += overlayGridGas(this.out, b, this.k, VOXEL_SIZE_M, this.windowGrids(b), this.slotOf);
+    this.air?.filled(this.out, b);
     const w = b.hi[0] - b.lo[0];
     const h = b.hi[1] - b.lo[1];
     const segs = [0, 1, 2].map((a) => wrapSegments(b.lo[a]!, b.hi[a]!, this.size[a]!));
@@ -449,9 +457,18 @@ export class FogDensityWindow {
     this.written = true;
   }
 
+  /** Where there is no gas now, whole, when that is another than was sent. */
+  private sendAir(renderer: FogWindowRenderer): void {
+    if (this.air === null || !this.air.settle()) return;
+    const [width, height, depth] = this.air.blocks;
+    this.airTexture ??= emptyAirTexture(this.air.blocks);
+    uploadTextureRegion(renderer, this.airTexture, this.air.far, { x: 0, y: 0, z: 0, width, height, depth }, 1);
+  }
+
   /** Zeros through the whole texture, a layer of z at a time. */
   private clear(renderer: FogWindowRenderer): void {
     this.clearDue = false;
+    this.air?.clear();
     this.stats.clears++;
     const [x, y, z] = this.size;
     const layer = new Uint8Array(x * y * GAS_WINDOW_TEXEL_BYTES);
@@ -509,7 +526,7 @@ export class FogDensityWindow {
     this.gridsDue.clear();
     const edge = this.source.chunkEdge;
     for (const at of boxes) {
-      const meet = gasBoxMeet(at, box);
+      const meet = gasBoxMeet(wholeCells(at), box);
       if (gasWindowBoxTexels(meet) === 0) continue;
       this.stats.gridReads++;
       const inside: GasWindowChunk[] = [];
@@ -525,9 +542,17 @@ export class FogDensityWindow {
   dispose(): void {
     this.texture?.dispose();
     this.texture = null;
+    this.airTexture?.dispose();
+    this.airTexture = null;
     this.unregister();
   }
 }
+
+/** Box `b` widened to whole cells of the window's empty air (the window's own box is whole cells: its origin moves by as many texels). */
+const wholeCells = (b: GasWindowBox): GasWindowBox => {
+  const n = AIR_CELL_TEXELS;
+  return { lo: [Math.floor(b.lo[0] / n) * n, Math.floor(b.lo[1] / n) * n, Math.floor(b.lo[2] / n) * n], hi: [Math.ceil(b.hi[0] / n) * n, Math.ceil(b.hi[1] / n) * n, Math.ceil(b.hi[2] / n) * n] };
+};
 
 /** Whether a grid holds gas in any chunk. */
 const holdsGas = (g: FogWindowGrid): boolean => g.gasChunks()[Symbol.iterator]().next().done !== true;
