@@ -189,7 +189,7 @@ describe('the lamps in fog\'s term and march', () => {
   /** The pixels' offsets, evenly spread. */
   const OFFSETS = Array.from({ length: 16 }, (_, i) => (i + 0.5) / 16);
 
-  it('reads the lamps once for every lampStride steps, the read standing for the fog of all of them', () => {
+  it('reads the lamps once for every lampStride reads of the gas, the read standing for the fog of all of them', () => {
     const mist = new Map([[1, MIST]]);
     let reads = 0;
     const even = (): number[] => {
@@ -197,7 +197,7 @@ describe('the lamps in fog\'s term and march', () => {
       return [0.3, 0.3, 0.3];
     };
     // An even light: every stride draws it exactly as a read in every step does, with a half, a quarter, … of the reads
-    // (32 steps; 3 does not divide them: the last run is shorter; a run holds at most four steps).
+    // (32 steps; 3 does not divide them: the last run is shorter; a run holds at most four reads).
     const one = fogMarchReference(win, mist, ray({ lamps: even, lampStride: 1 })).colour;
     expect(reads).toBe(32);
     for (const [stride, count] of [[2, 16], [3, 11], [4, 8], [8, 8]] as const) {
@@ -217,12 +217,15 @@ describe('the lamps in fog\'s term and march', () => {
   });
 
   it('a run reads the lamps where the pixel\'s offset falls in its fog: a step as often as its fog counts, one without any never', () => {
-    const at = (held: number[], x: number): number => fogLampReadAt(CPU_FOG_OPS, held, x);
+    const at = (held: number[], x: number, spans = held.map(() => 1)): number => fogLampReadAt(CPU_FOG_OPS, held, spans, x);
     // Even fog: evenly over the run. Fog in one step alone: inside that step.
     expect(OFFSETS.map((x) => at([1, 1, 1, 1], x))).toEqual(OFFSETS.map((x) => expect.closeTo(4 * x, 9)));
     expect(OFFSETS.map((x) => at([0, 0.2, 0, 0], x))).toEqual(OFFSETS.map((x) => expect.closeTo(1 + x, 9)));
     // A quarter of the fog in the first step: a quarter of the offsets read there.
     expect([0.125, 0.25, 0.625].map((x) => at([1, 3], x))).toEqual([0.5, 1, 1.5]);
+    // Reads that stand for more than a step: anywhere in theirs.
+    expect(OFFSETS.map((x) => at([3, 1], x, [6, 2]))).toEqual(OFFSETS.map((x) => expect.closeTo(8 * x, 9)));
+    expect([0.25, 0.75].map((x) => at([0, 1, 1], x, [0, 2, 4]))).toEqual([1, 4]);
     // Deeper fog behind what is all but opaque already: read at the front, as the eye sees it.
     expect(at([0.9, 0.09, 0.009, 0.0009], 0.5)).toBeLessThan(1);
   });
