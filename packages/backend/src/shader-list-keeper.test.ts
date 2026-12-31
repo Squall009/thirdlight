@@ -3,12 +3,14 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { VOXEL_FAR_CACHE_BUILDING_PROBLEM } from '@thirdlight/project-model';
+
 import { createShaderListKeeper } from './shader-list-keeper';
 import { testTempBase } from './testing';
 
 let base: string;
 let keeper: ReturnType<typeof createShaderListKeeper> | undefined;
-let state: { revision: number; playing: boolean; drafts: number; log: string[] };
+let state: { revision: number; playing: boolean; drafts: number; unbuilt: number; log: string[] };
 
 /** Says what it was started with, and writes a list as the tool does. */
 const TOOL = `
@@ -31,7 +33,7 @@ function start(on = true, tool = TOOL): void {
       mkdirSync(join(root, 'game@r1'));
       link(join(base, 'model.glb'), join(root, 'game@r1', 'model.glb'));
       expect(lstatSync(join(root, 'game@r1', 'model.glb')).isSymbolicLink()).toBe(true);
-      return { ok: true, outputDir: 'game@r1' };
+      return { ok: true, outputDir: 'game@r1', warnings: state.drafts <= state.unbuilt ? [{ code: VOXEL_FAR_CACHE_BUILDING_PROBLEM }] : [] };
     },
     log: (m) => state.log.push(m),
     tool: [process.execPath, join(base, 'tool.cjs')],
@@ -45,7 +47,7 @@ beforeEach(() => {
   base = mkdtempSync(join(testTempBase(), 'shader-keeper-'));
   for (const d of ['data', 'game']) mkdirSync(join(base, d));
   writeFileSync(join(base, 'model.glb'), 'a model');
-  state = { revision: 1, playing: false, drafts: 0, log: [] };
+  state = { revision: 1, playing: false, drafts: 0, unbuilt: 0, log: [] };
 });
 afterEach(() => {
   keeper?.dispose();
@@ -88,6 +90,18 @@ describe('the list of a game\'s shaders', () => {
     state.playing = false;
     await until(() => !keeper!.behind('game'));
     expect(state.drafts).toBe(1);
+  });
+
+  it('waits for what the server still builds, less and less often, and is made then without a change', async () => {
+    start();
+    state.unbuilt = 2;
+    const from = Date.now();
+    keeper!.touched('game');
+    await until(() => state.drafts === 2);
+    expect(runs()).toEqual([]);
+    await until(() => !keeper!.behind('game'));
+    expect([state.drafts, runs().length]).toEqual([3, 1]);
+    expect(Date.now() - from).toBeGreaterThanOrEqual(40 + 80 + 160 - 5);
   });
 
   it('says what went wrong first, and tries again after the next change', async () => {

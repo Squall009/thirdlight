@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { constants, setPriority } from 'node:os';
 import { join } from 'node:path';
 
+import { VOXEL_FAR_CACHE_BUILDING_PROBLEM } from '@thirdlight/project-model';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
 import type { BackendConfig } from './config';
@@ -20,6 +21,8 @@ const DRAFTS = '.shader-lists';
 const TOOL = 'tools/shader-list.mjs';
 /** How much of what the tool says is kept: its last line, or what went wrong first. */
 const SAID_MAX = 500;
+/** How often the wait before another look doubles while a part of the game is still being built (a minute becomes an hour). */
+const LATER_MOST = 6;
 
 export interface ShaderListKeeperDeps {
   readonly config: Pick<BackendConfig, 'dataRoot' | 'engineRoot' | 'shaderLists' | 'headless'>;
@@ -30,7 +33,7 @@ export interface ShaderListKeeperDeps {
   /** Whether the project is being played. */
   readonly playing: (projectId: string) => boolean;
   /** Exports the project as a draft into a folder of `root`; `link` puts a file that is on disk already into it. */
-  readonly draft: (projectId: string, engineRoot: string, root: string, link: (from: string, to: string) => void) => Promise<{ ok: true; outputDir: string } | { ok: false; error: { message: string } }>;
+  readonly draft: (projectId: string, engineRoot: string, root: string, link: (from: string, to: string) => void) => Promise<{ ok: true; outputDir: string; warnings?: readonly { code: string }[] } | { ok: false; error: { message: string } }>;
   readonly log: (message: string) => void;
   /** Test seam: the program and its arguments. */
   readonly tool?: readonly string[];
@@ -44,6 +47,8 @@ export function createShaderListKeeper(deps: ShaderListKeeperDeps) {
   /** What waits to be left alone, and the revision a list was last made for. */
   const waiting = new Map<string, ReturnType<typeof setTimeout>>();
   const done = new Map<string, number>();
+  /** Those whose last draft lacked what the server still builds: how many times. */
+  const unbuilt = new Map<string, number>();
   let running: { projectId: string; child?: ChildProcess } | null = null;
   let closed = false;
 
@@ -64,6 +69,13 @@ export function createShaderListKeeper(deps: ShaderListKeeperDeps) {
     // Not every state of a game can be exported: one being worked on often lacks something. The next change tries again.
     if (!draft.ok) return void log(`shader list of "${projectId}": not looked at (${draft.error.message})`);
     if (closed) return;
+    // A far field that is built later changes nothing in the project, so nothing would say that it is there.
+    if (draft.warnings?.some((w) => w.code === VOXEL_FAR_CACHE_BUILDING_PROBLEM) === true) {
+      done.delete(projectId);
+      unbuilt.set(projectId, (unbuilt.get(projectId) ?? 0) + 1);
+      return touched(projectId);
+    }
+    unbuilt.delete(projectId);
     const [program, ...args] = deps.tool ?? [process.execPath, join(engine, TOOL)];
     // A group of its own: its browsers end with it.
     const child = spawn(program!, [...args, join(root, draft.outputDir), '--keep', keep, '--at-once', '1'], { stdio: ['ignore', 'pipe', 'pipe'], detached: true, env: browserEnv(dataRoot, deps.config.headless?.libs, log) });
@@ -99,7 +111,7 @@ export function createShaderListKeeper(deps: ShaderListKeeperDeps) {
   function touched(projectId: string): void {
     if (!on || closed) return;
     clearTimeout(waiting.get(projectId));
-    const timer = setTimeout(() => due(projectId), shaderLists!.idleMs);
+    const timer = setTimeout(() => due(projectId), shaderLists!.idleMs * 2 ** Math.min(LATER_MOST, unbuilt.get(projectId) ?? 0));
     timer.unref();
     waiting.set(projectId, timer);
   }
