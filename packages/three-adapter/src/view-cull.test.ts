@@ -384,6 +384,25 @@ describe('the guarded view', () => {
     expect(walk(20, () => undefined).taken).toBe(0);
   });
 
+  it('is taken again evenly in a fast turn, though all its parts were taken in one picture before it', () => {
+    const culler = new ViewCuller();
+    const cam = viewCamera();
+    culler.update(cam);
+    const views = [...culler.view.parts, culler.view.guard!];
+    let stamps = views.map((v) => v.stamp);
+    const again: number[] = [];
+    for (let i = 1; i <= 60; i += 1) {
+      cam.rotation.y = i * 0.035;
+      cam.updateMatrixWorld();
+      culler.update(cam);
+      const now = views.map((v) => v.stamp);
+      again.push(now.filter((stamp, k) => stamp !== stamps[k]).length);
+      stamps = now;
+    }
+    expect(Math.max(...again)).toBeLessThanOrEqual(3);
+    expect(Math.min(...again.slice(2))).toBeGreaterThanOrEqual(2);
+  });
+
   it('is asked again of a draw in the picture in which its own part is taken again', () => {
     const culler = new ViewCuller();
     const cam = viewCamera();

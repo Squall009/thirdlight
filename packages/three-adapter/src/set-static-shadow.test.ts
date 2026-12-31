@@ -313,6 +313,27 @@ describe('instance sets in the cached static shadow map', () => {
     s.dispose();
   });
 
+  it('let a level go that is shown only a while longer, though the camera stands still by then and each map holds what it held', () => {
+    // (Seen wherever they stand: the walker goes from beside them to where they show their coarser level.)
+    const { stages, frame } = pair((s) => {
+      for (let i = 0; i < 12; i += 1) s.add(scattered(-20 + (i % 4) * 9, -12 - i * 3, 8, i + 1), { end: { ...BAND, metresPerSize: 1000, max: 1000 } });
+    });
+    for (let i = 0; i < 40; i += 1) frame(0, new THREE.Vector3(0, 0, 0));
+    const near = frame(0, new THREE.Vector3(0, 0, 0))[0]!.shown;
+    const away = new THREE.Vector3(0, 0, 90);
+    const [first] = frame(0, away);
+    // Longer than a level stays shown after it is no longer seen, and each has its turn after.
+    for (let i = 0; i < 60 + restTurns(); i += 1) {
+      for (const s of stages) s.revision.bump();
+      frame(0, away);
+    }
+    const [a, b] = frame(0, away);
+    expect(a).toEqual(b);
+    expect(a!.shown).not.toBe(near);
+    expect(a!.shown.split(' ').length).toBeLessThan(first!.shown.split(' ').length);
+    stages.forEach((s) => s.dispose());
+  });
+
   it('the same sets marked static as today (their entity), without their own casting: what the view hid is drawn over the map as turning shows it', () => {
     const s = stage({ statics: false });
     ring(s, 24);

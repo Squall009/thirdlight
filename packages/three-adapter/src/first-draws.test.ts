@@ -390,6 +390,8 @@ describe('the textures of what a live frame draws for the first time', () => {
     at = 1000;
     attachFirstDraws(s.scene, new FirstDraws(() => undefined));
     vi.stubGlobal('document', { timeline: { get currentTime() { return at; } } });
+    // (Nor does what a frame sends take any of the next one's time.)
+    vi.spyOn(performance, 'now').mockImplementation(() => at);
     frameArbiter.setInterval(FRAME_MS);
     // A game whose frames are shown.
     frame([], new Map());
@@ -398,6 +400,7 @@ describe('the textures of what a live frame draws for the first time', () => {
     frameArbiter.held();
     frameArbiter.setInterval(null);
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   /** A texture `side` texels a side, sent as four bytes a texel. */
