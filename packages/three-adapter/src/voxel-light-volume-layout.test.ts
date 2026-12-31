@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { CPU_SCALAR_OPS } from '@thirdlight/shared';
 import { applyWalkWires, OCCUPANCY, packWalkBlock, WalkTable, type WalkBlockView, type WalkSource } from '@thirdlight/voxel';
 
-import { ClusterLights } from './cluster-build';
+import { ClusterLights, type ClusterLightValue } from './cluster-build';
 import { volumeLampSet } from './voxel-light-volume-lamps';
 import { volumeUpdateWgsl } from './voxel-light-volume-wgsl';
 import { ambientCubeSteps, VOLUME_BLOCK_BRICKS, VOLUME_BRICK_M, VOLUME_LAMP_FLOATS, VOLUME_LAMP_LIST_ENTRIES, volumeBrickLamps, volumeLampBrickBox, volumeLampListBrick, volumeLampStrength, volumeLampReaches, volumeLampFacesBrick, VOLUME_LAMP_NEGLIGIBLE, VOLUME_INDEX_ROW_BASE, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_MARK_NEAR_BRICKS, VOLUME_WINDOW_BRICKS, volumeBesideKeys, volumeBlockBrick, volumeBlockBricks, volumeBrickKept, volumeBrickKey, volumeCellHolds, VOLUME_HOLD_STEPS, volumeCellM, volumeChangedBricks, volumeCoarseSolid, volumeDecode, volumeEncode, volumeIndexTexel, volumeLevelBrickKept, volumeLevelCellHolds, volumeLevelIndexTexel, volumeMarkBoxes, volumeMarkedUpdates, volumeReadAt, volumeReadFlag, volumeReadLevels, VOLUME_READ_KINDS, volumeWeightShare, VOLUME_FULL_WEIGHT, type VolumeBlockBricks } from './voxel-light-volume-layout';
@@ -1066,6 +1066,15 @@ describe('the light volume lamp lists', () => {
     expect(volumeLampSet(l, box).key).not.toBe(set.key);
     expect(volumeLampSet(null, box).count).toBe(0);
     expect(volumeLampSet(l, [[[100, 0, 0], [200, 1, 1]]]).count).toBe(0);
+    // A spot out of reach that turns, gathered before a lamp with the one value object they share, changes nothing.
+    const shared: ClusterLightValue = { kind: 'spot', position: [500, 2, 3], reach: 8, color: [1, 1, 1], direction: [0, -1, 0], cosOuter: 0.8, cosInner: 0.9, u: [0, 0, 0], v: [0, 0, 0] };
+    const gathered = (axis: readonly number[]): string => {
+      const all = new ClusterLights();
+      all.add(Object.assign(shared, { kind: 'spot', position: [500, 2, 3], direction: axis }));
+      all.add(Object.assign(shared, { kind: 'point', position: [1, 2, 3] }));
+      return volumeLampSet(all, box).key;
+    };
+    expect(gathered([1, 0, 0])).toBe(gathered([0, 0, 1]));
     // Of several boxes a lamp counts once where any of them has it.
     expect(volumeLampSet(l, [...box, [[490, 0, 0], [510, 9, 9]], ...box]).count).toBe(7);
     // Points and spots alone: the update runs without the area lights' code.

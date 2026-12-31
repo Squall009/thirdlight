@@ -456,6 +456,24 @@ describe('cluster lists', () => {
     }
   });
 
+  it('hold of a light what its kind has, not what the value object held of the light before it', () => {
+    const value = (kind: ClusterLightValue['kind']): ClusterLightValue => ({ kind, position: [1, 2, 3], reach: 5, color: [1, 1, 1], direction: [0.6, 0, 0.8], u: [2, 0, 0], v: [0, 0, 1], cosOuter: 0.5, cosInner: 0.75 });
+    const clean: Record<string, Partial<ClusterLightValue>> = { point: { direction: undefined, u: undefined, v: undefined, cosOuter: undefined, cosInner: undefined }, spot: { u: undefined, v: undefined }, rect: { cosOuter: undefined, cosInner: undefined }, line: { cosOuter: undefined, cosInner: undefined } };
+    const record = (l: ClusterLights, i: number): number[] => [...[l.direction, l.u, l.v].flatMap((a) => [...a.subarray(i * 3, i * 3 + 3)]), ...l.cone.subarray(i * 2, i * 2 + 2)];
+    for (const kind of ['point', 'spot', 'rect', 'line'] as const) {
+      const l = new ClusterLights();
+      l.add(value(kind));
+      l.add({ ...value(kind), ...clean[kind] } as ClusterLightValue);
+      expect(record(l, 0), kind).toEqual(record(l, 1));
+    }
+    // (And what it has is there.)
+    const has = new ClusterLights();
+    has.add(value('spot'));
+    has.add(value('rect'));
+    expect([...has.direction.subarray(0, 3), ...has.cone.subarray(0, 2)].map((x) => +x.toFixed(3))).toEqual([0.6, 0, 0.8, 0.5, 0.75]);
+    expect([...has.u.subarray(3, 6)]).toEqual([2, 0, 0]);
+  });
+
   it('over the index budget, leave out the lowest-ranked lights, never the nearest', () => {
     const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 300);
     cam.position.set(0, 2, 0);

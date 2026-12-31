@@ -740,6 +740,12 @@ describe('kept draws', () => {
       expect([...theirs.buffer]).toEqual(anew());
       expect(group.update()).toBe(false);
     }
+    // Several in one picture.
+    number.value = 8;
+    two.value.setX(4);
+    colour.value.setRGB(0, 0, 1);
+    expect(group.update()).toBe(true);
+    expect([...theirs.buffer]).toEqual(anew());
   });
 
   it('take up anew what they hold of the card only when a buffer of theirs went, though it is there again', () => {
