@@ -414,6 +414,7 @@ export { isProbeLighting, PROBES_URL_PARAM, ProbeLighting } from './probe-lighti
 export { packProbeTile, PROBE_WEIGHT_FILLED, PROBE_WEIGHT_MOVED, PROBE_WEIGHT_VALID, probeWeight, type PackedProbeTile } from './probe-pack';
 export { createProbeDebugView, type ProbeDebugView } from './probe-debug';
 // Projected decals: blended into every lit material under them (`?decals=off` leaves them out).
+export { IMPOSTOR_COMPRESS_URL_PARAM } from './impostor-compress';
 export { DECALS_URL_PARAM } from './projected-decals';
 // See-through: what stands between the camera and a subject dithers away round it (`?seethrough=on|off` over the project's setting).
 export { applyObjectSeeThrough, objectSeeThrough, SEE_THROUGH_KEY, SEE_THROUGH_URL_PARAM, SEE_THROUGH_CELL_BIT, SEE_THROUGH_CUT_CELL_BIT, SEE_THROUGH_ROOM_DRAW_KEY, seeThroughCutFromUrl, seeThroughFromUrl, SeeThroughView, type SeeThroughControl, type SeeThroughDiagnostics, type SeeThroughPatch, type SeeThroughRoom, type SeeThroughRooms } from './see-through';

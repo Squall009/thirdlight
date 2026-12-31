@@ -929,8 +929,9 @@ export const VOXEL_COVER_BUDGET_BYTES_BY_TIER: Readonly<Record<LightingTier, num
 
 /**
  * GPU memory the page's impostor atlases may take by tier (bytes): an atlas is one model's (a species or a loaded
- * instance set asking for `impostorSize`; one atlas a model however many ask), about 10.7 MiB (two 1,024² RGBA8 targets
- * with their mips), so low holds four models' at once and the higher tiers more. An atlas no set draws and no species
+ * instance set asking for `impostorSize`; one atlas a model however many ask), about 10.7 MiB as drawn (two 1,024² RGBA8
+ * targets with their mips) and a quarter of that once compressed (WebGPU), so low holds four models' at once as drawn,
+ * about fourteen compressed, and the higher tiers more. An atlas no set draws and no species
  * or loaded set asks for is let go. Past it a model is not baked and its far copies keep the model's last level, until
  * an atlas is let go; never a count of species or sets.
  */

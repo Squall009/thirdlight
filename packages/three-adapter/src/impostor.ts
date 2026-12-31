@@ -23,6 +23,7 @@ import * as TSLTyped from 'three/tsl';
 import { frameArbiter, residentBytes } from '@thirdlight/shared';
 
 import { instanceColumn } from './attribute-instancing';
+import { compressedAtlasBytes, type ImpostorCompressor } from './impostor-compress';
 import { releaseMrtContexts } from './dispose';
 import type { N } from './effects-tsl';
 import { drawIntoOwnTarget, type OwnTargetRenderer } from './own-target-draw';
@@ -59,7 +60,14 @@ export function hemiOctEncode(x: number, y: number, z: number): [number, number]
 
 /** A baked model: its atlas, its frames per side and the sphere the frames frame (model space). */
 export interface ImpostorAtlas {
-  readonly target: THREE.RenderTarget;
+  /** What its quad reads: the colour with the coverage, and the normals. */
+  readonly albedo: THREE.Texture;
+  readonly normals: THREE.Texture;
+  /**
+   * What they were drawn into, whose textures they are. Null: they were compressed out of it (impostor-compress.ts), the
+   * colour no more times its coverage and the normals as two numbers, and it is gone.
+   */
+  readonly target: THREE.RenderTarget | null;
   readonly frames: number;
   readonly center: THREE.Vector3;
   readonly radius: number;
@@ -127,7 +135,8 @@ export class ImpostorBake {
 
   /** The bake as a finished atlas (once {@link done}). */
   atlas(): ImpostorAtlas {
-    return { target: this.target, frames: this.frames, center: this.center, radius: this.radius, ms: this.ms };
+    const [albedo, normals] = this.target.textures as [THREE.Texture, THREE.Texture];
+    return { albedo, normals, target: this.target, frames: this.frames, center: this.center, radius: this.radius, ms: this.ms };
   }
 
   /**
@@ -225,6 +234,15 @@ function decodeNode(uv: N): N {
   return TSL.normalize(TSL.vec3(px, TSL.float(1).sub(TSL.abs(px)).sub(TSL.abs(pz)), pz));
 }
 
+/** The direction two numbers stand for (`flat_` in impostor-compress-wgsl.ts: the octahedron laid flat, y up in its middle). */
+function facingOf(flat: N): N {
+  const p = flat.mul(2).sub(1);
+  const y = TSL.float(1).sub(TSL.abs(p.x)).sub(TSL.abs(p.y));
+  const under = TSL.max(y.negate(), 0);
+  const inward = (v: N): N => v.sub(TSL.select(v.greaterThanEqual(0), under, under.negate()));
+  return TSL.normalize(TSL.vec3(inward(p.x), y, inward(p.y)));
+}
+
 /** A frame's right and up in the model's frame: the bake camera's (`lookAt` with +y up). */
 function frameBasis(d: N): { right: N; up: N } {
   const right = TSL.normalize(TSL.vec3(d.z, 0, d.x.negate()).add(TSL.vec3(1e-6, 0, 0)));
@@ -274,8 +292,7 @@ export function impostorMesh(atlas: ImpostorAtlas, name: string): THREE.Mesh {
   material.metalness = 0;
   material.alphaTest = 0.5;
   const n = atlas.frames;
-  const albedo = atlas.target.textures[0]!;
-  const normals = atlas.target.textures[1]!;
+  const { albedo, normals } = atlas;
   const center = TSL.uniform(atlas.center.clone());
   const radius = TSL.uniform(atlas.radius);
   // The copy's matrix columns (the instance set's): its place, turn and size in the set's chunk.
@@ -345,22 +362,22 @@ export function impostorMesh(atlas: ImpostorAtlas, name: string): THREE.Mesh {
   const inside = (uv: N): N => TSL.step(0, uv.x).mul(TSL.step(uv.x, 1)).mul(TSL.step(0, uv.y)).mul(TSL.step(uv.y, 1));
   // The atlas is drawn over a cleared (zero) background, so its mip levels hold colour and normal times
   // coverage: summed as they are and divided by the summed coverage, a small far copy keeps its colour.
+  // A compressed one holds them straight: each read is taken times its coverage here.
+  const compressed = atlas.target === null;
   const wa = wF.x.mul(inside(uvAf));
   const wb = wF.y.mul(inside(uvBf));
   const wc = wF.z.mul(inside(uvCf));
-  const sa = TSL.texture(albedo, at(faF, uvAf));
-  const sb = TSL.texture(albedo, at(fbF, uvBf));
-  const sc = TSL.texture(albedo, at(fcF, uvCf));
+  const read = (t: THREE.Texture): [N, N, N] => [TSL.texture(t, at(faF, uvAf)), TSL.texture(t, at(fbF, uvBf)), TSL.texture(t, at(fcF, uvCf))];
+  const [sa, sb, sc] = read(albedo);
   const cover = sa.a.mul(wa).add(sb.a.mul(wb)).add(sc.a.mul(wc));
-  const encoded = sa.rgb.mul(wa).add(sb.rgb.mul(wb)).add(sc.rgb.mul(wc)).div(cover.max(1e-4));
+  const [ka, kb, kc] = compressed ? [wa.mul(sa.a), wb.mul(sb.a), wc.mul(sc.a)] : [wa, wb, wc];
+  const encoded = sa.rgb.mul(ka).add(sb.rgb.mul(kb)).add(sc.rgb.mul(kc)).div(cover.max(1e-4));
   material.colorNode = TSL.vec4(TSL.pow(TSL.clamp(encoded, 0, 1), TSL.vec3(2.2)), 1);
   (material as unknown as { opacityNode: N }).opacityNode = cover;
   // The normals' coverage is the albedo's (their own alpha is not cleared with them).
-  const na = TSL.texture(normals, at(faF, uvAf)).rgb;
-  const nb = TSL.texture(normals, at(fbF, uvBf)).rgb;
-  const nc = TSL.texture(normals, at(fcF, uvCf)).rgb;
-  const nEncoded = na.mul(wa).add(nb.mul(wb)).add(nc.mul(wc)).div(cover.max(1e-4));
-  const nLocal = TSL.normalize(nEncoded.mul(2).sub(1).add(TSL.vec3(0, 1e-4, 0)));
+  const [na, nb, nc] = read(normals).map((n) => (compressed ? facingOf(n.rg) : n.rgb)) as [N, N, N];
+  const facing = na.mul(ka).add(nb.mul(kb)).add(nc.mul(kc));
+  const nLocal = TSL.normalize((compressed ? facing : facing.div(cover.max(1e-4)).mul(2).sub(1)).add(TSL.vec3(0, 1e-4, 0)));
   const nView = vC0U.xyz.mul(nLocal.x).add(vC1V.xyz.mul(nLocal.y)).add(vC2.mul(nLocal.z));
   (material as unknown as { normalNode: N }).normalNode = TSL.normalize(nView);
   const mesh = new THREE.Mesh(geometry, material);
@@ -372,9 +389,20 @@ export function impostorMesh(atlas: ImpostorAtlas, name: string): THREE.Mesh {
   return mesh;
 }
 
+/** Have the quad the sets draw read another atlas of its model, compressed or not (on another renderer, which builds its program anyway). */
+function readAtlas(mesh: THREE.Mesh, atlas: ImpostorAtlas): void {
+  const other = impostorMesh(atlas, '');
+  const [to, from] = [mesh.material, other.material] as unknown as Record<string, N>[];
+  for (const k of ['positionNode', 'colorNode', 'opacityNode', 'normalNode']) to![k] = from![k];
+  (mesh.material as THREE.Material).needsUpdate = true;
+  other.geometry.dispose();
+  (other.material as THREE.Material).dispose();
+}
+
 /** Free a baked atlas and its quad's material and geometry. */
 export function disposeImpostor(atlas: ImpostorAtlas, mesh: THREE.Mesh | null): void {
-  atlas.target.dispose();
+  if (atlas.target !== null) atlas.target.dispose();
+  else for (const t of [atlas.albedo, atlas.normals]) t.dispose();
   if (mesh !== null) {
     mesh.geometry.dispose();
     (mesh.material as THREE.Material).dispose();
@@ -397,6 +425,8 @@ export interface ImpostorStoreDeps {
   arriving?(root: THREE.Object3D): boolean;
   /** The bytes the page's atlases may take (the tier's `impostors` memory budget). */
   budgetBytes(): number;
+  /** Who compresses the atlases a renderer has drawn (absent, or null for that renderer: they stay as drawn). */
+  compressor?(renderer: ImpostorRenderer): Pick<ImpostorCompressor, 'ready' | 'compress'> | null;
   /** The clock a step is timed by (absent: `performance.now`). */
   now?(): number;
   /** A problem for the game's author (a model whose atlas does not fit the budget), once a model. */
@@ -465,6 +495,8 @@ export class ImpostorStore {
   private texturesWaited = 0;
   /** The renderer the atlases are drawn on (null: none yet). */
   private by: ImpostorRenderer | null = null;
+  /** Who compresses what it draws (undefined: not asked yet; null: nobody). */
+  private compressor: ReturnType<NonNullable<ImpostorStoreDeps['compressor']>> | undefined;
   private readonly unregister: () => void;
 
   constructor(private readonly deps: ImpostorStoreDeps) {
@@ -532,7 +564,9 @@ export class ImpostorStore {
       }
       if (e === undefined) return false;
       try {
-        e.bake = new ImpostorBake(e.source!, undefined, undefined, e.atlas?.target);
+        e.bake = new ImpostorBake(e.source!, undefined, undefined, e.atlas?.target ?? null);
+        // (Asked for with the first bake: its program is built while the views are drawn.)
+        if (this.compressor === undefined) this.compressor = this.deps.compressor?.(renderer) ?? null;
         e.state = 'baking';
       } catch (err) {
         this.fail(e, err);
@@ -548,10 +582,14 @@ export class ImpostorStore {
       const done = bake.step(renderer, slice, now);
       frameArbiter.took('impostorBake', now() - t0);
       this.stepMsMax = Math.max(this.stepMsMax, bake.stepMsMax);
-      if (!done) return true;
-      if (e.atlas === null) {
-        e.atlas = bake.atlas();
-        e.mesh = impostorMesh(e.atlas, nameOf(e));
+      if (!done || this.compressor?.ready === false) return true;
+      const before = e.atlas;
+      e.atlas = this.kept(bake);
+      if (e.mesh === null) e.mesh = impostorMesh(e.atlas, nameOf(e));
+      else if (before !== null && before.albedo !== e.atlas.albedo) {
+        // The sets go on drawing the same quad.
+        readAtlas(e.mesh, e.atlas);
+        disposeImpostor(before, null);
       }
       e.state = 'ready';
       this.bakeMsMax = Math.max(this.bakeMsMax, bake.ms);
@@ -588,7 +626,7 @@ export class ImpostorStore {
     for (const e of this.entries.values()) {
       if (e.bake !== null) {
         e.bake.release(renderer);
-        e.bake.target.dispose();
+        this.dropBake(e);
       }
       if (e.atlas !== null) disposeImpostor(e.atlas, e.mesh);
       this.undress(e);
@@ -596,13 +634,29 @@ export class ImpostorStore {
     this.entries.clear();
   }
 
+  /** A finished bake as it is kept: compressed where it can be, else as drawn. */
+  private kept(bake: ImpostorBake): ImpostorAtlas {
+    const drawn = bake.atlas();
+    if (this.compressor == null) return drawn;
+    const { width } = bake.target;
+    const { albedo, normals } = this.compressor.compress(drawn.albedo, drawn.normals, width);
+    bake.target.dispose();
+    return { ...drawn, albedo, normals, target: null };
+  }
+
+  /** Let an entry's bake go, with what it draws into unless that is the atlas its quads read. */
+  private dropBake(e: Entry): void {
+    if (e.bake !== null && e.bake.target !== e.atlas?.target) e.bake.target.dispose();
+    e.bake = null;
+  }
+
   /** The atlases are blank on `renderer`: each waits to be drawn again, a bake under way from its first view. */
   private drawAgain(renderer: ImpostorRenderer): void {
     this.by = renderer;
+    this.compressor = undefined;
     for (const e of this.entries.values()) {
       if (e.state !== 'ready' && e.state !== 'baking') continue;
-      if (e.bake !== null && e.atlas === null) e.bake.target.dispose();
-      e.bake = null;
+      this.dropBake(e);
       e.state = 'waiting';
     }
   }
@@ -626,8 +680,10 @@ export class ImpostorStore {
     let bytes = 0;
     for (const e of this.entries.values()) {
       if (!which(e)) continue;
-      const t = e.atlas?.target ?? e.bake?.target ?? null;
-      if (t !== null) bytes += impostorAtlasBytes(1, t.width);
+      const own = e.atlas?.target ?? null;
+      const drawn = e.bake?.target ?? own;
+      if (drawn !== null) bytes += impostorAtlasBytes(1, drawn.width);
+      if (e.atlas !== null && own === null) bytes += compressedAtlasBytes((e.atlas.albedo.image as { width: number }).width);
     }
     return bytes;
   }
@@ -682,8 +738,7 @@ export class ImpostorStore {
     e.state = 'failed';
     if (e.bake !== null) {
       e.bake.release(this.deps.renderer());
-      if (e.atlas === null) e.bake.target.dispose();
-      e.bake = null;
+      this.dropBake(e);
     }
     this.undress(e);
     this.notify(e);

@@ -165,8 +165,11 @@ detail. Copies have no ids, colliders or scripts.
   set and scatter rule of that model, is baked while some loaded set or rule asks
   for it (the copies draw the model's levels until it is in, its last level out
   to the end) and freed once none does. Atlases share the tier's `impostors`
-  memory budget, about 10.7 MiB a model: low holds about four models' atlases at
-  once. Past it a model's far copies keep its last level and Problems says
+  memory budget. On WebGPU an atlas is compressed on the graphics card as soon as
+  it is drawn, from about 10.7 MiB a model to 2.7, with room for one uncompressed
+  while it is made: low holds about fourteen models' atlases at once. On WebGL 2, on a
+  card that reads no BC textures and with the page flag `?impostorCompress=off`
+  (to compare) they stay as drawn, and low holds about four. Past it a model's far copies keep its last level and Problems says
   which model (`impostor_budget`).
 - **Levels of detail and density**: each block of up to 64 copies draws
   one level of the model for all its copies, picked at its centre for the

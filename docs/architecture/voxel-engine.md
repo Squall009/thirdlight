@@ -926,7 +926,7 @@ page in the same commit.
   each species' drawing fields as its stored rule's (`plantSpeciesRules`): a species with `castShadow` casts the key
   light's shadow, near the camera only with `shadowDistance` (the copies' near-shadow rows), `blobShadow` puts a disc
   under each plant, `impostorSize` asks the impostor store for the model's impostor (baked once its materials'
-  textures are in, over frames by the arbiter's `impostorBake` slice, held to the `impostors` memory entry, its quad's
+  textures are in, over frames by the arbiter's `impostorBake` slice, then compressed on the card to a quarter: `impostor-compress.ts`, held to the `impostors` memory entry, its quad's
   reach declared so its copies are culled; the plants keep their model level until it is), `bendAway` scales the push; a level every vertex of which is drawn past its
   foliage material's `windDistance` builds no wind term in its program (three-adapter `wind-reach.ts`: the draw is
   marked by a geometry attribute that keys its program, worked out from the level's switch for the smallest copy, the
