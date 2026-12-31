@@ -63,7 +63,7 @@ describe('the GLB image reader and stripper', () => {
 
 /** The file with `bytes` more of data in it that nothing draws. */
 function heavy(glb: Uint8Array, bytes: number): Uint8Array {
-  const { json, bin } = readGlb(glb) as Exclude<ReturnType<typeof readGlb>, string>;
+  const { json, bin } = readGlb(glb) as { json: Record<string, unknown>; bin: Uint8Array };
   const out = new Uint8Array(bin.length + bytes);
   out.set(bin);
   (json['bufferViews'] as unknown[]).push({ buffer: 0, byteOffset: bin.length, byteLength: bytes });
