@@ -97,7 +97,7 @@ import { GPU_BUFFER_USAGE, GPU_MAP_READ, grownGpuBuffer, type GpuBuffer, type Gp
 import type { ClusterLights } from './cluster-build';
 import { VOLUME_SUN_RECORD_WORDS, VOLUME_SUN_RECORDS } from './voxel-light-volume-sun';
 import { NO_VOLUME_LAMPS, VolumeLampLists, volumeLampSet, volumeLampSetWithGlow, type VolumeBox, type VolumeLampListCounts, type VolumeLampListJob, type VolumeLampSet } from './voxel-light-volume-lamps';
-import { VOLUME_ALBEDO_WIDTH, VOLUME_BRICK_M, VOLUME_BLOCK_BRICKS, VOLUME_BLOCK_BRICKS_SHIFT, VOLUME_BRICK_CELLS, VOLUME_CHUNK_EDGE, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBesideKeys, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumePoolTexel, volumeMarkBoxes, volumeStripBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
+import { VOLUME_ALBEDO_WIDTH, VOLUME_BRICK_M, VOLUME_BLOCK_BRICKS, VOLUME_BLOCK_BRICKS_SHIFT, VOLUME_BRICK_CELLS, VOLUME_CHUNK_EDGE, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBesideKeys, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumePoolTexel, volumeMarkBoxes, volumeRowRuns, volumeStripBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
 import { VOLUME_UNSEEN_ROUNDS, VolumePacing, VolumeTurns } from './voxel-light-volume-pacing';
 import { VolumeRefiner } from './voxel-light-volume-refine';
 import { volumeEyeRound, volumeNearSettled } from './voxel-light-volume-eye-round';
@@ -1453,12 +1453,12 @@ class VolumeGpu {
 
   writeIndex(to: VolumeIndexes, words: Uint32Array, rows: Iterable<number>): void {
     const w = VOLUME_INDEX_WIDTH;
-    for (const y of rows) uploadTextureRegion(this.renderer, to.indexTex, words.subarray(y * w, (y + 1) * w), { x: 0, y, z: 0, width: w, height: 1, depth: 1 }, 4);
+    for (const [y, height] of volumeRowRuns(rows)) uploadTextureRegion(this.renderer, to.indexTex, words.subarray(y * w, (y + height) * w), { x: 0, y, z: 0, width: w, height, depth: 1 }, 4);
   }
 
   writeLampIndex(to: VolumeIndexes, words: Uint32Array, rows: Iterable<number>): void {
     const w = VOLUME_INDEX_WIDTH;
-    for (const y of rows) this.device.queue.writeBuffer(to.lampIndex, y * w * 4, words.subarray(y * w, (y + 1) * w));
+    for (const [y, height] of volumeRowRuns(rows)) this.device.queue.writeBuffer(to.lampIndex, y * w * 4, words.subarray(y * w, (y + height) * w));
   }
 
   /** The update of `count` listed bricks dispatched in the windows of `set` (its GPU ms given to `timed` once read, at most one reading in flight). */

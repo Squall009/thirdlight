@@ -43,22 +43,50 @@ import { residentBytes } from '@thirdlight/shared';
 
 const grid = chunkGrid(32);
 
+/** Its uploads region by region (`uploads`), however many of them one write sends together (`writes`). */
+type Recorder = VoxelGridRenderer & { uploads: Array<{ at: THREE.Vector3; bytes: Uint8Array }>; writes: number };
+
+/** One write as the regions it holds (9³ samples each; a page's box is one region). */
+function record(r: Recorder, at: THREE.Vector3, bytes: Uint8Array, w: number, h: number, d: number): void {
+  r.writes++;
+  const S = Math.cbrt(DISTANCE_BRICK_SAMPLES);
+  const t = bytes.length / (w * h * d);
+  if (w % S !== 0 || h % S !== 0 || d % S !== 0) return void r.uploads.push({ at, bytes: bytes.slice() });
+  for (let oz = 0; oz < d; oz += S) for (let oy = 0; oy < h; oy += S) for (let ox = 0; ox < w; ox += S) {
+    const out = new Uint8Array(S ** 3 * t);
+    for (let z = 0; z < S; z++) for (let y = 0; y < S; y++) {
+      const from = (((oz + z) * h + oy + y) * w + ox) * t;
+      out.set(bytes.subarray(from, from + S * t), (z * S + y) * S * t);
+    }
+    r.uploads.push({ at: at.clone().add(new THREE.Vector3(ox, oy, oz)), bytes: out });
+  }
+}
+
 /** A WebGL 2-like uploader that records each region's upload (three's copy into the atlas). */
-function recorder(): VoxelGridRenderer & { uploads: Array<{ at: THREE.Vector3; bytes: Uint8Array }> } {
-  const uploads: Array<{ at: THREE.Vector3; bytes: Uint8Array }> = [];
-  return {
-    uploads,
-    backend: { isWebGLBackend: true, get: () => ({}), copyTextureToTexture: (src, _dst, _r, at) => void uploads.push({ at: at.clone(), bytes: (src.image as { data: Uint8Array }).data.slice() }) },
+function recorder(): Recorder {
+  const r: Recorder = {
+    uploads: [],
+    writes: 0,
+    backend: {
+      isWebGLBackend: true,
+      get: () => ({}),
+      copyTextureToTexture: (src, _dst, _r, at) => {
+        const image = src.image as { data: Uint8Array; width: number; height: number; depth: number };
+        record(r, at.clone(), image.data, image.width, image.height, image.depth);
+      },
+    },
     initTexture: () => undefined,
     copyTextureToTexture: () => undefined,
   };
+  return r;
 }
 
 /** A WebGPU-like uploader (the far view takes the visibility pass there): each region's write through the device's queue. */
-function gpuRecorder(): ReturnType<typeof recorder> {
+function gpuRecorder(): Recorder {
   const r = recorder();
-  const device = { queue: { writeTexture: (dst: { origin: { x: number; y: number; z: number } }, bytes: Uint8Array) => void r.uploads.push({ at: new THREE.Vector3(dst.origin.x, dst.origin.y, dst.origin.z), bytes: bytes.slice() }) } };
-  return { ...r, backend: { isWebGPUBackend: true, device, get: () => ({ texture: {} }), copyTextureToTexture: () => undefined } as VoxelGridRenderer['backend'] };
+  const writeTexture = (dst: { origin: { x: number; y: number; z: number } }, bytes: Uint8Array, _layout: unknown, size: { width: number; height: number; depthOrArrayLayers: number }): void =>
+    record(r, new THREE.Vector3(dst.origin.x, dst.origin.y, dst.origin.z), bytes, size.width, size.height, size.depthOrArrayLayers);
+  return Object.assign(r, { backend: { isWebGPUBackend: true, device: { queue: { writeTexture } }, get: () => ({ texture: {} }), copyTextureToTexture: () => undefined } as VoxelGridRenderer['backend'] });
 }
 
 function view(renderer: VoxelGridRenderer, looks?: FarLooks, warm?: VoxelFarViewOptions['warm']): VoxelFarView {
@@ -897,6 +925,9 @@ describe('the far bricks before the first palette', () => {
     const regions = atlas.add(r, node.bricks!, { palette, glow: emptyGlow, glowing: false });
     expect(r.uploads.filter((u) => u.bytes.length === DISTANCE_BRICK_SAMPLES)).toHaveLength(16);
     expect(r.uploads.filter((u) => u.bytes.length === DISTANCE_BRICK_SAMPLES * FAR_BRICK_BAKED_BYTES)).toHaveLength(16);
+
+    // Its sixteen bricks lie side by side: a write a store, and the page's two.
+    expect(r.writes).toBeLessThanOrEqual(2 * 4 + 2);
 
     // Recolour with glowing material: uploads colours and non-zero glows.
     const fromGlow = r.uploads.length;

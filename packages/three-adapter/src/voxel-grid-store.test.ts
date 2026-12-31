@@ -328,3 +328,45 @@ describe('stores in step', () => {
     expect(() => room.allocate(r)).toThrow(/parted/);
   });
 });
+
+describe('regions uploaded together', () => {
+  it('land where one upload each puts them, side by side ones in one write', () => {
+    const r = cpuRenderer(false, 2);
+    const g = new VoxelShaderGrids({ side: SIDE });
+    const room = new StoresInStep([g]);
+    const some = (n: number, k: number): Held[] => Array.from({ length: n }, (_, i) => ({ at: room.allocate(r), entries: entriesOf(k + i) }));
+    const upload = (held: readonly Held[]): void => {
+      const all = new Uint16Array(held.length * SIDE ** 3);
+      held.forEach((h, i) => all.set(h.entries, i * SIDE ** 3));
+      g.uploadAll(r, held.map((h) => h.at), new Uint8Array(all.buffer));
+    };
+    // Part of a row, then rows and layers beyond it, then regions out of order.
+    const held = [...some(3, 0)];
+    upload(held);
+    const next = some(40, 100);
+    upload(next);
+    held.push(...next);
+    const mixed = some(6, 300).reverse();
+    upload(mixed);
+    held.push(...mixed);
+    expect(g.uploads).toBe(49);
+    expectTexels(r, g, held);
+  });
+
+  it('are written into the texture being filled as well where the copy has passed', () => {
+    const r = cpuRenderer(false, 2);
+    const g = new VoxelShaderGrids({ side: SIDE });
+    const room = new StoresInStep([g]);
+    const held = Array.from({ length: 60 }, (_, k) => hold(r, room, [g], k));
+    g.beginGrow();
+    g.fill(r, 2 * layerBytes(g));
+    expect(new Set(held.map((h) => g.placesOf(h.at).length))).toEqual(new Set([1, 2]));
+    const again = held.map((h, k) => ({ at: h.at, entries: entriesOf(k + 500) }));
+    const all = new Uint16Array(again.length * SIDE ** 3);
+    again.forEach((h, i) => all.set(h.entries, i * SIDE ** 3));
+    g.uploadAll(r, again.map((h) => h.at), new Uint8Array(all.buffer));
+    expectTexels(r, g, again);
+    settle(r, room, Infinity);
+    expectTexels(r, g, again);
+  });
+});
