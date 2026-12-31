@@ -47,7 +47,9 @@ the far field and plant impostors — grow above it with the memory the
 machine reports: up to eight times the floor on a graphics card whose memory
 is known, up to four times on any other. Voxel material textures end sooner,
 at 128 full sets of 4096² pixels, because a card gives one texture only so
-much however much is free. The voxel chunks loaded round the
+much however much is free. On a card whose memory is known the streamed
+textures also take what those budgets leave free, up to three quarters of the
+card for all of them together, and give it back as the others grow. The voxel chunks loaded round the
 player grow with the system's memory, up to four times (32 GB), so a dense
 world or a further **Detail distance** is loaded whole. Fixed windows (the
 light volume, the fog window, ripples) and the rest of the page's own memory

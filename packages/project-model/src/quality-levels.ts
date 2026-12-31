@@ -1256,6 +1256,29 @@ export function memoryBudgetBytes(level: Pick<QualityLevelConfig, 'lighting' | '
   return Math.max(floor, Math.floor(Math.min(usable ?? Infinity, floor * scale)));
 }
 
+/** What a budget that is growing may add before it is read again: kept free beside what it holds. */
+const GROWING_BYTES = 256 * MIB;
+
+/**
+ * The bytes the streamed textures may take on a machine while the budgets hold `held` (bytes by budget): their own
+ * share ({@link memoryBudgetBytes}), and on a graphics card whose memory is known also what the other cache-like
+ * budgets leave free of the card's target ({@link gpuTarget}; the rest of the card is Windows', other programs' and
+ * the pictures' own). The fixed budgets count whole, the cache-like ones what they hold and a little to grow by. A
+ * player who set less texture memory gets less.
+ */
+export function textureRoomBytes(level: Pick<QualityLevelConfig, 'lighting' | 'voxelTexelDensity'>, machine: MachineMemory | null | undefined, held: Readonly<Partial<Record<MemoryBudgetId, number>>>): number {
+  const own = memoryBudgetBytes(level, 'textures', machine);
+  if (machine === undefined || machine === null || machine.gpuClass !== 'discrete' || machine.gpuGiB === undefined) return own;
+  if (machine.player !== undefined && machine.player < PLAYER_MEMORY_SCALE_MAX) return own;
+  let room = gpuTarget(machine);
+  for (const e of MEMORY_BUDGET_BY_TIER[level.lighting ?? DEFAULT_LIGHTING_TIER].entries) {
+    if (e.side !== 'gpu' || e.id === 'textures') continue;
+    const bytes = memoryBudgetBytes(level, e.id, machine);
+    room -= isScaled(e.id) ? Math.min(bytes, (held[e.id] ?? 0) + GROWING_BYTES) : Math.max(bytes, held[e.id] ?? 0);
+  }
+  return Math.max(own, Math.floor(room));
+}
+
 /** A tier's memory budget on a machine: the scaled entries' bytes, and the machine's GPU target (the floor table without one). */
 export function memoryBudgetOn(tier: LightingTier, machine?: MachineMemory | null): MemoryBudget {
   const floor = MEMORY_BUDGET_BY_TIER[tier];

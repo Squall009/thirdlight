@@ -788,7 +788,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   // (the manager's texture entries follow their resident size). The images model files carry inside
   // them are textures on the GPU like any other: the budget counts them, so they press on the streamed ones.
   const textureStreamer = createTextureStreamer({
-    budgetBytes: textureBudget, boundBytes: textureBudgetBoundOf(settings as unknown as Readonly<Record<string, unknown>>),
+    fill: new URLSearchParams(pageSearch()).get('textures') === 'all', budgetBytes: textureBudget, boundBytes: textureBudgetBoundOf(settings as unknown as Readonly<Record<string, unknown>>),
     textureBytes: () => {
       const o = resources.observe();
       return (o.resident.texture?.bytes ?? 0) + embeddedTextureBytes(o);

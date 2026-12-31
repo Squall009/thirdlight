@@ -31,6 +31,7 @@ import type { PrecompileGate } from './precompile-gate';
 import type { ProgramsAfterReady } from './programs-after-ready';
 import type { ProbeLightingHost } from './probe-grids';
 import type { QualityControl } from './quality-control';
+import type { TextureRoom } from './texture-room';
 import type { RenderControl } from './render-control';
 import type { RenderGraph } from './render-graph';
 import type { AdapterSurfaceLight } from './adapter-surface-light';
@@ -101,6 +102,7 @@ export interface AdapterParts {
   /** Programs drawn frames built after the host's scenes were ready (counted by material and pass). */
   readonly afterReady: ProgramsAfterReady;
   readonly qualityControl: QualityControl;
+  readonly textureRoom: TextureRoom | null;
   readonly renderControl: RenderControl;
   readonly gpuTiming: GpuTiming;
   /** A measuring run's GPU load (gpu-headroom.ts; off unless a host sets it). */
