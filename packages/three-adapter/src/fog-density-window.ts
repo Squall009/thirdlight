@@ -78,11 +78,15 @@ export interface FogWindowGrid {
   gasChunks(): Iterable<readonly [number, number, number]>;
 }
 
-/** Where the window reads a chunk's gas part now (null: none), the view's chunk edge (cells), and the structure grids standing in it (absent: none). */
+/**
+ * Where the window reads a chunk's gas part now (null: none), the view's chunk edge (cells), the structure grids standing
+ * in it (absent: none), and whether a gas is so thin that a ray may take longer steps through it (absent: none is).
+ */
 export interface FogWindowSource {
   readonly chunkEdge: number;
   part(cx: number, cy: number, cz: number): GasPart | null;
   grids?(): readonly FogWindowGrid[];
+  thin?(material: number): boolean;
 }
 
 /** What the window has done (counts; a test's and a page diagnostic's read). */
@@ -155,6 +159,8 @@ export class FogDensityWindow {
   private readonly chunks = new Map<string, readonly [number, number, number]>();
   private readonly dirty = new Map<string, readonly [number, number, number]>();
   private readonly slots = new Map<number, number>();
+  /** By slot: 1 for a gas a ray needs short steps through ({@link FogWindowSource.thin}), as the empty air has noted it. */
+  private readonly shortSlots = new Uint8Array(GAS_WINDOW_SLOTS + 1);
   private readonly scratch = new GasWindowScratch();
   /** Grids whose gas, place or box changed (their boxes read at the next frame), each grid's texels as last read, and its gas cells (made again when it changes). */
   private readonly gridsDue = new Set<number>();
@@ -197,6 +203,7 @@ export class FogDensityWindow {
     this.gridsDue.clear();
     for (const id of from.gridsDue) this.gridsDue.add(id);
     this.slotMaterials.set(from.slotMaterials);
+    this.shortSlots.set(from.shortSlots);
     if (from.air !== null) this.air?.startFrom(from.air);
     this.slotsVersion++;
     if (from.texture === null) {
@@ -261,6 +268,7 @@ export class FogDensityWindow {
    */
   frame(renderer: FogWindowRenderer | null, eye: readonly number[], origin: readonly number[], now?: () => number): void {
     if (renderer === null) return;
+    this.lookAtGases();
     const moved = this.place.follow(eye[0]!, eye[2]!, this.heightFor(eye));
     if (this.texture === null) this.texture = makeTexture(this.size);
     const box = this.windowBox();
@@ -269,8 +277,7 @@ export class FogDensityWindow {
       if (m.some((v, a) => Math.abs(v) >= this.size[a]!)) {
         // A jump past the window's size: everything in it is new.
         if (this.written) this.clearDue = true;
-        for (const [key, c] of this.chunks) this.dirty.set(key, c);
-        for (const g of this.source.grids?.() ?? []) this.gridsDue.add(g.id);
+        this.readAllAgain();
       } else for (const slab of enteredSlabs(box, m)) this.readSlab(renderer, slab);
     }
     if (this.clearDue) this.clear(renderer);
@@ -364,9 +371,32 @@ export class FogDensityWindow {
     while (this.slotMaterials[slot] !== 0) slot++;
     this.slots.set(material, slot);
     this.slotMaterials[slot] = material;
+    this.shortSlots[slot] = this.needsShort(material);
     this.slotsVersion++;
     return slot;
   };
+
+  private needsShort(material: number): 0 | 1 {
+    return this.source.thin?.(material) === true ? 0 : 1;
+  }
+
+  /** A gas's look may have changed: where it now needs short steps and did not (or the other way) the empty air is noted anew. */
+  private lookAtGases(): void {
+    let other = false;
+    for (const [material, slot] of this.slots) {
+      const short = this.needsShort(material);
+      if (this.shortSlots[slot] === short) continue;
+      this.shortSlots[slot] = short;
+      other = true;
+    }
+    if (other) this.readAllAgain();
+  }
+
+  /** Every known chunk and grid is due to be read. */
+  private readAllAgain(): void {
+    for (const [key, c] of this.chunks) this.dirty.set(key, c);
+    for (const g of this.source.grids?.() ?? []) this.gridsDue.add(g.id);
+  }
 
   /**
    * Frees the slots of gases no chunk the window knows holds now, and has every known chunk read again: a texel sent
@@ -394,8 +424,7 @@ export class FogDensityWindow {
     if (freed === 0) return;
     this.stats.slotsFreed += freed;
     this.slotsVersion++;
-    for (const [key, c] of this.chunks) this.dirty.set(key, c);
-    for (const g of this.source.grids?.() ?? []) this.gridsDue.add(g.id);
+    this.readAllAgain();
   }
 
   private readChunk(renderer: FogWindowRenderer, box: GasWindowBox, c: readonly [number, number, number]): void {
@@ -427,7 +456,7 @@ export class FogDensityWindow {
     if (this.out.length < texels * GAS_WINDOW_TEXEL_BYTES) this.out = new Uint8Array(texels * GAS_WINDOW_TEXEL_BYTES);
     fillGasWindowBox(this.out, b, this.k, this.source.chunkEdge, chunks, this.slotOf, this.scratch);
     this.stats.gridTexels += overlayGridGas(this.out, b, this.k, VOXEL_SIZE_M, this.windowGrids(b), this.slotOf);
-    this.air?.filled(this.out, b);
+    this.air?.filled(this.out, b, this.shortSlots);
     const w = b.hi[0] - b.lo[0];
     const h = b.hi[1] - b.lo[1];
     const segs = [0, 1, 2].map((a) => wrapSegments(b.lo[a]!, b.hi[a]!, this.size[a]!));

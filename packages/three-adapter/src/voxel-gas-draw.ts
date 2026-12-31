@@ -25,7 +25,7 @@
 import * as THREE from 'three';
 import { GAS_DENSITY_FULL, gasRunAt, VOXEL_SIZE_M, type ChunkGrid, type FloatingOrigin, type GasPart } from '@thirdlight/voxel';
 import { FogDensityWindow, type FogWindowGrid, type FogWindowRenderer, type FogWindowShape } from './fog-density-window';
-import type { FogMarchSource, FogSlotLook } from './fog-march';
+import { fogThinGas, type FogMarchSource, type FogSlotLook } from './fog-march';
 import { PerGroup } from './picture-groups';
 import type { VoxelSurface } from './voxel-surface';
 
@@ -183,7 +183,13 @@ export class VoxelGasDraws implements FogMarchSource {
         return;
       }
       const listed = this.grids;
-      const make = (): FogDensityWindow => new FogDensityWindow(shape, { chunkEdge: this.opts.grid.edge, part: (cx, cy, cz) => this.part(cx, cy, cz), ...(listed !== null ? { grids: listed } : {}) });
+      const make = (): FogDensityWindow =>
+        new FogDensityWindow(shape, {
+          chunkEdge: this.opts.grid.edge,
+          part: (cx, cy, cz) => this.part(cx, cy, cz),
+          thin: (material) => fogThinGas(shape.windowCellM, this.gasLook(material)),
+          ...(listed !== null ? { grids: listed } : {}),
+        });
       const first = make();
       this.windows = new PerGroup(first, make, (w) => w.dispose());
       for (const c of this.touched.values()) first.touch(c[0], c[1], c[2]);
