@@ -325,6 +325,26 @@ describe('the steps and reads a ray is spared', () => {
     expect(count.reads / count.steps).toBeLessThan(0.45);
   });
 
+  it('a read that stands for several steps lies where the pixel\'s offset falls in all of them, so none of the way is left out', () => {
+    const win = windowOf(() => 12);
+    const air = new FogEmptyAir(SIZE);
+    air.filled(win.data, { lo: [0, 0, 0], hi: SIZE }, Uint8Array.of(0, 0));
+    air.settle();
+    const slots = new Map([[1, { ...MIST, perMetre: 0.0092 }]]);
+    // Haze alone over 16 m in 64 steps, a read allowed to stand for a metre: sixteen reads, each in its own metre.
+    const places = (jitter: number): number[] => {
+      const at: number[] = [];
+      const shadeAt = (p: readonly number[]): number => (at.push(p[2]! - 2), 1);
+      fogMarchReference(win, slots, ray([8, 4, 2], [0, 0, 1], 16, { jitter, far: air.far, thinM: 1, sunSamples: 1, sunDir: [0, 1, 0], shadeAt }));
+      return at;
+    };
+    for (const jitter of [0.25, 0.75]) {
+      const at = places(jitter);
+      expect(at).toHaveLength(16);
+      for (const [n, m] of at.entries()) expect(m).toBeCloseTo(n + jitter, 6);
+    }
+  });
+
   it('the march is told the thin gases\' step, and to look for others only where there are some', () => {
     const haze: FogSlotLook = { ...MIST, perMetre: 0.0092, noiseMetres: 9 };
     const told = (looks: readonly FogSlotLook[], set: (m: FogMarch) => void = () => undefined): number[] => {
