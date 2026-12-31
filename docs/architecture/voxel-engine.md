@@ -1691,6 +1691,10 @@ what a frame asks holds until something it reads changed:
   taken again (at a run every fourth frame) one of a single level of detail tells from the spheres of its blocks whether
   the new view needs the same of it (`ViewCullable.asBefore`, `copies-cull.ts` `needs`), and rests on; so does one of
   several levels that no pass needs. Most of a level's sets lie out of view or past their end, and stay it.
+  The sets rest in four parts, each with a guarded view of its own (`GuardParts`, `ViewCullRest.part`; the sets of one
+  share are in one part), and the ground and what else asks read a fifth. A part's view is taken again a little early
+  where several would leave their bands in one picture: with one for all, every step of 0.75 m and every turn of 3.4°
+  made one picture that culled everything again, 6 to 7 ms longer than the others in a browser slowed four times.
 - *An answer that stands while the view goes on* (`view-slack.ts`): a draw whose own list is what the view sees (a set's
   copies, a merged draw's parts, the wall pieces' chunks, a batch's copies) is culled by the exact view, but its members are not asked on
   every frame. The view counts how far its eye went and its planes turned (`CullView.gone`), each member is noted with how

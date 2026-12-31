@@ -28,7 +28,7 @@ import { INSTANCE_SET_KEY } from './instancing';
 import { MATERIAL_IDS_KEY } from './material-graph';
 import { SOURCE_MATERIAL_KEY } from './material-keys';
 import type { CopyCamera, CopyRowBinding, InstanceOcclusion } from './occlusion-instances';
-import { CulledWithGroup, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable } from './view-cull';
+import { CulledWithGroup, nextGuardPart, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable } from './view-cull';
 import { DRAWN_ELSEWHERE_KEY, oneByProgramKey, programKeyOf, type WarmDraw } from './program-warmer';
 import { markStaticDraw } from './static-draws';
 import { markOwnMatrices } from './scene-matrices';
@@ -117,6 +117,8 @@ export class ModelShare {
   /** The model's holder: its draws, at the origin (a loose object of the scene). */
   readonly group = new THREE.Group();
   readonly rows: CopyRowsShare;
+  /** The part of the view all its members are culled with: what the draws were last culled for is one view. */
+  readonly part = nextGuardPart();
   private readonly members = new Set<ShareMember>();
   /** Members the table has not taken yet (taken at the next shared draw). */
   private readonly pending = new Set<ShareMember>();
