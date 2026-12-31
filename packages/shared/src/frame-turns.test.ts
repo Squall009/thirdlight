@@ -1,7 +1,7 @@
 /** What nobody sees done a frame later has its turn in one of a few frames (frame-turns.ts). */
 import { describe, expect, it } from 'vitest';
 
-import { FrameTurns, TURN_LATE_MS, turnsFromUrl } from './frame-turns';
+import { FrameTurns, SOON_LATE_MS, TURN_LATE_MS, turnsFromUrl } from './frame-turns';
 
 /** One that draws `n` frames, each `ms(i)` after the one before it. */
 class Drawer {
@@ -88,6 +88,33 @@ describe('turns', () => {
     expect(new Drawer(new FrameTurns(page(null))).draw(100, at(120)).turns.of).toBe(1);
     turns.fixed = 4;
     expect([0, 1, 2, 3].filter((one) => turns.has(one))).toHaveLength(1);
+  });
+
+  it('come soon for what follows the eye closely: in every frame of a 60 Hz display, in every second one of a 120 Hz display, some in the one and some in the other', () => {
+    const of = (hz: number): number => {
+      const turns = new FrameTurns(page());
+      new Drawer(turns).draw(100, at(hz));
+      return turns.soonOf;
+    };
+    expect([30, 60, 75, 82].map(of)).toEqual([1, 1, 1, 1]);
+    expect([84, 100, 120, 144, 240].map(of)).toEqual([2, 2, 2, 3, 5]);
+    for (const hz of [60, 84, 100, 120, 144, 165, 240]) expect((of(hz) * 1000) / hz).toBeLessThanOrEqual(SOON_LATE_MS);
+    const turns = new FrameTurns(page());
+    const d = new Drawer(turns).draw(100, at(120));
+    const had = [0, 0, 0, 0];
+    d.draw(20, at(120), () => {
+      const now = had.map((_, one) => turns.soon(one));
+      expect(now.filter(Boolean)).toHaveLength(2);
+      now.forEach((has, one) => (had[one]! += has ? 1 : 0));
+    });
+    expect(had).toEqual([10, 10, 10, 10]);
+    // A rate that sways round the step changes nothing, a slower one for good does; the address asks for all of it.
+    d.draw(200, (i) => 1000 / (i % 40 < 20 ? 78 : 90), () => expect(turns.soonOf).toBe(2));
+    d.draw(100, at(60));
+    expect([turns.soon(0), turns.soon(1)]).toEqual([true, true]);
+    d.draw(100, at(120));
+    turns.fixed = 1;
+    expect([turns.soon(0), turns.soon(1)]).toEqual([true, true]);
   });
 
   it('are read from the address', () => {
