@@ -167,7 +167,7 @@ describe('FrameEncoder → FrameMirror: what comes and goes', () => {
   });
   const drawn = (m: FrameMirror): [string, number][] => {
     const p = [0, 0, 0];
-    return m.ids.flatMap((id, i): [string, number][] => {
+    return m.rows.ids.flatMap((id, i): [string, number][] => {
       if (id === NO_OBJECT) return [];
       m.readRow(i, p, [0, 0, 0, 1], [1, 1, 1]);
       return [[id, p[0]!]];
@@ -175,7 +175,7 @@ describe('FrameEncoder → FrameMirror: what comes and goes', () => {
   };
   const placed = (m: FrameMirror): string[] => {
     const out: string[] = [];
-    m.takeMoved((i) => out.push(m.ids[i]!), m.rowCount());
+    m.takeMoved((i) => out.push(m.rows.ids[i]!), m.rowCount());
     return out;
   };
 
@@ -190,8 +190,8 @@ describe('FrameEncoder → FrameMirror: what comes and goes', () => {
         const { state } = enc.encode(rt as never, (seq += 1), {});
         m.apply(state);
         expect(drawn(m)).toEqual([...at]);
-        expect([...m.index].map(([id, i]) => m.ids[i] === id)).not.toContain(false);
-        expect(m.index.size).toBe(at.size);
+        expect([...m.rows.index].map(([id, i]) => m.rows.ids[i] === id)).not.toContain(false);
+        expect(m.rows.index.size).toBe(at.size);
         return state;
       };
       frame();

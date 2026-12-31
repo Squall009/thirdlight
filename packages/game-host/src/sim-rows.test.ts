@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { NO_OBJECT, ObjectRows } from './sim-rows';
+import { NO_OBJECT, ObjectRows, RowsShown } from './sim-rows';
 
 /** The page's list as it follows the rows, and what stands in each row on the sender's side. */
 class Followed {
   readonly rows = new ObjectRows();
-  readonly ids: string[] = [];
+  private readonly shown = new RowsShown();
+  readonly ids = this.shown.ids;
   private readonly held: string[] = [];
   /** How many ids the last frame told. */
   told = 0;
@@ -15,11 +16,9 @@ class Followed {
     for (const id of order) this.held[this.rows.next(id)] = id;
     const news = this.rows.end((from, to) => (this.held[to] = this.held[from]!));
     this.told = news === null ? 0 : news.ids.length + news.gone.length;
-    if (news !== null) {
-      for (const row of news.gone) this.ids[row] = NO_OBJECT;
-      this.ids.length = Math.min(this.ids.length, news.from);
-      this.ids.push(...news.ids);
-    }
+    if (news !== null) this.shown.take(news, () => undefined);
+    expect([...this.shown.index].every(([id, row]) => this.ids[row] === id)).toBe(true);
+    expect(this.shown.index.size).toBe(order.length);
     expect(this.ids.filter((id) => id !== NO_OBJECT)).toEqual(order);
     expect(this.ids.length).toBe(this.rows.count);
     this.ids.forEach((id, row) => {

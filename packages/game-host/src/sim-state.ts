@@ -23,8 +23,8 @@ import { SETTLE_TICK_HZ } from '@thirdlight/voxel';
 import { AUDIO_MAX_QUEUED_COMMANDS, DEFAULT_FIXED_STEP_HZ, drawnSecondsAt, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, movedAlpha, PAD_REQUESTS_MAX, type TransformState } from '@thirdlight/runtime';
 import { applyUiOutput, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiStateView, type ModeView, type OnlineView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
 import { PosesSent } from './poses-sent';
-import { STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type Requests, type RowsNews, type SceneEntities, type SceneSetWire } from './sim-protocol';
-import { NO_OBJECT, ObjectRows } from './sim-rows';
+import { STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type Requests, type SceneEntities, type SceneSetWire } from './sim-protocol';
+import { NO_OBJECT, ObjectRows, RowsShown } from './sim-rows';
 import { ViewsSent, ViewsShown } from './sim-views';
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
 
@@ -601,9 +601,8 @@ export class FrameMirror {
    */
   private pausedSet: { value: boolean; untilSeq: number } | null = null;
   private heldSet: { value: boolean; untilSeq: number } | null = null;
-  /** The object in each row of the transforms (`NO_OBJECT`: none), and the row of each. */
-  readonly ids: string[] = [];
-  readonly index = new Map<string, number>();
+  /** Which object is in which row of the transforms. */
+  readonly rows = new RowsShown();
   xf: Float64Array<ArrayBufferLike> = new Float64Array(0);
   hidden: ReadonlySet<string> = new Set();
   /** The switched-off objects and the light values scripts wrote. */
@@ -726,7 +725,7 @@ export class FrameMirror {
 
   /** The number of rows the transform array holds, empty ones too. */
   rowCount(): number {
-    return Math.min(this.ids.length, Math.floor(this.xf.length / STEP_PAIR_STRIDE));
+    return Math.min(this.rows.ids.length, Math.floor(this.xf.length / STEP_PAIR_STRIDE));
   }
 
   /** Row `i` at the draw alpha into the caller's arrays (the runtime's interpolation rule). */
@@ -754,7 +753,7 @@ export class FrameMirror {
       this.allMoved = false;
       for (const i of this.movedList) this.movedRows[i] = 0;
       this.movedList.length = 0;
-      for (let i = 0; i < count; i += 1) if (this.ids[i] !== NO_OBJECT) visit(i);
+      for (let i = 0; i < count; i += 1) if (this.rows.ids[i] !== NO_OBJECT) visit(i);
       return;
     }
     if (this.visitedAt.length < count) this.visitedAt = new Uint32Array(Math.max(count, this.visitedAt.length * 2, 64));
@@ -763,7 +762,7 @@ export class FrameMirror {
     for (let k = 0; k < list.length; k += 1) {
       const i = list[k]!;
       this.movedRows[i] = 0;
-      if (i < count && this.ids[i] !== NO_OBJECT) {
+      if (i < count && this.rows.ids[i] !== NO_OBJECT) {
         this.visitedAt[i] = round;
         visit(i);
       }
@@ -816,19 +815,6 @@ export class FrameMirror {
     }
   }
 
-  /** Which object is in which row, where that changed. */
-  private takeRows({ gone, from, ids }: RowsNews): void {
-    const leave = (row: number): void => {
-      this.index.delete(this.ids[row]!);
-      this.ids[row] = NO_OBJECT;
-      if (row < this.motionRows.length) this.motionRows[row] = 0;
-    };
-    for (const row of gone) leave(row);
-    for (let row = from; row < this.ids.length; row += 1) if (this.ids[row] !== NO_OBJECT) leave(row);
-    this.ids.length = Math.min(from, this.ids.length);
-    for (const id of ids) this.index.set(id, this.ids.push(id) - 1);
-  }
-
   /** The transforms, with room for `rows` of them. */
   private roomFor(rows: number): Float64Array<ArrayBufferLike> {
     if (this.xf.length < rows * STEP_PAIR_STRIDE) {
@@ -858,7 +844,11 @@ export class FrameMirror {
       this.heldSet = null;
       this.debugHeld = s.debugHeld;
     }
-    if (s.rows !== undefined) this.takeRows(s.rows);
+    if (s.rows !== undefined) {
+      this.rows.take(s.rows, (row) => {
+        if (row < this.motionRows.length) this.motionRows[row] = 0;
+      });
+    }
     // What moved since the presenter last read it (`takeMoved`).
     const changed = s.xfIdx ?? s.xfMoved;
     if (changed !== undefined) this.noteMoved(changed);
@@ -868,7 +858,7 @@ export class FrameMirror {
       if (this.xf.byteLength > 0 && this.spare === null && !isShared(this.xf.buffer)) this.spare = this.xf.buffer as ArrayBuffer;
       this.xf = s.xf;
     } else if (s.xfIdx !== undefined && s.xfVal !== undefined) {
-      const xf = this.roomFor(this.ids.length);
+      const xf = this.roomFor(this.rows.ids.length);
       for (let j = 0; j < s.xfIdx.length; j += 1) xf.set(s.xfVal.subarray(j * STEP_PAIR_STRIDE, (j + 1) * STEP_PAIR_STRIDE), s.xfIdx[j]! * STEP_PAIR_STRIDE);
     } else if (s.xfShared !== undefined) {
       if (s.xfShared.buffer !== undefined) this.sharedSab = s.xfShared.buffer;

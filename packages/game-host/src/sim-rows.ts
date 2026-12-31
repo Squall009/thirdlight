@@ -20,6 +20,26 @@ export const NO_OBJECT = '';
 /** The empty rows are looked at each time this many more were left. */
 const LOOK_AFTER = 64;
 
+/** Page side: which object is in which row. */
+export class RowsShown {
+  /** The object in each row (`NO_OBJECT`: none), and the row of each. */
+  readonly ids: string[] = [];
+  readonly index = new Map<string, number>();
+
+  /** What a frame says of them; `left` hears of each row that is empty now, or holds another object. */
+  take({ gone, from, ids }: RowsNews, left: (row: number) => void): void {
+    const leave = (row: number): void => {
+      this.index.delete(this.ids[row]!);
+      this.ids[row] = NO_OBJECT;
+      left(row);
+    };
+    for (const row of gone) leave(row);
+    for (let row = from; row < this.ids.length; row += 1) if (this.ids[row] !== NO_OBJECT) leave(row);
+    this.ids.length = Math.min(from, this.ids.length);
+    for (const id of ids) this.index.set(id, this.ids.push(id) - 1);
+  }
+}
+
 /** Worker side: the row of each object, told object by object in the runtime's order. */
 export class ObjectRows {
   /** The objects in the runtime's order, and the row of each (they rise along it). */
