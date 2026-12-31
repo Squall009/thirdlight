@@ -131,6 +131,13 @@ export class SurfaceProbePass {
   private seed = 7;
   private readonly query: unknown;
   private readonly resolveTs: GpuBuffer | null;
+  private readTs: GpuBuffer | null = null;
+  private disposed = false;
+  private atlasView: { tex: GpuTexture; view: unknown } | null = null;
+  private ringsView: { tex: GpuTexture; view: unknown } | null = null;
+  private raysBind: { group: unknown; key: readonly unknown[] } | null = null;
+  private gatherBind: { group: unknown; key: readonly unknown[] } | null = null;
+  private commitBind: { group: unknown; key: readonly unknown[] } | null = null;
   /** An update is on the GPU or being read back: the next waits (the scheduler hands out what it read). */
   busy = false;
 
@@ -193,44 +200,49 @@ export class SurfaceProbePass {
     const timed = this.query !== null;
     const stamp = (i: number): Record<string, unknown> => (timed ? { timestampWrites: { querySet: this.query, beginningOfPassWriteIndex: i * 2, endOfPassWriteIndex: i * 2 + 1 } } : {});
     const enc = d.createCommandEncoder();
+    const bindCached = (slot: 'raysBind' | 'gatherBind' | 'commitBind', pipe: ComputePipeline, key: readonly unknown[], makeEntries: () => readonly unknown[]): unknown => {
+      const had = this[slot];
+      if (had !== null && !had.key.some((k, i) => k !== key[i])) return had.group;
+      const group = d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: makeEntries() });
+      this[slot] = { group, key };
+      return group;
+    };
     let pass = enc.beginComputePass(stamp(0));
     pass.setPipeline(this.rays);
     pass.setBindGroup(
       0,
-      d.createBindGroup({
-        layout: this.rays.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: { buffer: this.params } },
-          { binding: 1, resource: { buffer: wordsBuf } },
-          { binding: 2, resource: { buffer: this.raysBuf } },
-          { binding: 3, resource: { buffer: this.heldBuf } },
-        ],
-      }),
+      bindCached('raysBind', this.rays, [wordsBuf, this.raysBuf, this.heldBuf], () => [
+        { binding: 0, resource: { buffer: this.params } },
+        { binding: 1, resource: { buffer: wordsBuf } },
+        { binding: 2, resource: { buffer: this.raysBuf } },
+        { binding: 3, resource: { buffer: this.heldBuf } },
+      ]),
     );
     pass.dispatchWorkgroups(Math.ceil(rays / PROBE_WORKGROUP));
     pass.end();
     this.tracer.encodeBuffer(enc, this.raysBuf, rays, stamp(1), EXACT_TRACE, null);
     this.resolve.encode(enc, this.tracer.hitsBuffer!, rays, stamp(2));
+    if (this.atlasView === null || this.atlasView.tex !== input.atlas) this.atlasView = { tex: input.atlas, view: input.atlas.createView({ dimension: '2d-array' }) };
+    if (this.ringsView === null || this.ringsView.tex !== input.rings) this.ringsView = { tex: input.rings, view: input.rings.createView({ dimension: '2d-array' }) };
+    const atlasView = this.atlasView.view;
+    const ringsView = this.ringsView.view;
     pass = enc.beginComputePass(timed ? { timestampWrites: { querySet: this.query, beginningOfPassWriteIndex: 6 } } : {});
     pass.setPipeline(this.gather);
     pass.setBindGroup(
       0,
-      d.createBindGroup({
-        layout: this.gather.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: { buffer: this.params } },
-          { binding: 1, resource: { buffer: wordsBuf } },
-          { binding: 2, resource: { buffer: this.recordsBuf } },
-          { binding: 3, resource: { buffer: this.raysBuf } },
-          { binding: 4, resource: { buffer: this.heldBuf } },
-          { binding: 5, resource: { buffer: this.tracer.hitsBuffer } },
-          { binding: 6, resource: { buffer: this.resolve.texels } },
-          { binding: 7, resource: { buffer: this.outBuf } },
-          { binding: 8, resource: input.atlas.createView({ dimension: '2d-array' }) },
-          { binding: 9, resource: input.rings.createView({ dimension: '2d-array' }) },
-          { binding: 10, resource: { buffer: input.albedo } },
-        ],
-      }),
+      bindCached('gatherBind', this.gather, [wordsBuf, this.recordsBuf, this.raysBuf, this.heldBuf, this.tracer.hitsBuffer, this.resolve.texels, this.outBuf, atlasView, ringsView, input.albedo], () => [
+        { binding: 0, resource: { buffer: this.params } },
+        { binding: 1, resource: { buffer: wordsBuf } },
+        { binding: 2, resource: { buffer: this.recordsBuf } },
+        { binding: 3, resource: { buffer: this.raysBuf } },
+        { binding: 4, resource: { buffer: this.heldBuf } },
+        { binding: 5, resource: { buffer: this.tracer.hitsBuffer } },
+        { binding: 6, resource: { buffer: this.resolve.texels } },
+        { binding: 7, resource: { buffer: this.outBuf } },
+        { binding: 8, resource: atlasView },
+        { binding: 9, resource: ringsView },
+        { binding: 10, resource: { buffer: input.albedo } },
+      ]),
     );
     // One workgroup a probe.
     pass.dispatchWorkgroups(n);
@@ -239,15 +251,12 @@ export class SurfaceProbePass {
     pass.setPipeline(this.commit);
     pass.setBindGroup(
       0,
-      d.createBindGroup({
-        layout: this.commit.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: { buffer: this.params } },
-          { binding: 1, resource: { buffer: wordsBuf } },
-          { binding: 2, resource: { buffer: this.recordsBuf } },
-          { binding: 3, resource: { buffer: this.outBuf } },
-        ],
-      }),
+      bindCached('commitBind', this.commit, [wordsBuf, this.recordsBuf, this.outBuf], () => [
+        { binding: 0, resource: { buffer: this.params } },
+        { binding: 1, resource: { buffer: wordsBuf } },
+        { binding: 2, resource: { buffer: this.recordsBuf } },
+        { binding: 3, resource: { buffer: this.outBuf } },
+      ]),
     );
     pass.dispatchWorkgroups(Math.ceil((n * PROBE_VEC4S) / PROBE_WORKGROUP));
     pass.end();
@@ -256,7 +265,7 @@ export class SurfaceProbePass {
     enc.copyBufferToBuffer(this.outBuf, 0, read, 0, bytes);
     let ts: GpuBuffer | null = null;
     if (timed && this.resolveTs !== null) {
-      ts = d.createBuffer({ size: PROBE_STAMPS * 8, usage: USAGE.MAP_READ | USAGE.COPY_DST, label: 'probe timestamps read' });
+      ts = this.readTs ??= d.createBuffer({ size: PROBE_STAMPS * 8, usage: USAGE.MAP_READ | USAGE.COPY_DST, label: 'probe timestamps read' });
       (enc as unknown as { resolveQuerySet(q: unknown, first: number, count: number, dst: GpuBuffer, offset: number): void }).resolveQuerySet(this.query, 0, PROBE_STAMPS, this.resolveTs, 0);
       enc.copyBufferToBuffer(this.resolveTs, 0, ts, 0, PROBE_STAMPS * 8);
     }
@@ -267,7 +276,7 @@ export class SurfaceProbePass {
       await ts.mapAsync(USAGE.MAP_READ);
       const t = new BigUint64Array(ts.getMappedRange().slice(0));
       ts.unmap();
-      ts.destroy();
+      if (this.disposed) ts.destroy();
       const ns = Number(t[PROBE_STAMPS - 1]! - t[0]!);
       const passes = Array.from({ length: PROBE_STAMPS / 2 }, (_, i) => Number(t[i * 2 + 1]! - t[i * 2]!) / 1e6);
       return { ms: ns > 0 ? ns / 1e6 : null, passes };
@@ -277,18 +286,26 @@ export class SurfaceProbePass {
         read.unmap();
         read.destroy();
         this.busy = false;
-        done(values, ms, passes);
+        if (!this.disposed) done(values, ms, passes);
       },
       () => {
         read.destroy();
-        ts?.destroy();
+        if (ts !== null) {
+          ts.destroy();
+          if (this.readTs === ts) this.readTs = null;
+        }
         this.busy = false;
       },
     );
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const b of [this.params, this.recordsBuf, this.raysBuf, this.heldBuf, this.outBuf, this.resolveTs]) b?.destroy();
+    if (!this.busy) this.readTs?.destroy();
+    this.readTs = null;
+    this.raysBind = this.gatherBind = this.commitBind = null;
+    this.atlasView = this.ringsView = null;
     this.words.dispose();
     (this.query as { destroy?(): void } | null)?.destroy?.();
     this.resolve.dispose();

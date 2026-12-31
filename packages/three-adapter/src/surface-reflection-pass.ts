@@ -88,7 +88,12 @@ export class SurfaceReflectionPass {
   private readonly words: ProbeWordsBuffer;
   private readonly query: unknown;
   private readonly resolveTs: GpuBuffer | null;
+  private readTs: GpuBuffer | null = null;
   private timing = false;
+  private disposed = false;
+  private atlasView: { tex: GpuTexture; view: unknown } | null = null;
+  private ringsView: { tex: GpuTexture; view: unknown } | null = null;
+  private gatherBind: { group: unknown; key: readonly unknown[] } | null = null;
   /** GPU ms a ray costs (an average over the timed frames; null until the first). */
   msPerRay: number | null = null;
   /** The last timed frame's GPU ms and rays (diagnostics). */
@@ -123,29 +128,40 @@ export class SurfaceReflectionPass {
     input.resolve.encode(enc, this.tracer.hitsBuffer!, n);
     const pass = enc.beginComputePass(timed ? { timestampWrites: { querySet: this.query, endOfPassWriteIndex: 1 } } : {});
     pass.setPipeline(this.gather);
-    pass.setBindGroup(
-      0,
-      d.createBindGroup({
-        layout: this.gather.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: { buffer: this.params } },
-          { binding: 1, resource: { buffer: words } },
-          { binding: 2, resource: { buffer: input.records ?? this.noRecords } },
-          { binding: 3, resource: { buffer: input.rays } },
-          { binding: 5, resource: { buffer: this.tracer.hitsBuffer } },
-          { binding: 6, resource: { buffer: input.resolve.texels } },
-          { binding: 7, resource: { buffer: input.out } },
-          { binding: 8, resource: input.atlas.createView({ dimension: '2d-array' }) },
-          { binding: 9, resource: input.rings.createView({ dimension: '2d-array' }) },
-          { binding: 10, resource: { buffer: input.albedo } },
-        ],
-      }),
-    );
+    if (this.atlasView === null || this.atlasView.tex !== input.atlas) {
+      this.atlasView = { tex: input.atlas, view: input.atlas.createView({ dimension: '2d-array' }) };
+    }
+    if (this.ringsView === null || this.ringsView.tex !== input.rings) {
+      this.ringsView = { tex: input.rings, view: input.rings.createView({ dimension: '2d-array' }) };
+    }
+    const records = input.records ?? this.noRecords;
+    const key = [words, records, input.rays, this.tracer.hitsBuffer, input.resolve.texels, input.out, this.atlasView.view, this.ringsView.view, input.albedo];
+    if (this.gatherBind === null || this.gatherBind.key.some((k, i) => k !== key[i])) {
+      this.gatherBind = {
+        key,
+        group: d.createBindGroup({
+          layout: this.gather.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: this.params } },
+            { binding: 1, resource: { buffer: words } },
+            { binding: 2, resource: { buffer: records } },
+            { binding: 3, resource: { buffer: input.rays } },
+            { binding: 5, resource: { buffer: this.tracer.hitsBuffer } },
+            { binding: 6, resource: { buffer: input.resolve.texels } },
+            { binding: 7, resource: { buffer: input.out } },
+            { binding: 8, resource: this.atlasView.view },
+            { binding: 9, resource: this.ringsView.view },
+            { binding: 10, resource: { buffer: input.albedo } },
+          ],
+        }),
+      };
+    }
+    pass.setBindGroup(0, this.gatherBind.group);
     pass.dispatchWorkgroups(Math.ceil(n / WORKGROUP));
     pass.end();
     let ts: GpuBuffer | null = null;
     if (timed && this.resolveTs !== null) {
-      ts = d.createBuffer({ size: 16, usage: USAGE.MAP_READ | USAGE.COPY_DST, label: 'reflection timestamps read' });
+      ts = this.readTs ??= d.createBuffer({ size: 16, usage: USAGE.MAP_READ | USAGE.COPY_DST, label: 'reflection timestamps read' });
       (enc as unknown as { resolveQuerySet(q: unknown, first: number, count: number, dst: GpuBuffer, offset: number): void }).resolveQuerySet(this.query, 0, 2, this.resolveTs, 0);
       enc.copyBufferToBuffer(this.resolveTs, 0, ts, 0, 16);
     }
@@ -157,8 +173,11 @@ export class SurfaceReflectionPass {
       () => {
         const t = new BigUint64Array(read.getMappedRange().slice(0));
         read.unmap();
-        read.destroy();
         this.timing = false;
+        if (this.disposed) {
+          read.destroy();
+          return;
+        }
         const ms = Number(t[1]! - t[0]!) / 1e6;
         if (!(ms > 0)) return;
         this.lastMs = ms;
@@ -168,13 +187,19 @@ export class SurfaceReflectionPass {
       },
       () => {
         read.destroy();
+        if (this.readTs === read) this.readTs = null;
         this.timing = false;
       },
     );
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const b of [this.params, this.noRecords, this.resolveTs]) b?.destroy();
+    if (!this.timing) this.readTs?.destroy();
+    this.readTs = null;
+    this.gatherBind = null;
+    this.atlasView = this.ringsView = null;
     (this.query as { destroy?(): void } | null)?.destroy?.();
     this.words.dispose();
   }

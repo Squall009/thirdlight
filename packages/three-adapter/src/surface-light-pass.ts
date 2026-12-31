@@ -47,8 +47,12 @@ export class SurfaceLightPass {
   private outBuf: GpuBuffer | null = null;
   private readonly query: unknown;
   private readonly resolveBuf: GpuBuffer | null;
+  private readTs: GpuBuffer | null = null;
+  private genBind: { group: unknown; key: readonly unknown[] } | null = null;
+  private gatherBind: { group: unknown; key: readonly unknown[] } | null = null;
   private seed = 1;
   private reading = false;
+  private disposed = false;
 
   private constructor(private readonly device: QueryDevice, readonly tracer: GpuTracer, private readonly gen: ComputePipeline, private readonly gather: ComputePipeline) {
     this.params = device.createBuffer({ size: 32, usage: USAGE.UNIFORM | USAGE.COPY_DST, label: 'surface light params' });
@@ -99,8 +103,11 @@ export class SurfaceLightPass {
     const timed = this.query !== null && !this.reading;
     // Each pass's start and end: the three passes' times and the whole.
     const stamp = (i: number): Record<string, unknown> => (timed ? { timestampWrites: { querySet: this.query, beginningOfPassWriteIndex: i * 2, endOfPassWriteIndex: i * 2 + 1 } } : {});
-    const bind = (pipe: { getBindGroupLayout(i: number): unknown }, last: GpuBuffer, out: GpuBuffer): unknown =>
-      d.createBindGroup({
+    const cachedBind = (slot: 'genBind' | 'gatherBind', pipe: ComputePipeline, last: GpuBuffer, out: GpuBuffer): unknown => {
+      const key = [this.frameBuf, this.pointsBuf, last, out];
+      const had = this[slot];
+      if (had !== null && !had.key.some((k, i) => k !== key[i])) return had.group;
+      const group = d.createBindGroup({
         layout: pipe.getBindGroupLayout(0),
         entries: [
           { binding: 0, resource: { buffer: this.params } },
@@ -110,20 +117,23 @@ export class SurfaceLightPass {
           { binding: 4, resource: { buffer: out } },
         ],
       });
+      this[slot] = { group, key };
+      return group;
+    };
     let p = enc.beginComputePass(stamp(0));
     p.setPipeline(this.gen);
-    p.setBindGroup(0, bind(this.gen, this.raysBuf, this.masksBuf));
+    p.setBindGroup(0, cachedBind('genBind', this.gen, this.raysBuf, this.masksBuf));
     p.dispatchWorkgroups(Math.ceil(packed.rays / LIGHT_WORKGROUP));
     p.end();
     this.tracer.encodeBuffer(enc, this.raysBuf, packed.rays, stamp(1), SHADOW_TRACE, this.masksBuf);
     p = enc.beginComputePass(stamp(2));
     p.setPipeline(this.gather);
-    p.setBindGroup(0, bind(this.gather, this.tracer.hitsBuffer!, this.outBuf));
+    p.setBindGroup(0, cachedBind('gatherBind', this.gather, this.tracer.hitsBuffer!, this.outBuf));
     p.dispatchWorkgroups(Math.ceil(packed.texels / LIGHT_WORKGROUP));
     p.end();
     let read: GpuBuffer | null = null;
     if (timed && this.resolveBuf !== null) {
-      read = d.createBuffer({ size: 48, usage: USAGE.MAP_READ | USAGE.COPY_DST, label: 'surface light timestamps read' });
+      read = this.readTs ??= d.createBuffer({ size: 48, usage: USAGE.MAP_READ | USAGE.COPY_DST, label: 'surface light timestamps read' });
       (enc as GpuEncoder & { resolveQuerySet(q: unknown, first: number, count: number, dst: GpuBuffer, offset: number): void }).resolveQuerySet(this.query, 0, 6, this.resolveBuf, 0);
       enc.copyBufferToBuffer(this.resolveBuf, 0, read, 0, 48);
     }
@@ -136,14 +146,18 @@ export class SurfaceLightPass {
         () => {
           const t = new BigUint64Array(buf.getMappedRange().slice(0));
           buf.unmap();
-          buf.destroy();
           this.reading = false;
+          if (this.disposed) {
+            buf.destroy();
+            return;
+          }
           const ns = Number(t[5]! - t[0]!);
           const passes = [0, 1, 2].map((i) => Number(t[i * 2 + 1]! - t[i * 2]!) / 1e6);
           if (ns > 0) done?.(ns / 1e6, texels, passes);
         },
         () => {
           buf.destroy();
+          if (this.readTs === buf) this.readTs = null;
           this.reading = false;
         },
       );
@@ -151,7 +165,11 @@ export class SurfaceLightPass {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const b of [this.params, this.frameBuf, this.pointsBuf, this.raysBuf, this.masksBuf, this.outBuf, this.resolveBuf]) b?.destroy();
+    if (!this.reading) this.readTs?.destroy();
+    this.readTs = null;
+    this.genBind = this.gatherBind = null;
     (this.query as { destroy?(): void } | null)?.destroy?.();
     this.tracer.dispose();
   }

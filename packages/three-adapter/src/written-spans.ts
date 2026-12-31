@@ -35,6 +35,33 @@ export class WrittenSpans {
   flush(attr: THREE.BufferAttribute): boolean {
     const s = this.spans;
     if (s.length === 0) return false;
+    if (s.length > 2) {
+      for (let i = 2; i < s.length; i += 2) {
+        const start = s[i]!;
+        const end = s[i + 1]!;
+        let j = i - 2;
+        while (j >= 0 && s[j]! > start) {
+          s[j + 2] = s[j]!;
+          s[j + 3] = s[j + 1]!;
+          j -= 2;
+        }
+        s[j + 2] = start;
+        s[j + 3] = end;
+      }
+      let out = 0;
+      for (let i = 2; i < s.length; i += 2) {
+        const start = s[i]!;
+        const end = s[i + 1]!;
+        if (start <= s[out + 1]! + this.join) {
+          if (end > s[out + 1]!) s[out + 1] = end;
+        } else {
+          out += 2;
+          s[out] = start;
+          s[out + 1] = end;
+        }
+      }
+      s.length = out + 2;
+    }
     const waiting = attr.updateRanges;
     if (waiting.length + s.length / 2 > SPANS_MAX) {
       let lo = Number.POSITIVE_INFINITY;
