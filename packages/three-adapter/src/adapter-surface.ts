@@ -261,7 +261,15 @@ export function createAdapterSurface(p: AdapterParts, frame: AdapterFrame, x: Ad
     frameSkipped: () => frame.skipped || p.precompile.active(),
     preparing: () => frame.preparing,
     lightSettling: () => p.surfaceLight?.settling === true,
-    lastFrame: () => ({ drawCalls: frame.counts.drawCalls, triangles: frame.counts.triangles, samples: frame.msaaMark, batching: p.batcher !== null && frame.drawn ? p.batcher.diagnostics() : null }),
+    lastFrame: () => ({
+      drawCalls: frame.counts.drawCalls,
+      triangles: frame.counts.triangles,
+      samples: frame.msaaMark,
+      // (Every frame of a game reads the counts, a view's marks alone what the batcher holds.)
+      get batching() {
+        return p.batcher !== null && frame.drawn ? p.batcher.diagnostics() : null;
+      },
+    }),
   };
   // The settle surface — present iff the `models` option was given; never rejects.
   if (opts.models !== undefined) api.modelsSettled = () => models.settled();

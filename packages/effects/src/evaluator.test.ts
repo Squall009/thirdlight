@@ -102,6 +102,20 @@ describe('spawn', () => {
     expect(inst.systems[0]!.count).toBe(10);
   });
 
+  it('a random value wired into it is another in every step', () => {
+    const g = graph({ spawn: [{ type: 'spawn.rate', id: 'rate' }], initialize: [{ type: 'init.lifetime', data: { min: 100, max: 100 } }] }, [{ type: 'value.random', id: 'any', data: { min: 0, max: 1200 } }], [{ from: 'any', to: 'rate', input: 'rate' }]);
+    const inst = new EffectInstance(effect([{ graph: g }]));
+    const born = Array.from({ length: 40 }, () => {
+      const before = inst.systems[0]!.count;
+      inst.step(DT, {});
+      return inst.systems[0]!.count - before;
+    });
+    // (0 to 20 a step.)
+    expect(new Set(born).size).toBeGreaterThan(8);
+    expect(Math.max(...born)).toBeGreaterThan(14);
+    expect(Math.min(...born)).toBeLessThan(6);
+  });
+
   it('bursts fire at their times, repeat per cycle when looping and stop after the duration otherwise', () => {
     const g = graph({ spawn: [{ type: 'spawn.burst', data: { count: 5, time: 0.25, cycles: 3, interval: 0.5 } }], initialize: [{ type: 'init.lifetime', data: { min: 100, max: 100 } }] });
     const loop = new EffectInstance(effect([{ graph: g }]));

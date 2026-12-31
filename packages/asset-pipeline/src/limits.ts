@@ -10,20 +10,25 @@
 import {
   ASSET_METRIC_CAPS,
   M2_GLTF_EXTENSION_ALLOWLIST,
-  MAX_SOURCE_BYTES,
+  MAX_CONVERTED_SOURCE_BYTES,
+  MAX_MODEL_BYTES,
+  MAX_TEXTURE_SOURCE_BYTES,
   MAX_TOTAL_DECODED_BYTES,
   MODEL_JSON_CHUNK_BYTES_MAX,
 } from '@thirdlight/project-model/limits';
 import type { ImportLimitName } from './types';
 
-/** The whole-source byte cap (also bounds `sourceByteLength`). */
-export const M2_GLTF_SOURCE_BYTES = MAX_SOURCE_BYTES;
+/** The byte cap of a model stored as it is (also bounds `sourceByteLength`). */
+export const M2_GLTF_SOURCE_BYTES = MAX_MODEL_BYTES;
+
+/** The byte cap of a model whose images are to be taken out before it is stored (`ImportOptions.imagesApart`). */
+export const M2_GLTF_IMAGES_APART_SOURCE_BYTES = MAX_CONVERTED_SOURCE_BYTES;
 
 /** The JSON chunk byte cap. */
 export const M2_GLTF_JSON_CHUNK_BYTES = MODEL_JSON_CHUNK_BYTES_MAX;
 
-/** Per-image byte cap. */
-export const M2_GLTF_IMAGE_BYTES = 33_554_432;
+/** Per-image byte cap: a texture file's, which an image taken out of its model becomes. */
+export const M2_GLTF_IMAGE_BYTES = MAX_TEXTURE_SOURCE_BYTES;
 
 /** At most this many diagnostics are returned, plus the true count. */
 export const M2_GLTF_MAX_DIAGNOSTICS = 10;

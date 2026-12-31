@@ -414,10 +414,10 @@ describe('stored copies on the GPU', () => {
     view.set(cam);
     m.makeTranslation(-500, 0, -500);
     // Reuses the sphere cached by worldWhole before forget() is called.
-    expect(cull.wholeSide(view, bounds, m.elements, 1)).toBeGreaterThanOrEqual(0);
+    expect(cull.wholeSide(view, bounds, m.elements)).toBeGreaterThanOrEqual(0);
     expect(cull.whole[0]).toBeCloseTo(101, 6);
     cull.forget();
-    expect(cull.wholeSide(view, bounds, m.elements, 1)).toBe(0);
+    expect(cull.wholeSide(view, bounds, m.elements)).toBe(0);
     expect(cull.whole[0]).toBeCloseTo(-499, 6);
   });
 

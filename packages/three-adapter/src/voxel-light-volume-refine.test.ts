@@ -2,6 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { LIGHTING_TIER_SETTINGS } from '@thirdlight/project-model';
 
+import { frameTurns } from '@thirdlight/shared';
+
 import { VolumeRefiner } from './voxel-light-volume-refine';
 
 /** Updates a brick is refined to (the low tier's). */
@@ -95,8 +97,8 @@ describe('the refining', () => {
       near.updates = a;
       far.updates = b;
       r.changed();
-      // (So many calls: an order of all there are, one a call here, is gone through four times.)
-      for (let k = 0; k < 9; k++) r.take(() => [near, far], (x) => x.updates < 128, [0.5, 0.5, 0.5], [0, 0, -1], 1, [], 128);
+      // (So many calls: an order of all there are, one a call here, is gone through four times, and the next is made meanwhile.)
+      for (let k = 0; k < 17; k++) r.take(() => [near, far], (x) => x.updates < 128, [0.5, 0.5, 0.5], [0, 0, -1], 1, [], 128);
       return r.worth;
     };
     expect(r.worth).toBe(1);
@@ -105,22 +107,84 @@ describe('the refining', () => {
     expect([worth(128, 40), worth(64, 8), worth(8, 64)]).toEqual([0.5, 1, 1]);
   });
 
-  it('looks through all the bricks once in four frames while the frame has room for more than there are', () => {
+  it('looks through all the bricks once in four frames, a quarter in each, while the frame has room for more than there are', () => {
     const bricks = Array.from({ length: 40 }, (_, i) => brick(0, i));
     const r = new VolumeRefiner<B>();
     let looked = 0;
-    const all = (): B[] => {
-      looked++;
-      return bricks;
+    const all = function* (): Generator<B> {
+      for (const b of bricks) {
+        looked++;
+        yield b;
+      }
     };
+    const each: number[] = [];
     for (let frame = 0; frame < 40; frame++) {
       const list: B[] = [];
+      looked = 0;
       r.take(all, (b) => b.updates < 128, [0.5, 0.5, 0.5], [0, 0, -1], 100, list, 128);
+      each.push(looked);
       expect(new Set(list).size).toBe(40);
       expect(list.length).toBe(40);
       for (const b of list) b.updates++;
     }
-    expect(looked).toBe(10);
+    // (The first order is made at once, and the second begun with it.)
+    expect(each).toEqual([50, ...Array<number>(39).fill(10)]);
+  });
+
+  it('makes an order in the frames the last one holds for, by where the eye is then, and holds it longer where a frame is short', () => {
+    const bricks = Array.from({ length: 80 }, (_, i) => brick(0, i));
+    const r = new VolumeRefiner<B>();
+    let looked = 0;
+    const all = function* (): Generator<B> {
+      for (const b of bricks) {
+        looked++;
+        yield b;
+      }
+    };
+    const take = (z: number): number[] => {
+      const list: B[] = [];
+      looked = 0;
+      r.take(all, (b) => b.updates < 128, [0.5, 0.5, 2 * z + 0.5], [0, 0, 1], 5, list, 128);
+      for (const b of list) b.updates++;
+      return list.map((b) => b.bz);
+    };
+    const each: number[] = [];
+    const run = (z: number, frames: number): number[] => Array.from({ length: frames }, () => (take(z), each.push(looked), looked));
+    expect(take(0)).toEqual([0, 1, 2, 3, 4]);
+    run(0, 7);
+    expect(each).toEqual(Array<number>(7).fill(20));
+    // The eye goes to the row's end: what it is to have is the next order's.
+    run(79, 8);
+    expect(Math.min(...take(79))).toBeGreaterThan(60);
+    frameTurns.fixed = 3;
+    each.length = 0;
+    try {
+      run(79, 40);
+    } finally {
+      frameTurns.fixed = null;
+    }
+    // (One order in twelve frames instead of four.)
+    expect(Math.max(...each.slice(-24))).toBeLessThanOrEqual(7);
+    expect(each.slice(-24).reduce((a, b) => a + b, 0)).toBe(160);
+  });
+
+  it('of an order made ahead that found none looks at all of them again: a change may have come after its look', () => {
+    const bricks = [brick(0, 0, 127), brick(0, 1, 128)];
+    const r = new VolumeRefiner<B>();
+    const take = (): number[] => {
+      const list: B[] = [];
+      r.take(() => bricks, (x) => x.updates < 128, [0.5, 0.5, 0.5], [0, 0, -1], 4, list, 128);
+      for (const x of list) x.updates++;
+      return list.map((x) => x.bz);
+    };
+    expect(take()).toEqual([0]);
+    // Both have their history. The order made ahead in the first call still has the first; the one after it finds none.
+    for (let k = 0; k < 5; k++) expect(take()).toEqual([]);
+    expect(r.refined).toBe(false);
+    bricks[1]!.updates = 100;
+    r.changed();
+    expect([take(), take(), take()]).toEqual([[], [], [1]]);
+    expect(r.refined).toBe(false);
   });
 
   it('adds nothing once every brick has had its history', () => {

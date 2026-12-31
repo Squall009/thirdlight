@@ -8,7 +8,8 @@
  * the batcher. The pixels are in scene-lights.e2e.ts.
  */
 import * as THREE from 'three/webgpu';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { frameTurns } from '@thirdlight/shared';
 
 import { batchKey, batchKeyParts, BATCH_KEY } from './batching';
 import { ClusterGpu } from './cluster-gpu';
@@ -18,6 +19,14 @@ import { INSTANCE_SET_KEY } from './instancing';
 import { applyEntityRenderFlags } from './entity-render-flags';
 import { drawMode, installLocalLightModes, localLightsCacheKey, localLightVariant, LOCAL_LIGHTS_KEY, splitLocalLights } from './local-lights';
 import { variantSource } from './material-variant';
+
+// Every material is looked at in every frame here, whatever rate the tests before these drew at.
+beforeAll(() => {
+  frameTurns.fixed = 1;
+});
+afterAll(() => {
+  frameTurns.fixed = null;
+});
 
 const lit = () => new THREE.MeshStandardNodeMaterial();
 

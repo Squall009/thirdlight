@@ -205,7 +205,7 @@ export interface FrameInfo {
   /** Some picture sees it; `leftOut`: those that do not (bits by their numbers). */
   visible: boolean;
   leftOut: number;
-  /** Seconds the effect was stepped since its last frame (0 while paused). */
+  /** Seconds the frame took (0 while paused). */
   seconds: number;
   /** An Output input read once per frame (its field or its wire; see `EffectInstance.outputInput`). */
   input(block: CompiledNode, key: string): number[];

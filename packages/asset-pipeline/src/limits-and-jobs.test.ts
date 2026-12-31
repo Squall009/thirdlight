@@ -3,7 +3,7 @@
  * inputs, plus the injected job port (bounded timeout and cancellation).
  *
  * The byte cap and the `vertices` decoded cap cannot be committed as files
- * (a >32 MiB source or a 24 MB BIN chunk), so they are synthesised in memory
+ * (a source of hundreds of MiB or a 24 MB BIN chunk), so they are synthesised in memory
  * here; the committed `count-limit.glb` / `image-count-limit.glb` /
  * `decoded-limit.glb` fixtures cover the reachable caps of a small file.
  */
@@ -12,6 +12,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   inspectGlb,
+  M2_GLTF_IMAGES_APART_SOURCE_BYTES,
+  M2_GLTF_SOURCE_BYTES,
   prepareImport,
   type ImportJobPort,
   type ImportOptions,
@@ -72,7 +74,7 @@ function verticesModel(count: number): Uint8Array {
 describe('decoded-resource caps (adversarial)', () => {
   it('rejects a model whose vertex count exceeds the cap, with limit/found', () => {
     const bytes = verticesModel(2_000_001);
-    expect(bytes.length).toBeLessThanOrEqual(33_554_432);
+    expect(bytes.length).toBeLessThanOrEqual(M2_GLTF_SOURCE_BYTES);
     const proposal = inspect(bytes);
     expect(proposal.status).toBe('rejected');
     expect(proposal.diagnostics.map((d) => d.code)).toEqual(['asset_limits_exceeded']);
@@ -113,12 +115,15 @@ describe('decoded-resource caps (adversarial)', () => {
     expect(over.diagnostics.map((d) => [d.limit, d.found])).toEqual([['animations', 257]]);
   });
 
-  it('keeps the decoded geometry cap above what a 32 MiB source can decode', () => {
-    // Decoded geometry is bounded by the byte cap: 33 554 432 B of embedded
-    // data cannot exceed the 268 435 456 B decoded-geometry cap, so the only
-    // reachable decoded-bytes cap is the header-derived image budget (see the
-    // decoded-limit.glb fixture). This documents why the geometry cap has no
-    // committed adversarial file.
+  it('tells what the images decode to without refusing it when they are to be taken out', () => {
+    const apart = inspectGlb(fixtureBytes('decoded-limit.glb'), { ...options(), imagesApart: true });
+    expect(apart.status, JSON.stringify(apart.diagnostics)).toBe('ok');
+    expect(apart.metrics?.decodedImageBytes).toBe(1_600_000_000);
+    expect(apart.limits.sourceBytes).toBe(M2_GLTF_IMAGES_APART_SOURCE_BYTES);
+    expect(M2_GLTF_IMAGES_APART_SOURCE_BYTES).toBeGreaterThan(M2_GLTF_SOURCE_BYTES);
+  });
+
+  it('refuses a model whose images would stay inside by what they decode to', () => {
     const proposal = inspect(fixtureBytes('decoded-limit.glb'));
     expect(proposal.diagnostics.map((d) => d.limit)).toEqual(['decoded_bytes', 'decoded_bytes']);
     expect(proposal.diagnostics[0]?.found).toBe(1_600_000_000);

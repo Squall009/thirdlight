@@ -23,6 +23,7 @@ import {
   type AssetImportState,
   type ImportProposal,
 } from './asset-browser';
+import { MAX_CONVERTED_SOURCE_BYTES } from '@thirdlight/project-model/limits';
 import { ContentProjection } from './content-projection';
 import type { ContentJobView } from '@thirdlight/protocol';
 
@@ -72,10 +73,12 @@ describe('invalid drop (no stage, no job, no state change)', () => {
       error: { code: 'import_rejected', message: 'only .glb (glTF binary) files can be imported' },
     });
     expect(validateDropCandidate({ name: 'rock.glb', byteLength: 0 }).ok).toBe(false);
-    const big = validateDropCandidate({ name: 'rock.glb', byteLength: 33_554_433 });
+    const big = validateDropCandidate({ name: 'rock.glb', byteLength: MAX_CONVERTED_SOURCE_BYTES + 1 });
     expect(big.ok).toBe(false);
     if (big.ok) return;
     expect(big.error.code).toBe('stage_limits_exceeded');
+    // A character with four sets of 4096² pictures inside is well under it.
+    expect(validateDropCandidate({ name: 'hero.glb', byteLength: 400 * 1024 * 1024 }).ok).toBe(true);
   });
 
   it('accepts a valid GLB and derives a bounded display name', () => {

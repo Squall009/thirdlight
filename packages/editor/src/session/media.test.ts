@@ -56,7 +56,7 @@ describe('validateMediaDrop — the extension decides the kind before any networ
     if (!r.ok) expect(r.error.code).toBe('import_rejected');
   });
 
-  it('enforces the 32 MiB stage bound (exactly at the bound is allowed)', () => {
+  it('enforces the stage bound (exactly at the bound is allowed)', () => {
     expect(validateMediaDrop('ok.glb', STAGE_MAX).ok).toBe(true);
     const over = validateMediaDrop('over.wav', STAGE_MAX + 1);
     expect(over.ok).toBe(false);

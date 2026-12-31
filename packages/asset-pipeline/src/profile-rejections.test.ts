@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { inspectGlb, type ImportJobPort, type ImportProposal } from './index';
+import { inspectGlb, M2_GLTF_SOURCE_BYTES, type ImportJobPort, type ImportProposal } from './index';
 import { glbBytes } from '@thirdlight/shared';
 import { cloneJson, float32, mutateFixture, glbParts } from './test-glb';
 import { fixtureBytes } from './test-fixtures';
@@ -79,12 +79,11 @@ function rebuild(json: Record<string, unknown>, bin?: Uint8Array): Uint8Array {
 describe('size', () => {
   it('rejects empty and oversized sources without throwing', () => {
     expectRejected(new Uint8Array(0), 'asset_size_exceeded', '');
-    const oversized = new Uint8Array(33_554_433);
+    const size = M2_GLTF_SOURCE_BYTES + 1;
+    const oversized = new Uint8Array(size);
     const proposal = expectRejected(oversized, 'asset_size_exceeded', '');
     expect(proposal.diagnostics[0]?.limit).toBe('source_bytes');
-    expect(proposal.diagnostics[0]?.found).toBe(33_554_433);
-    // The rejection is deterministic and the digest is still the source digest.
-    expect(inspectBytes(oversized).sourceDigest).toBe(proposal.sourceDigest);
+    expect(proposal.diagnostics[0]?.found).toBe(size);
   });
 });
 

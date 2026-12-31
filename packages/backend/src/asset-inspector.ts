@@ -16,8 +16,11 @@ import type { StageInspector } from '@thirdlight/workspace';
  * `request.kind === 'audio'` selects the audio header inspector;
  * `request.animation` requests the role-aware animated GLB profile.
  * Without either, the static model proposal is byte-unchanged.
+ *
+ * `imagesApart`: a file as it arrives, before its publish takes a model's
+ * images out (or refuses the model by its metrics when they are to stay).
  */
-export function createAssetInspector(): StageInspector {
+export function createAssetInspector(options: { imagesApart?: boolean } = {}): StageInspector {
   return (bytes, job, request) => {
     if (request?.kind === 'font') {
       return inspectFont(bytes, { profile: 'font', recipeVersion: 1, toolchain: FONT_TOOLCHAIN, job });
@@ -33,6 +36,7 @@ export function createAssetInspector(): StageInspector {
       recipeVersion: 1,
       toolchain: M2_GLTF_TOOLCHAIN,
       job,
+      ...(options.imagesApart === true ? { imagesApart: true } : {}),
       ...(request?.animation !== undefined ? { animation: request.animation } : {}),
     });
   };

@@ -191,7 +191,7 @@ export function createBackend(
   // One compiler instance for both the injected workspace path and
   // the play build's deterministic behavior-output recompilation.
   const behaviorCompiler = createBehaviorCompilerPort(nowMs, TYPE_CHECK_WORKER);
-  const assetInspector = createAssetInspector();
+  const assetInspector = createAssetInspector({ imagesApart: true });
   // The mesh simplifier (its WebAssembly module) is in before the backend serves: what a spline makes gets the same
   // levels of detail from the first command on.
   const meshSimplifier: { current: MeshSimplifier | null } = { current: null };

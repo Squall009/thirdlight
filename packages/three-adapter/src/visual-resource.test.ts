@@ -51,7 +51,7 @@ describe('public surface', () => {
     expect(typeof injectedResolver).toBe('function');
     expect(typeof createVisualResourceStore).toBe('function');
     expect(typeof visualLoadFailure).toBe('function');
-    expect(VISUAL_SOURCE_BYTES_MAX).toBe(33_554_432);
+    expect(VISUAL_SOURCE_BYTES_MAX).toBe(536_870_912);
     for (const code of [
       'asset_source_invalid',
       'asset_missing',

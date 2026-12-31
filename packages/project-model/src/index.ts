@@ -132,6 +132,7 @@ export {
   depthBufferOf,
   instanceChunkSizeOf,
   MAX_SOURCE_PATH_LENGTH,
+  MAX_ASSET_BYTES,
   MAX_CONVERTED_SOURCE_BYTES,
   M2_GLTF_EXTENSION_ALLOWLIST,
   isValidSourcePath,

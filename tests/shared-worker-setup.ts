@@ -11,14 +11,19 @@
  *   are restored, in case a file faked or stubbed them without undoing it.
  *   A global replaced by plain assignment is not seen here: tests stub
  *   globals with vi.stubGlobal.
+ * - the page's frame rate is unknown again, as in a fresh process: a file that
+ *   drew frames at one leaves it set, and what has turns by it (frame-turns.ts)
+ *   then skips frames in the files after it.
  */
 import { afterAll, vi } from 'vitest';
+import { frameArbiter } from '@thirdlight/shared';
 
 afterAll(async () => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  frameArbiter.setInterval(null);
   const esbuild = await import('esbuild');
   await esbuild.stop();
 });

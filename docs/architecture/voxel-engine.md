@@ -1194,7 +1194,7 @@ page in the same commit.
   stale it keeps refining settled bricks (the view in front first) within its idle share (`gpuPassIdleBudgetMs`: that
   much of every drawn frame, beside stale work too, where a small dispatch is worth its fixed time, so that one frame
   takes as long as the next; else in dispatches of the live share's size on a part of the frames,
-  `VolumeRefiner.room`; an order looks at every brick, so one made serves four dispatches, also where it holds all that are left), all of that share for bricks short of 32 updates and less of it the more they have had
+  `VolumeRefiner.room`; an order looks at every brick, so one made serves four dispatches, also where it holds all that are left, for each turn a frame has, and is made in even parts over the frames of the one before), all of that share for bricks short of 32 updates and less of it the more they have had
   (`VolumeRefiner.worth`), until each has had the tier's history of updates, a face's light the mean of about the last quarter of them, and each write filtered with
   the same face of the four cells beside it along the surface, at every level (`voxel-light-volume-filter.ts`): by a
   share of 1 / √(the rays its faces hold: the brick's rays an update over the variance of its blended mean, about 19 at
@@ -1655,8 +1655,10 @@ what a frame asks holds until something it reads changed:
   its tests grown by that much; the far plane, which follows the near field's reach with every step, has its own part
   of the band and does not end the hold. A draw whose own list is what the view sees asks the exact view. A set with nothing
   to do rests (one waiting for the shared table too): it is looked at one frame in four
-  (on a fast display in four times as many as things have turns in), at once when it moved, changed
-  or the guard was taken again.
+  (on a fast display in four times as many as things have turns in), at once when it moved or changed. As the guard is
+  taken again (at a run every fourth frame) one of a single level of detail tells from the spheres of its blocks whether
+  the new view needs the same of it (`ViewCullable.asBefore`, `copies-cull.ts` `needs`), and rests on; so does one of
+  several levels that no pass needs. Most of a level's sets lie out of view or past their end, and stay it.
 - *An answer that stands while the view goes on* (`view-slack.ts`): a draw whose own list is what the view sees (a set's
   copies, a merged draw's parts, the wall pieces' chunks, a batch's copies) is culled by the exact view, but its members are not asked on
   every frame. The view counts how far its eye went and its planes turned (`CullView.gone`), each member is noted with how
@@ -1689,10 +1691,19 @@ what a frame asks holds until something it reads changed:
 - *Documents* (`game-host` `ui-reads.ts`): a widget knows the view model's paths it and all below it read, so an
   output visits only the widgets it reaches. Anything else that changes a document (an asset, a glyph, `$flow`)
   visits them all.
+- *Side by side* (`sphere-list.ts` `SphereList`): of thousands of things asked at once (the pool's ground surfaces: which
+  are in view, which lie near a decal) the places and sizes lie one after the other in one array of numbers, and a thing
+  itself is read only where the answer is about it.
+- *Effects no picture sees* (`effects-player.ts` `UNSEEN_TURNS`) go on in one step for four frames, each play in its own
+  turn, never in a longer one than any play may take; what they would be drawn with is not worked out. One that comes
+  into view takes the step it is owed first.
 - A ground surface is asked whether it draws itself when a surface changed (then all are) or a decal's box came to it or
   left it (`decalBoxesSince`); a node placed by hand and at rest costs the matrix walk a look at its flags.
-- The occludees are walked when a draw came or left (`followOccludees`), else every sixth frame; a surface the ground
-  pool draws is none (the view makes no draw of it to leave out); the stamped models'
+- An occludee is followed as its draw comes or leaves (`followOccludees`). For what changes in place (shown, hidden,
+  another material) the scene is gone through in even parts, all of it in six frames for each turn a frame has
+  (`occludees.ts` `OccludeeRound`): thousands of draws at once made one frame a millisecond longer than the next. What a
+  round did not meet is asked for once more before it is dropped, as others may have taken its place in the list. A
+  surface the ground pool draws is none (the view makes no draw of it to leave out); the stamped models'
   cut holds 0.2 s or 0.25 m while nothing fades.
 
 **Flocks are particles.** Birds, fish and other small life that keeps together is an effect whose particles steer (the

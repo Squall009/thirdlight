@@ -19,14 +19,13 @@
  * are plain JSON Schema objects advertised via `tools/list`.
  */
 
-import { BackendClient, isAborted, makeRequestId, type BackendResponse } from './backend-client';
+import { BackendClient, CONTENT_INLINE_BYTES_MAX, isAborted, makeRequestId, type BackendResponse } from './backend-client';
 import { withShortLists } from './short-lists';
 import { playtestBackend, runPlaytest, type PlaytestSpec } from './playtest';
 import { STUDIO_WHOSE } from './studio-settings-tool';
 import { STUDIO_ACTIONS, STUDIO_LOOK_WAIT_MAX_MS, studioTool } from './studio-tool';
 import {
   CONTENT_ASSETS_LIMIT_MAX,
-  CONTENT_STAGE_MAX,
   CONTENT_UPLOAD_FRAME_MAX,
   GAME_CONTROL_COMMANDS,
   GAME_OBSERVE_TIMEOUT_MAX_MS,
@@ -291,7 +290,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        dataBase64: { type: 'string', description: `base64 of the source bytes (≤ ${CONTENT_STAGE_MAX / 1_048_576} MiB decoded)` },
+        dataBase64: { type: 'string', description: `base64 of the source bytes (≤ ${CONTENT_INLINE_BYTES_MAX / 1_048_576} MiB decoded)` },
         writeTo: { type: 'string', description: 'with dataBase64: write the file into the game folder at this path (relative, forward slashes), e.g. assets/voice/line-001.ogg; nothing is inspected or imported' },
         projectPath: {
           type: 'string',
@@ -1221,7 +1220,7 @@ async function contentUpload(ctx: McpContext, a: Record<string, unknown>): Promi
       if (typeof a.dataBase64 !== 'string' || a.dataBase64.length === 0) return toolError('jobExport needs a path, or dataBase64 of a zip');
       const zip = decodeBase64(a.dataBase64);
       if (zip === null || zip.length === 0) return toolError('dataBase64 is not valid base64');
-      if (zip.length > CONTENT_STAGE_MAX) return toolError(`dataBase64 exceeds the ${CONTENT_STAGE_MAX}-byte stage cap`);
+      if (zip.length > CONTENT_INLINE_BYTES_MAX) return toolError(`dataBase64 exceeds the ${CONTENT_INLINE_BYTES_MAX}-byte cap of a call; put the file in the game folder and give projectPath`);
       const created = await ctx.client.createStage(ctx.projectId, {});
       if (!(isPlainObject(created.body) && created.body.ok === true && typeof created.body.stageId === 'string')) return surfaceBackendError(created);
       for (let offset = 0; offset < zip.length; offset += CONTENT_UPLOAD_FRAME_MAX) {
@@ -1245,7 +1244,7 @@ async function contentUpload(ctx: McpContext, a: Record<string, unknown>): Promi
   const bytes = decodeBase64(a.dataBase64);
   if (bytes === null) return toolError('dataBase64 is not valid base64');
   if (bytes.length === 0) return toolError('dataBase64 decodes to zero bytes');
-  if (bytes.length > CONTENT_STAGE_MAX) return toolError(`dataBase64 exceeds the ${CONTENT_STAGE_MAX}-byte stage cap`);
+  if (bytes.length > CONTENT_INLINE_BYTES_MAX) return toolError(`dataBase64 exceeds the ${CONTENT_INLINE_BYTES_MAX}-byte cap of a call; put the file in the game folder and give projectPath`);
   const body: Record<string, unknown> = {};
   if (a.displayName !== undefined) {
     if (typeof a.displayName !== 'string' || a.displayName.length < 1 || a.displayName.length > 128) {

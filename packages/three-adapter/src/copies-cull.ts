@@ -7,7 +7,20 @@
 import type * as THREE from 'three';
 
 import { BLOCK_FLOATS, type PreparedCopies } from './copies-prepare';
-import { maxScaleOf, SphereSide, type CullView } from './view-cull';
+import type { CopyDrawEnd } from './copy-rows-rule';
+import { acrossLight, maxScaleOf, SphereSide, type CullView } from './view-cull';
+
+/** What of a set the passes of a view may need ({@link CopyBlocksCull.needs}; bits): copies it sees, copies the key light's maps take. */
+export const NEEDS_SEEN = 1;
+export const NEEDS_LIT = 2;
+
+/** Whether the key light's maps may take a caster within this sphere (without a cover they take all). */
+export function litWithin(view: CullView, x: number, y: number, z: number, r: number): boolean {
+  const cover = view.shadowCover;
+  if (cover === null) return true;
+  const limit = cover.across + r;
+  return (limit >= 0 && view.nearSq(x, y, z) <= limit * limit) || acrossLight(cover, x, y, z) - r <= cover.across;
+}
 
 /** The per-block arrays one cull fills: nearest metres, seen, past its end, where casters are taken, and (per copy) each group's level range. */
 export interface CopyCullScratch {
@@ -45,7 +58,7 @@ export class CopyBlocksCull {
     this.wholeScale = 1;
   }
 
-  /** The set's world sphere for world `w` kept in {@link whole} (valid until {@link forget}). */
+  /** The set's world sphere for world `w` kept in {@link whole}, that one's scale in {@link wholeScale} (valid until {@link forget}). */
   worldWhole(bounds: THREE.Sphere, w: ArrayLike<number>): Float64Array {
     if (!this.wholeValid) {
       const ws = maxScaleOf(w);
@@ -66,18 +79,10 @@ export class CopyBlocksCull {
     return this.scratch;
   }
 
-  /** The set's world sphere for world `w` (scale `ws`) kept in `whole`, and where it stands against the view (inside with no view camera). */
-  wholeSide(view: CullView, bounds: THREE.Sphere, w: ArrayLike<number>, ws: number): SphereSide {
-    if (!this.wholeValid) {
-      const c = bounds.center;
-      this.whole[0] = w[0]! * c.x + w[4]! * c.y + w[8]! * c.z + w[12]!;
-      this.whole[1] = w[1]! * c.x + w[5]! * c.y + w[9]! * c.z + w[13]!;
-      this.whole[2] = w[2]! * c.x + w[6]! * c.y + w[10]! * c.z + w[14]!;
-      this.whole[3] = bounds.radius * ws;
-      this.wholeScale = ws;
-      this.wholeValid = true;
-    }
-    return view.camera === null ? SphereSide.Inside : view.side(this.whole[0]!, this.whole[1]!, this.whole[2]!, this.whole[3]!);
+  /** Where the set's world sphere for world `w` ({@link worldWhole}) stands against the view (inside with no view camera). */
+  wholeSide(view: CullView, bounds: THREE.Sphere, w: ArrayLike<number>): SphereSide {
+    const whole = this.worldWhole(bounds, w);
+    return view.camera === null ? SphereSide.Inside : view.side(whole[0]!, whole[1]!, whole[2]!, whole[3]!);
   }
 
   /** Each block's world sphere for world `w` (scale `ws`): kept until {@link forget}. */
@@ -96,5 +101,64 @@ export class CopyBlocksCull {
     }
     this.spheres = out;
     return out;
+  }
+
+  /** Whether the key light's maps may take a cast of the set for `view`, wherever its copies stand (`w`: the world it stands at). */
+  reached(view: CullView, bounds: THREE.Sphere, w: ArrayLike<number>): boolean {
+    if (bounds.isEmpty()) return true;
+    const whole = this.worldWhole(bounds, w);
+    return litWithin(view, whole[0]!, whole[1]!, whole[2]!, whole[3]! + view.guardM);
+  }
+
+  /**
+   * Whether no pass of `view` needs any of the set, from its whole sphere alone ({@link whole}, `side` of the view):
+   * wholly past `end`, the end of its largest copy, or unseen while none of its draws casts (`casts`: one does, and not
+   * from the static map) or the sphere lies where the key light's maps take no casters.
+   */
+  unneeded(view: CullView, side: SphereSide, end: CopyDrawEnd | null, casts: boolean): boolean {
+    const cx = this.whole[0]!, cy = this.whole[1]!, cz = this.whole[2]!, r = this.whole[3]! + view.guardM;
+    if (end !== null && end.perScale > 0) {
+      const limit = end.max + r;
+      if (limit < 0 || view.acrossSq(cx, cz) > limit * limit) return true;
+    }
+    if (view.camera === null || side !== SphereSide.Outside) return false;
+    return !casts || !litWithin(view, cx, cy, cz, r);
+  }
+
+  /**
+   * What the passes of `view` may need of the set ({@link NEEDS_SEEN}, {@link NEEDS_LIT}; the second asked only where
+   * `casts`), from the spheres of its blocks, each short of its own largest copy's end. What holds for the set's whole
+   * sphere holds for every block in it: a set wholly in view, wholly where the key light's maps take casters or wholly
+   * short of its end tests none of its blocks for it. `w`: the world it stands at.
+   */
+  needs(view: CullView, side: SphereSide, end: CopyDrawEnd | null, casts: boolean, w: ArrayLike<number>): number {
+    const bl = this.prepared.blocks;
+    const nb = bl.length / BLOCK_FLOATS;
+    const { whole, wholeScale: ws } = this;
+    const bs = this.spheresFor(w, ws);
+    const grow = view.guardM;
+    const sr = whole[3]! + grow;
+    const cover = view.shadowCover;
+    const allSeen = view.camera === null || side === SphereSide.Inside;
+    const allLit = cover === null || (cover.across >= sr && view.nearSq(whole[0]!, whole[1]!, whole[2]!) <= (cover.across - sr) * (cover.across - sr));
+    const least = end === null ? 0 : Math.min(end.max, end.min);
+    const noneEnded = end === null || !(end.perScale > 0) || (least >= sr && view.acrossSq(whole[0]!, whole[2]!) <= (least - sr) * (least - sr));
+    let seen = false;
+    let lit = false;
+    for (let b = 0; b < nb && !(seen && (lit || !casts)); b += 1) {
+      const scale = bl[b * BLOCK_FLOATS + 5]!;
+      // (Nothing of it is drawn: no copy of it has a size.)
+      if (scale <= 0) continue;
+      const x = bs[b * 4]!, y = bs[b * 4 + 1]!, z = bs[b * 4 + 2]!, own = bs[b * 4 + 3]!, r = own + grow;
+      const sees = allSeen || view.side(x, y, z, own) !== SphereSide.Outside;
+      if ((seen || !sees) && (lit || !casts)) continue;
+      if (!noneEnded) {
+        const limit = Math.min(end!.max, Math.max(end!.min, end!.perScale * scale * ws)) + r;
+        if (limit < 0 || view.acrossSq(x, z) > limit * limit) continue;
+      }
+      seen ||= sees;
+      lit ||= casts && (allLit || litWithin(view, x, y, z, r));
+    }
+    return (seen ? NEEDS_SEEN : 0) | (lit ? NEEDS_LIT : 0);
   }
 }

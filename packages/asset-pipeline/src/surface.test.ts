@@ -71,6 +71,7 @@ describe('public surface', () => {
         'MESH_SIMPLIFY_ERROR_DEFAULT',
         'loadMeshSimplifier',
         'M2_GLTF_EXTENSION_ALLOWLIST',
+        'M2_GLTF_IMAGES_APART_SOURCE_BYTES',
         'M2_GLTF_IMAGE_BYTES',
         'M2_GLTF_INSPECTION_ENTRIES',
         'M2_GLTF_INSPECTION_NAME_CHARS',
