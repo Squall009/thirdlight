@@ -101,7 +101,7 @@ import { VOLUME_ALBEDO_WIDTH, VOLUME_BRICK_M, VOLUME_BLOCK_BRICKS, VOLUME_BLOCK_
 import { VOLUME_UNSEEN_ROUNDS, VolumePacing, VolumeTurns } from './voxel-light-volume-pacing';
 import { VolumeRefiner } from './voxel-light-volume-refine';
 import { volumeEyeRound, volumeNearSettled } from './voxel-light-volume-eye-round';
-import { volumeFollowingOnly, volumeStaleOrder, volumeStaleWaits } from './voxel-light-volume-following';
+import { StaleTurns, volumeFollowingOnly, volumeStaleWaits } from './voxel-light-volume-following';
 import { VolumeBaked } from './voxel-light-volume-baked';
 import { VolumePendingChanges, volumeWalkChange } from './voxel-light-volume-changes';
 import { VolumeMarks } from './voxel-light-volume-marks';
@@ -308,6 +308,7 @@ export class VoxelLightVolume {
   private readonly windows: VolumeWindowSets<Brick>;
   private readonly bricks = new Map<number, Brick>();
   private readonly stale = new Set<Brick>();
+  private readonly staleTurns = new StaleTurns<Brick>();
   private readonly blocks = new Map<number, VolumeBlockBricks | null>();
   /** Level-0 blocks (bx, by, bz) whose bricks are to be looked at again, by numeric key. */
   private readonly toLook = new Map<number, readonly [number, number, number]>();
@@ -988,7 +989,7 @@ export class VoxelLightVolume {
     const n = this.pacing.bricks(planned * held, used.length);
     const settings = this.tuning.at(this.deps.level());
     // Nearest first, those waiting half the settle round a moving eye's bound or more before them (never starved).
-    const list: Brick[] = this.stale.size > 0 ? volumeStaleOrder(this.stale, eyes, this.stats.updates, settings.historyUpdates / 2, n, this.tuning.overdueShare) : [];
+    const list: Brick[] = this.staleTurns.take(this.stale, eyes, this.stats.updates, settings.historyUpdates / 2, n, this.tuning.overdueShare);
     const stale = list.length;
     // A moving light: the live share's room after the stale bricks refreshes kept ones in turn (the light follows).
     if (!unseen && this.lightFollow.following && list.length < n) this.lightFollow.take(() => this.bricks.values(), (b) => b.slot >= 0 && !this.stale.has(b), eyes, forwards, this.frames, n - list.length, list);

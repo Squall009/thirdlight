@@ -363,13 +363,14 @@ export class PageProfile {
 
   /**
    * The frame rate and tier the page draws at: the interval frames are judged by (`pacedMs`: as they are paced on this
-   * display; absent or null: the cap's, else the tier's), and the slices the page's arbiter hands out.
+   * display; absent or null: the cap's, else the tier's), and the slices the page's arbiter hands out (`aimMs`: of what a
+   * frame is to take of that interval; absent or null: all of it).
    */
-  follow(frameRateCap: number | null, tier: FrameBudget['tier'], pacedMs: number | null = null): void {
+  follow(frameRateCap: number | null, tier: FrameBudget['tier'], pacedMs: number | null = null, aimMs: number | null = null): void {
     this.cap = frameRateCap;
     this.budget = FRAME_BUDGET_BY_TIER[tier];
     this.intervalMs = pacedMs ?? (frameRateCap !== null ? 1000 / frameRateCap : this.budget.intervalMs);
-    frameArbiter.setInterval(this.intervalMs);
+    frameArbiter.setInterval(this.intervalMs, aimMs);
     frameArbiter.install(this.budget.slices);
   }
 

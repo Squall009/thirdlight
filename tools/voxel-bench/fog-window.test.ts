@@ -232,7 +232,8 @@ describe('fog\'s density window from real derive workers', () => {
       expect(m[(t.texture[0] + w.size[0] * (t.texture[1] + w.size[1] * t.texture[2])) * GAS_WINDOW_TEXEL_BYTES]).toBe(want[0]);
       expect([box.w, phase.w]).toEqual([1, w.texelM]);
     }
-    expect(sizes).toEqual({ low: 64 * 32 * 64 * 2, medium: 128 * 64 * 128 * 2, high: 256 * 64 * 256 * 2 });
+    // Two bytes a texel, and one for every 8 × 8 × 8 of them: how far it is to the nearest gas.
+    expect(sizes).toEqual({ low: 64 * 32 * 64 * 2 + 8 * 4 * 8, medium: 128 * 64 * 128 * 2 + 16 * 8 * 16, high: 256 * 64 * 256 * 2 + 32 * 8 * 32 });
   });
 
   it('sends only the boxes of the chunks a gas-only edit changed, and holds the voxels after it', { timeout: 120_000 }, async () => {

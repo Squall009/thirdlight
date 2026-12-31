@@ -720,7 +720,10 @@ page in the same commit.
   under 1 % shows through. A ray whose steps would lie closer than the window's texels (closer than 0.1 of optical depth
   of the densest gas near, or a quarter of the finest noise, where that is less: `fogFinestStep`) takes fewer, in whole
   runs of 4 (`fogRaySteps`); a gas whose full density holds under 0.15 of optical depth over all the reads toward the sun
-  takes one read for them all (`fogSunWhole`). `?fogSpares=off` takes every step and read, to compare. **Density**: the window's filtered (trilinear) read, so a bank thins over its last texel
+  takes one read for them all (`fogSunWhole`). `?fogSpares=off` takes every step and read, to compare. Between two gases
+  a ray goes over the air in one go, to the very step it would have come to one by one, so the picture is the same
+  (`fog-empty-air.ts`: blocks of 8³ texels hold how many blocks away the nearest gas is, made anew when a fill brings gas
+  where there was none or takes the last of it; `?fogAir=off` takes the steps in between, to compare). **Density**: the window's filtered (trilinear) read, so a bank thins over its last texel
   toward every edge and ends in the air, never at a cell's face; faded to none over the window's outer texel (the
   texture repeats); the slot (its gas) read nearest, or in a rim's outer half texel the highest of the eight texels
   the read blends; a gas's `noiseMetres` breaks the density up with procedural noise of that size on the world's grid
@@ -1218,10 +1221,14 @@ page in the same commit.
   where its window holds the point's bricks; the eight cells round the point half a cell off the surface at every
   distance (the far four of an axis face weigh 0: never across a wall), each with its own index load and
   its three faces toward the normal by n² (a cell and a level are each one function of a program, so a lit program's
-  text stays small: written out at every cell the read was most of it); the levels, and the cells of each, are gone over
-  in loops that end at numbers of the frame (`readLoopsOf`), since a shader's compiler puts every call's body in its
+  text stays small: written out at every cell the read was most of it); the levels are gone over
+  in a loop that ends at a number of the frame (`readLoopsOf`), since a shader's compiler puts every call's body in its
   place and thirty-two cells were most of what it compiled of a lit material (a software GPU makes the programs of a
-  town's start in a third of the time without them); on an Intel GPU, for what follows, and on one that does not say what it is, each level and
+  town's start in a third of the time without them); of a level all eight cells' slots are asked for before any is waited
+  for, then all their faces (`cellsAtOnce`): two waits a level and not sixteen, in a program that holds so much that the
+  card keeps few pixels of it under way, and the text of a cell's read is small, its words staying as they are read
+  until the cells that count are known; `?surfaceRead=loop` goes over the cells in a loop too, to compare, which loads a
+  slot once for the cells of one brick and no face of a dark cell; on an Intel GPU, for what follows, and on one that does not say what it is, each level and
   cell is a call of its own; a surface counts only those of the eight reached from its point's cell a face
   step at a time through cells holding light (where that cell holds none, from the one beside it off the surface most
   toward the normal), so a thin solid whose cells touch by an edge (a roof's steps, a turned wall's staircase, a room's
@@ -1458,7 +1465,7 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   The fluids' comparisons (passed to Play): `?voxelLiquid=off` draws no liquid, near or far; `?fluidUnderwater=off`
   leaves the underwater stage out of the post output; `?fluidLook=flat` draws the look without its detail pattern.
   `?surfaceRead=` names parts of the light volume's read for a comparison (`level0`, `coarse`, `index`, `nodecode`,
-  `calls` and `cellcalls` for its loops, the draw kinds `surface`, `kit`, `prop`; the volume's diagnostics carry it; the read as first built is now the read).
+  `calls`, `cellcalls` and `loop` for how it goes over levels and cells, the draw kinds `surface`, `kit`, `prop`; the volume's diagnostics carry it; the read as first built is now the read).
 - **Play's start** (`run.mjs play-start`, `play-start-cli.ts`): the editor's Play pressed, read on one clock from
   the press: the start answer's backend stages (`closure.*`), the page's start timings, the voxel draws each frame
   (first batch, first near chunk, first far node, counts still; the plants drawn and coming in), the simulation's
@@ -1566,6 +1573,9 @@ what a frame asks holds until something it reads changed:
 - *Particles sorted together* (`effects-sort.ts`, only with `?sharedSort=on`): the systems of all playing effects whose
   particles blend are sorted by the same passes (`sort-together.ts`): a table names the list and the block each workgroup
   sorts, so lists of any length are one pass, and only rounds past 128 entries are more, over the longer lists alone.
+- *A draw's copies by 256* (`occlusion-dispatches.ts`): the card tests a draw's copies for what hides them, and closes
+  the list up, one workgroup after another, each waiting for the one before it, so all draws of a dispatch wait for the
+  longest list. A workgroup is as wide as every card allows; `?cullGroup=64` is the narrow one, to compare.
 - *Packed vertices* (`vertex-packs.ts`, only with `?vertexPacks=on`; `__tlPacks` counts them and the time they take): the card has a geometry's attributes side by side
   in one buffer, so a draw names one in place of up to seven. The page's attributes stay as they are; what is written
   into them is sent for the vertices written, whichever of its buffers three sent an attribute to before. Copies' columns, storage and dynamic
@@ -1615,6 +1625,15 @@ what a frame asks holds until something it reads changed:
   something changed in place; a draw that holds too few triangles to be tested whole is asked nothing more
   (`occlusion-whole.ts` `SMALL_FRAMES`). A draw that is taken out of the scene has the last child put in its place
   (`take-out.ts`): every other one is still where the walks know it.
+- *What a picture is to take* (`PacedAim` in `runtime`'s `frame-pacing.ts`; `frame-arbiter.ts` in `shared`): the systems
+  that bring something in bit by bit (chunks, textures, models, lamps' tiles, light) share what a frame has for them. On
+  a fast display that draws each picture as it comes, a frame has the display's refresh, and what the page waits for the
+  card besides, however long it really takes: shares of the real time gave them more the later the page was, which made it
+  later. Where the frames of a page usually take over six times that long it is a slow page, and what arrives has its
+  whole slices.
+- *What a picture waited for* (`PictureLog` in `runtime`'s `picture-line.ts`, only with `?pictureLog=on`): when each
+  picture was wanted, begun and handed over, when the card was done with one, and when the simulation was asked and
+  answered; `__tlPictureLog.read(since)` gives pairs of what and when.
 - *In turns on a fast display* (`frame-turns.ts` in `shared`): whether something is as it was is asked in as many
   frames as go into 27 ms (every one up to 74 a second, every second from there, every third from 111; each adapter by
   the frames it draws itself), one thing after the other so that no frame has more of it than the next. A material's own

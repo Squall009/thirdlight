@@ -72,6 +72,12 @@ const MOST_WAITS = 8;
  * nearly another away).
  */
 const LATE_ANYWAY = 2.5;
+/**
+ * A page that is to take less than its frames do, because it makes them longer itself, is late whatever its systems
+ * take only once they last this many times as long: long ones among them come of what arrives, and more of that at once
+ * makes them longer still. Past it the page is a slow one, and what arrives would never be shown.
+ */
+const LATE_AIMS = 6;
 /** The most intervals a frame counts for in how long the page's frames are, and its weight in that: a hitch or two, however long, are not how the page draws. */
 const LONGEST_COUNTED = 6;
 const LENGTH_WEIGHT = 1 / 8;
@@ -203,6 +209,7 @@ class PageWork {
   room = 0;
   private taken = 0;
   private interval = USUAL_INTERVAL_MS;
+  private aim = USUAL_INTERVAL_MS;
   /** What a frame needs beside them (ms). */
   private drawing = 0;
   private readonly takers = new Map<FrameSliceId, Taker>();
@@ -216,14 +223,17 @@ class PageWork {
 
   /** The page's frames come late whatever its systems take: each has its slice, whatever the others take. */
   get late(): boolean {
-    return this.length > LATE_ANYWAY;
+    return this.aim < this.interval ? this.interval > LATE_AIMS * this.aim : this.length > LATE_ANYWAY;
   }
 
-  open(at: number, intervalMs: number): void {
+  /** A frame begins at `at`; `aimMs`: what it is to take ({@link FrameArbiter.setInterval}). */
+  open(at: number, intervalMs: number, aimMs: number): void {
     this.at = at;
     this.interval = intervalMs;
+    this.aim = Math.min(aimMs, intervalMs);
     this.taken = 0;
-    this.room = Math.max(PAGE_WORK_SHARE * intervalMs, intervalMs - this.drawing - Math.min(FRAME_WORK_RESERVE_MS, RESERVE_SHARE * intervalMs));
+    const span = this.late ? intervalMs : this.aim;
+    this.room = Math.max(PAGE_WORK_SHARE * span, span - this.drawing - Math.min(FRAME_WORK_RESERVE_MS, RESERVE_SHARE * span));
     this.next = null;
     for (const t of this.takers.values()) {
       t.asked = false;
@@ -299,6 +309,8 @@ class PageWork {
 export class FrameArbiter {
   private slices: Readonly<Record<FrameSliceId, FrameSlice>> = FRAME_SLICE_DEFAULTS;
   private interval: number | null = null;
+  /** What a frame is to take, where the host says less than the interval (null: it does not). */
+  private aim: number | null = null;
   private frameStart: number | null = null;
   private frameBudget: number | null = null;
   private begun = 0;
@@ -316,13 +328,24 @@ export class FrameArbiter {
     this.slices = slices;
   }
 
-  /** The frame interval (ms) the host draws at now (null: not known). */
-  setInterval(ms: number | null): void {
-    this.interval = ms !== null && ms > 0 && Number.isFinite(ms) ? ms : null;
+  /**
+   * The frame interval (ms) the host draws at now (null: not known). `aimMs`: what a frame is to take where that is
+   * less, because the page itself makes its frames longer: the slices are shares of this one. (Of the longer one a
+   * system would take more the later the frames come, and they would come later for it.)
+   */
+  setInterval(ms: number | null, aimMs: number | null = null): void {
+    const known = (v: number | null): number | null => (v !== null && v > 0 && Number.isFinite(v) ? v : null);
+    this.interval = known(ms);
+    this.aim = known(aimMs);
   }
 
   get intervalMs(): number | null {
     return this.interval;
+  }
+
+  /** What a frame is to take of the interval (ms; null: not known): the most a frame of the page's own work goes by. */
+  get aimMs(): number | null {
+    return this.interval === null ? null : this.aimed(this.interval);
   }
 
   /** Start tracking remaining time for the current frame. */
@@ -333,7 +356,7 @@ export class FrameArbiter {
     this.frameBudget = this.frameStart !== null ? chosen : null;
     // What the systems share is a drawn frame's, not a display refresh's between two of them.
     const at = this.showing ? this.frameAt() : null;
-    if (at !== null && at !== this.page.at) this.page.open(at, this.interval ?? USUAL_INTERVAL_MS);
+    if (at !== null && at !== this.page.at) this.openPage(at);
   }
 
   /** End tracking remaining time for the current frame. */
@@ -404,8 +427,18 @@ export class FrameArbiter {
     const at = this.showing && !this.covered ? this.frameAt() : null;
     if (at === null) return false;
     const interval = this.interval ?? USUAL_INTERVAL_MS;
-    if (this.page.at === null || at < this.page.at || at - this.page.at >= NEXT_FRAME_SHARE * interval) this.page.open(at, interval);
+    if (this.page.at === null || at < this.page.at || at - this.page.at >= NEXT_FRAME_SHARE * interval) this.openPage(at);
     return true;
+  }
+
+  /** What a frame is to take of `ms` between two. (Of a page whose frames are late anyway: all of it.) */
+  private aimed(ms: number): number {
+    return this.aim === null || this.page.late ? ms : Math.min(ms, this.aim);
+  }
+
+  private openPage(at: number): void {
+    const interval = this.interval ?? USUAL_INTERVAL_MS;
+    this.page.open(at, interval, this.aim ?? interval);
   }
 
   /** The milliseconds a slice may take now; a share slice at `intervalMs`, else at the interval the host set. */
@@ -413,7 +446,8 @@ export class FrameArbiter {
     const s = this.slices[id];
     const least = this.covered && s.thread === 'page' ? COVERED_SLICE_MS : 0;
     if (s.ms !== undefined) return Math.max(least, s.ms);
-    const interval = intervalMs ?? this.interval;
+    const asked = intervalMs ?? this.interval;
+    const interval = asked !== null && s.thread === 'page' ? this.aimed(asked) : asked;
     if (interval === null || !(interval > 0)) throw new RangeError(`the ${id} slice is a share of the frame interval, and no interval is known`);
     return Math.max(least, (s.share ?? 0) * interval);
   }

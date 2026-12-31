@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FrameLoop } from './frame-loop';
 import { FramePacer } from './frame-pacing';
-import { picturesAheadFromUrl } from './picture-line';
+import { PICTURE_LOG_HOOK, PICTURE_LOG_MARKS, PictureLog, pictureLogFromUrl, picturesAheadFromUrl } from './picture-line';
 
 interface Machine {
   readonly hz: number;
@@ -373,6 +373,52 @@ describe('how far the page gets ahead of the graphics card', () => {
     expect(line.slice(60).some((p) => p.late)).toBe(true);
     expect(settled(line).fps).toBeCloseTo(120, 0);
     expect(settled(line).begun).toEqual(settled(play({ ...quick, card, alone: true })).begun);
+  });
+
+  it('writes down what every picture waited for where the page asks for it, the newest of them', () => {
+    const { frame, frameShows, begun, begunBehind, waitsForCard, waitsForAnswer, handed, done, asked, answered } = PICTURE_LOG_MARKS;
+    const by = byHand();
+    expect(by.line.log).toBeNull();
+    by.line.log = new PictureLog();
+    // Drawn in its animation frame, 2 ms long; the card is done with it 6 ms later.
+    by.frame(1000);
+    by.asked(1002);
+    by.over(1008);
+    by.answered(1009);
+    // The next two are ahead of the card; the third waits for it.
+    by.frame(1010);
+    by.frame(1014);
+    by.frame(1018);
+    by.over(1021);
+    const { log } = by.line;
+    const marks = log.read();
+    const pairs = Array.from({ length: marks.length / 2 }, (_, i) => [marks[2 * i]!, marks[2 * i + 1]!]);
+    expect(pairs.slice(0, 7)).toEqual([[frame, 1000], [begun, 1000], [handed, 1002], [asked, 1002], [done, 1008], [answered, 1009], [frame, 1010]]);
+    const of = (what: number): number[] => pairs.filter(([k]) => k === what).map(([, at]) => at!);
+    expect(of(waitsForCard)).toEqual([1018]);
+    expect(of(begunBehind)).toEqual([1021]);
+    expect(of(done)).toEqual([1008, 1021]);
+    expect(of(handed)).toHaveLength(4);
+    expect(of(waitsForAnswer)).toEqual([]);
+    by.frame(1040);
+    // The one begun behind its frame goes out with the next.
+    expect(log.read(1040).slice(0, 2)).toEqual([frameShows, 1040]);
+    // Only the newest are kept.
+    const full = new PictureLog();
+    for (let i = 0; i < 70_000; i += 1) full.add(frame, i);
+    const kept = full.read();
+    expect(kept).toHaveLength(2 * 65_536);
+    expect(kept[1]).toBe(70_000 - 65_536);
+    expect(kept.at(-1)).toBe(69_999);
+  });
+
+  it('is written down by the page flag alone, where a reader finds it', () => {
+    const page: Record<string, unknown> = {};
+    expect(pictureLogFromUrl('?pictureLog=off', page)).toBeNull();
+    expect(page).toEqual({});
+    const log = pictureLogFromUrl('?a=b&pictureLog=on', page);
+    expect(log).toBeInstanceOf(PictureLog);
+    expect(page[PICTURE_LOG_HOOK]).toBe(log);
   });
 
   it('is pinned by the page flag', () => {

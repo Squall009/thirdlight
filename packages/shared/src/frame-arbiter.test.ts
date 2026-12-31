@@ -355,6 +355,55 @@ describe('a page whose frames come late whatever its systems take', () => {
   });
 });
 
+describe('a page that makes its frames late itself', () => {
+  const AIM = 1000 / 120;
+  /** Such a page's frames, `everyMs` apart: what voxel draws and first textures may take of each, and of an edit's. */
+  function sharesAt(everyMs: number): { shared: number | null; edit: number; draws: number } {
+    let at = 0;
+    const a = new FrameArbiter(() => at);
+    a.setInterval(everyMs, AIM);
+    let got = { shared: 0 as number | null, edit: 0, draws: 0 };
+    for (let i = 0; i < 40; i += 1) {
+      a.beginFrame(at);
+      a.shown(at + everyMs * 0.9);
+      a.endFrame();
+      got = { shared: a.sharedMs, edit: a.sliceMs('voxelBatch'), draws: a.grant('voxelBatch') };
+      at += everyMs;
+    }
+    return got;
+  }
+
+  it('gives its systems no more of a longer frame', () => {
+    const usual = sharesAt(AIM * 1.5);
+    expect(usual.edit).toBeCloseTo(AIM / 4, 5);
+    expect(usual.shared).toBeCloseTo(PAGE_WORK_SHARE * AIM, 5);
+    for (const every of [2, 3, 5]) expect(sharesAt(AIM * every)).toEqual(usual);
+  });
+
+  it('does not take a run of long frames among shorter ones for a slow page', () => {
+    let at = 0;
+    const a = new FrameArbiter(() => at);
+    a.setInterval(AIM * 1.5, AIM);
+    for (let i = 0; i < 40; i += 1) {
+      const long = i > 10;
+      a.beginFrame(at);
+      a.shown(at + AIM);
+      a.endFrame();
+      // (Before the first one was drawn nobody knows how long the page draws.)
+      if (i > 0) expect(a.sharedMs).toBeCloseTo(PAGE_WORK_SHARE * AIM, 5);
+      expect(a.sliceMs('voxelBatch')).toBeCloseTo(AIM / 4, 5);
+      at += long ? 8 * AIM : 1.5 * AIM;
+    }
+  });
+
+  it('is a slow page past six times what its frames are to take, and what arrives has its whole slices', () => {
+    const slow = sharesAt(AIM * 8);
+    expect(slow.shared).toBeNull();
+    expect(slow.edit).toBeCloseTo((AIM * 8) / 4, 5);
+    expect(slow.draws).toBeCloseTo((AIM * 8) / 4, 5);
+  });
+});
+
 describe('a system\'s work of several parts', () => {
   afterEach(() => void vi.restoreAllMocks());
 

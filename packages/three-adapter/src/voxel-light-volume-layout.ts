@@ -82,8 +82,9 @@ export const VOLUME_PARTICLE_CENTRE_KEY = 'tlVoxelLightVolumeParticle';
  * kept brick reads a fixed grey), `nodecode` (the faces loaded, their words taken as plain numbers: the decode left
  * out), the kinds that read (`surface`, `kit`, `prop`, `particle`; none named: all), and `particlepixel` (lit particles read per pixel
  * as other lit draws do, as they did before their read was taken once a vertex), `calls` (each level's read and each
- * cell's a call of its own, as on an Intel GPU, where others go over them in loops) and `cellcalls` (each cell's a call,
- * the levels in a loop). Two probes draw what the read decided
+ * cell's a call of its own, as on an Intel GPU, where others go over the levels in a loop and ask for a level's cells all
+ * at once), `cellcalls` (each cell's a call, the levels in a loop) and `loop` (the cells in a loop of their own, one
+ * after another). Two probes draw what the read decided
  * in place of the light, to see on the GPU what a CPU twin can only predict: `cover` (green under a roof, red open, blue
  * where the coarse cap is on; magenta: the program has no sun field) and `weight` (grey: the share the volume's light
  * takes over the levels read), `share` (the ambient light a surface gets as a share of the flat term outdoors, in bands:
@@ -96,6 +97,8 @@ export interface VolumeReadFlag {
   readonly kinds: number;
   readonly particlePixel: boolean;
   readonly calls: 'none' | 'cells' | 'all';
+  /** The eight cells of a level one after another in a loop, not all at once. */
+  readonly loop: boolean;
 }
 
 export function volumeReadFlag(flag: string | null): VolumeReadFlag {
@@ -109,6 +112,7 @@ export function volumeReadFlag(flag: string | null): VolumeReadFlag {
     kinds: kinds === 0 ? VOLUME_READ_KINDS.surface | VOLUME_READ_KINDS.kit | VOLUME_READ_KINDS.prop | VOLUME_READ_KINDS.particle : kinds,
     particlePixel: parts.has('particlepixel'),
     calls: parts.has('calls') ? 'all' : parts.has('cellcalls') ? 'cells' : 'none',
+    loop: parts.has('loop'),
   };
 }
 

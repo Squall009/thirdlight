@@ -47,6 +47,7 @@ import {
   createSimulationRegistry,
   instantiateRuntime,
   pacedFrameRateCap,
+  PacedAim,
   pacedIntervalMs,
   registerSimulationModule,
   type ActionSource,
@@ -198,13 +199,14 @@ function scenesObservation(rt: Runtime, preload: ScenePreloader | undefined): { 
   };
 }
 
-/** The cap the page's frames are drawn under and the time between them, of its pacing now (null: no runtime yet). */
-function pacingSources(pacing: () => FramePacingStats | null): { frameRateCap: () => number | null; pacedMs: () => number | null } {
+/** The cap the page's frames are drawn under, the time between them and what one is to take of it, of its pacing now (null: no runtime yet). */
+function pacingSources(pacing: () => FramePacingStats | null): { frameRateCap: () => number | null; pacedMs: () => number | null; aimMs: () => number | null } {
   const of = <T>(read: (s: FramePacingStats) => T) => (): T | null => {
     const s = pacing();
     return s === null ? null : read(s);
   };
-  return { frameRateCap: of(pacedFrameRateCap), pacedMs: of(pacedIntervalMs) };
+  const aim = new PacedAim();
+  return { frameRateCap: of(pacedFrameRateCap), pacedMs: of(pacedIntervalMs), aimMs: of((s) => aim.read(s)) };
 }
 
 /** Carries out what scripts asked of the page's adapter; true when one asked to quit. */

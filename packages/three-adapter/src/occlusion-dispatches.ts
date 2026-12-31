@@ -23,13 +23,19 @@ import { farNdcDepthOf } from './far-depth';
 import { COPY_BOX_FLOAT, COPY_FLOATS, HIDDEN_DEPTH_MARGIN, HIDDEN_NEAR_MARGIN_M, HIDDEN_NEAR_MARGIN_SHARE, KEPT_STAMP_SHIFT, KEPT_STAMPS, KEPT_VIEWS } from './occlusion-instances-rule';
 import type { LateCopiesFrame } from './occlusion-late';
 import { depthOfViewZNode, type DepthPyramid } from './occlusion-pyramid';
+import { pageSearch } from './renderer-factory';
 import { MOST_VIEWS } from './view-cull';
 
 /** TSL untyped (see effects-tsl.ts). */
 const TSL: N = TSLTyped;
 
-/** Threads of a draw's workgroup (its copies are compacted this many at a time). */
-const WORKGROUP = 64;
+/** The page flag of a draw's workgroup, for a comparison: its threads (`?cullGroup=64`). */
+export const CULL_GROUP_URL_PARAM = 'cullGroup';
+/**
+ * Threads of a draw's workgroup: its copies are tested and compacted this many at a time, one lot after another, so
+ * the longest list is what a dispatch waits for. The most every card takes.
+ */
+const WORKGROUP = new URLSearchParams(pageSearch()).get(CULL_GROUP_URL_PARAM) === '64' ? 64 : 256;
 /** Workgroups a dispatch row holds (WebGPU's guaranteed largest dispatch side): draws past it go to the next row. */
 const DISPATCH_ROW = 65535;
 /**

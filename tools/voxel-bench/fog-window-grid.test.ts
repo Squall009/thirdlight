@@ -39,10 +39,11 @@ import {
   WorkerPool,
   type CellBox,
   type ChunkDrawBatch,
+  type GasWindowBox,
   type GridPlacement,
   type PaletteStore,
 } from '@thirdlight/voxel';
-import { applyChunkDrawBatch, createVoxelSurface, VoxelChunkView, voxelRecordLooks, voxelStandInLook, type FogDensityWindow, type FogWindowGrid, type FogWindowRenderer, type VoxelGridRenderer } from '@thirdlight/three-adapter';
+import { applyChunkDrawBatch, createVoxelSurface, FOG_WINDOW_STEP_TEXELS, VoxelChunkView, voxelRecordLooks, voxelStandInLook, type FogDensityWindow, type FogWindowGrid, type FogWindowRenderer, type VoxelGridRenderer } from '@thirdlight/three-adapter';
 import { BENCH_FOG_MATERIAL } from './bench-fog';
 import { RegionSet } from './regions';
 import { bundleWorker, DiskRegions, nodePoolWorker, REPO } from './stream-node';
@@ -66,6 +67,11 @@ const GRID_ID = 1;
 /** The house's box (its cells, inclusive): 10 × 6 × 8 m. */
 const BOX: CellBox = { minX: 0, minY: 0, minZ: 0, maxX: 19, maxY: 11, maxZ: 15 };
 const SHAPE = LIGHTING_TIER_SETTINGS.low.fog;
+/** A grid's box as the window reads it: whole steps of the window, which its empty air is counted in. */
+const wholeSteps = (b: GasWindowBox): GasWindowBox => {
+  const [lo, hi] = [Math.floor, Math.ceil].map((to, i) => (i === 0 ? b.lo : b.hi).map((v) => to(v / FOG_WINDOW_STEP_TEXELS) * FOG_WINDOW_STEP_TEXELS) as [number, number, number]);
+  return { lo: lo!, hi: hi! };
+};
 
 /** The lot: ground under y 0, and a bank of mist (density 8) over it round where the house stands, within the near ring of the eye. */
 function worldCells(): PaletteStore {
@@ -273,7 +279,7 @@ describe('a structure grid\'s own fog in the world\'s density window, from real 
     applyEdit({ store: () => house }, cmd);
     await settle();
     worldView.gases.windowFrame(rec.renderer, seenFrom(eye), SHAPE);
-    const texels = gasWindowBoxTexels(gasBoxMeet(gridWindowBox(BOX, new GridFrame(place), w.k, M), w.windowBox()));
+    const texels = gasWindowBoxTexels(gasBoxMeet(wholeSteps(gridWindowBox(BOX, new GridFrame(place), w.k, M)), w.windowBox()));
     expect(w.stats.chunkReads - before.chunkReads).toBe(0);
     expect(w.stats.slabs - before.slabs).toBe(0);
     expect(w.stats.gridReads - before.gridReads).toBe(1);
@@ -290,7 +296,7 @@ describe('a structure grid\'s own fog in the world\'s density window, from real 
     worldView.gases.gridChanged(GRID_ID);
     worldView.gases.windowFrame(rec.renderer, seenFrom(eye), SHAPE);
     const now = gridWindowBox(BOX, new GridFrame(place), w.k, M);
-    const texels = [was, now].reduce((t, b) => t + gasWindowBoxTexels(gasBoxMeet(b, w.windowBox())), 0);
+    const texels = [was, now].reduce((t, b) => t + gasWindowBoxTexels(gasBoxMeet(wholeSteps(b), w.windowBox())), 0);
     expect(w.stats.gridReads - before.gridReads).toBe(2);
     expect(w.stats.chunkReads - before.chunkReads).toBe(0);
     expect(w.stats.texels - before.texels).toBe(texels);
