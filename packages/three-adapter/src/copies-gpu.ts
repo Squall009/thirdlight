@@ -54,7 +54,7 @@ import type { CopyRowsMesh, CopyRowsSource } from './copy-rows';
 import { type CopyCamera, type CopyRowBinding, type InstanceOcclusion } from './occlusion-instances';
 import { vertexReachOf } from './vertex-reach';
 import { CUTAWAY_LAYER } from './cutaway-layer';
-import { CopyBlocksCull } from './copies-cull';
+import { CopyBlocksCull, litWithin, NEEDS_LIT, NEEDS_SEEN } from './copies-cull';
 import { BLOCK_FLOATS, COPY_ROW, COPY_TEXEL_FLOATS, COPY_TEXELS, copyDensityAt, copyDensitySteps, copyRank, meanScale, measureBlock, prepareCopies, writeCopyTexels, type PreparedCopies } from './copies-prepare';
 import { COVER_DRAW_KEY, installCoverPlacement, type CoverPlacement } from './cover-gpu';
 import { COPY_ROW_FLOATS, modelSphereOf, type CopyDrawEnd } from './copy-rows-rule';
@@ -71,7 +71,7 @@ import { lodSwitchesOf, LodTuning, pickLodLevel, type LodSwitch } from './lod-sw
 import { KEEP_MATERIAL_KEY } from './material-keys';
 import { setCopyBend, setCopyRoot } from './node-materials';
 import { PAINT_COPIES_KEY, PAINT_MESH_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
-import { acrossLight, maxScaleOf, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable, type ViewCullRest } from './view-cull';
+import { maxScaleOf, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable, type ViewCullRest } from './view-cull';
 import { EyeNodes } from './view-eyes';
 import { addRefreshRule, watched, type NeedsRefresh } from './observer-refresh';
 import { texelTexture } from './texel-texture-node';
@@ -489,12 +489,20 @@ class SetRest implements ViewCullRest {
   }
 }
 
+/** What is needed of a set hangs on its copies' levels, and so on how far each is from the eye (beside `NEEDS_…`, copies-cull.ts). */
+const BY_LEVEL = -1;
+
 /**
  * Whether a set's lists only say which of its draws may be needed: it draws as the table's rows, or through a share the
  * table has not taken yet (its own meshes draw nothing). Else its lists are what the view sees, made with every view.
  */
 function listsMayHoldTooMuch(table: InstanceOcclusion | null, share: ModelShare | null): boolean {
   return table !== null || share !== null;
+}
+
+/** When the static map that may hold a set's draws was last drawn. */
+function staticStampOf(share: ModelShare | null, cast: SetStaticCast | null): number {
+  return share !== null ? share.staticDrawnStamp() : (cast?.drawnStamp ?? 0);
 }
 
 /** Copies drawn on the GPU (see the module's header). */
@@ -550,8 +558,12 @@ export class GpuCopySet {
   private readonly world = new Float64Array(16).fill(Number.NaN);
   private disposed = false;
   private statsCache: { key: string; stats: InstanceSetStats } | null = null;
-  /** Culls that worked the lists out again (the diagnostics' counts follow them), whether none were needed, the last static-map state seen, and how many draws are currently wanted. */
-  private readonly culled = { count: 0, unneeded: false, rows: false, staticStamp: 0, shareStatic: false, castStatic: false, wantedCount: 0 };
+  /**
+   * Culls that worked the lists out again (the diagnostics' counts follow them), whether none were needed, the last
+   * static-map state seen, how many draws are currently wanted, and what the last cull found that another view may find
+   * again: whether a draw casts live, and what is needed of it.
+   */
+  private readonly culled = { count: 0, unneeded: false, rows: false, staticStamp: 0, shareStatic: false, castStatic: false, wantedCount: 0, casts: false, localShadows: false, needs: BY_LEVEL };
   /** Its blocks as the cull reads them between frames (copies-cull.ts). */
   private readonly blocksCull: CopyBlocksCull;
   /** What the view culler calls once a frame for all of the set's draws. */
@@ -561,6 +573,25 @@ export class GpuCopySet {
       const changed = this.cull(view);
       this.rest.still = listsMayHoldTooMuch(this.table, this.share) && !this.rest.dirty;
       return changed;
+    },
+    // Most sets are out of view or past their end and stay it: that is read off their spheres alone.
+    asBefore: (exact) => {
+      const { culled, blocksCull: blocks } = this;
+      const view = exact.guard;
+      if (view === null || view !== this.view || culled.needs === BY_LEVEL || view.hasLocalShadows !== culled.localShadows) return false;
+      if (this.cast !== null) {
+        if ((this.share?.castsStaticNow() ?? false) !== culled.shareStatic) return false;
+        // The static map was drawn again, and may hold more or less of the set: what it no longer holds casts live.
+        if (staticStampOf(this.share, this.cast) !== culled.staticStamp && (culled.needs !== 0 || this.castsLive(this.table !== null, view.hasLocalShadows) !== culled.casts)) return false;
+      }
+      const { end } = this.drawEnd;
+      const side = blocks.wholeSide(view, this.bounds, this.world);
+      const needs = blocks.unneeded(view, side, end, culled.casts) ? 0 : blocks.needs(view, side, end, culled.casts, this.world);
+      if (needs !== culled.needs) return false;
+      this.exact = exact;
+      this.stamp = view.stamp;
+      this.share?.culled(view);
+      return true;
     },
     rest: this.rest,
   };
@@ -1062,35 +1093,7 @@ export class GpuCopySet {
       // map's pass, and its share hears of it.
       const placed = this.table !== null ? this.table.copySets.placedOf(this.rowsSource) : this.adoptTried && this.share === null;
       // Placed for the static pass only where the key light's maps take casters (the static map lies within the cover).
-      let atX = 0;
-      let atY = 0;
-      let atZ = 0;
-      let atR = 0;
-      let hasAt = false;
-      if (!this.bounds.isEmpty()) {
-        const whole = this.blocksCull.worldWhole(this.bounds, w);
-        atX = whole[0]!;
-        atY = whole[1]!;
-        atZ = whole[2]!;
-        atR = whole[3]! + grow;
-        hasAt = true;
-      } else {
-        const at = this.member.worldSphere(scratchSphere);
-        if (at !== null) {
-          atX = at.center.x;
-          atY = at.center.y;
-          atZ = at.center.z;
-          atR = at.radius + grow;
-          hasAt = true;
-        }
-      }
-      const lit = view.shadowCover;
-      const litLimit = lit === null ? 0 : lit.across + atR;
-      const reached =
-        lit === null ||
-        !hasAt ||
-        (litLimit >= 0 && view.nearSq(atX, atY, atZ) <= litLimit * litLimit) ||
-        acrossLight(lit, atX, atY, atZ) - atR <= lit.across;
+      const reached = this.blocksCull.reached(view, this.bounds, w);
       if (this.cast.sync(moved, placed, reached, this.member.worldSphere)) {
         this.rest.dirty = true;
         this.share?.memberCastChanged();
@@ -1103,7 +1106,7 @@ export class GpuCopySet {
     // Drawn as the table's rows, every copy picks its own level (in compute): the page only hides the draws no copy
     // can reach now (a level and its neighbours, for the project's hysteresis and a fade under way).
     const rows = this.table !== null;
-    const staticStamp = this.share !== null ? this.share.staticDrawnStamp() : (this.cast?.drawnStamp ?? 0);
+    const staticStamp = staticStampOf(this.share, this.cast);
     const shareStatic = this.share !== null && this.share.castsStaticNow();
     const castStatic = this.cast?.static === true;
     // The eyes the programs read are this frame's, whichever view the lists were made for.
@@ -1139,16 +1142,20 @@ export class GpuCopySet {
     // A copy written in place moves its block (the set is marked dirty): the blocks' spheres are worked out again.
     this.rest.dirty = false;
     for (let k = 0; k < 16; k += 1) this.world[k] = w[k]!;
-    const ws = this.cast !== null && !this.bounds.isEmpty() ? this.blocksCull.wholeScale : maxScaleOf(w);
     const toDistance = 1 / (view.zoom * this.tuning.bias);
     const bl = this.prepared.blocks;
     const nb = bl.length / BLOCK_FLOATS;
     const groups = this.plan.groups;
     const G = Math.max(1, groups.length);
     let changed = false;
-    const side = this.blocksCull.wholeSide(view, this.bounds, w, ws);
-    this.culled.unneeded = this.wholeUnneeded(view, side, rows);
+    const side = this.blocksCull.wholeSide(view, this.bounds, w);
+    const ws = this.blocksCull.wholeScale;
+    const casts = this.castsLive(rows, view.hasLocalShadows);
+    this.culled.casts = casts;
+    this.culled.localShadows = view.hasLocalShadows;
+    this.culled.unneeded = this.blocksCull.unneeded(view, side, this.drawEnd.end, casts);
     if (this.culled.unneeded) {
+      this.culled.needs = 0;
       if (wasUnneeded && !moved && !wasDirty && !staticStateChanged) return false;
       // No pass can need any of it (the view sees none of it, no cast of it reaches the key light's maps, or it lies
       // wholly past its end): its draws hidden at the cost of one sphere, whatever its blocks.
@@ -1186,53 +1193,11 @@ export class GpuCopySet {
     let now: number | undefined;
     if (singleRows) {
       const list = this.lists[0]!;
-      let needLit = false;
-      for (let i = 0; i < this.draws.length; i += 1) {
-        const d = this.draws[i]!;
-        if (d.mesh.castShadow && !this.drawInStaticMap(d, rows, view.hasLocalShadows)) {
-          needLit = true;
-          break;
-        }
-      }
-      let anySeen = false;
-      let anyLit = false;
-      for (let b = 0; b < nb; b += 1) {
-        const o = b * BLOCK_FLOATS;
-        const maxScale = bl[o + 5]!;
-        if (maxScale <= 0) continue;
-        const wx = bs[b * 4]!, wy = bs[b * 4 + 1]!, wz = bs[b * 4 + 2]!, own = bs[b * 4 + 3]!, r = own + grow;
-        const seen = allSeen || view.side(wx, wy, wz, own) !== SphereSide.Outside;
-        if (!seen && !needLit) continue;
-        if (!noneEnded) {
-          const endLimit = Math.min(end!.max, Math.max(end!.min, end!.perScale * maxScale * ws)) + r;
-          if (endLimit < 0 || view.acrossSq(wx, wz) > endLimit * endLimit) continue;
-        }
-        if (seen) anySeen = true;
-        if (needLit && !anyLit) {
-          if (allLit) {
-            anyLit = true;
-          } else {
-            const litLimit = cover!.across + r;
-            if ((litLimit >= 0 && view.nearSq(wx, wy, wz) <= litLimit * litLimit) || acrossLight(cover!, wx, wy, wz) - r <= cover!.across) {
-              anyLit = true;
-            }
-          }
-        }
-        if (anySeen && (!needLit || anyLit)) break;
-      }
-      now ??= view.now > 0 ? view.now : performance.now();
-      if (anySeen) list.shownUntil = now + COPY_ROW_SHOWN_MS;
-      if (anyLit) list.castUntil = now + COPY_ROW_SHOWN_MS;
-      let counted = false;
-      const firstIdx = list.firstDrawIndex;
-      if (firstIdx >= 0) {
-        const d = this.draws[firstIdx]!;
-        const r = this.share !== null ? this.share.rowFor(firstIdx) : d.binding.row;
-        counted = r !== null && r.output.front + r.output.back > 0;
-      }
-      list.nView = anySeen && (anySeen || counted || now < list.shownUntil) ? 1 : 0;
-      list.nCand = anyLit && (anyLit || counted || now < list.castUntil) ? 1 : 0;
+      const needs = this.blocksCull.needs(view, side, end, casts, w);
+      list.nView = (needs & NEEDS_SEEN) !== 0 ? 1 : 0;
+      list.nCand = (needs & NEEDS_LIT) !== 0 ? 1 : 0;
       list.nAll = list.staticAll ? nb : list.nCand;
+      this.culled.needs = needs;
     } else {
       let anyListNeedsLit = false;
       for (let li = 0; li < this.lists.length; li += 1) this.lists[li]!.needLit = false;
@@ -1262,7 +1227,7 @@ export class GpuCopySet {
         const dc = Math.sqrt(view.nearSq(wx, wy, wz));
         const near = Math.max(0, dc - r);
         sc.near[b] = near;
-        const lit = !anyListNeedsLit ? 0 : allLit || near <= cover!.across || acrossLight(cover!, wx, wy, wz) - r <= cover!.across ? 1 : 0;
+        const lit = anyListNeedsLit && (allLit || litWithin(view, wx, wy, wz, r)) ? 1 : 0;
         sc.lit[b] = lit;
         if (rows && seen === 0 && lit === 0) continue;
         sc.ended[b] = !noneEnded && Math.sqrt(view.acrossSq(wx, wz)) - r > Math.min(end!.max, Math.max(end!.min, end!.perScale * bl[o + 5]! * ws)) ? 1 : 0;
@@ -1346,6 +1311,7 @@ export class GpuCopySet {
         list.copiesInView = inView;
       }
     }
+    if (!singleRows) this.culled.needs = rows && this.lists.every((list) => list.nView === 0 && list.nCand === 0) ? 0 : BY_LEVEL;
     if (ws !== this.worldScale) {
       this.worldScale = ws;
       for (const list of this.lists) this.writeHeader(list);
@@ -1458,30 +1424,13 @@ export class GpuCopySet {
     return this.cast?.heldInStatic(d) === true;
   }
 
-  /**
-   * Whether no pass needs any of the set for `view` (its world matrix `w`, scale `ws`), from its bounding sphere alone:
-   * wholly past the end of its largest copy, or unseen by the view while none of its draws casts or the sphere lies
-   * where the key light's maps take no casters.
-   */
-  private wholeUnneeded(view: CullView, side: SphereSide, rows: boolean): boolean {
-    const whole = this.blocksCull.whole;
-    const cx = whole[0]!, cy = whole[1]!, cz = whole[2]!, r = whole[3]! + view.guardM;
-    const e = this.drawEnd.end;
-    const endMaxLimit = e === null ? 0 : e.max + r;
-    if (e !== null && e.perScale > 0 && (endMaxLimit < 0 || view.acrossSq(cx, cz) > endMaxLimit * endMaxLimit)) return true;
-    if (view.camera === null || side !== SphereSide.Outside) return false;
-    const cover = view.shadowCover;
-    let casts = false;
+  /** Whether one of its draws casts into the frame's own shadow maps, not from the static one. */
+  private castsLive(rows: boolean, hasLocalShadows: boolean): boolean {
     for (let i = 0; i < this.draws.length; i += 1) {
       const d = this.draws[i]!;
-      if (d.mesh.castShadow && !this.drawInStaticMap(d, rows, view.hasLocalShadows)) {
-        casts = true;
-        break;
-      }
+      if (d.mesh.castShadow && !this.drawInStaticMap(d, rows, hasLocalShadows)) return true;
     }
-    if (!casts) return true;
-    const coverLimit = cover === null ? 0 : cover.across + r;
-    return cover !== null && (coverLimit < 0 || view.nearSq(cx, cy, cz) > coverLimit * coverLimit) && acrossLight(cover, cx, cy, cz) - r > cover.across;
+    return false;
   }
 
   /** Write a list's header (its draws' constants: `LIST_FIXED_HEADER`, then its group's switch distances). */

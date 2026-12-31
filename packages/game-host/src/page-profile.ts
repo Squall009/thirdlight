@@ -301,6 +301,8 @@ function framesOver(rec: SpanRecorder, from: number, to: number): { own: Profile
   const r = rec.read(back);
   return { own: r.own.filter((f) => overlaps(f, from, to)), jobs: r.jobs.filter((f) => overlaps(f, from, to)) };
 }
+/** Frames from one look at the page's heap to the next: the browser gathers what it says each time it is asked. */
+const HEAP_EVERY = 8;
 const heapNow = (): number => {
   const m = (globalThis as { performance?: { memory?: { usedJSHeapSize?: unknown } } }).performance?.memory?.usedJSHeapSize;
   return typeof m === 'number' ? m : -1;
@@ -311,6 +313,8 @@ export class PageProfile {
   private readonly sim = new SpanRecorder('sim');
   private readonly counters = new Float64Array(PROFILE_FRAMES * COUNTER_WORDS);
   private lastStart: number | null = null;
+  /** The page's heap as last looked at (bytes; -1: not told). */
+  private heap = -1;
   private sources: ProfileSources = {};
   private queues: PoolQueues | null = null;
   /** The simulation worker's last resident-bytes reading (none in single-thread mode: its systems register on the page). */
@@ -382,7 +386,8 @@ export class PageProfile {
     this.counters[o] = frame;
     this.counters[o + 1] = drawCalls;
     this.counters[o + 2] = triangles;
-    this.counters[o + 3] = heapNow();
+    if (frame % HEAP_EVERY === 0) this.heap = heapNow();
+    this.counters[o + 3] = this.heap;
     const start = this.page.closedStart();
     const interval = this.lastStart !== null ? start - this.lastStart : 0;
     const threshold = PROFILE_SPIKE_FACTOR * this.intervalMs;

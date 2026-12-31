@@ -49,6 +49,25 @@ export interface MipPlan {
   readonly over: boolean;
 }
 
+/** What a texture asks for within its cap. */
+const wantOf = (c: MipCandidate): number => Math.max(0, c.wanted, Math.min(c.tail, c.top ?? 0));
+
+/** The largest level it may keep of what is resident: never above the cap (a lowered one drops what lies above it). */
+const keptOf = (c: MipCandidate): number => Math.max(c.resident, Math.min(c.tail, c.top ?? 0));
+
+/** The plan with room for all that is asked for and all that is there, as mostly there is: nobody comes before anybody (null: there is not). */
+function allOf(candidates: readonly MipCandidate[], budgetBytes: number, fixedBytes: number): MipPlan | null {
+  const target = new Map<string, number>();
+  let used = fixedBytes;
+  for (const c of candidates) {
+    const level = Math.min(c.tail, wantOf(c), keptOf(c));
+    target.set(c.id, level);
+    used += residentBytes(c, level);
+    if (used > budgetBytes) return null;
+  }
+  return { target, bytes: used, over: false };
+}
+
 const byNeed = (a: MipCandidate, b: MipCandidate): number => b.weight - a.weight || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**
@@ -56,6 +75,8 @@ const byNeed = (a: MipCandidate, b: MipCandidate): number => b.weight - a.weight
  * textures that do not stream (counted, never dropped).
  */
 export function planMipLevels(candidates: readonly MipCandidate[], budgetBytes: number, fixedBytes = 0): MipPlan {
+  const all = allOf(candidates, budgetBytes, fixedBytes);
+  if (all !== null) return all;
   const target = new Map<string, number>();
   let used = fixedBytes;
   for (const c of candidates) {
@@ -64,8 +85,6 @@ export function planMipLevels(candidates: readonly MipCandidate[], budgetBytes: 
   }
   const over = used > budgetBytes;
   const cost = (c: MipCandidate, level: number): number => c.levelBytes[level]! * Math.max(1, c.copies);
-  /** What a texture asks for within its cap. */
-  const wantOf = (c: MipCandidate): number => Math.max(0, c.wanted, Math.min(c.tail, c.top ?? 0));
   // Needed levels, in rounds: the textures furthest below what they need first.
   const blocked = new Set<string>();
   for (;;) {
@@ -88,9 +107,8 @@ export function planMipLevels(candidates: readonly MipCandidate[], budgetBytes: 
   // Levels resident beyond the need are kept while there is room, the most needed texture first.
   for (const c of [...candidates].sort(byNeed)) {
     let t = target.get(c.id)!;
-    // Never above the cap, whatever is resident (a lowered cap drops what lies above it).
-    const floor = Math.max(c.resident, Math.min(c.tail, c.top ?? 0));
-    while (t > floor) {
+    const kept = keptOf(c);
+    while (t > kept) {
       const n = cost(c, t - 1);
       if (used + n > budgetBytes) break;
       used += n;

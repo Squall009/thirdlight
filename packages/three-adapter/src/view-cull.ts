@@ -56,8 +56,14 @@ export interface ViewCullable {
   /** The draws it culls, one that culls several (absent: it is one). */
   readonly size?: number;
   /**
+   * Whether `view`, whose guarded twin was taken again, needs of it just what it needed when it was last culled: then it
+   * is left to rest once more. Asked of one that is {@link ViewCullRest.still} (absent: it is culled for every such view).
+   */
+  asBefore?(view: CullView): boolean;
+  /**
    * Kept by a draw culled for the guarded view alone: once it says it is `still`, it is asked again only in its turn
-   * (one frame in {@link VIEW_REST_TURNS}), when the guarded view was taken again, or when it moved.
+   * (one frame in {@link VIEW_REST_TURNS}), when it may be needed otherwise for a guarded view taken again
+   * ({@link ViewCullable.asBefore}), or when it moved.
    */
   readonly rest?: ViewCullRest;
 }
@@ -255,6 +261,8 @@ export class CullView {
   guard: GuardedView | null = null;
   /** How far (metres) an eye may have moved since this view was taken: what is measured from the eyes is grown by it. */
   readonly guardM: number = 0;
+  /** And how far (radians) it may have turned: a sphere is grown by that of its distance as well. */
+  readonly guardRad: number = 0;
 
   /** The key light's cover and local-shadow presence for this frame; a change makes every draw cull again (a new stamp). */
   setShadowCover(cover: ShadowCover | null, hasLocalShadows = false): void {
@@ -442,6 +450,7 @@ function planesTurned(was: ArrayLike<number>, now: ArrayLike<number>, view: numb
  */
 export class GuardedView extends CullView {
   override readonly guardM = GUARD_M;
+  override readonly guardRad = GUARD_RAD;
   /** Each camera's depth range when the view was taken. */
   private readonly ranges = new Float64Array(2 * MOST_VIEWS);
   private readonly cameras: THREE.Camera[] = [];
@@ -632,7 +641,7 @@ export class ViewCuller implements BatchMembership {
       if (rest !== undefined) {
         rest.visited = true;
         turn = turn === 0 ? turns - 1 : turn - 1;
-        if (rests && rest.still && turn !== 0) continue;
+        if (rest.still && turn !== 0 && (rests || c.asBefore?.(this.view) === true)) continue;
       }
       if (c.cull(this.view)) this.reorders += 1;
     }

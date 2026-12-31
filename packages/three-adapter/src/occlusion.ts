@@ -35,9 +35,9 @@
 import * as THREE from 'three';
 import { occlusionPathFrom, occlusionPathOf, type OccludeeKind, type OccluderRole, type OcclusionPath, type OcclusionRenderer } from '@thirdlight/runtime';
 import { type OcclusionCulling } from '@thirdlight/project-model';
-import { threadProfiler as P } from '@thirdlight/shared';
+import { frameTurns, threadProfiler as P } from '@thirdlight/shared';
 
-import { followOccludees, OccludeeArrivals, occludeeCandidates, occludeeCandidatesAt, OccludeeRegistry, occludeeWorldBounds, type Occludee } from './occludees';
+import { followOccludees, OccludeeArrivals, occludeeCandidates, occludeeCandidatesAt, OccludeeRegistry, OccludeeRound, occludeeWorldBounds, type Occludee } from './occludees';
 import { isOccluderStandin, STANDIN_VIEW_KEY, standinFollowsSurfaces, standinMaterialOf } from './occluders';
 import { pyramidPathWanted, TwoPassFrame, type ScenePasses } from './occlusion-passes';
 import { InstanceOcclusion, type InstanceOcclusionDiagnostics } from './occlusion-instances';
@@ -168,7 +168,7 @@ export interface OcclusionCullerDeps {
   readonly gameBytes?: () => number | null;
 }
 
-/** Frames between two walks of the whole scene (what comes and goes is followed in its own frame). */
+/** In how many frames the whole scene is gone through (for each a turn has; what comes and goes is followed in its own frame). */
 const WALK_FRAMES = 6;
 
 const NO_DRAWS: readonly THREE.Object3D[] = [];
@@ -179,9 +179,9 @@ export class OcclusionCuller implements OcclusionSwitch {
   readonly registry = new OccludeeRegistry();
   /** What the registry follows this frame (reused). */
   private readonly candidates: THREE.Object3D[] = [];
-  /** What came and went since the last frame, and the frames since the whole scene was walked. */
+  /** What came and went since the last frame, and how far the scene is gone through. */
   private readonly arrivals = new OccludeeArrivals();
-  private walked = 0;
+  private readonly round = new OccludeeRound();
   private pinned: OcclusionPath | null;
   /** The path the last frame culled on (what is hidden belongs to it). */
   private applied: OcclusionPath = 'off';
@@ -369,21 +369,28 @@ export class OcclusionCuller implements OcclusionSwitch {
     for (const o of this.registry.values()) if (copiesCulled(o)) this.unasked.add(o.object);
   }
 
-  /** The registry follows the scene's drawables; true when a walk of the whole scene found that they changed. */
+  /** The registry follows the scene's drawables; true when the whole scene is gone through and something in it had changed. */
   private walk(): boolean {
+    const { round, registry } = this;
+    const { scene } = this.deps;
     this.arrivals.listen(true);
-    // What came or went is followed at once, on its own; what only changed in place (shown, hidden, another material)
-    // a few frames on, when the whole scene is walked.
-    const told = this.arrivals.take(this.follow);
-    if (told && (this.walked += 1) < WALK_FRAMES) return false;
-    this.walked = 0;
     P.begin(OCCLUDEE_WALK_SPAN);
-    const changed = this.registry.sync(occludeeCandidates(this.deps.scene.children, this.candidates));
+    // What came or went is followed at once, on its own; what only changed in place (shown, hidden, another material)
+    // a few frames on, a part of the scene being looked at in each.
+    let changed = false;
+    if (this.arrivals.take(this.follow)) {
+      if (round.next(scene, Math.ceil(round.size / (WALK_FRAMES * frameTurns.of)), this.again)) changed = registry.roundDone(this.now);
+    } else {
+      changed = registry.sync(occludeeCandidates(scene.children, this.candidates));
+      round.begin(this.candidates.length);
+    }
     P.end(OCCLUDEE_WALK_SPAN);
     return changed;
   }
 
-  private readonly follow = (o: THREE.Object3D): void => void this.registry.came(o, occludeeCandidatesAt(this.deps.scene, o, this.candidates));
+  private readonly again = (o: THREE.Object3D): void => this.registry.again(o);
+  private readonly now = (o: THREE.Object3D): readonly THREE.Object3D[] => occludeeCandidatesAt(this.deps.scene, o, this.candidates);
+  private readonly follow = (o: THREE.Object3D): void => void this.registry.came(o, this.now(o));
 
   summary(): { readonly path: OcclusionPath; readonly tested: number; readonly culled: number } {
     return { path: this.choose().path, tested: this.counts.tested, culled: this.counts.culled };

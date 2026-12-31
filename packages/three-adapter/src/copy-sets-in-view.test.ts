@@ -12,7 +12,7 @@ import { INSTANCE_FLOATS } from '@thirdlight/project-model';
 import { buildGpuCopySet, type CopyBandEnd, type GpuCopySetHandle, type GpuCopySetOptions } from './copies-gpu';
 import { InstanceOcclusion } from './occlusion-instances';
 import { wgslRenderer } from './test-wgsl';
-import { VIEW_REST_TURNS, ViewCuller, type ShadowCover } from './view-cull';
+import { VIEW_CULL_KEY, VIEW_REST_TURNS, ViewCuller, type ShadowCover, type ViewCullable } from './view-cull';
 import type { ModelInstance } from './visual';
 
 const TILE = 256;
@@ -48,8 +48,8 @@ function stage(tells = true): {
   scene: THREE.Scene;
   occ: InstanceOcclusion;
   culler: ViewCuller;
-  add(floats: Float32Array, options?: GpuCopySetOptions, cast?: boolean): GpuCopySetHandle;
-  frame(cam: THREE.Camera, cover?: ShadowCover | null): { view: THREE.Mesh[]; shadow: THREE.Mesh[] };
+  add(floats: Float32Array, options?: GpuCopySetOptions, cast?: boolean, model?: ModelInstance): GpuCopySetHandle;
+  frame(cam: THREE.Camera, cover?: ShadowCover | null, localShadows?: boolean): { view: THREE.Mesh[]; shadow: THREE.Mesh[] };
 } {
   const scene = new THREE.Scene();
   // A renderer that builds and dispatches nothing (no device here): the counts are the page's, not the GPU's.
@@ -71,8 +71,8 @@ function stage(tells = true): {
     scene,
     occ,
     culler,
-    add(floats, options = {}, cast = false) {
-      const set = buildGpuCopySet(template(), floats, floats.length / INSTANCE_FLOATS, `set-${sets.length}`, { chunkSize: 32, ...options });
+    add(floats, options = {}, cast = false, model = template()) {
+      const set = buildGpuCopySet(model, floats, floats.length / INSTANCE_FLOATS, `set-${sets.length}`, { chunkSize: 32, ...options });
       if (!tells) delete (set.member.sourceForShare() as { told?: unknown }).told;
       for (const m of set.meshes) m.castShadow = cast;
       scene.add(set.group);
@@ -82,10 +82,10 @@ function stage(tells = true): {
       sets.push(set);
       return set;
     },
-    frame(cam, cover = null) {
+    frame(cam, cover = null, localShadows = false) {
       scene.updateMatrixWorld(true);
       cam.updateMatrixWorld(true);
-      culler.view.setShadowCover(cover);
+      culler.view.setShadowCover(cover, localShadows);
       culler.update(cam);
       occ.update([], cam, undefined, culler.view);
       const view = drawn();
@@ -244,6 +244,80 @@ describe('copy sets end by their size', () => {
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
     s.occ.dispose();
+  });
+});
+
+describe('copy sets at rest while the camera goes on', () => {
+  /** A repeatable source of numbers in [0, 1). */
+  const rng = (seed: number): (() => number) => {
+    let s = seed;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 2 ** 32;
+    };
+  };
+  const plain = (): ModelInstance => {
+    const root = new THREE.Group();
+    root.add(new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), MATERIAL));
+    return { glbRoot: root } as unknown as ModelInstance;
+  };
+
+  it('are drawn, seen and cast as if each were culled for every view, and hardly any is', () => {
+    let clock = 1000;
+    const time = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    // The second one's sets cannot tell that another view needs the same of them.
+    const stages = [true, false].map((tells) => {
+      const s = stage();
+      const r = rng(5);
+      let culls = 0;
+      const sets = Array.from({ length: 160 }, (_, i) => {
+        const end = i % 3 === 0 ? {} : { end: { ...band, metresPerSize: 8 + 60 * r(), min: 10, max: 160 } };
+        const set = s.add(scattered((r() - 0.5) * 500, (r() - 0.5) * 500, 5 + 60 * r(), i), end, i % 2 === 0, i % 4 === 1 ? template() : plain());
+        const cullable = (set.group.children.map((o) => o.userData[VIEW_CULL_KEY] as { group?: ViewCullable } | undefined).find((c) => c !== undefined)!.group)! as { cull: ViewCullable['cull']; asBefore?: ViewCullable['asBefore'] };
+        if (!tells) delete cullable.asBefore;
+        const { cull } = cullable;
+        cullable.cull = (view) => ((culls += 1), cull(view));
+        return set;
+      });
+      return { s, sets, culls: () => { const n = culls; culls = 0; return n; } };
+    });
+    const r = rng(9);
+    const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 400);
+    let yaw = 0, turn = 0, local = false;
+    const point = [0, 0, 0] as [number, number, number];
+    const cover = (): ShadowCover => ({ point: [...point], direction: [-0.36, -0.8, -0.48], across: 60 });
+    const asked = [0, 0];
+    let changes = 0;
+    let was = '';
+    const frames = 600;
+    for (let frame = 0; frame < frames; frame += 1) {
+      clock += 8;
+      if (r() < 0.03) turn = (r() - 0.5) * 0.09;
+      if (r() < 0.01) cam.fov = r() < 0.5 ? 60 : 35;
+      if (r() < 0.01) local = !local;
+      yaw += turn;
+      cam.rotation.set(0, yaw, 0);
+      cam.position.set(cam.position.x - Math.sin(yaw) * 0.5, 2, cam.position.z - Math.cos(yaw) * 0.5);
+      if (Math.hypot(cam.position.x, cam.position.z) > 220) cam.position.multiplyScalar(-0.9);
+      point[0] = cam.position.x;
+      point[2] = cam.position.z;
+      cam.updateProjectionMatrix();
+      const now = stages.map(({ s, sets }) => {
+        s.frame(cam, cover(), local);
+        // What is drawn, and which of its copies the view's pass takes.
+        return sets.map((set) => set.meshes.map((m) => (m.visible ? String((m.geometry as THREE.BufferGeometry & { indirectOffset?: number }).indirectOffset) : '-')).join(',')).join(' ');
+      });
+      expect(now[0], `frame ${frame}`).toBe(now[1]);
+      if (now[0] !== was) changes += 1;
+      was = now[0]!;
+      stages.forEach((x, i) => (asked[i]! += x.culls()));
+    }
+    expect(changes).toBeGreaterThan(100);
+    // (Each has its turn all the same.)
+    const turns = (frames * 160) / VIEW_REST_TURNS;
+    expect((asked[0]! - turns) * 10, 'culled beside its turn').toBeLessThan(asked[1]! - turns);
+    for (const { s } of stages) s.occ.dispose();
+    time.mockRestore();
   });
 });
 

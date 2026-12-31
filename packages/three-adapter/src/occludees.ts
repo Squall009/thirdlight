@@ -138,10 +138,19 @@ function pushMarkedVisible(parent: THREE.Object3D, out: THREE.Object3D[]): void 
 /** `o`, in a marked group, and what is below it: the visible marked meshes. */
 function pushIfMarked(o: THREE.Object3D, out: THREE.Object3D[]): void {
   if (!o.visible) return;
-  // One a pool draws with others makes no draw of the view's: there is nothing to leave out while it does.
-  if (o.userData[OCCLUDEE_KIND_KEY] !== undefined && (o as THREE.Mesh).isMesh === true && !hiddenFromView(o, HIDDEN_BY_POOL)) out.push(o);
+  if (isMarked(o)) out.push(o);
   if (o.children.length > 0) pushMarkedVisible(o, out);
 }
+
+/** As {@link pushIfMarked}, handed over one by one. */
+function eachMarked(o: THREE.Object3D, each: (o: THREE.Object3D) => void): void {
+  if (!o.visible) return;
+  if (isMarked(o)) each(o);
+  for (let i = 0; i < o.children.length; i += 1) eachMarked(o.children[i]!, each);
+}
+
+/** Whether an owner marked it. One a pool draws with others makes no draw of the view's: there is nothing to leave out while it does. */
+const isMarked = (o: THREE.Object3D): boolean => o.userData[OCCLUDEE_KIND_KEY] !== undefined && (o as THREE.Mesh).isMesh === true && !hiddenFromView(o, HIDDEN_BY_POOL);
 
 /** Of `o` and what is below it, those {@link occludeeCandidates} finds in `scene` now (none: it is not in the scene, or not where they are looked for). */
 export function occludeeCandidatesAt(scene: THREE.Object3D, o: THREE.Object3D, out: THREE.Object3D[]): THREE.Object3D[] {
@@ -156,6 +165,57 @@ export function occludeeCandidatesAt(scene: THREE.Object3D, o: THREE.Object3D, o
   while (group !== null && group.parent !== scene && group.visible) group = group.parent;
   if (group !== null && group.visible && group.parent === scene && group.userData[OCCLUDEE_GROUP_KEY] === true) pushIfMarked(o, out);
   return out;
+}
+
+/**
+ * The scene's drawables, those of {@link occludeeCandidates}, gone through again and again with a part in each frame.
+ * They are thousands, nearly all as they were: all of them in one frame make it a millisecond longer than the next.
+ */
+export class OccludeeRound {
+  /** The next of the scene's children, and the marked group before it whose own are gone through first (null: none), from which on. */
+  private child = 0;
+  private group: THREE.Object3D | null = null;
+  private below = 0;
+  private met = 0;
+  /** How many there were the last time round. */
+  size = 0;
+
+  /** The round begins anew, `size` being how many there are. */
+  begin(size: number): void {
+    this.child = this.met = 0;
+    this.group = null;
+    this.size = size;
+  }
+
+  /**
+   * Hands `each` the next `n` of them (one below a group together with what is below it). True once the round is through,
+   * the next call beginning another. (Where children left meanwhile it may have passed some over.)
+   */
+  next(scene: THREE.Object3D, n: number, each: (o: THREE.Object3D) => void): boolean {
+    for (let left = n; left > 0; left -= 1) {
+      const { group } = this;
+      const kid = group !== null && group.parent === scene && group.visible ? group.children[this.below] : undefined;
+      if (kid !== undefined) {
+        this.below += 1;
+        this.met += 1;
+        eachMarked(kid, each);
+        continue;
+      }
+      this.group = null;
+      const c = scene.children[this.child];
+      if (c === undefined) {
+        this.begin(this.met);
+        return true;
+      }
+      this.child += 1;
+      this.met += 1;
+      each(c);
+      if (c.userData[OCCLUDEE_GROUP_KEY] !== true) continue;
+      this.group = c;
+      this.below = 0;
+    }
+    return false;
+  }
 }
 
 /** The scene's children and, below each marked group, its visible marked meshes: what the registry follows ({@link OccludeeRegistry.sync}). */
@@ -274,6 +334,10 @@ export class OccludeeRegistry {
   private readonly entries = new Map<THREE.Object3D, Entry>();
   private rejected = new WeakMap<THREE.Object3D, RejectedEntry>();
   private stamp = 0;
+  /** The stamp the round of {@link again} began with, whether it changed anything so far, and met a stand-in. */
+  private round = 0;
+  private roundChanged = false;
+  private standinMet = false;
   /** Those of the entries met since the stamp last moved. */
   private seen = 0;
   /** Moves whenever an entry came, went or was classified again. */
@@ -295,7 +359,34 @@ export class OccludeeRegistry {
       changed = true;
     }
     if (changed) this.revision += 1;
+    this.beginRound();
     return changed;
+  }
+
+  private beginRound(): void {
+    this.stamp += 1;
+    this.round = this.stamp;
+    this.roundChanged = this.standinMet = false;
+  }
+
+  /** `o`, which the scene holds, is looked at again: what it wears or is made of may be another. */
+  again(o: THREE.Object3D): void {
+    if (!this.look(o)) return;
+    this.revision += 1;
+    this.roundChanged = true;
+  }
+
+  /**
+   * All the scene holds was looked at {@link again}, over many frames: what was not met is asked for once more (`now`:
+   * the drawables to follow of it and what is below it), and dropped where there are none. True when the round changed
+   * anything. The next one begins.
+   */
+  roundDone(now: (o: THREE.Object3D) => readonly THREE.Object3D[]): boolean {
+    for (const e of this.entries.values()) if (e.seen < this.round && this.came(e.object, now(e.object))) this.roundChanged = true;
+    const { roundChanged } = this;
+    this.hasStandins = this.standinMet;
+    this.beginRound();
+    return roundChanged;
   }
 
   /**
@@ -347,7 +438,7 @@ export class OccludeeRegistry {
     const frustumCulled = o.frustumCulled;
     const marked = o.userData[OCCLUDEE_KIND_KEY];
     const standin = isOccluderStandin(m);
-    if (standin) this.hasStandins = true;
+    if (standin) this.hasStandins = this.standinMet = true;
     const transparent = Array.isArray(mat) ? hasTransparentMaterial(m) : mat.transparent;
     if (known === undefined) {
       const rej = this.rejected.get(o);
