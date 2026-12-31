@@ -127,8 +127,3 @@ function seaComposed(w: ShippedVoxelWorld, regions: ChunkSource, pool: WorkerPoo
 export function voxelWorkersArriving(on: boolean): void {
   pageVoxelWorkers.setArriving(on);
 }
-
-/** While `on` (somebody looks at a picture) this thread's voxel workers leave cores to those who make it (`most`: so many of them are busy at once; absent: as the machine's threads say). */
-export function voxelWorkersPlaying(on: boolean, most?: number): void {
-  pageVoxelWorkers.setPlaying(on, most);
-}

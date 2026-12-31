@@ -452,9 +452,6 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
       case 'voxels.presented':
         pageVoxelWorkers.setArriving(false);
         return;
-      case 'voxels.playing':
-        pageVoxelWorkers.setPlaying(m.on, m.most);
-        return;
       case 'voxels.focus':
         voxels?.setFocus(m.n, m.cells);
         return;
@@ -470,7 +467,6 @@ export function runSimWorker(endpoint: SimEndpoint, deps: SimWorkerDeps): void {
         return;
       case 'dispose':
         pageVoxelWorkers.setArriving(false);
-        pageVoxelWorkers.setPlaying(false);
         dispose();
         return;
     }

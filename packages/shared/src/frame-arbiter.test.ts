@@ -243,17 +243,6 @@ describe('the page\'s systems share what a frame has for them', () => {
     expect(a.grant('surfacePrepare')).toBeLessThanOrEqual(1);
   });
 
-  it('says when its frames begin to be covered and when they no longer are, once each', () => {
-    const a = new FrameArbiter(() => 0);
-    const heard: boolean[] = [];
-    const end = a.onCover((covered) => heard.push(covered && a.unseen));
-    for (const on of [false, true, true, false, false, true]) a.cover(on);
-    expect(heard).toEqual([true, false, true]);
-    end();
-    a.cover(false);
-    expect(heard).toHaveLength(3);
-  });
-
   it('holds nothing back while no frame is shown, or off a page', () => {
     let at: number | null = 0;
     const a = new FrameArbiter(() => at);

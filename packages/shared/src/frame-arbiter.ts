@@ -319,7 +319,6 @@ export class FrameArbiter {
   private showing = false;
   /** Something lies over the picture: nobody sees its frames. */
   private covered = false;
-  private readonly coverHearers = new Set<(covered: boolean) => void>();
 
   /** `frameAt`: when the page's frame began ({@link pageFrameAt}). */
   constructor(private readonly frameAt: () => number | null = pageFrameAt) {}
@@ -410,15 +409,7 @@ export class FrameArbiter {
 
   /** Whether something lies over the whole picture from now on: its frames are nothing to leave time to ({@link COVERED_SLICE_MS}). */
   cover(on: boolean): void {
-    if (on === this.covered) return;
     this.covered = on;
-    for (const hear of this.coverHearers) hear(on);
-  }
-
-  /** `hear` is told whenever something begins to lie over the whole picture or no longer does, until the function answered is called. */
-  onCover(hear: (covered: boolean) => void): () => void {
-    this.coverHearers.add(hear);
-    return () => void this.coverHearers.delete(hear);
   }
 
   /** Whether it does, and what is made for the picture comes in unseen: a system then brings in all at once what it brings in bit by bit for someone who looks on. */

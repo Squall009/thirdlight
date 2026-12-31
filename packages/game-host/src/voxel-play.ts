@@ -285,13 +285,6 @@ export function presentVoxelWorlds(ports: FollowedVoxelPorts, send: (b: ChunkDra
   };
 }
 
-/** The most voxel workers busy at once at play that the page's query names (`?voxelHelpers=N`, `all`: every one; undefined: as the machine's threads say). A bench's switch. */
-export function voxelHelpersFromUrl(search: string): number | undefined {
-  const text = new URLSearchParams(search).get('voxelHelpers');
-  if (text === 'all') return Infinity;
-  return text !== null && /^[1-9]\d?$/.test(text) ? Number(text) : undefined;
-}
-
 /** Whether the page's query holds level 0 back (`?voxelDetail=held`). */
 export function voxelDetailHeldFromUrl(search: string): boolean {
   return new URLSearchParams(search).get(VOXEL_DETAIL_URL_PARAM) === 'held';
