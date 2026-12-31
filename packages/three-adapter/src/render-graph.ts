@@ -68,6 +68,7 @@ import { LOD_CULL_LEVEL_KEY, LOD_LEVEL_KEY, LOD_MODEL_SCALE_KEY, LOD_OWNER_KEY, 
 import { maxScaleOf, MOST_VIEWS } from './view-cull';
 import { castsAnyShadow, isStaticCaster, MOVING_CASTER_KEY } from './shadow-casters';
 import { ParkedDraws } from './parked-draws';
+import { EntityTree } from './entity-tree';
 import { DRAWN_ELSEWHERE_KEY } from './program-warmer';
 import { hearersOf, stirred, tellsMoves, type MoveHearer } from './object-news';
 
@@ -408,8 +409,8 @@ export class RenderGraph {
   private readonly scene: THREE.Scene;
   private readonly animated: (entityId: string) => boolean;
   private readonly nodes = new Map<string, EntityNode>();
-  /** Each entity's children by id (the world table keeps only parents). */
-  private readonly kids = new Map<string, Set<string>>();
+  /** Which entities hang below which (the world table keeps only parents). */
+  private readonly tree = new EntityTree<EntityNode>({ has: (id) => this.world.has(id), node: (id) => this.nodes.get(id) });
   /** Objects listed on their own (block chunks): placed by their owner, never moved here. */
   private readonly loose = new Map<THREE.Object3D, Holding>();
   /** Every LOD switch (entity and loose ones). */
@@ -526,13 +527,7 @@ export class RenderGraph {
 
   /** Add an entity's row (its local transform starts at identity), or give it a new parent. */
   addEntity(id: string, parentId: string | null): void {
-    const before = this.world.parentOf(id);
-    if (before !== undefined && before !== parentId && before !== null) this.kids.get(before)?.delete(id);
-    if (parentId !== null) {
-      let set = this.kids.get(parentId);
-      if (set === undefined) this.kids.set(parentId, (set = new Set()));
-      set.add(id);
-    }
+    this.tree.move(id, this.world.parentOf(id) ?? null, parentId);
     this.world.add(id, parentId);
     this.revision += 1;
   }
@@ -542,21 +537,8 @@ export class RenderGraph {
    * hierarchy, not three's tree: a node's three children are only what that
    * one entity shows), its own first; those that show nothing have none.
    */
-  subtreeNodes(id: string): EntityNode[] {
-    const out: EntityNode[] = [];
-    if (!this.world.has(id)) return out;
-    const seen = new Set<string>();
-    // Any depth; a parent cycle (reported by the world table) ends where it closes.
-    const open = [id];
-    for (let at = open.pop(); at !== undefined; at = open.pop()) {
-      if (seen.has(at)) continue;
-      seen.add(at);
-      const node = this.nodes.get(at);
-      if (node !== undefined) out.push(node);
-      const kids = this.kids.get(at);
-      if (kids !== undefined) for (const k of kids) if (this.world.has(k)) open.push(k);
-    }
-    return out;
+  subtreeNodes(id: string): readonly EntityNode[] {
+    return this.tree.nodesFrom(id, this.revision);
   }
 
   /** An entity's world matrix into `out` (false: it is not realized). */
@@ -576,14 +558,7 @@ export class RenderGraph {
       this.posed.delete(node);
       this.nodes.delete(id);
     }
-    // Its children keep their parent's id (they hang under it again when it comes back).
-    const parent = this.world.parentOf(id);
-    if (parent !== undefined && parent !== null) {
-      const set = this.kids.get(parent);
-      set?.delete(id);
-      if (set?.size === 0 && !this.world.has(parent)) this.kids.delete(parent);
-    }
-    if (this.kids.get(id)?.size === 0) this.kids.delete(id);
+    this.tree.move(id, this.world.parentOf(id) ?? null, null);
     this.world.remove(id);
     this.revision += 1;
     return node;
@@ -600,6 +575,7 @@ export class RenderGraph {
     if (node === undefined && this.world.has(id)) {
       node = new EntityNode(id, this);
       this.nodes.set(id, node);
+      this.revision += 1;
       this.place(node);
     }
     return node;
@@ -828,15 +804,8 @@ export class RenderGraph {
    * the children included.
    */
   setHidden(own: ReadonlySet<string>): ReadonlySet<string> {
-    // Down from each, any depth; a parent cycle (reported by the world table) ends where it closes. What is not hidden
-    // is not looked at: this runs whenever something comes or goes, in a world of any size.
-    const out = new Set<string>();
-    const open = [...own];
-    for (let id = open.pop(); id !== undefined; id = open.pop()) {
-      if (out.has(id)) continue;
-      out.add(id);
-      for (const kid of this.kids.get(id) ?? []) open.push(kid);
-    }
+    // Down from each: what is not hidden is not looked at, this runs whenever something comes or goes, in a world of any size.
+    const out = this.tree.below(own);
     const before = this.hidden;
     this.hidden = out;
     for (const id of before) if (!out.has(id)) this.hideParts(id, false);

@@ -128,6 +128,28 @@ describe('RenderGraph', () => {
     expect(counts(() => root.removeFromParent())).toEqual([false, true]);
   });
 
+  it('names the nodes below an entity as they are now, looked up once while nothing comes or goes', () => {
+    const graph = new RenderGraph(new THREE.Scene(), () => false);
+    for (const [id, parent] of [['a', null], ['b', 'a'], ['c', 'b'], ['d', null]] as const) graph.addEntity(id, parent);
+    const names = (id = 'a'): string[] => graph.subtreeNodes(id).map((n) => n.entityId);
+    expect(names()).toEqual([]);
+    for (const id of ['a', 'c', 'd']) graph.nodeFor(id);
+    expect([names(), names('b'), names('d')]).toEqual([['a', 'c'], ['c'], ['d']]);
+    const known = graph.subtreeNodes('a');
+    graph.world.setLocal('a', [1, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
+    graph.update();
+    expect(graph.nodeFor('c')).toBe(known[1]);
+    expect(graph.subtreeNodes('a')).toBe(known);
+    graph.nodeFor('b');
+    expect(names()).toEqual(['a', 'b', 'c']);
+    graph.addEntity('d', 'c');
+    expect(names()).toEqual(['a', 'b', 'c', 'd']);
+    graph.removeEntity('b');
+    expect([names(), names('b')]).toEqual([['a'], []]);
+    graph.addEntity('b', 'a');
+    expect(names()).toEqual(['a', 'c', 'd']);
+  });
+
   it('tells everyone who hears of moves where an object is placed, each until that one is done', () => {
     const graph = new RenderGraph(new THREE.Scene(), () => false);
     graph.addEntity('a', null);

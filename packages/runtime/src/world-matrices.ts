@@ -10,8 +10,10 @@
  * `Matrix4.elements` order), 16 floats per row.
  *
  * Only what moved is composed: a local transform equal to the one the row
- * has marks nothing, and `update` composes the rows whose local transform
- * changed and their descendants — an idle scene composes none. The rows
+ * has marks nothing, and `update` goes to the rows whose local transform
+ * changed and from them down, to no other: a frame asks for it several times
+ * (what is held in a view goes with the very camera of that frame), in a
+ * world of ten thousand entities of which a few hundred move. The rows
  * composed by the last `update` are listed for the presenter
  * ({@link changedCount}, {@link changedId}), so it places only their drawables.
  */
@@ -30,16 +32,24 @@ export class WorldMatrices {
   private free: number[] = [];
   /** Each row's local transform as last given (compared, so an unchanged one marks nothing). */
   private trs = new Float64Array(0);
-  /** Rows whose local transform (or parent) changed since the last `update`. */
+  /** Rows whose local transform (or parent) changed since the last `update`: a mark each, and a list of them (a row that left may still be in it). */
   private dirty = new Uint8Array(0);
-  private anyDirty = false;
-  /** A parent came after its children or went before them: every row's parent row is looked up again. */
-  private structure = false;
-  /** Rows under each row, and rows that wait for a parent that is not in the table, by its id. */
-  private under = new Int32Array(0);
+  private readonly dirtyRows: number[] = [];
+  /**
+   * The first of the rows under each row, and of those that wait for a parent that is not in the table, by its id; and of
+   * each row the one after it and the one before it under the same parent (-1: none).
+   */
+  private first = new Int32Array(0);
   private readonly waiting = new Map<string, number>();
+  private next = new Int32Array(0);
+  private prior = new Int32Array(0);
   /** Per row in the running `update`: 1 composed this frame, 2 unchanged, `RESOLVING` its parents being resolved. */
   private state = new Uint8Array(0);
+  /** The `update` that state is of, and the last one that went on to what is under the row. */
+  private stateOf = new Uint32Array(0);
+  private walkedIn = new Uint32Array(0);
+  private round = 0;
+  private readonly open: number[] = [];
   /** The rows the last `update` composed. */
   private changed = new Int32Array(0);
   private changedN = 0;
@@ -77,8 +87,7 @@ export class WorldMatrices {
       this.trs[i * TRS + 7] = 1;
       this.trs[i * TRS + 8] = 1;
       this.trs[i * TRS + 9] = 1;
-      this.under[i] = 0;
-      if (this.waiting.has(id)) this.structure = true;
+      this.takeWaiting(i, id);
     } else if (this.parents[i] === parentId) return i;
     else this.unlink(i);
     this.mark(i);
@@ -90,7 +99,7 @@ export class WorldMatrices {
     const i = this.rows.get(id);
     if (i === undefined) return;
     this.unlink(i);
-    if (this.under[i]! > 0) this.structure = true;
+    this.leaveWaiting(i, id);
     this.rows.delete(id);
     this.ids[i] = null;
     this.parents[i] = null;
@@ -99,21 +108,49 @@ export class WorldMatrices {
     this.free.push(i);
   }
 
+  /** Put row `i` under its parent, or among those that wait for it. */
   private link(i: number, parentId: string | null): void {
     this.parents[i] = parentId;
     const row = parentId === null ? -1 : (this.rows.get(parentId) ?? -1);
     this.parentRow[i] = row;
-    if (row >= 0) this.under[row]! += 1;
-    else if (parentId !== null) this.waiting.set(parentId, (this.waiting.get(parentId) ?? 0) + 1);
+    this.prior[i] = -1;
+    this.next[i] = -1;
+    if (parentId === null) return;
+    const head = row >= 0 ? this.first[row]! : (this.waiting.get(parentId) ?? -1);
+    this.next[i] = head;
+    if (head >= 0) this.prior[head] = i;
+    if (row >= 0) this.first[row] = i;
+    else this.waiting.set(parentId, i);
   }
 
   private unlink(i: number): void {
-    const [row, parentId] = [this.parentRow[i]!, this.parents[i]!];
-    if (row >= 0) this.under[row]! -= 1;
+    const [row, parentId, prior, next] = [this.parentRow[i]!, this.parents[i]!, this.prior[i]!, this.next[i]!];
+    if (next >= 0) this.prior[next] = prior;
+    if (prior >= 0) this.next[prior] = next;
+    else if (row >= 0) this.first[row] = next;
     else if (parentId !== null) {
-      const left = (this.waiting.get(parentId) ?? 0) - 1;
-      if (left > 0) this.waiting.set(parentId, left);
+      if (next >= 0) this.waiting.set(parentId, next);
       else this.waiting.delete(parentId);
+    }
+  }
+
+  /** Row `i`, which is new, is `id`'s: those that waited for it stand under it. */
+  private takeWaiting(i: number, id: string): void {
+    const head = this.waiting.get(id) ?? -1;
+    this.first[i] = head;
+    if (head < 0) return;
+    this.waiting.delete(id);
+    for (let r = head; r >= 0; r = this.next[r]!) this.parentRow[r] = i;
+  }
+
+  /** `id` leaves row `i`: those under it are roots and wait for it to come again. */
+  private leaveWaiting(i: number, id: string): void {
+    const head = this.first[i]!;
+    if (head < 0) return;
+    this.waiting.set(id, head);
+    for (let r = head; r >= 0; r = this.next[r]!) {
+      this.parentRow[r] = -1;
+      this.mark(r);
     }
   }
 
@@ -183,24 +220,23 @@ export class WorldMatrices {
    */
   update(): void {
     this.changedN = 0;
-    if (!this.anyDirty && !this.structure) return;
-    const n = this.ids.length;
-    if (this.structure) {
-      this.structure = false;
-      this.waiting.clear();
-      this.under.fill(0, 0, n);
-      for (let i = 0; i < n; i += 1) {
-        if (this.ids[i] === null) continue;
-        const was = this.parentRow[i];
-        this.link(i, this.parents[i]!);
-        // A parent that came or went changes the row's world.
-        if (this.parentRow[i] !== was) this.dirty[i] = 1;
-      }
+    const { dirtyRows } = this;
+    if (dirtyRows.length === 0) return;
+    this.round += 1;
+    for (const i of dirtyRows) this.composeFrom(i);
+    for (const i of dirtyRows) this.dirty[i] = 0;
+    dirtyRows.length = 0;
+  }
+
+  /** Compose row `i` and all that is under it, each once in an `update`. */
+  private composeFrom(i: number): void {
+    const { open, next, first, walkedIn, round } = this;
+    open.push(i);
+    for (let r = open.pop(); r !== undefined; r = open.pop()) {
+      if (walkedIn[r] === round) continue;
+      walkedIn[r] = round;
+      if (this.resolve(r)) for (let k = first[r]!; k >= 0; k = next[k]!) open.push(k);
     }
-    this.anyDirty = false;
-    this.state.fill(0, 0, n);
-    for (let i = 0; i < n; i += 1) if (this.ids[i] !== null) this.resolve(i);
-    this.dirty.fill(0, 0, n);
   }
 
   /** How many rows the last `update` composed. */
@@ -235,8 +271,9 @@ export class WorldMatrices {
   }
 
   private mark(i: number): void {
+    if (this.dirty[i] === 1) return;
     this.dirty[i] = 1;
-    this.anyDirty = true;
+    this.dirtyRows.push(i);
   }
 
   /** Parent cycles met so far (diagnostics; the data the runtime is given has none). */
@@ -250,10 +287,12 @@ export class WorldMatrices {
    * has) is cut where it closes, and reported.
    */
   private resolve(i: number): boolean {
-    const known = this.state[i]!;
+    const { round, stateOf } = this;
+    const known = stateOf[i] === round ? this.state[i]! : 0;
     if (known === 1 || known === 2) return known === 1;
     const p = this.parentRow[i]!;
     this.state[i] = RESOLVING;
+    stateOf[i] = round;
     let root = p < 0;
     if (!root && this.state[p] === RESOLVING) {
       root = true;
@@ -282,16 +321,21 @@ export class WorldMatrices {
     pr.set(this.parentRow);
     pr.fill(-1, this.parentRow.length);
     this.parentRow = pr;
-    const un = new Int32Array(cap);
-    un.set(this.under);
-    this.under = un;
-    const ch = new Int32Array(cap);
-    ch.set(this.changed);
-    this.changed = ch;
+    const links = (was: Int32Array): Int32Array<ArrayBuffer> => {
+      const all = new Int32Array(cap);
+      all.set(was);
+      return all;
+    };
+    this.first = links(this.first);
+    this.next = links(this.next);
+    this.prior = links(this.prior);
+    this.changed = links(this.changed);
     const di = new Uint8Array(cap);
     di.set(this.dirty);
     this.dirty = di;
     this.state = new Uint8Array(cap);
+    this.stateOf = new Uint32Array(cap);
+    this.walkedIn = new Uint32Array(cap);
     const tr = new Float64Array(cap * TRS);
     tr.set(this.trs);
     this.trs = tr;

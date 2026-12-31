@@ -104,8 +104,8 @@ function stage(opts: { statics: boolean; sun?: THREE.Vector3 }) {
   };
   const occ = new InstanceOcclusion(renderer, { drawing: 0, firstPass: () => true });
   occ.attach(scene);
-  const culler = new ViewCuller();
   const clock = { now: 1000 };
+  const culler = new ViewCuller(() => clock.now);
   const revision = new StaticShadowRevision(() => clock.now);
   const light = new THREE.DirectionalLight();
   light.castShadow = true;
