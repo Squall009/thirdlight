@@ -13,8 +13,12 @@
  * The order is the queue's: what it was given first is done first. A write to a buffer that comes while something waits
  * is a copy in the encoder, at its place between the passes; its data goes up with the encoder, all writes' in one
  * piece. Writing down is what makes that right: a frame's passes lie in one another (a shadow map is drawn while its
- * scene is), and an encoder that has a pass open takes neither another pass nor a copy. A write to a texture and a
- * read of a buffer send what waits first, and what is destroyed goes after it.
+ * scene is), and an encoder that has a pass open takes neither another pass nor a copy. A read of a buffer sends what
+ * waits first, and what is destroyed goes after it.
+ *
+ * A small write to a texture is a copy as well, whether something waits or not: what streams in brings them by the
+ * hundred (a distant hill's bricks), each a call of its own to the graphics process with memory of its own. A copy's
+ * rows begin {@link ROW_BYTES} apart, so narrow ones lie side by side. A larger write is the queue's, after what waits.
  *
  * A pass of very many draws is not written down: it has an encoder of its own, which records it while it is asked for.
  *
@@ -33,6 +37,13 @@ const LARGE_FOR = 128;
 /** Bytes there is room for among the writes that go with an encoder: at first, and at most. */
 const FIRST_ROOM = 1 << 18;
 const MOST_ROOM = 1 << 23;
+/** How far apart WebGPU has the rows of a copy from a buffer into a texture begin: a multiple of this. */
+const ROW_BYTES = 256;
+/** Bytes a write to a texture has at most to go with an encoder, and what each in a shelf of narrow ones begins at a multiple of (a texel's or block's bytes divide it). */
+const SMALL_TEXELS = 1 << 16;
+const TEXEL_STEP = 16;
+/** Formats whose rows are not rows of colour texels: their writes are the queue's. */
+const BLOCKS_OR_DEPTH = /^(bc|etc|eac|astc|depth|stencil)/;
 /** WebGPU's `GPUBufferUsage.COPY_SRC | COPY_DST`. */
 const USAGE = 0x4 | 0x8;
 
@@ -68,7 +79,15 @@ interface CommandEncoder {
   beginRenderPass(d: object): Pass;
   beginComputePass(d?: object): Pass;
   copyBufferToBuffer(from: object, fromAt: number, to: object, toAt: number, bytes: number): void;
+  copyBufferToTexture(from: object, to: object, size: TexelSize): void;
   finish(): object;
+}
+
+type TexelSize = readonly number[] | { readonly width: number; readonly height?: number; readonly depthOrArrayLayers?: number };
+interface TexelLayout {
+  readonly offset?: number;
+  readonly bytesPerRow?: number;
+  readonly rowsPerImage?: number;
 }
 
 type Data = ArrayBuffer | ArrayBufferView;
@@ -76,7 +95,7 @@ type Data = ArrayBuffer | ArrayBufferView;
 interface Queue {
   submit(list: Iterable<object>): void;
   writeBuffer(b: object, at: number, data: Data, from?: number, count?: number): void;
-  writeTexture?(...a: unknown[]): void;
+  writeTexture?(to: object, data: Data, layout: TexelLayout, size: TexelSize): void;
   copyExternalImageToTexture?(...a: unknown[]): void;
   onSubmittedWorkDone?(...a: unknown[]): unknown;
 }
@@ -97,6 +116,8 @@ export interface SharedEncoderCounts {
   /** Writes to buffers that went with an encoder, and their bytes. */
   copies: number;
   bytes: number;
+  /** Writes to textures that did. */
+  texels: number;
   /** What sent an encoder: `done` (the running task ended), `canvas`, `waited`, `large`, or the call that must not pass it. */
   readonly why: Record<string, number>;
   /** The first error the device reported (null: none): nothing is shared since. */
@@ -487,7 +508,7 @@ function afterAll(then: () => void): void {
 }
 
 class SharedEncoder {
-  readonly counts: SharedEncoderCounts = { asked: 0, encoders: 0, sent: 0, copies: 0, bytes: 0, why: {}, failed: null };
+  readonly counts: SharedEncoderCounts = { asked: 0, encoders: 0, sent: 0, copies: 0, bytes: 0, texels: 0, why: {}, failed: null };
   /** What was submitted waits in it (null: nothing does), and since when. */
   private encoder: CommandEncoder | null = null;
   private since = 0;
@@ -498,6 +519,8 @@ class SharedEncoder {
   private floats = new Float32Array(this.bytes.buffer);
   private used = 0;
   private lacked = 0;
+  /** Where the narrow texture writes lie side by side: its first byte, how far it is taken, its rows (0: there is none). */
+  private readonly shelf = { at: 0, taken: 0, rows: 0 };
   private carrier: GpuBuffer;
   private readonly make: (d: { label: string }) => CommandEncoder;
   private readonly submit: (list: Iterable<object>) => void;
@@ -512,7 +535,14 @@ class SharedEncoder {
     device.createCommandEncoder = (d) => this.begin(d?.label ?? '');
     queue.submit = (list) => this.take(list);
     queue.writeBuffer = (b, at, data, from, count) => this.carry(b, at, data, from, count);
-    for (const name of ['writeTexture', 'copyExternalImageToTexture', 'onSubmittedWorkDone'] as const) sendsFirst(queue, name, () => this.send(name));
+    const writeTexture = queue.writeTexture?.bind(queue);
+    if (writeTexture !== undefined)
+      queue.writeTexture = (to, data, layout, size) => {
+        if (this.carryTexels(to, data, layout, size)) return;
+        this.send('writeTexture');
+        writeTexture(to, data, layout, size);
+      };
+    for (const name of ['copyExternalImageToTexture', 'onSubmittedWorkDone'] as const) sendsFirst(queue, name, () => this.send(name));
     device.addEventListener?.('uncapturederror', (e) => {
       this.counts.failed ??= (e as { error?: { message?: string } } | undefined)?.error?.message ?? 'unknown';
       this.send('failed');
@@ -594,6 +624,39 @@ class SharedEncoder {
     this.counts.bytes += bytes;
   }
 
+  /** A small write to a texture goes with what waits, after it (false: it is the queue's). */
+  private carryTexels(to: object, data: Data, layout: TexelLayout, size: TexelSize): boolean {
+    const { bytesPerRow: row, rowsPerImage, offset = 0 } = layout;
+    const { format } = (to as { texture: { format?: string } }).texture;
+    if (row === undefined || row > SMALL_TEXELS || format === undefined || BLOCKS_OR_DEPTH.test(format) || this.counts.failed !== null) return false;
+    const [height, depth] = 'width' in size ? [size.height ?? 1, size.depthOrArrayLayers ?? 1] : [size[1] ?? 1, size[2] ?? 1];
+    const rows = (rowsPerImage ?? height) * (depth - 1) + height;
+    const from = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset + offset, data.byteLength - offset) : new Uint8Array(data, offset);
+    const apart = Math.ceil(row / ROW_BYTES) * ROW_BYTES;
+    // (Rows that are not all there: the browser says what is wrong with them, or that the last one may be short.)
+    if (rows <= 0 || apart * rows > SMALL_TEXELS || from.byteLength < row * rows) return false;
+    const { shelf } = this;
+    if (shelf.rows !== rows || shelf.taken + row > ROW_BYTES || this.encoder === null) {
+      const at = Math.ceil(this.used / ROW_BYTES) * ROW_BYTES;
+      if (at + apart * rows > this.bytes.byteLength) {
+        this.lacked = at + apart * rows;
+        this.send('room');
+        // (The first of the next encoder.)
+        if (apart * rows > this.bytes.byteLength) return false;
+        return this.carryTexels(to, data, layout, size);
+      }
+      this.used = at + apart * rows;
+      Object.assign(shelf, { at, taken: 0, rows });
+    }
+    const at = shelf.at + shelf.taken;
+    for (let i = 0; i < rows; i += 1) this.bytes.set(from.subarray(i * row, (i + 1) * row), at + i * apart);
+    shelf.taken = Math.ceil((shelf.taken + row) / TEXEL_STEP) * TEXEL_STEP;
+    this.open().copyBufferToTexture({ buffer: this.carrier, offset: at, bytesPerRow: apart, rowsPerImage: rowsPerImage ?? height }, to, size);
+    this.counts.texels += 1;
+    this.counts.bytes += row * rows;
+    return true;
+  }
+
   /** Hand over what waits, and `then` with it; `why`: what asks for it. */
   send(why: string, then?: object): void {
     const { encoder, counts } = this;
@@ -605,7 +668,7 @@ class SharedEncoder {
     }
     this.encoder = null;
     if (this.used > 0) this.write(this.carrier, 0, this.bytes, 0, this.used);
-    this.used = 0;
+    this.used = this.shelf.rows = 0;
     const done = encoder.finish();
     counts.sent += 1;
     counts.why[why] = (counts.why[why] ?? 0) + 1;

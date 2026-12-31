@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { attachDecalPrograms, DECAL_PROGRAM_WAIT_MS, DecalPrograms, awaitedWarmDraw } from './decal-programs';
 import { drawWithAsyncPipelines } from './node-builds';
 import { ProgramWarmer } from './program-warmer';
-import { attachProjectedDecals, ProjectedDecals, registerProjectedDecals } from './projected-decals';
+import { attachProjectedDecals, DECAL_LAYERS_KEY, DECALS_LATER_KEY, DECALS_REACH_KEY, ProjectedDecals, registerProjectedDecals } from './projected-decals';
 
 const NEAR = { min: [-1, -1, -1], max: [1, 1, 1], layerMask: 1 };
 
@@ -54,6 +54,14 @@ async function stage() {
     else pass();
     return { builds: seen.builds - before, decals: seen.material !== m.material };
   };
+  /** A precompile of `m` alone: how many programs it made. */
+  const precompile = (m: THREE.Mesh): number => {
+    const before = seen.builds;
+    (r as unknown as { _compilationPromises: unknown })._compilationPromises = [];
+    inner.renderObject(m, scene, camera, m.geometry, m.material, null, lights);
+    (r as unknown as { _compilationPromises: unknown })._compilationPromises = null;
+    return seen.builds - before;
+  };
   const decals = new ProjectedDecals();
   attachProjectedDecals(scene, decals);
   const mesh = (): THREE.Mesh => {
@@ -68,7 +76,7 @@ async function stage() {
     m.updateMatrixWorld();
   };
   decals.setBoxes([NEAR]);
-  return { scene, draw, mesh, reach };
+  return { scene, draw, precompile, mesh, reach };
 }
 
 describe('an object a decal comes to reach', () => {
@@ -95,6 +103,33 @@ describe('an object a decal comes to reach', () => {
     asked[0]!.done(true);
     expect(s.draw(m)).toEqual({ builds: 0, decals: true });
     expect(asked).toHaveLength(1);
+  });
+
+  it('has both programs made by a precompile behind a loading screen, and builds nothing when a decal reaches it', () => {
+    let hidden = false;
+    attachDecalPrograms(s.scene, new DecalPrograms((object, done) => void asked.push({ object, done }), () => now, () => hidden));
+    // In play one that nothing reaches is built for what it is.
+    expect(s.precompile(s.mesh())).toBe(1);
+    hidden = true;
+    const m = s.mesh();
+    (m.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+    expect(s.precompile(m)).toBe(2);
+    hidden = false;
+    expect(s.draw(m)).toEqual({ builds: 0, decals: false });
+    s.reach(m);
+    expect(s.draw(m)).toEqual({ builds: 0, decals: true });
+    expect(asked).toEqual([]);
+  });
+
+  it('makes no second program of what no decal ever lies on, but of what stands for something they do', () => {
+    attachDecalPrograms(s.scene, new DecalPrograms((object, done) => void asked.push({ object, done }), () => now, () => true));
+    const made = [{ [DECAL_LAYERS_KEY]: 0 }, { [DECALS_REACH_KEY]: false }, { [DECALS_REACH_KEY]: false, [DECALS_LATER_KEY]: true }].map((marks, i) => {
+      const m = s.mesh();
+      m.material = new THREE.MeshStandardMaterial({ alphaTest: 0.5, side: ([THREE.FrontSide, THREE.BackSide, THREE.DoubleSide] as const)[i]! });
+      Object.assign(m.userData, marks);
+      return s.precompile(m);
+    });
+    expect(made).toEqual([1, 1, 2]);
   });
 
   it('shares one build with the others that need the same program', () => {

@@ -22,7 +22,7 @@ import { batchMembersOf } from './batch-members';
 import type { AutoBatcher } from './batching';
 import { buildPacerOf } from './build-pacer';
 import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
-import { dedupedSceneDrawables } from './program-warmer';
+import { dedupedSceneCasters, dedupedSceneDrawables } from './program-warmer';
 import type { AdapterEffects } from './adapter-effects';
 import type { AdapterParts } from './adapter-parts';
 import type { AdapterSprites, SpritesWritten } from './adapter-sprites';
@@ -450,6 +450,8 @@ export class AdapterFrame {
                         return deduped.length > 0 ? deduped : undefined;
                       })()
                     : objects;
+                // A lamp that comes near for the first time draws all round it at once: what casts has its programs by then.
+                if (unseen() && (reason === 'start' || reason === 'scene')) shadows(dedupedSceneCasters(p.scene, p.level.warmer.representatives()));
                 const held = reason !== 'background';
                 const sync = !this.drawn && held;
                 const target = renderer as unknown as object;

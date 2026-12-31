@@ -38,7 +38,7 @@ import { AFTER_PYRAMID_KEY } from './occlusion-passes';
 import { SEE_THROUGH_KEY } from './see-through';
 import { SURFACE_READ_KEY } from './surface-cache-read';
 import { VoxelWorldDraws } from './voxel-world-draws';
-import { dedupedSceneDrawables, DRAWN_ELSEWHERE_KEY, hiddenWarmDraw, meshWarmDraw, programKeyOf, programsStateOf, ProgramWarmer, sceneLightingWarmDraw, kindBatchWarm, WARM_GROUP_DRAWS, warmShownModels, type WarmDraw, type WarmKind } from './program-warmer';
+import { dedupedSceneCasters, dedupedSceneDrawables, DRAWN_ELSEWHERE_KEY, hiddenWarmDraw, meshWarmDraw, programKeyOf, programsStateOf, ProgramWarmer, sceneLightingWarmDraw, kindBatchWarm, WARM_GROUP_DRAWS, warmShownModels, type WarmDraw, type WarmKind } from './program-warmer';
 import { RenderGraph } from './render-graph';
 import { StampedDrawCut } from './stamped-draw-cut';
 import { wgslOf, wgslRenderer } from './test-wgsl';
@@ -918,6 +918,21 @@ describe('a scene\'s programs warmed at its load', () => {
     warmer.frame();
     // Visible snapshot supplies visiblePlain once; fgColourReps survives generation resets and adds hiddenModel and instanced (not detached, not duplicating visiblePlain).
     expect(groups.flat()).toEqual([visiblePlain, hiddenModel, instanced]);
+  });
+
+  it('dedupedSceneCasters names one caster a shadow program, of what is drawn and of what else is handed', () => {
+    const scene = new THREE.Scene();
+    const mesh = (geometry: THREE.BufferGeometry, casts = true, side: THREE.Side = THREE.FrontSide): THREE.Mesh => {
+      const m = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ side }));
+      m.castShadow = casts;
+      return m;
+    };
+    const bare = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+    const [box, same, other, none, hidden, level] = [mesh(new THREE.BoxGeometry()), mesh(new THREE.BoxGeometry()), mesh(bare), mesh(new THREE.BoxGeometry(), false, THREE.DoubleSide), mesh(bare.clone().setIndex([0, 1, 2])), mesh(new THREE.BoxGeometry(), true, THREE.DoubleSide)];
+    hidden!.visible = false;
+    scene.add(none!, box!, same!, other!, hidden!);
+    expect(dedupedSceneCasters(scene, [])).toEqual([box, other]);
+    expect(dedupedSceneCasters(scene, [same!, level!])).toEqual([box, other, level]);
   });
 
   it('dedupedSceneDrawables deduplicates plain meshes, preserves distinct drawables, and respects camera layers without stopping recursion', () => {

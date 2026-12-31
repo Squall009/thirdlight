@@ -31,7 +31,7 @@ import { OFF_VIEW_LAYER } from './view-hidden';
 import { PieceDraw } from './voxel-piece-draw';
 import { PIECE_RENDER_ORDER } from './voxel-piece-batches';
 import { programRefused } from './node-builds';
-import { DECAL_LAYERS_KEY } from './projected-decals';
+import { DECALS_LATER_KEY, DECALS_REACH_KEY } from './projected-decals';
 import { dropMark } from './user-marks';
 import { VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelSurfaceObject } from './voxel-surface';
 import { VOXEL_CRACK_ATTRIBUTE } from './voxel-surface-damage';
@@ -124,7 +124,9 @@ export function voxelGroundWarm(root: THREE.Object3D, materials: readonly THREE.
     const m = new THREE.Mesh(geometry, material);
     m.name = 'voxel warm ground';
     m.userData[WARM_ONLY_KEY] = true;
-    m.userData[DECAL_LAYERS_KEY] = 0;
+    // No decal reaches it here; what they lie on is drawn with the same geometry (`voxel-ground-pool.ts`), its program made beside this one.
+    m.userData[DECALS_REACH_KEY] = false;
+    m.userData[DECALS_LATER_KEY] = true;
     m.visible = false;
     m.matrixAutoUpdate = false;
     m.frustumCulled = false;
