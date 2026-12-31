@@ -42,10 +42,12 @@ export interface VolumeReadWindows {
 /** The cells round a point a level's read weighs. */
 const CELLS = 8;
 
-/** Where the loops of the read over the levels (int) and over a level's cells (uint; null: a call a cell) end. */
+/** Where the loops of the read over the levels (int) and over eight cells (uint; null: a call a cell) end. */
 export interface ReadLoops {
   readonly levels: N;
   readonly cells: N | null;
+  /** All eight cells of a level are asked for at once ({@link cellsAtOnce}), not one after another. */
+  readonly atOnce: boolean;
 }
 
 /** The volume as a light of the scene: lit programs find its node among their lights (and are built again when it comes). */
@@ -63,8 +65,8 @@ export class VoxelVolumeLight extends THREE.Light {
   readonly pool: N;
   readonly index: N;
   readonly originNodes: readonly N[];
-  /** Where the read's loops end: numbers the shader's compiler does not know, so it writes a loop's body once. */
-  readonly ends: ReadLoops;
+  /** Where the read's loops over the levels and over a level's cells end: numbers the shader's compiler does not know, so it writes a loop's body once. */
+  readonly ends: { readonly levels: N; readonly cells: N };
   private readonly across: N = uniform(VOLUME_WINDOW_BRICKS[0]).setGroup(renderGroup);
   /** The number of the windows programs find bricks through (0: the seat's own), and whether others ever were: what a draw binds goes by it. */
   shown = 0;
@@ -234,8 +236,9 @@ interface LevelRead {
   /** A surface's read (cells across a solid one from it are not counted); false: a particle's, read at its centre. */
   readonly surface: boolean;
   readonly probe: VolumeReadFlag['probe'];
-  /** Where the loop over the eight cells ends (uint; null: a call a cell). */
-  readonly cells: N | null;
+  /** Where a loop over the eight cells ends (uint; null: a call a cell), and whether they are read at once instead ({@link ReadLoops}). */
+  readonly cells: ReadLoops['cells'];
+  readonly atOnce: boolean;
 }
 
 /** What {@link cellRead} puts beside a cell's light: the level does not know the cell, knows it dark, or holds its light. */
@@ -315,7 +318,8 @@ function levelRead(r: LevelRead): N {
     const b1 = i0.add(1).div(VOLUME_BRICK_CELLS).floor();
     // The level's window holds one of the bricks the eight cells lie in.
     If(b1.greaterThanEqual(origin).all().and(b0.lessThan(origin.add(dims)).all()), () => {
-      if (r.cells !== null) cellsInLoop(own, r.cells, { i0, f, sum, ws, held, known });
+      if (r.atOnce) cellsAtOnce(own, { i0, f, sum, ws, held, known });
+      else if (r.cells !== null) cellsInLoop(own, r.cells, { i0, f, sum, ws, held, known });
       else cellsByCall(own, { i0, f, sum, ws, held, known });
     });
     return vec4(sum.div(max(ws, float(1e-4))), r.surface ? select(ws.greaterThan(0), known, float(0)) : ws);
@@ -369,6 +373,82 @@ function cellsByCall(r: LevelRead, s: CellsSum): void {
 /** What a word's exponent bits are raised by to be a float's own: the power of two its three parts are of. */
 const WORD_TO_FLOAT_EXPONENT = 127 - VOLUME_WORD.expBias - VOLUME_WORD.mantissaBits;
 
+/** A word's light times `share`, its power of two made of the word's own bits. */
+function wordShare(word: N, share: N): N {
+  const scale = uintBitsToFloat(word.shiftRight(uint(27)).add(uint(WORD_TO_FLOAT_EXPONENT)).shiftLeft(uint(23)));
+  return vec3(float(word.bitAnd(uint(511))), float(word.shiftRight(uint(9)).bitAnd(uint(511))), float(word.shiftRight(uint(18)).bitAnd(uint(511)))).mul(scale.mul(share));
+}
+
+/** The three faces toward `n`, and what each counts (the ambient cube's: the normal's square along its axis). */
+const facesToward = (n: N): { readonly faces: N; readonly by: N } => ({
+  faces: uvec3(select(n.x.lessThan(0), uint(1), uint(0)), select(n.y.lessThan(0), uint(3), uint(2)), select(n.z.lessThan(0), uint(5), uint(4))).toVar('tlCellFaces'),
+  by: n.mul(n).toVar('tlCellBy'),
+});
+
+/**
+ * The eight cells at once: the slots of all their bricks are asked for before any is waited for, and then all their
+ * faces, whether they count or not. A lit surface's program holds so much that a graphics card keeps few pixels of it
+ * under way, so what a pixel waits for is what it costs: cell after cell that is sixteen waits, this way two. The words
+ * stay as they were read until the cells that count are known, so the light is added up once.
+ */
+function cellsAtOnce(r: LevelRead, s: CellsSum): void {
+  const { n, index, pool } = r;
+  const { i0, f, sum, ws, held, known } = s;
+  const first = ivec3(i0).toVar('tlCellFirst');
+  const brick = first.shiftRight(uvec3(VOLUME_BRICK_SHIFT)).toVar('tlCellBrick');
+  const dims = ivec3(r.dims).toVar('tlCellDims');
+  const inWindow = brick.sub(ivec3(r.origin)).toVar('tlCellInWindow');
+  const wrapped = brick.sub(dims.mul(ivec3(vec3(brick).div(r.dims).floor()))).toVar('tlCellWrapped');
+  // On each axis the nearer cell (the first one's) and the further one: their places in their bricks, whether the
+  // further one's brick is the next, and what each weighs.
+  const near = first.bitAnd(ivec3(VOLUME_BRICK_CELLS - 1)).toVar('tlCellNear');
+  const past = near.add(1).toVar('tlCellPast');
+  const over = past.shiftRight(uvec3(VOLUME_BRICK_SHIFT)).toVar('tlCellOver');
+  const further = past.bitAnd(ivec3(VOLUME_BRICK_CELLS - 1)).toVar('tlCellFurther');
+  const next = wrapped.add(over).toVar('tlCellNext');
+  const nextAt = next.mul(ivec3(next.notEqual(dims))).toVar('tlCellNextAt');
+  const beyond = inWindow.add(over).toVar('tlCellBeyond');
+  const inside = (at: N): N => ivec3(at.greaterThanEqual(ivec3(0))).mul(ivec3(at.lessThan(dims)));
+  const holds = [inside(inWindow).toVar('tlCellHolds0'), inside(beyond).toVar('tlCellHolds1')];
+  const [place, column, share] = [[near, further], [wrapped, nextAt], [f.oneMinus().toVar('tlCellShare0'), f]];
+  const { faces, by } = facesToward(n);
+  const cells = Array.from({ length: CELLS }, (_, k) => {
+    const pick = (of: readonly N[], a: 'x' | 'y' | 'z', bit: number): N => of[(k >> bit) & 1]![a];
+    const slot = index.load(ivec2(pick(column!, 'x', 0).add(pick(column!, 'z', 2).mul(dims.x)), pick(column!, 'y', 1).add(r.row))).x;
+    return { pick, slot: slot.mul(uint(pick(holds, 'x', 0).mul(pick(holds, 'y', 1)).mul(pick(holds, 'z', 2)))).toVar(`tlCellSlot${k}`) };
+  });
+  // (A cell without a brick reads the first one's words, which do not count.)
+  const words = cells.map(({ pick, slot }, k) => {
+    const b = max(slot, uint(1)).sub(uint(1));
+    const cell = uint(pick(place!, 'x', 0)).add(uint(pick(place!, 'y', 1)).mul(uint(VOLUME_BRICK_CELLS))).add(uint(pick(place!, 'z', 2)).mul(uint(VOLUME_BRICK_CELLS ** 2)));
+    const x = b.mod(uint(VOLUME_BRICKS_PER_ROW)).mul(uint(VOLUME_BRICK_TEXELS)).add(cell.mul(uint(VOLUME_FACES))).toVar(`tlCellAtX${k}`);
+    const y = int(b.div(uint(VOLUME_BRICKS_PER_ROW))).toVar(`tlCellAtY${k}`);
+    return (['x', 'y', 'z'] as const).map((a) => pool.load(ivec2(int(x.add(faces[a])), y)).x.toVar(`tlCell${a.toUpperCase()}${k}`));
+  });
+  // Of the cells with a weight: the known ones' weight, and a bit for each that holds light.
+  const met = uint(0).toVar('tlCellMet');
+  const weights = cells.map(({ pick, slot }, k) => {
+    const w = pick(share!, 'x', 0).mul(pick(share!, 'y', 1)).mul(pick(share!, 'z', 2)).toVar(`tlCellWeight${k}`);
+    const counts = w.greaterThan(VOLUME_READ_MIN_WEIGHT);
+    const knows = counts.and(slot.notEqual(uint(0)));
+    known.addAssign(select(knows, w, float(0)));
+    met.bitOrAssign(select(counts, uint(1 << k), uint(0)));
+    held.bitOrAssign(select(knows.and(words[k]![0]!.notEqual(uint(0))), uint(1 << k), uint(0)));
+    return w;
+  });
+  const taken = held.toVar('tlCellTaken');
+  if (r.surface) {
+    If(held.notEqual(met), () => {
+      taken.assign(reach(held, f, r.ng, 'tlVolume', r.cells));
+    });
+  }
+  words.forEach(([wx, wy, wz], k) => {
+    const w = weights[k]!.mul(float(taken.shiftRight(uint(k)).bitAnd(uint(1)))).toVar(`tlCellTakes${k}`);
+    sum.addAssign(wordShare(wx!, by.x.mul(w)).add(wordShare(wy!, by.y.mul(w))).add(wordShare(wz!, by.z.mul(w))));
+    ws.addAssign(w);
+  });
+}
+
 /**
  * The eight cells in one loop, which ends at `end`. A cell takes over the slot of the one before it where both lie in
  * one brick, and its light is added as it comes: that is the light of the cells that count wherever each cell with a
@@ -388,19 +468,13 @@ function cellsInLoop(r: LevelRead, end: N, s: CellsSum): void {
   const dims = ivec3(r.dims).toVar('tlCellDims');
   const inWindow = brick.sub(ivec3(r.origin)).toVar('tlCellInWindow');
   const wrapped = brick.sub(dims.mul(ivec3(vec3(brick).div(r.dims).floor()))).toVar('tlCellWrapped');
-  // The three faces toward the normal and what each counts (the ambient cube's: the normal's square along its axis).
-  const faces = uvec3(select(n.x.lessThan(0), uint(1), uint(0)), select(n.y.lessThan(0), uint(3), uint(2)), select(n.z.lessThan(0), uint(5), uint(4))).toVar('tlCellFaces');
-  const by = n.mul(n).toVar('tlCellBy');
+  const { faces, by } = facesToward(n);
   const wanted = ALL.toVar('tlCellWanted');
   // The brick the slot is of (a bit an axis: the first cell's or the next one along it).
   const of = uint(CELLS).toVar('tlCellSlotOf');
   const at = uvec2(0).toVar('tlCellSlotAt');
   const known1 = uint(0).toVar('tlCellSlotKnown');
-  const light = (word: N, share: N): N => {
-    if (probe === 'nodecode') return vec3(float(word.bitAnd(uint(511))).mul(1 / 511)).mul(share);
-    const scale = uintBitsToFloat(word.shiftRight(uint(27)).add(uint(WORD_TO_FLOAT_EXPONENT)).shiftLeft(uint(23)));
-    return vec3(float(word.bitAnd(uint(511))), float(word.shiftRight(uint(9)).bitAnd(uint(511))), float(word.shiftRight(uint(18)).bitAnd(uint(511)))).mul(scale.mul(share));
-  };
+  const light = (word: N, share: N): N => (probe === 'nodecode' ? vec3(float(word.bitAnd(uint(511))).mul(1 / 511)).mul(share) : wordShare(word, share));
   const add = (w: N, k: N, cell: N): void => {
     If(known1.notEqual(uint(0)), () => {
       known.addAssign(select(wanted.equal(ALL), w, float(0)));
@@ -525,7 +599,10 @@ function reach(held: N, f: N, ng: N, tag: string, end: N | null): N {
 export function readLoopsOf(light: VoxelVolumeLight, renderer: unknown): ReadLoops | null {
   const vendor = deviceGpuInfoOf(renderer, 'webgpu').vendor?.toLowerCase();
   if (vendor === undefined || vendor === 'intel' || light.flag.calls === 'all') return null;
-  return light.flag.calls === 'cells' ? { levels: light.ends.levels, cells: null } : light.ends;
+  const { levels, cells } = light.ends;
+  if (light.flag.calls === 'cells') return { levels, cells: null, atOnce: false };
+  // (The probes that leave a part of a cell's read out are the loop's.)
+  return { levels, cells, atOnce: !light.flag.loop && light.flag.probe !== 'index' && light.flag.probe !== 'nodecode' };
 }
 
 /** What a level's read adds: the light so far and what is left for the next level. */
@@ -557,7 +634,7 @@ function ofLevel(level: N, values: readonly N[]): N {
  */
 function volumeReadLevels(light: VoxelVolumeLight, p: N, ng: N, n: N, nearest: boolean, cap: { limit: N; on: N } | null, loops: ReadLoops | null): { light: N; weight: N } {
   const { flag, pool, index, originNodes: origins } = light;
-  const read = { pool, index, surface: !nearest, probe: flag.probe, cells: loops?.cells ?? null };
+  const read = { pool, index, surface: !nearest, probe: flag.probe, cells: loops?.cells ?? null, atOnce: loops?.atOnce ?? false };
   const first = flag.levels === 'coarse' ? 1 : 0;
   // A particle's level 0 is the one cell its centre lies in, alone.
   const oneCell = (at: { p: N; ng: N; n: N }, sum: LevelsSum): void => {
