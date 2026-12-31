@@ -4,7 +4,7 @@
  * are never seen, so they do not count; an opaque material counts every texel whatever its alpha.
  */
 import { describe, expect, it } from 'vitest';
-import { materialMeanAlbedo, materialMeanAlpha, stampColourPicks, type ModelColourSource, type TexelAlpha } from './prop-stamp-build';
+import { materialMeanAlbedo, materialMeanAlpha, stampColourPicks, type ModelColourSource, type StampMaterialLike, type TexelAlpha } from './prop-stamp-build';
 
 const lin = (v: number): number => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
 const WHITE = [1, 1, 1] as const;
@@ -66,5 +66,27 @@ describe("a stamp's colour from the texels its material draws", () => {
     expect(pick('plain')).toEqual(mask);
     expect(pick('faded')).toEqual({ alphaMode: 'BLEND', factor: 0.4, cutoff: 0.5 });
     expect(pick(undefined)).toEqual(mask);
+  });
+
+  it("a mapped project material without a map inherits the model's extracted or embedded texture and unset colour", () => {
+    const bytes = new Uint8Array([1, 2, 3, 4]);
+    const extractedLeaf: ModelColourSource = { factor: [0.2, 0.5, 0.2], alpha: mask, image: null, name: 'leaf', imageIndex: 0 };
+    const embeddedLeaf: ModelColourSource = { factor: [0.2, 0.5, 0.2], alpha: mask, image: { bytes, mimeType: 'image/png' }, name: 'leaf', imageIndex: null };
+    const materials: StampMaterialLike[] = [
+      { materialId: 'windOnly', params: {}, textures: {} },
+      { materialId: 'tinted', params: { color: '#ff0000' }, textures: {} },
+      { materialId: 'mapped', params: { color: '#ffffff' }, textures: { map: 'override-tex' } },
+    ];
+    const [pExtracted] = stampColourPicks([extractedLeaf], { materials: { leaf: 'windOnly' }, textures: { 0: 'file-tex' } }, materials);
+    expect(pExtracted!.texture).toEqual({ kind: 'asset', assetId: 'file-tex' });
+    expect(pExtracted!.factor).toEqual([0.2, 0.5, 0.2]);
+
+    const [pEmbedded] = stampColourPicks([embeddedLeaf], { materials: { leaf: 'tinted' } }, materials);
+    expect(pEmbedded!.texture).toEqual({ kind: 'embedded', bytes });
+    near(pEmbedded!.factor, [1, 0, 0]);
+
+    const [pOverride] = stampColourPicks([extractedLeaf], { materials: { leaf: 'mapped' }, textures: { 0: 'file-tex' } }, materials);
+    expect(pOverride!.texture).toEqual({ kind: 'asset', assetId: 'override-tex' });
+    near(pOverride!.factor, [1, 1, 1]);
   });
 });

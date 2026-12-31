@@ -178,23 +178,24 @@ export interface StampMaterialLike {
 
 /**
  * Where each of a model's materials (by index, {@link modelColourSources}) takes its stamp colour from, as the page
- * draws it: the project material the asset's mapping gives its slot (its name, else `*`): its colour × its `map`
- * texture asset; else the texture asset its image was extracted into (the file's own image is a one-texel stand-in
- * then), times the file's factor; else the file's own image and factor.
+ * draws it: the project material the asset's mapping gives its slot (its name, else `*`), taking its colour and `map`
+ * texture asset where it sets them and otherwise inheriting the model file's own (matching `material-library.ts`);
+ * else the texture asset its image was extracted into (the file's own image is a one-texel stand-in then), times the
+ * file's factor; else the file's own image and factor.
  */
 export function stampColourPicks(sources: readonly ModelColourSource[], asset: { readonly materials?: Readonly<Record<string, string>>; readonly textures?: Readonly<Record<string, string>> }, materials: readonly StampMaterialLike[]): StampColourPick[] {
   const byId = new Map(materials.map((m) => [m.materialId, m]));
   return sources.map((src) => {
+    const extracted = src.imageIndex === null ? undefined : asset.textures?.[String(src.imageIndex)];
+    const fileTexture: StampColourPick['texture'] = extracted !== undefined ? { kind: 'asset', assetId: extracted } : src.image === null ? null : { kind: 'embedded', bytes: src.image.bytes };
     const mapped = asset.materials === undefined ? undefined : (src.name !== null ? asset.materials[src.name] : undefined) ?? asset.materials['*'];
     const m = mapped === undefined ? undefined : byId.get(mapped);
     if (m !== undefined) {
-      const hex = typeof m.params['color'] === 'string' ? m.params['color'] : '#ffffff';
+      const factor = typeof m.params['color'] === 'string' ? hexLinear(m.params['color']) : src.factor;
       const map = m.textures['map'];
-      return { factor: hexLinear(hex), alpha: stampMaterialAlpha(m.params, src.alpha), texture: map !== undefined ? { kind: 'asset', assetId: map } : null };
+      return { factor, alpha: stampMaterialAlpha(m.params, src.alpha), texture: map !== undefined ? { kind: 'asset', assetId: map } : fileTexture };
     }
-    const extracted = src.imageIndex === null ? undefined : asset.textures?.[String(src.imageIndex)];
-    if (extracted !== undefined) return { factor: src.factor, alpha: src.alpha, texture: { kind: 'asset', assetId: extracted } };
-    return { factor: src.factor, alpha: src.alpha, texture: src.image === null ? null : { kind: 'embedded', bytes: src.image.bytes } };
+    return { factor: src.factor, alpha: src.alpha, texture: fileTexture };
   });
 }
 
