@@ -27,11 +27,12 @@
  * it the project's environment and LOD tuning and a player's choice; a change
  * applies at once (nothing per frame).
  */
-import { DEFAULT_QUALITY_LEVELS, deviceLightingTier, deviceQualityLevel, drawnQualityLevel, levelLeastScaleShare, levelLighting, levelScalingIsEngineDefault, memoryBudgetBytes, NO_GRAPHICS_CHOICES, playerRenderSettings, qualityLevelOf, qualityLevelsOf, type DeviceGpuInfo, type DeviceLightingTier, type DrawnQualityLevel, type GraphicsChoices, type LightingTier, type QualityLevelConfig } from '@thirdlight/project-model';
+import { DEFAULT_QUALITY_LEVELS, deviceLightingTier, deviceQualityLevel, drawnQualityLevel, levelLeastScaleShare, levelLighting, levelScalingIsEngineDefault, NO_GRAPHICS_CHOICES, playerRenderSettings, qualityLevelOf, qualityLevelsOf, type DeviceGpuInfo, type DeviceLightingTier, type DrawnQualityLevel, type GraphicsChoices, type LightingTier, type QualityLevelConfig, textureRoomBytes } from '@thirdlight/project-model';
 
 import { MAX_RENDER_PIXEL_RATIO, type EnvironmentRenderer } from './environment';
 import { PageMemory, type PageMemoryDiagnostics } from './page-memory-machine';
 import type { RenderControl } from './render-control';
+import type { RoomOf } from './texture-room';
 
 /** The page flag that pins the quality level (`?quality=low`; a diagnostic comparison over a player's choice). */
 export const QUALITY_URL_PARAM = 'quality';
@@ -84,8 +85,8 @@ export interface QualityTargets {
   readonly setSurfaceDetail?: (rays: number, reach: number) => void;
   /** The shadow atlas's side (texels) at the level. */
   readonly setShadowAtlas?: (side: number) => void;
-  /** The streamed textures' budget at the level on the page's machine (bytes; the project's bound applies in the streamer). */
-  readonly setTextureBudget?: (bytes: number) => void;
+  /** The streamed textures' budget at the level on the page's machine, by what the budgets hold (bytes; the project's bound applies in the streamer). */
+  readonly setTextureRoom?: (roomOf: RoomOf) => void;
   readonly environment: () => EnvironmentRenderer | null;
   /** Something drawn changed (a host drawing on demand draws again). */
   readonly changed: () => void;
@@ -226,7 +227,8 @@ export function createQualityControl(targets: QualityTargets, o: { readonly proj
     targets.setSurfaceLightMs?.(lit.surfaceLightMs);
     targets.setSurfaceDetail?.(lit.surfaceRays, lit.surfaceReach);
     targets.setShadowAtlas?.(lit.shadowAtlas);
-    targets.setTextureBudget?.(memoryBudgetBytes(l, 'textures', memory.machine()));
+    const machine = memory.machine();
+    targets.setTextureRoom?.((held) => textureRoomBytes(l, machine, held));
     targets.environment()?.setQuality(forEnvironment());
     const programs = qualityProgramsKey(l);
     if (appliedPrograms !== null && programs !== appliedPrograms) targets.programsChanged?.();

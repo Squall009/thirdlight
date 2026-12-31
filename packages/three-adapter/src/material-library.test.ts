@@ -22,6 +22,8 @@ const mats = (g: THREE.Object3D): THREE.Material[] => g.children.map((c) => (c a
 const FOLIAGE: MaterialDefLike = { materialId: 'mat-foliage', name: 'Foliage', shader: 'foliage', params: { windBend: 2 }, textures: {} };
 const RED: MaterialDefLike = { materialId: 'mat-red', name: 'Red', shader: 'standard', params: { color: '#ff0000' }, textures: {} };
 
+const settle = async (): Promise<void> => { for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0)); };
+
 describe('material library', () => {
   it('applies by material name with "*" as the fallback, shares built materials, and undoes', () => {
     const lib = createMaterialLibrary({ loadTexture: async () => null });
@@ -189,6 +191,29 @@ describe('material library', () => {
     expect(m.map!.colorSpace).toBe(THREE.SRGBColorSpace);
     expect(loads).toBe(1);
   });
+  it('has its program from the start while its textures come one by one: one texel of what is not there yet in each place', async () => {
+    const come = new Map<string, (t: THREE.Texture) => void>();
+    const lib = createMaterialLibrary({ loadTexture: (id) => new Promise((ok) => come.set(id, ok)) });
+    lib.setMaterials([{ ...RED, textures: { map: 'c', normalMap: 'n', ormMap: 'orm' } }]);
+    const a = model();
+    lib.apply(a, { '*': 'mat-red' });
+    const m = mats(a)[0] as THREE.MeshStandardMaterial;
+    const maps = (): (THREE.Texture | null)[] => [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap];
+    const texel = (t: THREE.Texture | null): number[] => [...((t!.image as { data?: Uint8Array } | null)?.data ?? [])];
+    const white = [255, 255, 255, 255];
+    expect(maps().map(texel)).toEqual([white, [128, 128, 255, 255], white, white, white]);
+    // What three makes a program anew for.
+    const key = (): unknown[] => maps().map((t) => [t!.mapping, t!.channel, t!.magFilter, t!.minFilter, t!.wrapS, t!.wrapT, t!.colorSpace]);
+    const first = key();
+    await settle();
+    for (const id of ['n', 'orm', 'c']) {
+      come.get(id)!(new THREE.Texture());
+      await settle();
+      expect(key(), id).toEqual(first);
+    }
+    expect(maps().map(texel)).toEqual([[], [], [], [], []]);
+  });
+
   it('shares one prepared texture per (texture, colour space, wrap, tiling) across model files, freed with its last material', async () => {
     const tex = new THREE.Texture();
     const lib = createMaterialLibrary({ loadTexture: async () => tex });

@@ -434,6 +434,8 @@ export interface VoxelSurface {
   readonly groundRows: GroundRows;
   /** What surfaces drawn as one cast with, whichever program each has. */
   readonly groundCaster: THREE.Material;
+  /** How far away surfaces drawn as one are, and no more, whichever program each has. */
+  readonly groundDepth: THREE.Material;
   readonly shader: VoxelSurfaceShader;
   /** Programs made so far (diagnostics). */
   readonly variants: number;
@@ -1155,6 +1157,9 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     groundRows: ground.rows,
     get groundCaster() {
       return ground.caster;
+    },
+    get groundDepth() {
+      return ground.depth;
     },
     shader: { layout, grid: gridNode, decode, entryOf, matMask, look, sets, blend: (rows, pos, n) => surfaceBlend(inputsOf(rows), pos, n, null), program, userData: material.userData },
     pieceTint,

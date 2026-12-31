@@ -68,6 +68,7 @@ import { createSceneLights } from './lights-shadows';
 import { LOD_TUNING_KEY } from './lod-switch';
 import { OcclusionCuller } from './occlusion';
 import { OCCLUSION_ORACLE_KEY, runOcclusionOracle, type OracleOptions } from './occlusion-oracle';
+import { TextureRoom } from './texture-room';
 import { TEXTURE_UNIT_PROBLEM_KEY } from './texture-unit-guard';
 import { PrecompileGate } from './precompile-gate';
 import { rebuildPrograms } from './quality-programs';
@@ -408,6 +409,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     staticChanges: () => staticShadows?.takeLocal() ?? null,
     drawAgain: () => opts.onChange?.(),
   }, new URLSearchParams(pageSearch()).get('clusterView') === '1');
+  const textureRoom = opts.textureStreamer === undefined ? null : new TextureRoom((bytes) => opts.textureStreamer!.setBudget(bytes));
   /** The quality level drawn and its renderer settings (quality-control.ts). */
   const qualityControl = createQualityControl(
     {
@@ -419,8 +421,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
         for (const q of pictures.further) q.canvas.setCap(cap);
       },
       environment: () => environment.renderer,
-      setShadowAtlas: (side: number) => clusters.setShadowAtlas(side),
-      ...(opts.textureStreamer !== undefined ? { setTextureBudget: (bytes: number) => opts.textureStreamer!.setBudget(bytes) } : {}),
+      setShadowAtlas: (side: number) => clusters.setShadowAtlas(side), setTextureRoom: (roomOf) => textureRoom?.follow(roomOf),
       ...(surfaceCache !== null ? { setSurfaceCacheMiB: (mib: number) => surfaceCache.setBudget(surfaceCacheBytes(mib)), setSurfaceLightMs: (ms: number) => {
         liveLight.ms = ms;
         surfaceCache.setRelightBudget(liveLight.on ? ms : 0);
@@ -496,7 +497,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
   clustersNow = clusters;
   clusters.syncLight();
   const parts: AdapterParts = {
-    opts, scene, state, graph, materials, effects, entities, sprites, scenes, models, renderer, pictures, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, leftOut, held, occlusion, precompile, unseen, turns, qualityControl, renderControl, gpuTiming, gpuLoad,
+    opts, scene, state, graph, materials, effects, entities, sprites, scenes, models, renderer, pictures, environment, lights, clusters, probes, level, surfaceCache, surfaceLight, liveLighting, batcher, skinPalettes, viewCull, isolation, leftOut, held, occlusion, precompile, unseen, turns, qualityControl, textureRoom, renderControl, gpuTiming, gpuLoad,
     afterReady: new ProgramsAfterReady(),
     clockStart, selectLights, regroupEntity,
     environmentFrame: {

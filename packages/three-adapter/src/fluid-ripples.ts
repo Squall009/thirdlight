@@ -396,7 +396,7 @@ export class RippleField {
       const edge = windowEdgeSteps(TSL_SCALAR_OPS, TSL.vec2(texel).add(0.5).div(T).x, TSL.vec2(texel).add(0.5).div(T).y, T);
       const next = rippleTexelNode(at, push, edge, { courant, keep });
       TSL.textureStore(write, TSL.uvec2(x, y), TSL.vec4(next, at(0, 0).x, 0, 0));
-    })().compute(T * T, [WORKGROUP]);
+    })().compute(T * T, [WORKGROUP]).setName('tl-ripples');
   }
 }
 

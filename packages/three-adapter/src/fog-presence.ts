@@ -378,7 +378,7 @@ export class FogPresence {
       });
       const next = presenceTexelNode({ c: h.x, cf: h.y, ct: h.z, cr: h.w }, shift, { x: m.x, y: m.y, z: m.z, w: foot }, top, rate, dt);
       TSL.textureStore(write, TSL.uvec2(x, y), TSL.vec4(next.c, next.cf, next.ct, next.cr));
-    })().compute(T * T, [WORKGROUP]);
+    })().compute(T * T, [WORKGROUP]).setName('tl-fog-presence');
   }
 }
 

@@ -58,10 +58,10 @@ describe('a page that builds its programs at their first draw', () => {
       return handed.length;
     };
     expect(told(NO_RELIEF)).toBe(0);
-    expect(told({ n: 4, radius: 32 })).toBe(2);
-    // The programs of the draw near surfaces share, and the one that carves.
-    expect(handed.map((d) => [d.kind, d.background, d.wanted() && d.objects!().length])).toEqual([['voxel-ground', true, 4], ['voxel-ground', true, 1]]);
-    expect([told({ n: 2, radius: 32 }), told(NO_RELIEF), told({ n: 4, radius: 32 })]).toEqual([2, 2, 2]);
+    expect(told({ n: 4, radius: 32 })).toBe(3);
+    // The programs of the draw near surfaces share, that of their depth alone, and the one that carves.
+    expect(handed.map((d) => [d.kind, d.background, d.wanted() && d.objects!().length])).toEqual([['voxel-ground', true, 4], ['voxel-ground', true, 1], ['voxel-ground', true, 1]]);
+    expect([told({ n: 2, radius: 32 }), told(NO_RELIEF), told({ n: 4, radius: 32 })]).toEqual([3, 3, 3]);
     draws.dispose();
   });
 });

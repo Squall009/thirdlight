@@ -72,9 +72,14 @@ const byNeed = (a: MipCandidate, b: MipCandidate): number => b.weight - a.weight
 
 /**
  * The plan for `candidates` under `budgetBytes`, of which `fixedBytes` are
- * textures that do not stream (counted, never dropped).
+ * textures that do not stream (counted, never dropped). `fill`: what nothing needs is asked for too while there is room.
  */
-export function planMipLevels(candidates: readonly MipCandidate[], budgetBytes: number, fixedBytes = 0): MipPlan {
+export function planMipLevels(candidates: readonly MipCandidate[], budgetBytes: number, fixedBytes = 0, fill = false): MipPlan {
+  const plan = planNeeded(candidates, budgetBytes, fixedBytes);
+  return fill ? filled(candidates, plan, budgetBytes) : plan;
+}
+
+function planNeeded(candidates: readonly MipCandidate[], budgetBytes: number, fixedBytes: number): MipPlan {
   const all = allOf(candidates, budgetBytes, fixedBytes);
   if (all !== null) return all;
   const target = new Map<string, number>();
@@ -117,4 +122,21 @@ export function planMipLevels(candidates: readonly MipCandidate[], budgetBytes: 
     target.set(c.id, t);
   }
   return { target, bytes: used, over };
+}
+
+/** `target` with every texture raised to the largest level it may hold while there is room, the most needed first. */
+function filled(candidates: readonly MipCandidate[], plan: MipPlan, budgetBytes: number): MipPlan {
+  const target = new Map(plan.target);
+  let bytes = plan.bytes;
+  for (const c of [...candidates].sort(byNeed)) {
+    let t = target.get(c.id)!;
+    const top = Math.min(c.tail, c.top ?? 0);
+    for (; t > top; t -= 1) {
+      const n = c.levelBytes[t - 1]! * Math.max(1, c.copies);
+      if (bytes + n > budgetBytes) break;
+      bytes += n;
+    }
+    target.set(c.id, t);
+  }
+  return { target, bytes, over: plan.over };
 }

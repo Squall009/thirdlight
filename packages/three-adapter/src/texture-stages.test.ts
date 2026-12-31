@@ -191,7 +191,7 @@ function expectWhole(shape: Shape, gpu: Gpu | undefined, top: number): void {
   }
 }
 
-async function page(shape: Shape, o: { readonly refuse?: (width: number) => boolean; readonly own?: boolean } = {}) {
+async function page(shape: Shape, o: { readonly refuse?: (width: number) => boolean; readonly own?: boolean; readonly fill?: boolean; readonly budgetBytes?: number } = {}) {
   const fake = fakeRenderer(shape, o.refuse);
   /** The data of every level decoded so far, and (`own`) every part read. */
   const decoded: Uint8Array[] = [];
@@ -209,7 +209,7 @@ async function page(shape: Shape, o: { readonly refuse?: (width: number) => bool
   };
   let clock = 0;
   const sizes: number[] = [];
-  const streamer = createTextureStreamer({ budgetBytes: 1 << 30, now: () => clock, decode, onResize: (_i, _t, bytes) => sizes.push(bytes) });
+  const streamer = createTextureStreamer({ budgetBytes: o.budgetBytes ?? 1 << 30, fill: o.fill === true, now: () => clock, decode, onResize: (_i, _t, bytes) => sizes.push(bytes) });
   const root = await streamer.open('texture', o.own === true ? { parts: file.parts, own: true, read: own } : file);
   const map = root.clone() as AnyStreamed;
   const scene = new THREE.Scene();
@@ -625,5 +625,35 @@ describe.each([['array', STACK], ['picture', PICTURE], ['picture in plain pixels
     expect(p.read.map((b) => b.byteLength > 0)).toEqual([true, ...p.read.slice(1).map(() => false)]);
     expect(p.read.length).toBeGreaterThan(1);
     p.streamer.dispose();
+  });
+});
+
+describe('textures held at full size while there is room (`fill`)', () => {
+  it('sharpens one nothing sees to its full size over frames, also one never drawn; without it both stay small', async () => {
+    for (const fill of [true, false]) {
+      const p = await page(PICTURE, { fill });
+      p.mesh.position.z = 400;
+      p.drawnMaps.length = 0;
+      const frames = await p.settle();
+      expect(p.state().wanted).toBe(p.state().tail);
+      expect(p.state().resident).toBe(fill ? 0 : p.state().tail);
+      if (fill) p.whole(p.map, 0);
+      expect(Math.max(...frames.map((f) => f.sent + f.whole))).toBeLessThanOrEqual(STAGE_WRITE_BYTES_A_FRAME);
+      p.streamer.dispose();
+    }
+  });
+
+  it('stops at the budget, and never asks past what the device refused', async () => {
+    const small = await page(PICTURE, { fill: true, budgetBytes: PICTURE.bytes(1) });
+    small.mesh.position.z = 400;
+    await small.settle();
+    expect(small.state().resident).toBe(1);
+    small.streamer.dispose();
+
+    const refused = await page(PICTURE, { fill: true, refuse: (width) => width >= 4096 });
+    refused.mesh.position.z = 400;
+    await refused.settle();
+    expect(refused.state().resident).toBe(1);
+    refused.streamer.dispose();
   });
 });

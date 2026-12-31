@@ -45,7 +45,7 @@
  *   the levels above it at once.
  */
 import * as THREE from 'three';
-import { giveBack } from '@thirdlight/shared';
+import { frameArbiter, giveBack } from '@thirdlight/shared';
 import { buildKtx2Subset, ktx2LevelSize, planKtx2Parts, readKtx2Layout, TEXTURE_STREAM_TAIL_PX, type Ktx2Layout, type Ktx2Range } from '@thirdlight/project-model';
 
 import { decodeKtx2, type TexelSize } from './ktx2';
@@ -279,6 +279,12 @@ export interface TextureStreamerOptions {
   readonly onResize?: (id: string, texture: AnyStreamed, bytes: number) => void;
   /** Level reads and decodes at once. */
   readonly inFlight?: number;
+  /**
+   * Hold every texture opened at its full size while the budget has room, and not only what the scene shows of it: once
+   * nothing seen waits for a level, the others' are read one at a time, a new picture's worth never behind them, and
+   * none behind a loading screen. Default false.
+   */
+  readonly fill?: boolean;
   /** How often the needs are worked out again (ms): the frames in between look at a share of the scene each. */
   readonly intervalMs?: number;
   readonly now?: () => number;
@@ -358,12 +364,29 @@ async function decodeLevels(decode: NonNullable<TextureStreamerOptions['decode']
   }
 }
 
+/** Bytes of one of its GPU textures from `level` down. */
+const bytesOf = (s: TextureStream, level: number): number => residentBytes({ levelBytes: s.levelBytes, copies: 1 }, level);
+/** Its GPU textures: one for each user that samples it its own way. */
+const copiesOf = (s: TextureStream): number => Math.max(1, s.copies.size);
+
+/** The streams a level is to be read for, in order: what the scene asks for (the furthest below what it needs, then the larger on screen), and what is only asked for while there is room (`fill`). */
+function waitingOf(target: ReadonlyMap<TextureStream, number>, at: number): { readonly needed: TextureStream[]; readonly spare: TextureStream[] } {
+  const needed: TextureStream[] = [];
+  const spare: TextureStream[] = [];
+  for (const [s, t] of target) if (!s.closed && s.loading === null && t < s.resident && at >= s.retryAt) (s.resident > s.wanted ? needed : spare).push(s);
+  needed.sort((a, b) => b.resident - b.wanted - (a.resident - a.wanted) || b.weight - a.weight);
+  spare.sort((a, b) => b.weight - a.weight);
+  return { needed, spare };
+}
+
 export function createTextureStreamer(options: TextureStreamerOptions): TextureStreamer {
   const bound = options.boundBytes ?? Infinity;
   let budget = Math.max(0, Math.min(bound, options.budgetBytes));
   const now = options.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
   const inFlight = Math.max(1, options.inFlight ?? 2);
   const interval = options.intervalMs ?? INTERVAL_MS;
+  const fill = options.fill === true;
+  let refusedAt = Infinity; // What the textures held when the device refused one more: the budget goes no higher.
   const streams = new Set<TextureStream>();
   /** When the scene was measured last (−Infinity: it is to be at its next frame, whatever the time). */
   let lastUpdate = -Infinity;
@@ -387,7 +410,6 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
     gone: (s) => stages.lessens(s),
   };
 
-  const bytesOf = (s: TextureStream, level: number): number => residentBytes({ levelBytes: s.levelBytes, copies: 1 }, level);
   /** Textures that do not stream: the page's texture bytes without the streamed ones. */
   const fixedBytes = (): number => {
     if (options.textureBytes === undefined) return 0;
@@ -395,7 +417,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
     for (const s of streams) if (!s.closed) own += bytesOf(s, s.resident);
     return Math.max(0, options.textureBytes() - own);
   };
-  const copiesOf = (s: TextureStream): number => Math.max(1, s.copies.size);
+  const held = (): number => [...streams].reduce((n, s) => (s.closed ? n : n + bytesOf(s, s.resident) * copiesOf(s)), fixedBytes()); // Bytes every texture holds now.
 
   const changed = (s: TextureStream): void => options.onResize?.(s.id, s.root, bytesOf(s, s.resident));
 
@@ -476,7 +498,10 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
               s.levels[level] = null;
               giveBack(mip.data);
               // The device has no room for this size: the plan asks for no more of it.
-              if (how === 'refused') s.top = Math.max(s.top, level + 1);
+              if (how === 'refused') {
+                s.top = Math.max(s.top, level + 1);
+                refusedAt = Math.min(refusedAt, held());
+              }
             }
             finish();
           });
@@ -515,13 +540,21 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
   const pump = (): void => {
     if (loads >= inFlight) return;
     const at = now();
-    const waiting: TextureStream[] = [];
-    for (const [s, t] of target) if (!s.closed && s.loading === null && t < s.resident && at >= s.retryAt && canLoad(s)) waiting.push(s);
-    // The texture furthest below what it needs first, then the larger on screen.
-    waiting.sort((a, b) => b.resident - b.wanted - (a.resident - a.wanted) || b.weight - a.weight);
-    for (const s of waiting) {
+    const { needed, spare } = waitingOf(target, at);
+    for (const s of needed.filter(canLoad)) {
       if (loads >= inFlight) break;
       loadNext(s);
+    }
+    if (loads === 0 && !frameArbiter.unseen) loadSpare(spare);
+  };
+
+  /** A level nothing seen asks for (`fill`). One never drawn has its tail made on the GPU first: the level is made beside it. */
+  const loadSpare = (spare: readonly TextureStream[]): void => {
+    // (Drawn on WebGL a texture's data stay in the page's memory too: gigabytes of what nobody looks at.)
+    if (gpu === null) return;
+    for (const s of spare) {
+      if (!stages.holds(s) && !stages.drawn(gpu, s)) for (const t of s.copies.size > 0 ? s.copies : [s.root]) gpu.initTexture(t);
+      if (canLoad(s)) return loadNext(s);
     }
   };
 
@@ -554,7 +587,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
       byId.set(id, s);
       candidates.push({ id, levelBytes: s.levelBytes, tail: s.tail, resident: s.resident, wanted: s.wanted, copies: copiesOf(s), weight: s.weight, top: s.top });
     }
-    const p = planMipLevels(candidates, budget, fixedBytes());
+    const p = planMipLevels(candidates, Math.min(budget, refusedAt), fixedBytes(), fill);
     target = new Map();
     for (const [id, t] of p.target) target.set(byId.get(id)!, t);
     // Drops at once (the budget holds before any load lands); loads one level at a time.

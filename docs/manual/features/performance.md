@@ -227,6 +227,9 @@ on an export's URL they apply directly):
   buffer on the graphics card (off unless asked for; `split`: the points in one
   of their own);
 - `?shadowcache=off` — the sun's whole shadow map drawn every frame;
+- `?groundDepth=off` — a voxel world's near ground and walls no longer go into
+  the depth before everything else of a picture is drawn (a comparison: what
+  stands behind a wall is then shaded for nothing);
 - `?casterPacks=off` — what casts a shadow that moves, from the sun or near a
   lamp, is a draw of its own each (a comparison);
 - `?sunReach=near` — the sun's maps take what stands up to 20 m toward the sun
@@ -242,6 +245,9 @@ on an export's URL they apply directly):
   the followed shadow square reaches the change (a comparison);
 - `?threads=off` — the simulation on the page's main thread (a debug
   switch; also a play's `threads` and the `sim_thread` setting);
+- `?textures=all` — every texture the game has opened is read to its full size
+  in the background while the card has room, not only as sharp as it is seen
+  (WebGPU; a comparison);
 - `?frameRateCap=none|30|60|120` — pins the frame-rate cap;
 - `?lateCopies=same|tight` — on the depth pyramid's occlusion path, copies
   uncovered this frame (a prop behind a corner you round) are drawn in this

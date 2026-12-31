@@ -17,10 +17,10 @@ export const VOXEL_POOL_MAX_LAYERS = 256;
 
 /**
  * The most bytes one texture array may hold. A graphics card's memory says nothing of it: on a 32 GB card with 28 GB
- * free an array of 128 layers of 4096² (2,731 MiB) was made and one of 192 (4,096 MiB) refused.
+ * free an array of 191 layers of 4096² (4,075 MiB) was made and one of 192 (4,096 MiB) refused.
  * What was made is the limit, so a pool never plans an array the device may refuse.
  */
-export const VOXEL_ARRAY_MAX_BYTES = 2740 * 1024 * 1024;
+export const VOXEL_ARRAY_MAX_BYTES = 4080 * 1024 * 1024;
 
 /** Layers of `layerBytes` one array may hold ({@link VOXEL_ARRAY_MAX_BYTES}), at least two (an array). */
 export function voxelArrayLayers(layerBytes: number): number {

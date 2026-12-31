@@ -1049,7 +1049,13 @@ page in the same commit.
   in the first pass). Among themselves they go by how far off their surfaces in view are (the centre of the sphere a
   draw is sorted by lies there): in the order they were made, the far surfaces of one were shaded before the near ones
   of the next covered them, up a street 1.3 to 2.2 times a pixel, now 1.1 to 1.6 (each surface by itself in order: 1.1
-  to 1.4). Surfaces that decals reach have a shared draw beside it, a program and buffer too, which wears the
+  to 1.4). What the ground and the walls hide themselves was shaded all the same: the props behind a wall, and a wall
+  behind another draw's. So the depth of the surfaces that begin within 64 m of the eye goes before every opaque draw
+  (`voxel-ground-depth.ts`: one draw a buffer, no colour, one small program for all): in a city's streets the opaque
+  draws before the depth pyramid shade 1.0 to 1.1 times the picture after it, and 1.3 to 1.8 times without it. It is
+  taken from the shared draws' own lists as it is drawn, less those a live frame may leave out, so it never holds a
+  surface the picture then lacks; and it lies a few of the depth's smallest steps behind the surfaces, so each still
+  passes and ends in the depth as it is. `?groundDepth=off` leaves it out, to compare. Surfaces that decals reach have a shared draw beside it, a program and buffer too, which wears the
   decals: only their pixels look for any. A surface draws alone where a see-through subject fades it, and until
   the shared programs are built in the background (the one with the decals is asked for with the first surface that
   one reaches). A live frame
@@ -1255,7 +1261,7 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   three quarters of the reported dedicated memory, else of the larger of 4 GiB and an eighth of the system's), with
   half the floor `voxelMaterials` kept for a transient array; fixed windows and undo never scale, and of the page's rows only `voxelStream` does, by the system's memory
   (`systemMemoryScale`: system GiB / 8, 1 to 4), so that a dense world or a player's further detail distance is not
-  loaded short of its ring. At high a card with 24 GB gets 4.4, 32 GB 5.9 (14.6 GiB of budgets in all: `voxelMaterials` ends at 8.3 GiB, 128 full sets of 4096², because one array may hold `VOXEL_ARRAY_MAX_BYTES`; a 32 GB card made 128 layers and refused 192 with 28 GB free), 48 GB 8; one whose memory nothing tells 1 at 16 and 32 GB of system memory, 1.40 at
+  loaded short of its ring. At high a card with 24 GB gets 4.4, 32 GB 5.9 (18.1 GiB of budgets in all; `voxelMaterials` ends at 12.3 GiB, 191 full sets of 4096², because one array may hold `VOXEL_ARRAY_MAX_BYTES`: a 32 GB card made 191 layers and refused 192 with 28 GB free). The streamed textures also take what the other scaled budgets leave free of the target (`textureRoomBytes`, `texture-room.ts`), 48 GB 8; one whose memory nothing tells 1 at 16 and 32 GB of system memory, 1.40 at
   64, 2.90 at 128. The figures come from the desktop shell's `?sysmem` (`os.totalmem()` × 1.25 rounded down to a power
   of two, so 15.8 GiB reads 16) and `?gpumem` (the operating system's answer, `card-memory.ts`, as the size the card is
   sold with: 31.4 GiB reads 32), else from `navigator.deviceMemory` and the card's name as WebGL gives it

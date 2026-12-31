@@ -6,7 +6,7 @@
  */
 import type { HeldObject } from '@thirdlight/runtime';
 import * as THREE from 'three/webgpu';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { BATCH_KEY, batchRefusal } from './batching';
 import { HeldObjects } from './held-objects';
@@ -15,7 +15,7 @@ import { LeftOutView } from './left-out-view';
 import { programKeyOf } from './program-warmer';
 import { objectDecalLayers } from './projected-decals';
 import { RenderGraph } from './render-graph';
-import { keptFromOcclusion, OFF_VIEW_LAYER } from './view-hidden';
+import { keepFromOcclusion, keptFromOcclusion, OFF_VIEW_LAYER } from './view-hidden';
 
 const camera = new THREE.PerspectiveCamera(60, 1.6, 0.1, 400);
 const place = (x: number, y: number, z: number, q: readonly number[] = [0, 0, 0, 1], s: readonly number[] = [1, 1, 1]): number[] => [x, y, z, ...q, ...s];
@@ -163,6 +163,135 @@ describe('the meshes of held objects', () => {
     s.objects.mark(camera);
     s.objects.mark(null);
     asBefore(tool);
+  });
+
+  it('are gone through again only once something came or went below them, and are right in every frame', () => {
+    const s = setup();
+    const tool = s.add('tool');
+    const node = s.graph.node('tool')!;
+    const walked = vi.spyOn(node, 'traverse');
+    /** Whether `mark` went through the tool's parts. */
+    const goesThrough = (): boolean => {
+      walked.mockClear();
+      s.objects.mark(camera);
+      return walked.mock.calls.length > 0;
+    };
+    const isHeld = (m: THREE.Mesh): void => {
+      expect(heldSightOf(m)).toBe(heldSightOf(node));
+      expect([m.frustumCulled, m.castShadow, keptFromOcclusion(m)]).toEqual([false, false, true]);
+    };
+    const part = (): THREE.Mesh => Object.assign(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()), { castShadow: true });
+    s.ids.add('tool');
+    expect(goesThrough()).toBe(true);
+    expect(goesThrough()).toBe(false);
+    // Shown in the view or not.
+    look(0, 1.6, 0, 0);
+    s.frame([held('tool', place(0, 0, -1))]);
+    expect(goesThrough()).toBe(false);
+    // Elsewhere things come and go.
+    s.add('other');
+    expect(goesThrough()).toBe(false);
+    s.graph.removeEntity('other');
+    expect(goesThrough()).toBe(false);
+    // Whatever others set on it since.
+    [tool.castShadow, tool.frustumCulled] = [true, true];
+    keepFromOcclusion(tool, false);
+    const shadows = s.shadows();
+    expect(goesThrough()).toBe(false);
+    isHeld(tool);
+    expect(s.shadows()).toBe(shadows + 1);
+
+    const more = Object.assign(part(), { castShadow: false });
+    node.add(more);
+    expect(goesThrough()).toBe(true);
+    isHeld(more);
+    more.castShadow = true;
+    expect(goesThrough()).toBe(false);
+    isHeld(more);
+    // Hung on a mesh or beside a LOD's levels: nobody is told of that.
+    const onMesh = part();
+    tool.add(onMesh);
+    expect(goesThrough()).toBe(true);
+    isHeld(onMesh);
+    const lod = new THREE.LOD().addLevel(part(), 0);
+    node.add(lod);
+    expect(goesThrough()).toBe(true);
+    isHeld(lod.levels[0]!.object as THREE.Mesh);
+    const beside = part();
+    lod.add(beside);
+    expect(goesThrough()).toBe(true);
+    isHeld(beside);
+    tool.remove(onMesh);
+    expect(goesThrough()).toBe(true);
+    asBefore(Object.assign(onMesh, { userData: { ...onMesh.userData, [BATCH_KEY]: true } }));
+    // An object that comes to ride on it, one that is realized later, and one that leaves.
+    const clip = s.add('clip', 'tool');
+    expect(goesThrough()).toBe(true);
+    isHeld(clip);
+    s.graph.removeEntity('clip');
+    const next = s.add('next', 'tool');
+    expect(goesThrough()).toBe(true);
+    asBefore(clip);
+    isHeld(next);
+    s.graph.removeEntity('next');
+    expect(goesThrough()).toBe(true);
+    asBefore(next);
+    s.ids.add('later');
+    expect(goesThrough()).toBe(false);
+    const late = s.add('later');
+    expect(goesThrough()).toBe(true);
+    expect(heldSightOf(late)).toBe(heldSightOf(s.graph.node('later')!));
+    expect(late.castShadow).toBe(false);
+    expect(goesThrough()).toBe(false);
+    // Let go of all at once, and held again.
+    s.objects.mark(null);
+    asBefore(tool);
+    expect(more.castShadow).toBe(true);
+    expect(goesThrough()).toBe(true);
+    isHeld(tool);
+  });
+
+  it('are those of another object as soon as that is held instead, whether the scene says so or the view', () => {
+    const s = setup();
+    const both = [s.add('tool'), s.add('other')];
+    const areHeld = (): boolean[] => {
+      s.objects.mark(camera);
+      return both.map((m) => heldSightOf(m) !== undefined && !m.castShadow);
+    };
+    s.ids.add('tool');
+    expect(areHeld()).toEqual([true, false]);
+    s.ids.clear();
+    s.ids.add('other');
+    expect(areHeld()).toEqual([false, true]);
+    s.ids.clear();
+    look(0, 1.6, 0, 0);
+    s.frame([held('tool', place(0, 0, -0.5))]);
+    expect(areHeld()).toEqual([true, false]);
+    s.frame([held('other', place(0, 0, -0.5))]);
+    expect(areHeld()).toEqual([false, true]);
+  });
+
+  it('that ride on another held one keep a sight of their own, in whatever order they are placed', () => {
+    const s = setup();
+    const hands = s.add('hands');
+    const watch = s.add('watch', 'hands');
+    s.ids.add('hands').add('watch');
+    look(0, 1.6, 0, 0);
+    const all = [held('hands', place(0, 0, -0.5)), held('watch', place(0, 0, -0.4), { fovY: 45 })];
+    const other = new THREE.PerspectiveCamera(60, 1.6, 0.1, 400);
+    for (const now of [all, all, [...all].reverse(), all.slice(0, 1)]) {
+      s.frame(now);
+      s.objects.mark(camera);
+      const own = heldSightOf(watch)!;
+      expect(own).toBe(heldSightOf(s.graph.node('watch')!));
+      expect(own).not.toBe(heldSightOf(s.graph.node('hands')!));
+      expect(own.camera).toBe(camera);
+    }
+    expect(s.regrouped).toEqual([hands, watch]);
+    // One that no view shows would be seen from where the first view is now.
+    s.frame(all.slice(0, 1));
+    s.objects.mark(other);
+    expect([heldSightOf(s.graph.node('hands')!)!.camera, heldSightOf(watch)!.camera]).toEqual([camera, other]);
   });
 
   it('take along what rides on them, and let it go with a shadow of its own', () => {

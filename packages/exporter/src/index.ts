@@ -80,3 +80,5 @@ export {
 // backend (whose project-model edge is types-only): templates resolve their
 // declared modules at creation through the same function the closure uses.
 export { resolveRequiredModules, type ResolveModulesResult, type UnresolvedModule } from '@thirdlight/project-model';
+/** What an export's warnings say of a voxel world whose far cache was still being built. */
+export { VOXEL_FAR_CACHE_BUILDING_PROBLEM } from '@thirdlight/project-model';

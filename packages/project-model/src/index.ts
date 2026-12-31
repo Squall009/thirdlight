@@ -1385,6 +1385,7 @@ export {
   MEMORY_SCALE_MAX,
   SYSTEM_MEMORY_SCALE_MAX,
   systemMemoryScale,
+  textureRoomBytes,
   voxelWorldBudgets,
   type VoxelWorldBudgets,
   PLAYER_MEMORY_SCALE_MAX,
