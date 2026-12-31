@@ -1038,6 +1038,8 @@ export class GpuCopySet {
       },
       release: () => {
         for (const m of held) built.add(keyOf(m));
+        // Shown for the precompile alone: as wanted again (the cull only touches what it wants otherwise than before).
+        for (const d of this.draws) if (d.wantedSet && held.includes(d.mesh)) this.setWanted(d, d.wanted, true);
         held = [];
         this.rest.dirty = true;
         if (this.exact !== null) this.cull(this.exact);
@@ -1093,7 +1095,7 @@ export class GpuCopySet {
       // map's pass, and its share hears of it.
       const placed = this.table !== null ? this.table.copySets.placedOf(this.rowsSource) : this.adoptTried && this.share === null;
       // Placed for the static pass only where the key light's maps take casters (the static map lies within the cover).
-      const reached = this.blocksCull.reached(view, this.bounds, w);
+      const reached = this.blocksCull.sized() && this.blocksCull.reached(view, this.bounds, w);
       if (this.cast.sync(moved, placed, reached, this.member.worldSphere)) {
         this.rest.dirty = true;
         this.share?.memberCastChanged();
@@ -1153,7 +1155,7 @@ export class GpuCopySet {
     const casts = this.castsLive(rows, view.hasLocalShadows);
     this.culled.casts = casts;
     this.culled.localShadows = view.hasLocalShadows;
-    this.culled.unneeded = this.blocksCull.unneeded(view, side, this.drawEnd.end, casts);
+    this.culled.unneeded = !this.blocksCull.sized() || this.blocksCull.unneeded(view, side, this.drawEnd.end, casts);
     if (this.culled.unneeded) {
       this.culled.needs = 0;
       if (wasUnneeded && !moved && !wasDirty && !staticStateChanged) return false;

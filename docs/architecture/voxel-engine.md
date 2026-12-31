@@ -936,6 +936,8 @@ page in the same commit.
   alone makes no tile again; `sink` lowers the stored foot and does. **What it costs**: a change of what the worlds' materials grow
   makes every plant tile of every world again before the command answers: 1,024 tiles of the 8 km town in 311 s for a
   species of 0.015 a m² (D857).
+  Every kind the world's lists hold is made ready when they are read (a copy of no size of each, in a cell of its own
+  that stays): its model, set, programs and impostor are there before anybody comes near one.
 - **Liquid past the detail ring**: the far cache's **liquid channel** (§6 row 3; W7, render spec §4 *The far
   fluid draw*): per far node, where a liquid is the top of a 2 m column (its highest liquid surface; a coarser level the
   highest of the columns under it), built with the nodes from the chunks they read and alone after a change that moves
