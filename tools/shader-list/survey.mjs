@@ -93,6 +93,15 @@ export function handed(entities) {
 }
 
 /**
+ * What a script may hang on something in the player's hands (a sight on a gun), as it is drawn there: the models that lie
+ * in the same light layers as something held, where a game has given those layers of their own.
+ */
+export function handedLater(shown) {
+  const holders = new Map(shown.filter((c) => c.viewAttach !== undefined && c.model.lightLayers !== undefined).map((c) => [c.model.lightLayers, c.viewAttach]));
+  return shown.filter((c) => c.viewAttach === undefined && holders.has(c.model.lightLayers)).map((c) => ({ ...c, viewAttach: holders.get(c.model.lightLayers) }));
+}
+
+/**
  * Reads the export in `folder`. Answers its rooms: each the files to serve in place of the export's own.
  *
  * `seen`: what was shown before, as an earlier answer's `kinds` says it. Only the rest is shown then, and there are no
@@ -144,7 +153,7 @@ export function survey(folder, seen = null) {
   const each = (c) => { const top = levelsOf(c.model); return top === 0 ? [{ c }] : Array.from({ length: top + 1 }, (_, level) => ({ c: { ...c, model: { ...c.model, lod: { screenSizes: Array.from({ length: top }, (_, i) => (i < level ? 1 - i * 0.001 : 0.01 - i * 0.001)) } } }, level })); };
   const shown = all.filter((c) => c.model !== undefined && there(c)).map((c) => ({ model: c.model, ...(c.viewAttach ? { viewAttach: c.viewAttach } : {}), ...(c.materials ? { materials: c.materials } : {}), ...(c.animator ? { animator: c.animator } : {}) }));
   const bare = [...needs.values()].filter((d) => d.kind === 'model').flatMap((d) => { const p = drawn(d.assetId).pieces; return p.length < 2 ? [{ model: { asset: { assetId: d.assetId } } }] : p.map((piece) => ({ model: { asset: { assetId: d.assetId }, piece } })); });
-  const things = fewest([...shown, ...bare].flatMap(each), ({ c, level }) => fresh(modelDraws(c, level))).map(({ c }) => c);
+  const things = fewest([...shown, ...handedLater(shown), ...bare].flatMap(each), ({ c, level }) => fresh(modelDraws(c, level))).map(({ c }) => c);
   // Every material there is, on a box: a script can put any of them on anything.
   const boxes = [...new Map([...materials.values()].filter((m) => m.shader !== 'decal').map((m) => [look(m.materialId), m])).entries()].filter(([kind]) => fresh([`box ${kind}`]).length > 0).map(([, m]) => m)
     .map((m) => ({ box: { size: [0.4, 0.4, 0.4], material: { color: '#b0b0b0' } }, materials: { '*': m.materialId } }));
