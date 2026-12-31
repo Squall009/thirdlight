@@ -92,4 +92,15 @@ describe('texture budget: which mips fit', () => {
     expect([...reversed.target].sort()).toEqual([...plan.target].sort());
     expect(reversed.bytes).toBe(plan.bytes);
   });
+
+  it('`fill` asks for all of every texture while there is room, what is seen first', () => {
+    const [seen, away] = [tex('seen', 2048, { wanted: 1, weight: 5 }), tex('away', 2048, { wanted: 4, weight: -3 })];
+    expect([...planMipLevels([away, seen], 64 * MiB, 0, true).target.values()]).toEqual([0, 0]);
+    // Room for one of them: the one that is seen.
+    const plan = planMipLevels([away, seen], residentBytes(seen, 0) + residentBytes(away, 1), 0, true);
+    expect([plan.target.get('seen'), plan.target.get('away')]).toEqual([0, 1]);
+    // Never past a cap, and nothing without it.
+    expect(planMipLevels([{ ...away, top: 2 }], 64 * MiB, 0, true).target.get('away')).toBe(2);
+    expect(planMipLevels([away], 64 * MiB).target.get('away')).toBe(Math.min(away.tail, away.wanted));
+  });
 });

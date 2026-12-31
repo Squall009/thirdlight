@@ -302,29 +302,29 @@ describe('the material pool holds two slot classes for the albedo (quarter the b
     for (let k = 257; k <= 300; k++) expect(capped.classOf(k)).toBe('mean');
   });
 
-  it('one array holds only so many full slots, whatever the memory: the nearest 128 at 4096² promoted, the others on their quarter', () => {
+  it('one array holds only so many full slots, whatever the memory: the nearest 191 at 4096² promoted, the others on their quarter', () => {
     const most = voxelArrayLayers(slotBytesAt(4096));
-    expect(most).toBe(128);
+    expect(most).toBe(191);
     // No array the size of the one a 32 GB card refused (192 layers, 4 GiB).
     expect(most * slotBytesAt(4096)).toBeLessThanOrEqual(VOXEL_ARRAY_MAX_BYTES);
-    expect(voxelPoolSlots(64 * 1024 * MIB, 4096, 1, 2048)).toBe(128);
+    expect(voxelPoolSlots(64 * 1024 * MIB, 4096, 1, 2048)).toBe(191);
     const c = new MaterialClasses();
-    c.plan(ranked(300), room({ budgetBytes: 12 * 1024 * MIB, fullMaxLayers: most }));
-    expect([c.quarterCount, c.fullCount]).toEqual([300, 128]);
-    for (let k = 1; k <= 300; k++) expect(c.classOf(k)).toBe(k <= 128 ? 'full' : 'quarter');
+    c.plan(ranked(300), room({ budgetBytes: 14 * 1024 * MIB, fullMaxLayers: most }));
+    expect([c.quarterCount, c.fullCount]).toEqual([300, 191]);
+    for (let k = 1; k <= 300; k++) expect(c.classOf(k)).toBe(k <= 191 ? 'full' : 'quarter');
   });
 
-  it('a pool given 12 GiB of memory never makes an array past what one may hold', async () => {
-    const pool = testPool(() => 4096, { slotEdge: 4096, slotsAt: (e) => voxelPoolSlots(12 * 1024 * MIB, e, 1, 2048), budgetBytes: 12 * 1024 * MIB, maxLayers: 2048, edgeOf: () => 4096, remakeAfterWrite: false, inFlight: 16 });
-    const ids = Array.from({ length: 200 }, (_, i) => i + 1);
+  it('a pool given 14 GiB of memory never makes an array past what one may hold', async () => {
+    const pool = testPool(() => 4096, { slotEdge: 4096, slotsAt: (e) => voxelPoolSlots(14 * 1024 * MIB, e, 1, 2048), budgetBytes: 14 * 1024 * MIB, maxLayers: 2048, edgeOf: () => 4096, remakeAfterWrite: false, inFlight: 16 });
+    const ids = Array.from({ length: 230 }, (_, i) => i + 1);
     pool.setFaces(albedoFaces(ids));
     const uses = ids.map((m) => ({ x: m * 0.5, y: 0, z: 0, radius: 0, materials: [m] }));
     const { renderer } = countingRenderer();
-    for (let i = 0; i < 900 && pool.stats.maps.albedo.resident < 128; i++) {
+    for (let i = 0; i < 900 && pool.stats.maps.albedo.resident < 191; i++) {
       pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, i * 33, 512 * MIB);
       await settle();
     }
-    expect(pool.stats.maps.albedo.resident).toBe(128);
+    expect(pool.stats.maps.albedo.resident).toBe(191);
     expect(pool.stats.maps.albedo.bytes).toBeLessThanOrEqual(VOXEL_ARRAY_MAX_BYTES);
     pool.dispose();
   }, 60_000);

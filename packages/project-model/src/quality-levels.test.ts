@@ -491,7 +491,7 @@ describe('the memory budgets on a machine (memoryScale, memoryBudgetBytes)', () 
     expect(memoryScale('high', large)).toBeCloseTo(5.911, 3);
     expect(memoryScale('high', { ...card, gpuGiB: 48 })).toBe(MEMORY_SCALE_MAX);
     // All of a 32 GB card's budgets, and room for a grow, inside three quarters of it.
-    expect(memoryBudgetOn('high', large).sums.gpu / 2 ** 30).toBeCloseTo(14.6, 1);
+    expect(memoryBudgetOn('high', large).sums.gpu / 2 ** 30).toBeCloseTo(18.1, 1);
     expect(memoryScale('medium', { systemGiB: 1024, gpuClass: 'integrated' })).toBe(SHARED_MEMORY_SCALE_MAX);
     expect(memoryScale('high', { systemGiB: 1024, gpuClass: 'discrete' })).toBe(SHARED_MEMORY_SCALE_MAX);
     // A discrete GPU that reports nothing is taken at DISCRETE_ASSUMED_GIB: three quarters of it.

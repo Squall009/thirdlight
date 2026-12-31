@@ -5,7 +5,7 @@
  * once, the pool kept (retargeted, never made again). A counting renderer stands for the GPU, with error scopes.
  */
 import { describe, expect, it } from 'vitest';
-import { PLAYER_MEMORY_SCALE_MAX, memoryBudgetBytes, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, type QualityLevelConfig } from '@thirdlight/project-model';
+import { PLAYER_MEMORY_SCALE_MAX, memoryBudgetBytes, textureRoomBytes, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, type QualityLevelConfig } from '@thirdlight/project-model';
 
 import { MEMORY_FLOOR_SESSION_KEY, PageMemory, type SessionLike } from './page-memory-machine';
 import { createQualityControl } from './quality-control';
@@ -112,15 +112,19 @@ describe("the page's machine figure", () => {
 
   it("gives the streamed textures the level's budget on the machine once the device is up", () => {
     const budgets: number[] = [];
+    // The other budgets full: nothing to lend.
+    const full = { voxelMaterials: 2 ** 40, farGpu: 2 ** 40, impostors: 2 ** 40 };
     const control = createQualityControl(
-      { renderControl: { setLevel: () => undefined } as never, lodTuning: { bias: 0, set: () => false }, setLightLimits: () => undefined, setPixelRatioCap: () => undefined, environment: () => null, changed: () => undefined, setTextureBudget: (b) => budgets.push(b) },
+      { renderControl: { setLevel: () => undefined } as never, lodTuning: { bias: 0, set: () => false }, setLightLimits: () => undefined, setPixelRatioCap: () => undefined, environment: () => null, changed: () => undefined, setTextureRoom: (roomOf) => budgets.push(roomOf(full)) },
       { project: { quality: 'high' }, memory: (changed) => new PageMemory({ search: '?gpumem=24', changed }) },
     );
     const floor = memoryBudgetBytes({ lighting: 'high' }, 'textures');
     const FAR_GPU_FLOOR = memoryBudgetBytes({ lighting: 'high' }, 'farGpu');
     expect(budgets).toEqual([floor]);
     control.setDevice({ api: 'webgpu', vendor: 'nvidia' });
-    expect(budgets).toEqual([floor, memoryBudgetBytes({ lighting: 'high' }, 'textures', control.memory.machine())]);
+    const room = textureRoomBytes({ lighting: 'high' }, control.memory.machine(), full);
+    expect(room).toBeGreaterThan(memoryBudgetBytes({ lighting: 'high' }, 'textures', control.memory.machine()));
+    expect(budgets).toEqual([floor, room]);
     expect(budgets[1]).toBeGreaterThan(floor);
     expect(control.diagnostics().memory.scale).toBeGreaterThan(1);
     // The far field's bytes the page tells the simulation (the adapter's worldBudgets): scaled, then the floor after a stop.

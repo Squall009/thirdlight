@@ -43,6 +43,7 @@ export const SHELL_PAGE_FLAGS: Readonly<Record<string, readonly string[]>> = Obj
   staticShift: Object.freeze(['off']),
   turns: Object.freeze(['off']),
   shadowView: Object.freeze(['off']),
+  textures: Object.freeze(['all']),
 });
 
 /** One `<name>=<value>` page flag checked against {@link SHELL_PAGE_FLAGS}, or why it is refused. */

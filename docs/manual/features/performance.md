@@ -242,6 +242,9 @@ on an export's URL they apply directly):
   the followed shadow square reaches the change (a comparison);
 - `?threads=off` — the simulation on the page's main thread (a debug
   switch; also a play's `threads` and the `sim_thread` setting);
+- `?textures=all` — every texture the game has opened is read to its full size
+  in the background while the card has room, not only as sharp as it is seen
+  (WebGPU; a comparison);
 - `?frameRateCap=none|30|60|120` — pins the frame-rate cap;
 - `?lateCopies=same|tight` — on the depth pyramid's occlusion path, copies
   uncovered this frame (a prop behind a corner you round) are drawn in this
