@@ -54,11 +54,11 @@ describe('material library: node materials', () => {
     const m = mesh();
     lib.apply(m, { '*': 'kit' });
     const mat = m.material as THREE.MeshStandardMaterial;
-    expect(props(mat).normalNode).toBeNull();
+    const before = props(mat).normalNode;
     const version = mat.version;
     await settle();
     expect(mat.normalMap).not.toBeNull();
-    expect(props(mat).normalNode).not.toBeNull();
+    expect(props(mat).normalNode).not.toBe(before);
     // AO keeps its own UVs (an explicit node once the ORM map is there).
     expect(props(mat).aoNode).not.toBeNull();
     expect(mat.version).toBeGreaterThan(version);

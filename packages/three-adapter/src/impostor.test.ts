@@ -146,13 +146,13 @@ describe('an impostor bake waits for its materials\' textures (white impostors w
     }
   });
 
-  it('without the wait (as the page baked before), the views are drawn at once with no colour map: white times white', async () => {
+  it('without the wait (as the page baked before), the views are drawn at once with a white texel in place of the colour map', async () => {
     const p = page(false);
     try {
       p.store.get('tree', undefined, () => undefined);
       p.bakeAll();
       expect(p.seen.renders).toBe(VIEWS);
-      expect(p.seen.maps.every((m) => m.length === 2 && m.every((x) => x === null))).toBe(true);
+      expect(p.seen.maps.every((m) => m.length === 2 && m.every((x) => (x as { isDataTexture?: boolean } | null)?.isDataTexture === true))).toBe(true);
       p.arrive();
       await settle();
     } finally {

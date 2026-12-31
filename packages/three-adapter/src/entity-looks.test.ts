@@ -46,11 +46,11 @@ describe('looks over materials that change', () => {
     const s = street();
     s.looks.sync(new Map([['a', GLOW]]));
     expect(s.worn('a')).not.toBe(s.worn('b'));
-    expect(s.worn('a').map).toBeNull();
+    const waiting = s.worn('a').map;
     await s.arrive();
     s.regrouped.length = 0;
     s.looks.sync(new Map([['a', GLOW]]));
-    expect(s.worn('b').map).not.toBeNull();
+    expect(s.worn('b').map).not.toBe(waiting);
     expect(s.worn('a').map).toBe(s.worn('b').map);
     expect(s.worn('a').emissive.getHexString()).toBe('ffcc88');
     expect(s.worn('a').emissiveIntensity).toBe(2);

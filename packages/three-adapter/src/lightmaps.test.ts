@@ -27,7 +27,7 @@ describe('lightmap set: late project textures', () => {
       const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial());
       lib.apply(mesh, { '*': 'm' });
       const project = mesh.material as THREE.MeshStandardMaterial;
-      expect(project.map).toBeNull();
+      const waiting = project.map;
 
       lightmaps = createLightmapSet(
         { s: { range: 2, atlases: ['atlas'], entries: [{ entityId: 'e', atlas: 0, scaleOffset: [1, 1, 0, 0] }], bakedLights: [] } },
@@ -39,12 +39,12 @@ describe('lightmap set: late project textures', () => {
       const copy = mesh.material as THREE.MeshStandardMaterial;
       expect(copy).not.toBe(project);
       expect(copy.lightMap).not.toBeNull();
-      expect(copy.map).toBeNull();
+      expect(copy.map).toBe(waiting);
 
       // The project texture lands after the copy was made.
       arrive(new THREE.Texture());
       await settle();
-      expect(project.map).not.toBeNull();
+      expect(project.map).not.toBe(waiting);
       expect(mesh.material).toBe(copy);
       expect(copy.map).not.toBeNull();
       expect(copy.map!.uuid).toBe(project.map!.uuid);
