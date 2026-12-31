@@ -195,6 +195,27 @@ describe('voxel material residency', () => {
     expect(ranked.stats).toEqual(direct.stats);
   });
 
+  it('measures each material by the nearest of its uses, however many there are and whatever was measured before', () => {
+    const uses: ResidencyUse[] = [];
+    // (A material's number may be any of 16 bits.)
+    for (let i = 0; i < 400; i += 1) uses.push({ x: (i * 37) % 211, y: i % 7, z: (i * 53) % 97, radius: 1 + (i % 3), materials: [i % 11, 900 + (i % 5), 40_000 + (i % 3)] });
+    for (const eye of [[0, 0, 0], [100, 3, 50], [211, 0, 97]]) {
+      const got = materialDistances(eye, [0, 0, 0], 1, uses);
+      const want = new Map<number, number>();
+      for (const u of uses) for (const m of Array.from(u.materials)) want.set(m, Math.min(want.get(m) ?? Infinity, Math.max(0, Math.hypot(u.x - eye[0]!, u.y - eye[1]!, u.z - eye[2]!) - u.radius)));
+      expect([...got.distances.keys()]).toEqual([...want.keys()]);
+      for (const [m, d] of want) {
+        expect(got.distances.get(m)).toBeCloseTo(d, 9);
+        const u = got.uses.get(m)!;
+        expect(u.materials).toContain(m);
+        expect(Math.max(0, Math.hypot(u.x - eye[0]!, u.y - eye[1]!, u.z - eye[2]!) - u.radius)).toBeCloseTo(d, 9);
+      }
+    }
+    // What is not in the list is not of the pass before.
+    expect([...materialDistances([0, 0, 0], [0, 0, 0], 1, uses.slice(0, 1)).distances.keys()]).toEqual([0, 900, 40_000]);
+    expect(materialDistances([0, 0, 0], [0, 0, 0], 1, []).distances.size).toBe(0);
+  });
+
   it('keeps residentCount exact across loads, evictions, failures, releaseUnwanted and clear', () => {
     const r = pool(3, { inFlight: 4 });
     const at = (x: number, m: number): ResidencyUse => ({ x, y: 0, z: 0, radius: 1, materials: [m] });

@@ -210,20 +210,13 @@ function measureClose(path: EyePath, ball: number, u: ResidencyUse, close: Map<n
 export function materialDistances(eye: readonly number[], velocity: readonly number[], lookAheadSeconds: number, uses: Iterable<ResidencyUse>, closeBy: CloseBy | null = null): MaterialDistances {
   const path = new EyePath(eye, velocity, lookAheadSeconds);
   const ahead = closeBy === null ? null : new EyePath(eye, velocity, closeBy.seconds);
-  const distances = new Map<number, number>();
-  const nearest = new Map<number, ResidencyUse>();
   const close = new Map<number, number>();
+  const near = shortest;
+  near.begin();
   const measure = (u: ResidencyUse): void => {
     const { x, y, z, radius, materials: mats } = u;
     const d = path.toBall(x, y, z, radius);
-    for (let i = 0; i < mats.length; i++) {
-      const m = mats[i]!;
-      const was = distances.get(m);
-      if (was === undefined || d < was) {
-        distances.set(m, d);
-        nearest.set(m, u);
-      }
-    }
+    for (let i = 0; i < mats.length; i++) near.lower(mats[i]!, d, u);
     if (ahead === null) return;
     const ball = ahead.toBall(x, y, z, radius);
     if (ball < closeBy!.metres) measureClose(ahead, ball, u, close);
@@ -231,8 +224,62 @@ export function materialDistances(eye: readonly number[], velocity: readonly num
   // (An index over the drawn surfaces' list, thousands of them every time: no iterator.)
   if (Array.isArray(uses)) for (let j = 0; j < uses.length; j++) measure(uses[j] as ResidencyUse);
   else for (const u of uses) measure(u);
-  return { distances, uses: nearest, close };
+  return { ...near.end(), close };
 }
+
+/**
+ * Each material's shortest distance and the use it is of, while a list of them is gone through: by the material's own
+ * number, side by side. (Thousands of surfaces of several materials each, several times a second: asked of a map one by
+ * one they took a tenth of a frame.)
+ */
+class Shortest {
+  private metres = new Float64Array(1024);
+  /** The pass each was met in last. */
+  private met = new Uint32Array(1024);
+  private readonly of: (ResidencyUse | undefined)[] = [];
+  /** Those of this pass, in the order they were met. */
+  private readonly order: number[] = [];
+  private pass = 0;
+
+  begin(): void {
+    this.pass += 1;
+    this.order.length = 0;
+  }
+
+  lower(material: number, metres: number, use: ResidencyUse): void {
+    if (material >= this.met.length) this.grow(material);
+    if (this.met[material] !== this.pass) {
+      this.met[material] = this.pass;
+      this.order.push(material);
+    } else if (!(metres < this.metres[material]!)) return;
+    this.metres[material] = metres;
+    this.of[material] = use;
+  }
+
+  /** What the pass came to; nothing of it is held on to. */
+  end(): Pick<MaterialDistances, 'distances' | 'uses'> {
+    const distances = new Map<number, number>();
+    const uses = new Map<number, ResidencyUse>();
+    for (const m of this.order) {
+      distances.set(m, this.metres[m]!);
+      uses.set(m, this.of[m]!);
+      this.of[m] = undefined;
+    }
+    return { distances, uses };
+  }
+
+  private grow(material: number): void {
+    const size = Math.max(material + 1, this.met.length * 2);
+    const metres = new Float64Array(size);
+    metres.set(this.metres);
+    const met = new Uint32Array(size);
+    met.set(this.met);
+    this.metres = metres;
+    this.met = met;
+  }
+}
+
+const shortest = new Shortest();
 
 /** From this distance on (metres) a material is not drawn any more: past every one that is. */
 export const DRAWN_NO_MORE_METRES = 1e6;
