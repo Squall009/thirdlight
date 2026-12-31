@@ -79,7 +79,7 @@ import { decalPageArray, installDecalNodes, type DecalImages, type DecalPlace } 
 import { decalDrawOf, decalOrderOffsetOf, decalRenderOrder, decalSortOrder, installDecalDraw, removeDecalDraw, setDecalOrder, type DecalBlendMode } from './mesh-decals';
 import { decodeKtx2 } from './ktx2';
 import { textureHolds, type TextureHolds } from './texture-holds';
-import { absentTexel, samplerCopy } from './sampler-texture';
+import { absentTexel, comingTexel, samplerCopy } from './sampler-texture';
 import { SAMPLED_TEXTURES_KEY } from './material-textures';
 import { OBJECT_FRAME_KEY } from './static-merge';
 import { CHANGING_ALPHA_KEY } from './shadow-casters';
@@ -699,11 +699,9 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
     if (def.textures['ormMap'] !== undefined) {
       const put = (t: THREE.Texture): void => {
         const orm = prepared(m, t, false, def, 0);
-        m.roughnessMap = orm;
-        m.metalnessMap = orm;
-        m.aoMap = orm;
+        [m.roughnessMap, m.metalnessMap, m.aoMap] = [orm, orm, orm];
       };
-      dress(m, def.textures['ormMap'], put, cameLate(m));
+      dress(m, def.textures['ormMap'], put, cameLate(m), m.roughnessMap === null && m.metalnessMap === null && m.aoMap === null ? comingTexel('ormMap') : null);
     }
     if (def.shader === 'foliage') installFoliageNodes(m, p);
     else if (def.shader === 'kit') installKitNodes(m, def);
@@ -829,7 +827,9 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
   function loadSlot(def: MaterialDefLike, m: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial, slot: string, key: 'map' | 'normalMap' | 'emissiveMap', colour: boolean): void {
     const id = def.textures[slot];
     if (id === undefined) return;
-    dress(m, id, (t) => void ((m as unknown as Record<string, THREE.Texture | null>)[key] = prepared(m, t, colour, def, 0)), cameLate(m));
+    const on = m as unknown as Record<string, THREE.Texture | null>;
+    // (A fluid without its map draws the engine's waves.)
+    dress(m, id, (t) => void (on[key] = prepared(m, t, colour, def, 0)), cameLate(m), on[key] === null && def.shader !== 'water' ? comingTexel(key) : null);
   }
 
   // ---- The shader types as node materials (TSL) --------------------------
@@ -893,7 +893,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
           return c;
         });
       };
-      dress(m, macroId, put, cameLate(m));
+      dress(m, macroId, put, cameLate(m), comingTexel('normalMap'));
     }
     refresh();
     nodeRefresh.set(m, refresh);

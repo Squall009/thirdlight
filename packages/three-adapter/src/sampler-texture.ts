@@ -34,3 +34,14 @@ export function absentTexel(sampler: SamplerLike, absent: readonly number[]): TH
   t.minFilter = THREE.LinearMipmapLinearFilter;
   return t;
 }
+
+const PLAIN: SamplerLike = { colorSpace: 'linear', wrap: 'repeat', filter: 'linear' };
+const WHITE = absentTexel(PLAIN, [1, 1, 1, 1]);
+const FLAT = absentTexel(PLAIN, [0.5, 0.5, 1, 1]);
+
+/**
+ * What a material's texture property reads while its texture is on its way, copied for the material: the surface looks
+ * as it does without the texture, and the material has the program it keeps. Its textures come one by one, and each
+ * step without a stand-in would be a program of its own, for a few frames.
+ */
+export const comingTexel = (property: string): THREE.Texture => (property === 'normalMap' ? FLAT : WHITE);

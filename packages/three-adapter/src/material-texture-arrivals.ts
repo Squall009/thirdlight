@@ -1,7 +1,7 @@
 /**
  * Textures still on their way to the materials that will draw with them.
- * A material drawn now without its texture draws its colour alone (white
- * for the engine's project materials, whose colour multiplies the map); a
+ * A material drawn now without its texture draws its colour alone (the
+ * engine's project materials through a white texel in the map's place); a
  * draw kept for good, an impostor's atlas, waits until they are in.
  */
 import type * as THREE from 'three';
@@ -25,8 +25,11 @@ export class TextureArrivals {
   }
 }
 
-/** Puts a texture on a material: `put` has it, `late` runs after it where it came only after the material was built. */
-export type DressMaterial = (m: THREE.Material, assetId: string, put: (t: THREE.Texture) => void, late: () => void) => void;
+/**
+ * Puts a texture on a material: `put` has it, `late` runs after it where it came only after the material was built.
+ * `meanwhile` is put there until then (null: nothing is): the material then has the program it keeps from the start.
+ */
+export type DressMaterial = (m: THREE.Material, assetId: string, put: (t: THREE.Texture) => void, late: () => void, meanwhile?: THREE.Texture | null) => void;
 
 /**
  * Textures handed to the materials that draw with them: one that is decoded already (`now`) at once, so that the
@@ -38,12 +41,13 @@ export function textureDresser(o: {
   coming(assetId: string, m: THREE.Material): Promise<THREE.Texture | null>;
   gone(m: THREE.Material): boolean;
 }): DressMaterial {
-  return (m, assetId, put, late) => {
+  return (m, assetId, put, late, meanwhile = null) => {
     const here = o.now(assetId, m);
     if (here !== undefined) {
       put(here);
       return;
     }
+    if (meanwhile !== null) put(meanwhile);
     void o.coming(assetId, m).then((t) => {
       if (t === null || o.gone(m)) return;
       put(t);
