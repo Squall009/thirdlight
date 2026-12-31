@@ -150,6 +150,8 @@ describe('the far fog', () => {
     view.apply([{ level: 2, nx: 0, ny: 0, nz: 0, gas: boxes }], []);
     const drawn = (): THREE.BufferGeometry => (view.root.children[0] as THREE.Mesh).geometry;
     const first = drawn();
+    // One face of a box for each ray: both would lay its fog over the picture twice.
+    expect(((view.root.children[0] as THREE.Mesh).material as THREE.Material).side).toBe(THREE.FrontSide);
     for (let t = 2; t < 6; t++) view.frame(null, t);
     expect(drawn()).toBe(first);
     look = { ...LOOK, glow: 3 };
