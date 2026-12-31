@@ -128,8 +128,12 @@ describe('the list of a game\'s GPU programs', () => {
     draw(device, 'parachute');
     expect(list.missing().sort()).toEqual(['parachute', 'sky']);
     await vi.advanceTimersByTimeAsync(10_000);
+    // What comes later is handed over alone, with its own texts.
+    draw(device, 'river');
+    await vi.advanceTimersByTimeAsync(10_000);
     vi.useRealTimers();
-    expect(kept.at(-1)!.programs.map((p) => p.name).sort()).toEqual(['parachute', 'sky']);
+    expect(kept.map((d) => d.programs.map((p) => p.name).sort())).toEqual([['parachute', 'sky'], ['river']]);
+    expect(Object.values(kept[1]!.texts).filter((t) => !t.includes('river'))).toEqual([]);
   });
 
   it('is done with a program this machine refuses, and compiles all again on a new device', async () => {

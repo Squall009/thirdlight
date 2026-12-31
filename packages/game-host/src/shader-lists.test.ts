@@ -25,6 +25,22 @@ describe('an exported page\'s shader lists', () => {
     expect(keysOf(await start('b2', 'e1').read())).toEqual(['shipped']);
   });
 
+  it('are written a part at a time, and made one again once there are many', async () => {
+    const all = new Map<string, unknown>();
+    const kept: KeptLists = { get: async (g) => all.get(g), put: async (g, v) => void all.set(g, structuredClone(v)) };
+    const start = () => pageShaderLists({ file: () => file('e'), game: 'a', build: 'b', kept });
+    const first = start();
+    await first.read();
+    for (let i = 0; i < 9; i += 1) first.keep(list(`met${i}`));
+    expect(keysOf([(all.get('a|8') as { list: ReturnType<typeof list> }).list])).toEqual(['met8']);
+    const met = ['shipped', ...Array.from({ length: 9 }, (_, i) => `met${i}`)].sort();
+    const second = start();
+    expect(keysOf(await second.read()).sort()).toEqual(met);
+    expect(keysOf([(all.get('a') as { list: ReturnType<typeof list> }).list]).sort()).toEqual(met.filter((k) => k !== 'shipped'));
+    second.keep(list('later'));
+    expect([...new Set(keysOf(await start().read()))].sort()).toEqual([...met, 'later'].sort());
+  });
+
   it('are this machine\'s alone when the export has no file, and none where the browser keeps nothing', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const gone = (kept: KeptLists | null) => pageShaderLists({ file: () => Promise.reject(new Error('404')), game: 'a', build: 'b', kept });
