@@ -6,14 +6,16 @@
  * field. Put farther back than that, it let the sea behind an islet show through the islet's side.
  */
 import { mulberry32 } from '@thirdlight/shared';
-import { chunkGrid, FloatingOrigin, NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEVEL_NONE, VOXEL_SIZE_M } from '@thirdlight/voxel';
+import { chunkGrid, FloatingOrigin, NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEVEL_NONE, VOXEL_SIZE_M, type NearCoverWire } from '@thirdlight/voxel';
 import type * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { describe, expect, it } from 'vitest';
 
+import { ditherThreshold } from '../packages/three-adapter/src/dither-fade';
 import type { N } from '../packages/three-adapter/src/effects-tsl';
 import type { RegionUploadRenderer } from '../packages/three-adapter/src/region-texture';
-import { FarCover } from '../packages/three-adapter/src/voxel-far-common';
+import { COVER_TEXEL_BYTES, FarCover } from '../packages/three-adapter/src/voxel-far-common';
+import { ChunkFades, fadeClock } from '../packages/three-adapter/src/voxel-near-fades';
 import { evaluate } from './support/tsl-cpu';
 
 const TSL: N = TSLTyped;
@@ -30,7 +32,7 @@ const renderer = {
           const { data: to, width, height } = dst.texture;
           for (let z = 0; z < size.depthOrArrayLayers; z++) for (let y = 0; y < size.height; y++) {
             const from = row.bytesPerRow * (y + row.rowsPerImage * z);
-            to.set(data.subarray(from, from + row.bytesPerRow), 2 * width * (y + height * z));
+            to.set(data.subarray(from, from + row.bytesPerRow), COVER_TEXEL_BYTES * width * (y + height * z));
           }
         },
       },
@@ -40,7 +42,7 @@ const renderer = {
   initTexture: (t: THREE.Data3DTexture) => {
     const { width, height, depth } = t.image;
     // (Junk where nothing is written: what lies past the cover is never read.)
-    t.image = { data: new Uint8Array(2 * width * height * depth).fill(200), width, height, depth };
+    t.image = { data: new Uint8Array(COVER_TEXEL_BYTES * width * height * depth).fill(200), width, height, depth };
   },
 } as unknown as RegionUploadRenderer;
 
@@ -146,5 +148,38 @@ describe("the far ground in the near field's edge ring", () => {
     const toSea = 15 / (15 - 4);
     expect(toSea * away).toBeLessThan(ring.cover.reachFrom(x, sea + 15, z)!);
     expect(put).toBeLessThan(toSea);
+  });
+});
+
+describe('the far ground where a near chunk fades', () => {
+  const row = (x: number, n: number): NearCoverWire => ({ min: [x, 0, 0], size: [n, 1, 1], cells: new Uint8Array(n).fill(NEAR_COVER_EDGE), levels: new Uint8Array(n) });
+
+  it('is drawn in front of the near ground at its share of the pixels, behind it at the others: all to none as a chunk comes, none to all as one goes', () => {
+    let now = 40;
+    const cover = new FarCover(grid, new FloatingOrigin({ grid }), renderer, undefined, true, () => now);
+    cover.set(row(0, 6));
+    // The last chunk ahead comes, the first behind goes.
+    cover.set(row(1, 6), [[0, 0, 0]]);
+    const eye: Vec = [3.5, 0.5, 0.5];
+    const depth = (hit: Vec, threshold: number, facing: number): number => {
+      const [x, y, z] = metres(hit);
+      const away = Math.hypot(...hit.map((v, a) => v - eye[a]!)) * CHUNK_M;
+      const memo = new Map<unknown, never>([[TSL.cameraPosition, metres(eye)], [ditherThreshold, threshold], [(cover as unknown as { clock: N }).clock, fadeClock(now)]] as unknown as [unknown, never][]);
+      return -(evaluate(cover.behindNear(TSL.vec3(x, y, z), TSL.float(-away), TSL.float(facing)), Math.fround, memo) as number) - away;
+    };
+    const share = (hit: Vec): number => Array.from({ length: 50 }, (_, i) => depth(hit, (i + 0.5) / 50, 1)).filter((d) => d < -0.5).length / 50;
+    const comes: Vec = [6.4, 0.5, 0.5];
+    const goes: Vec = [0.6, 0.5, 0.5];
+    const { fadeS } = new ChunkFades();
+    for (const part of [0, 0.25, 0.5, 0.75, 1]) {
+      now = 40 + part * fadeS;
+      // To within the clock's tick and a pixel of the fifty.
+      expect(Math.abs(share(comes) - (1 - part)), `comes, ${part} on its way`).toBeLessThanOrEqual(0.06);
+      expect(Math.abs(share(goes) - part), `goes, ${part} on its way`).toBeLessThanOrEqual(0.06);
+      expect(share([3.4, 0.5, 0.9]), 'a chunk that stays').toBe(0);
+    }
+    now = 40;
+    // In front by a metre across the surface, more where the ray grazes it, and never by much of the way.
+    expect([depth(comes, 0.5, 1), depth(comes, 0.5, -0.5), depth(comes, 0.5, 0)].map((d) => Math.round(d * 100) / 100)).toEqual([-1, -2, -Math.round(0.08 * 2.9 * CHUNK_M * 100) / 100]);
   });
 });
