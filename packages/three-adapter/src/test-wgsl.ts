@@ -144,7 +144,8 @@ export function drawnBeforeOf(renderer: WebGPURenderer, scene: THREE.Scene, mesh
   return (builtFor(renderer, scene, mesh) as unknown as { updateBeforeNodes: unknown[] }).updateBeforeNodes;
 }
 
-function builtFor(renderer: WebGPURenderer, scene: THREE.Scene, mesh: THREE.Mesh): Builder {
+/** What three builds for a mesh in a scene. */
+export function builtFor(renderer: WebGPURenderer, scene: THREE.Scene, mesh: THREE.Mesh): Builder {
   const camera = new THREE.PerspectiveCamera();
   const lights: THREE.Light[] = [];
   scene.traverse((o) => {
