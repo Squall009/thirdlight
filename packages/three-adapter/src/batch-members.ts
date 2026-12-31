@@ -21,6 +21,7 @@ import { lookOf, NONE_STANDS, thingLook, thingOf, type StandsSince } from './cas
 import { sphereAt, type CastersOver, type KnownSlots } from './pass-casters';
 import { isStaticCaster, shadowMovesWithin, type CasterRegionTest } from './shadow-casters';
 import type { MemberSpheres, SideBySide } from './texture-needs';
+import { dropMark } from './user-marks';
 import type { CullView, ViewCullable } from './view-cull';
 import { SeenSpheres, SPHERE_NUMBERS } from './view-slack';
 
@@ -138,7 +139,7 @@ export class BatchMembers implements ViewCullable, SideBySide {
     if (entry === undefined) return;
     this.byMesh.delete(mesh);
     inList.delete(mesh);
-    delete mesh.userData[SIDE_BY_SIDE_KEY];
+    dropMark(mesh.userData, SIDE_BY_SIDE_KEY);
     const { at } = entry;
     this.leave(this.from[at]!, this.from[at]! + this.counts[at]!);
     const last = this.entries.length - 1;

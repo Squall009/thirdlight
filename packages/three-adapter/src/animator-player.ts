@@ -106,6 +106,47 @@ interface Take {
 const ALL_OF_IT = [1];
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
+/** A model's player: `model` does the placing, `does` the rest. Of one class, as each frame asks one of every posed figure. */
+class Player implements AnimatorPlayer {
+  readonly apply: AnimatorPlayer['apply'];
+  readonly remeshed: AnimatorPlayer['remeshed'];
+  readonly nodePoses: AnimatorPlayer['nodePoses'];
+
+  constructor(
+    private readonly model: ModelPose,
+    private readonly waitsNow: () => boolean,
+    does: Pick<AnimatorPlayer, 'apply' | 'remeshed' | 'nodePoses'>,
+  ) {
+    this.apply = does.apply;
+    this.remeshed = does.remeshed;
+    this.nodePoses = does.nodePoses;
+  }
+
+  get waits(): boolean {
+    return this.waitsNow();
+  }
+
+  place(): void {
+    this.model.place();
+  }
+
+  places(o: THREE.Object3D): boolean {
+    return this.model.has(o);
+  }
+
+  get placed(): number {
+    return this.model.count;
+  }
+
+  read(nodes: Iterable<THREE.Object3D>): void {
+    this.model.read(nodes);
+  }
+
+  dispose(): void {
+    this.model.dispose();
+  }
+}
+
 export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE.AnimationClip[], assetId: string, options: AnimatorPlayerOptions = {}): AnimatorPlayer {
   const model = new ModelPose(root, clips, options);
   const own = new Map<string, Source>();
@@ -263,7 +304,7 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
     morphNames = next;
   };
 
-  return {
+  return new Player(model, () => waits, {
     apply(pose, compose = true) {
       applyClips(pose);
       applyMorphs(pose.morphs);
@@ -281,15 +322,6 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
       model.place();
       if (turned.length > 0) root.updateMatrixWorld(true);
     },
-    get waits() {
-      return waits;
-    },
-    place: () => model.place(),
-    places: (o) => model.has(o),
-    get placed() {
-      return model.count;
-    },
-    read: (nodes) => model.read(nodes),
     remeshed() {
       morphMeshes = null;
       applyMorphs(morphsNow);
@@ -318,6 +350,5 @@ export function createAnimatorPlayer(root: THREE.Object3D, clips: readonly THREE
       }
       return out;
     },
-    dispose: () => model.dispose(),
-  };
+  });
 }

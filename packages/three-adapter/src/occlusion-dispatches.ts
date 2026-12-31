@@ -194,7 +194,8 @@ export class CullDispatches {
 
   constructor(
     private readonly renderer: WebGPURenderer,
-    private readonly from: CullBuffers,
+    /** The table, the arguments and the pools as they are now. */
+    readonly from: CullBuffers,
     private readonly stamps: ViewStamps,
   ) {}
 

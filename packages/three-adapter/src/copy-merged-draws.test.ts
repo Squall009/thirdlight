@@ -1377,7 +1377,7 @@ describe('merged render objects', () => {
     const standalone = new CopyMergedDraws(() => null, 'first-instance', undefined, undefined, (row, r, g, b) => {
       drawTable.writeRowColor(row.tableIndex, r, g, b);
     });
-    const staleRow = { ...rowB, tableIndex: slot };
+    const staleRow: CopyRow = Object.assign(Object.create(Object.getPrototypeOf(rowB) as object) as CopyRow, rowB, { tableIndex: slot });
     standalone.sync([staleRow], { firstPass: () => true, bothPasses: () => false });
     staleRow.tableIndex = -1;
     drawTable.writeRowColor(slot, matBlue.color.r, matBlue.color.g, matBlue.color.b);

@@ -20,6 +20,7 @@
  */
 import type * as THREE from 'three';
 
+import { dropMark } from './user-marks';
 import { MOST_VIEWS } from './view-cull';
 
 /** The three.js layer a mesh hidden from the view is drawn on: the shadow cameras see it, the view's camera does not. */
@@ -93,7 +94,7 @@ export function viewsLeftOut(o: THREE.Object3D): number {
 /** Leave `o` out of these views and of no others (bits by their numbers; 0: of none). */
 export function hideInViews(o: THREE.Object3D, views: number): void {
   if (((o.userData[HIDDEN_IN_KEY] as number | undefined) ?? 0) === views && hiddenFromView(o, HIDDEN_BY_OWN_VIEW) === (views !== 0)) return;
-  if (views === 0) delete o.userData[HIDDEN_IN_KEY];
+  if (views === 0) dropMark(o.userData, HIDDEN_IN_KEY);
   else o.userData[HIDDEN_IN_KEY] = views;
   // (Its other views may be others now, though the reasons it is hidden for are the same.)
   if (!hideFromView(o, HIDDEN_BY_OWN_VIEW, views !== 0)) layOut(o);
@@ -113,7 +114,7 @@ export function hideFromView(o: THREE.Object3D, reason: number, hidden: boolean)
   const now = hidden ? was | reason : was & ~reason;
   if (now === was) return false;
   if ((reason & HIDDEN_BEFORE_OCCLUSION) !== 0) hidings += 1;
-  if (now === 0) delete o.userData[HIDDEN_BY_KEY];
+  if (now === 0) dropMark(o.userData, HIDDEN_BY_KEY);
   else o.userData[HIDDEN_BY_KEY] = now;
   const same = (was === 0) === (now === 0) && (was & HIDDEN_FROM_SHADOWS) === (now & HIDDEN_FROM_SHADOWS) && (was === HIDDEN_BY_OWN_VIEW) === (now === HIDDEN_BY_OWN_VIEW);
   if (same) return false;
@@ -146,7 +147,7 @@ let keptDraws = 0;
 export function keepFromOcclusion(o: THREE.Object3D, kept: boolean, why = KEPT_BY_HOST): boolean {
   const was = (o.userData[OCCLUSION_KEPT_KEY] as number | undefined) ?? 0;
   const now = kept ? was | why : was & ~why;
-  if (now === 0) delete o.userData[OCCLUSION_KEPT_KEY];
+  if (now === 0) dropMark(o.userData, OCCLUSION_KEPT_KEY);
   else o.userData[OCCLUSION_KEPT_KEY] = now;
   if ((was === 0) === (now === 0)) return false;
   keptDraws += kept ? 1 : -1;

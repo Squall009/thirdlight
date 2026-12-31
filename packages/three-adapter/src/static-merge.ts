@@ -59,6 +59,7 @@ import { OCCLUDER_EARLY_RENDER_ORDER, setOccluderMarks } from './occluders';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { setCasterBoundsTest, STATIC_CASTER_KEY } from './shadow-casters';
 import { takeOut } from './take-out';
+import { dropMark } from './user-marks';
 import { PAINT_ATTRIBUTE } from './vertex-paint-draw';
 import { SphereSide, type CullView, type ViewCullable, type ViewCuller } from './view-cull';
 import { ViewSlack } from './view-slack';
@@ -110,8 +111,8 @@ export function markStatic(root: THREE.Object3D, scope: string): void {
 export function unmarkStatic(root: THREE.Object3D): void {
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh !== true) return;
-    delete o.userData[STATIC_KEY];
-    if ((o as THREE.InstancedMesh).isInstancedMesh === true) delete o.userData[STATIC_CASTER_KEY];
+    dropMark(o.userData, STATIC_KEY);
+    if ((o as THREE.InstancedMesh).isInstancedMesh === true) dropMark(o.userData, STATIC_CASTER_KEY);
   });
 }
 

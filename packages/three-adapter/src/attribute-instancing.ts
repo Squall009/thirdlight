@@ -39,6 +39,7 @@ import { SEE_THROUGH_MEMBERS_KEY, type SeeThroughMembers } from './see-through-o
 import { paletteMatrix, setActiveSkinFrame, SKIN_DRAW_KEY, SKIN_DRAW_NODES, skinDrawBind, type SkinDraw } from './skin-draw';
 import { addStaticDrawScope, FIXED_ORIGIN_WORLD_KEY, markStaticDraw } from './static-draws';
 import { takeOut } from './take-out';
+import { dropMark } from './user-marks';
 import { maxScaleOf, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable } from './view-cull';
 import { ViewSlack } from './view-slack';
 
@@ -784,6 +785,81 @@ function withInstanceMembers(handle: AttributeInstancedMesh, source: THREE.Buffe
   return handle;
 }
 
+/** What an instanced draw is asked for that changes as it is culled and written. */
+interface InstancedNow {
+  readonly inView: () => number;
+  readonly included: () => number;
+  readonly slotsVersion: () => number;
+}
+
+/**
+ * An instanced draw as its owner, the view's culler and the GPU's hold it. There are hundreds, read for every draw of
+ * every frame, so they are of one class: an object written out with getters of its own shares its shape with no other,
+ * and every read of one would be looked up by name.
+ */
+class InstancedDraw implements AttributeInstancedMesh {
+  readonly mesh: THREE.Mesh;
+  readonly group: ViewCullable | undefined;
+  readonly capacity: number;
+  readonly array: Float32Array;
+  readonly paintSlots: Float32Array | null;
+  readonly surfaceSlots: Float32Array | null;
+  readonly paletteBases: Float32Array | null;
+  readonly morphBases: Float32Array | null;
+  readonly rowNumbers: Float32Array | null;
+  readonly lastPlaces: Float32Array | null;
+  count = 0;
+  indirect: InstanceIndirect | null = null;
+  cull: AttributeInstancedMesh['cull'];
+  arrange: AttributeInstancedMesh['arrange'];
+  markChanged: AttributeInstancedMesh['markChanged'];
+  shift: AttributeInstancedMesh['shift'];
+  sendShifted: AttributeInstancedMesh['sendShifted'];
+  getMatrixAt: AttributeInstancedMesh['getMatrixAt'];
+  slotSpheres: AttributeInstancedMesh['slotSpheres'];
+  viewDraw: AttributeInstancedMesh['viewDraw'];
+  markCulled: AttributeInstancedMesh['markCulled'];
+  dispose: AttributeInstancedMesh['dispose'];
+
+  constructor(
+    of: Omit<AttributeInstancedMesh, keyof InstancedNow | 'count' | 'indirect'>,
+    private readonly now: InstancedNow,
+  ) {
+    this.mesh = of.mesh;
+    this.group = of.group;
+    this.capacity = of.capacity;
+    this.array = of.array;
+    this.paintSlots = of.paintSlots;
+    this.surfaceSlots = of.surfaceSlots;
+    this.paletteBases = of.paletteBases;
+    this.morphBases = of.morphBases;
+    this.rowNumbers = of.rowNumbers;
+    this.lastPlaces = of.lastPlaces;
+    this.cull = of.cull;
+    this.arrange = of.arrange;
+    this.markChanged = of.markChanged;
+    this.shift = of.shift;
+    this.sendShifted = of.sendShifted;
+    this.getMatrixAt = of.getMatrixAt;
+    this.slotSpheres = of.slotSpheres;
+    this.viewDraw = of.viewDraw;
+    this.markCulled = of.markCulled;
+    this.dispose = of.dispose;
+  }
+
+  get inView(): number {
+    return this.now.inView();
+  }
+
+  get included(): number {
+    return this.now.included();
+  }
+
+  get slotsVersion(): number {
+    return this.now.slotsVersion();
+  }
+}
+
 /** How an instanced draw is made. */
 export interface AttributeInstancingOptions {
   readonly raycast?: boolean;
@@ -1214,19 +1290,12 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     if (mesh.visible) emptyDraws.delete(mesh);
     else emptyDraws.add(mesh);
   };
-  const handle: AttributeInstancedMesh = {
+  const kept: ConstructorParameters<typeof InstancedDraw>[0] = {
     mesh,
     ...(options.group !== undefined ? { group: options.group } : {}),
     capacity,
     array,
     ...riders,
-    count: 0,
-    get inView() {
-      return culledNow() ? inView : includedCount;
-    },
-    get included() {
-      return includedCount;
-    },
     cull(view) {
       byList = false;
       const n = drawnCount;
@@ -1382,9 +1451,6 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       if (spheresStale) spheresNow();
       return spheres;
     },
-    get slotsVersion() {
-      return slotsVersion;
-    },
     viewDraw() {
       if (!culledNow()) return null;
       // One object, refreshed: asked for every draw every frame.
@@ -1394,7 +1460,6 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       bySlot.count = drawnCount;
       return viewDrawn;
     },
-    indirect: null,
     markCulled(on) {
       if ((geometry.getAttribute(CULLED_COPIES_ATTRIBUTE) !== undefined) === on) return;
       stirred(mesh);
@@ -1411,7 +1476,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       disposed = true;
       handle.indirect?.release();
       handle.indirect = null;
-      delete mesh.userData[VIEW_CULL_KEY];
+      dropMark(mesh.userData, VIEW_CULL_KEY);
       emptyDraws.delete(mesh);
       takeOut(mesh);
       // The render objects go with the object. The geometry shares the source's attributes and index,
@@ -1420,6 +1485,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       disposeSharingGeometry(geometry, columns);
     },
   };
+  const handle: AttributeInstancedMesh = new InstancedDraw(kept, { inView: () => (culledNow() ? inView : includedCount), included: () => includedCount, slotsVersion: () => slotsVersion });
   mesh.userData[VIEW_CULL_KEY] = handle;
   mesh.userData[TELLS_KEY] = true;
   if (options.raycast === true) mesh.raycast = raycastCopies(handle, source, material, filter);

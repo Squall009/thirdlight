@@ -35,6 +35,7 @@ import { BEFORE_PROGRAM_KEY } from './draw-hooks';
 import { sphereOutside } from './pass-casters';
 import { RangeAllocator } from './range-allocator';
 import { markStaticDraw } from './static-draws';
+import { dropMark } from './user-marks';
 import { PIECE_DATA_FLOATS, PIECE_RIDER_FLOATS } from './voxel-trim-u';
 
 /** The copy float the culled marker views (never read through it: the marker only names the build). */
@@ -456,8 +457,8 @@ export class PieceDraw implements CullableCopies {
   dispose(): void {
     this.indirect?.release();
     this.indirect = null;
-    if (this.mesh.userData[CULLABLE_COPIES_KEY] === this) delete this.mesh.userData[CULLABLE_COPIES_KEY];
-    delete this.mesh.userData[BEFORE_PROGRAM_KEY];
+    if (this.mesh.userData[CULLABLE_COPIES_KEY] === this) dropMark(this.mesh.userData, CULLABLE_COPIES_KEY);
+    dropMark(this.mesh.userData, BEFORE_PROGRAM_KEY);
     const g = this.geometry;
     const { attributes, index } = g;
     g.attributes = Object.fromEntries(Object.entries(attributes).filter(([name]) => name.startsWith(INSTANCE_MATRIX_ATTRIBUTE) || name === CULLED_COPIES_ATTRIBUTE));

@@ -103,6 +103,7 @@ import type { GraphFluid } from './material-graph-types';
 export type { FluidLibrary };
 import { paintTintedColour } from './vertex-paint-draw';
 import type { N as TslNode } from './effects-tsl';
+import { dropMark } from './user-marks';
 import type { ResourceManager } from '@thirdlight/runtime';
 
 export type MaterialShaderName = 'standard' | 'foliage' | 'kit' | 'unlit' | 'water' | 'trim' | 'decal';
@@ -503,7 +504,7 @@ function wearNoShadow(mesh: THREE.Mesh, noShadow: boolean): void {
     mesh.castShadow = false;
   } else if (!noShadow && data[MATERIAL_NO_SHADOW_KEY] !== undefined) {
     mesh.castShadow = data[MATERIAL_NO_SHADOW_KEY] === true;
-    delete data[MATERIAL_NO_SHADOW_KEY];
+    dropMark(data, MATERIAL_NO_SHADOW_KEY);
   }
 }
 
@@ -1272,9 +1273,9 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
       if (digests.length > 0) heldDigests.set(mesh, digests);
       else heldDigests.delete(mesh);
       if (Object.keys(values).length > 0) data[OVERRIDES_KEY] = values;
-      else delete data[OVERRIDES_KEY];
+      else dropMark(data, OVERRIDES_KEY);
       if (Object.keys(ids).length > 0) data[MATERIAL_IDS_KEY] = ids;
-      else delete data[MATERIAL_IDS_KEY];
+      else dropMark(data, MATERIAL_IDS_KEY);
       // A decal casts no shadow and draws in the decal order (mesh-decals.ts).
       const order = decalRenderOrder(changed ? next : list, decalOrderOffsetOf(mesh));
       if (order !== null) noShadow = true;
@@ -1286,7 +1287,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
         mesh.material = Array.isArray(original) ? next : (next[0] as THREE.Material);
       } else if (data[SOURCE_MATERIAL_KEY] !== undefined) {
         mesh.material = original;
-        delete data[SOURCE_MATERIAL_KEY];
+        dropMark(data, SOURCE_MATERIAL_KEY);
       }
     }
   };
@@ -1299,7 +1300,7 @@ export function createMaterialLibrary(options: MaterialLibraryOptions): Material
   };
   const pruneRuntime = (mesh: THREE.Object3D, rt: RuntimeValuesLike): void => {
     for (const k of ['values', 'data'] as const) for (const [id, o] of Object.entries(rt[k])) if (Object.keys(o).length === 0) delete rt[k][id];
-    if (Object.keys(rt.values).length === 0 && Object.keys(rt.data).length === 0) delete mesh.userData[RUNTIME_VALUES_KEY];
+    if (Object.keys(rt.values).length === 0 && Object.keys(rt.data).length === 0) dropMark(mesh.userData, RUNTIME_VALUES_KEY);
   };
 
   return {

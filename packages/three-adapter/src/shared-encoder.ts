@@ -416,11 +416,13 @@ function play(written: WrittenEncoder, encoder: CommandEncoder): void {
         i += 3;
         break;
       case BUNDLES: {
-        const count: number = w[i + 1]!;
-        bundles.length = count;
-        for (let k = 0; k < count; k += 1) bundles[k] = w[i + 2 + k]!;
+        // What is asked for one after another is one call.
+        bundles.length = 0;
+        do {
+          const end: number = i + 2 + w[i + 1]!;
+          for (i += 2; i < end; i += 1) bundles.push(w[i]!);
+        } while (i < n && w[i] === (BUNDLES as never));
         pass.executeBundles(bundles);
-        i += 2 + count;
         break;
       }
       case VIEWPORT:

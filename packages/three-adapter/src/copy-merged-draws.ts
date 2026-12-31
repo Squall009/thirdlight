@@ -33,6 +33,7 @@ import type { CopyRowBinding } from './occlusion-instances';
 import type { CopyMergedPath } from './occlusion-instances-rule';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { FIXED_ORIGIN_WORLD_KEY, markStaticDraw } from './static-draws';
+import { dropMark } from './user-marks';
 import { PAINT_COPIES_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
 import { restTurns } from './view-cull';
 
@@ -878,8 +879,8 @@ export class CopyMergedGroup {
     this.members.clear();
     this.memberList.length = 0;
     this.binding.row = null;
-    delete this.mesh.userData[COPY_MERGED_GROUP_KEY];
-    delete this.mesh.userData[STAND_INS_KEY];
+    dropMark(this.mesh.userData, COPY_MERGED_GROUP_KEY);
+    dropMark(this.mesh.userData, STAND_INS_KEY);
     // What a build reads stays on the mesh: its program may still be waiting its turn, and three draws every later
     // group of this material and layout with it. Built without them it places no copy: each stands at the origin.
     // The renderer keeps what it made for a draw (its uniforms and bindings, a set a pass) until the draw says it is gone.

@@ -68,6 +68,22 @@ export interface ViewCullable {
   readonly rest?: ViewCullRest;
 }
 
+/** A draw culled through `group`, and how many copies of it the view sees (what a frame's probe reads). Of one class, as there are hundreds. */
+export class CulledWithGroup implements ViewCullable {
+  constructor(
+    readonly group: ViewCullable,
+    private readonly seen: () => number,
+  ) {}
+
+  cull(): boolean {
+    return false;
+  }
+
+  get inView(): number {
+    return this.seen();
+  }
+}
+
 /** See {@link ViewCullable.rest}. */
 export interface ViewCullRest {
   /** Nothing of it changed when it was last culled (it says otherwise itself the moment something does). */
