@@ -53,6 +53,7 @@ the engine. Judge them by size on screen and by how many are in view.
 | Small prop | up to 3,000 | a layer of a shared 1024² array |
 | Large prop, building piece | up to 6,000 | shared trim sheet or array layer |
 | Main character | 15,000 to 20,000 | one shared sheet for all its parts, 2048² at most |
+| Hero character seen close, few at once | what its close-ups need, with levels of detail | three or four sets of 4096² ([what that costs](../features/assets.md#characters-with-several-large-texture-sets)) |
 | Crowd character | 5,000 to 10,000 | a sheet shared by many outfits |
 | Grass clump | a few dozen | one small sheet for the species |
 

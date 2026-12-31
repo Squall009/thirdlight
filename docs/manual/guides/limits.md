@@ -18,7 +18,10 @@ holds this build's value.
 
 - **Per file or per object.** One content file is at most 1 MiB
   ([`MAX_CONTENT_FILE_BYTES`](../reference/limits-project-model-1.md#limit-max-content-file-bytes)),
-  one imported model or audio file at most 32 MiB
+  one imported model file at most 1.3 GiB with its pictures inside
+  ([`MAX_CONVERTED_SOURCE_BYTES`](../reference/limits-project-model-1.md#limit-max-converted-source-bytes);
+  [a character of several 4096² sets](../features/assets.md#characters-with-several-large-texture-sets)),
+  an audio file at most 32 MiB
   ([`MAX_SOURCE_BYTES`](../reference/limits-project-model-1.md#limit-max-source-bytes)), a texture
   file at most 65.3 MiB (the largest texture as a PNG, however busy)
   ([`MAX_TEXTURE_SOURCE_BYTES`](../reference/limits-project-model-1.md#limit-max-texture-source-bytes)),

@@ -13,6 +13,8 @@
 import { sha256Hex } from '@thirdlight/shared';
 import { describe, expect, it } from 'vitest';
 
+import { MAX_TEXTURE_SOURCE_BYTES } from '@thirdlight/project-model/limits';
+
 import {
   importMetadataDigest,
   importRecipeDigest,
@@ -173,9 +175,9 @@ describe('fixture index', () => {
 
   it('the exported profile limits are exactly the contract values', () => {
     expect(M2_GLTF_PROFILE_LIMITS).toEqual({
-      source_bytes: 33_554_432,
+      source_bytes: 536_870_912,
       json_chunk_bytes: 8_388_608,
-      image_bytes: 33_554_432,
+      image_bytes: MAX_TEXTURE_SOURCE_BYTES,
       nodes: 4_096,
       meshes: 1_024,
       primitives: 8_192,
@@ -191,7 +193,7 @@ describe('fixture index', () => {
       total_decoded_bytes: 536_870_912,
       diagnostics: 10,
     });
-    expect(proposalSourceBytes()).toBe(33_554_432);
+    expect(proposalSourceBytes()).toBe(536_870_912);
   });
 
   it('the effective extension allowlist is the pinned set and frozen', () => {

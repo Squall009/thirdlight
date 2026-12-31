@@ -11,7 +11,6 @@
 import {
   CONTENT_ASSETS_LIMIT_DEFAULT,
   CONTENT_ASSETS_LIMIT_MAX,
-  CONTENT_STAGE_MAX,
   GAME_OBSERVATION_MAX_BYTES,
   GAME_OBSERVE_UI_VALUES_MAX,
   PLAY_DIAGNOSTICS_SECTIONS,
@@ -29,7 +28,7 @@ import {
   SCREENSHOT_MAX_WIDTH_MIN,
   RESOURCE_CREATING_OPS,
 } from '@thirdlight/protocol';
-import { CONTENT_CONVERT_WAIT_MS } from './backend-client';
+import { CONTENT_CONVERT_WAIT_MS, CONTENT_INLINE_BYTES_MAX } from './backend-client';
 import { LISTED_MAX } from './short-lists';
 import {
   ENGINE_MATERIAL_PROFILES,
@@ -627,7 +626,7 @@ export const TOOL_DETAILS = {
   tl_content_upload:
     'Stage and inspect a source file over the real backend content routes (no filesystem bypass): creates a ' +
     'bounded upload stage, uploads ≤ 1 MiB frames, and returns the bounded import proposal (or the structured ' +
-    `import_rejected error carrying the ordered diagnostics). dataBase64 ≤ ${CONTENT_STAGE_MAX / 1_048_576} MiB decoded. The command that ` +
+    `import_rejected error carrying the ordered diagnostics). dataBase64 ≤ ${CONTENT_INLINE_BYTES_MAX / 1_048_576} MiB decoded (a larger model file: projectPath). The command that ` +
     'commits the content is submitted separately with tl_command (publishAsset), so dedup precedes any stage lookup. ' +
     'Every imported file is kept in the game folder next to a .tlasset sidecar (the asset\'s id, kind, import settings): uploaded bytes ' +
     'are written to assets/<name>.<ext> when publishAsset commits them (the change records the path). projectPath instead inspects a ' +

@@ -51,7 +51,7 @@ import {
   MAX_CONVERTED_SOURCE_BYTES,
   MAX_FONT_FAMILY_NAME,
   MAX_FONT_VERSIONS,
-  MAX_IMPORT_BYTES,
+  MAX_ASSET_BYTES,
   MAX_TEXTURE_EDGE,
   MAX_TEXTURE_LAYERS,
   MAX_TEXTURE_VERSIONS,
@@ -213,7 +213,7 @@ function validateMetrics(
     if (value > cap) {
       const limitName = METRIC_LIMIT_NAMES[key] ?? (key as NonNullable<ModelErrorV2['limit']>);
       errors.push(
-        limitsError(`${path}/${key}`, limitName, value, cap, `decoded-resource metric "${key}" exceeds its cap`),
+        limitsError(`${path}/${key}`, limitName, value, cap, `decoded-resource metric "${key}" exceeds its cap${key === 'decodedImageBytes' ? ': the images it keeps inside are too large together; import it with "extract textures" on, which makes them textures of their own' : ''}`),
       );
     }
   }
@@ -353,14 +353,14 @@ function validateAssetVersion(v: unknown, path: string, errors: ModelErrorV2[], 
 
   const len = v['sourceByteLength'];
   if (len === undefined) errors.push(fieldMissing(`${path}/sourceByteLength`, 'sourceByteLength'));
-  else if (typeof len !== 'number' || !Number.isInteger(len) || len < 1 || len > MAX_IMPORT_BYTES) {
+  else if (typeof len !== 'number' || !Number.isInteger(len) || len < 1 || len > MAX_ASSET_BYTES) {
     errors.push(
       withFound(
         {
           code: 'number_out_of_range',
           path: `${path}/sourceByteLength`,
-          message: `sourceByteLength must be an integer in [1, ${MAX_IMPORT_BYTES}]`,
-          expected: `integer 1..${MAX_IMPORT_BYTES}`,
+          message: `sourceByteLength must be an integer in [1, ${MAX_ASSET_BYTES}]`,
+          expected: `integer 1..${MAX_ASSET_BYTES}`,
         },
         len,
       ),

@@ -15,7 +15,7 @@
  *  - a **stale job result is a proposal, not an applied edit**: a proposal
  *    whose `stageId`/`jobId` no longer matches, or a job that reports
  *    `expired`/`cancelled`/`lateResultDiscarded`, never becomes publishable;
- *  - every bound is the contract's (frame ≤ 1 MiB, stage ≤ 32 MiB, job record
+ *  - every bound is the contract's (frame ≤ 1 MiB, stage ≤ the largest import, job record
  *    TTL 900 s, page 1–128).
  *
  * Pure: no DOM, no I/O, no Node builtins, no network. The transport (the
@@ -30,7 +30,7 @@ import {
   type ContentJobState,
   type ContentJobView,
 } from '@thirdlight/protocol';
-import { MAX_SOURCE_BYTES } from '@thirdlight/project-model/limits';
+import { MAX_CONVERTED_SOURCE_BYTES } from '@thirdlight/project-model/limits';
 
 /** The drop extension the browser accepts (glTF 2.0 binary, GLB). */
 export const ASSET_DROP_EXTENSION = '.glb';
@@ -125,7 +125,7 @@ export type DropVerdict =
 
 /**
  * Validate a dropped/selected file **before** any network call: `.glb` only,
- * 1 … 32 MiB (the stage bound). An invalid drop creates no stage and no job
+ * 1 byte to the largest model an import takes. An invalid drop creates no stage and no job
  * (the route rejects the frame; the editor explains it).
  */
 export function validateDropCandidate(candidate: DropCandidate): DropVerdict {
@@ -139,13 +139,13 @@ export function validateDropCandidate(candidate: DropCandidate): DropVerdict {
   if (!Number.isInteger(candidate.byteLength) || candidate.byteLength < 1) {
     return { ok: false, error: { code: 'import_rejected', message: 'the dropped file is empty' } };
   }
-  // A GLB is a model: the model bound, under the stage's (which a texture's larger bound sets).
-  if (candidate.byteLength > MAX_SOURCE_BYTES) {
+  // A GLB is a model: as large as its import takes one, its images still inside.
+  if (candidate.byteLength > MAX_CONVERTED_SOURCE_BYTES) {
     return {
       ok: false,
       error: {
         code: 'stage_limits_exceeded',
-        message: `the file is ${candidate.byteLength} bytes; a model is at most ${MAX_SOURCE_BYTES}`,
+        message: `the file is ${candidate.byteLength} bytes; a model is at most ${MAX_CONVERTED_SOURCE_BYTES}`,
       },
     };
   }
