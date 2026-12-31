@@ -115,6 +115,15 @@ describe('chunks fading in and out', () => {
     expect([s.shown.fadeFrame(), writes() - before]).toEqual([false, 1]);
   });
 
+  it('makes its texture larger for a chunk that fades out past the message\'s box', () => {
+    const s = setup();
+    s.pass(row(0, 8), []);
+    const { revision } = s.cover;
+    // Eight chunks still, and the one that goes beside them: nine wide.
+    s.pass(row(1, 8), [0]);
+    expect([s.cover.state.size[0], s.cover.revision > revision, s.texel(8)[3], s.texel(0)[3]]).toEqual([9, true, 0, 255]);
+  });
+
   it('a far node under a chunk that comes in is not left out until it has', () => {
     const s = setup();
     s.pass(row(0, 3), []);

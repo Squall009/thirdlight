@@ -383,7 +383,8 @@ export class FarCover {
     cover.take(c);
     if (this.renderer !== undefined) {
       const room = this.texture.image as { readonly width: number; readonly height: number };
-      if (c.size[0] > room.width || c.size[1] > room.height || c.size[2] > cover.slices || !this.held(cover)) this.layOut(this.renderer);
+      // (Its own size: chunks that fade out lie past the message's box.)
+      if (cover.size[0] > room.width || cover.size[1] > room.height || cover.size[2] > cover.slices || !this.held(cover)) this.layOut(this.renderer);
       else this.upload(this.renderer, cover);
     }
     cover.place(this.origin.origin, this.grid.edge);
