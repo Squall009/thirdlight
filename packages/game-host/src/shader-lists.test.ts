@@ -40,15 +40,25 @@ describe('an exported page\'s shader lists', () => {
 });
 
 describe('the levels a game\'s textures reached', () => {
+  const file = (levels: object) => async () => new TextEncoder().encode(JSON.stringify({ v: 1, levels })).buffer as ArrayBuffer;
+  const none = () => Promise.reject(new Error('404'));
+
   it('are there at its next start, beside its shaders and apart from another game\'s; what is no level is left out', async () => {
     const kept = machine();
-    expect((await pageTextureLevels('a', kept).read()).size).toBe(0);
-    pageTextureLevels('a', kept).keep(new Map([['bark', 0], ['wall', 2]]));
-    expect(await pageTextureLevels('a', kept).read()).toEqual(new Map([['bark', 0], ['wall', 2]]));
-    expect((await pageTextureLevels('b', kept).read()).size).toBe(0);
+    expect((await pageTextureLevels('a', none, kept).read()).size).toBe(0);
+    pageTextureLevels('a', none, kept).keep(new Map([['bark', 0], ['wall', 2]]));
+    expect(await pageTextureLevels('a', none, kept).read()).toEqual(new Map([['bark', 0], ['wall', 2]]));
+    expect((await pageTextureLevels('b', none, kept).read()).size).toBe(0);
     await kept.put('b|textures', { bark: -1, wall: 'x', sky: 1 });
-    expect(await pageTextureLevels('b', kept).read()).toEqual(new Map([['sky', 1]]));
-    expect((await pageTextureLevels('a', null).read()).size).toBe(0);
+    expect(await pageTextureLevels('b', none, kept).read()).toEqual(new Map([['sky', 1]]));
+  });
+
+  it('are those the game ships at its first start, and the sharper of both later', async () => {
+    const kept = machine();
+    const shipped = file({ bark: 1, wall: 1, door: 'x' });
+    expect(await pageTextureLevels('a', shipped, null).read()).toEqual(new Map([['bark', 1], ['wall', 1]]));
+    await kept.put('a|textures', { bark: 0, wall: 3 });
+    expect(await pageTextureLevels('a', shipped, kept).read()).toEqual(new Map([['bark', 0], ['wall', 1]]));
   });
 });
 

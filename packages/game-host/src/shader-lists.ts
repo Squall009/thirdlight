@@ -83,17 +83,29 @@ export function pageShaderLists(o: PageShaderLists): ProgramListPort {
   };
 }
 
-/** The levels a game's textures reached on this machine, for its next start (texture-streaming.ts reads them ahead). */
-export function pageTextureLevels(game: string, kept: KeptLists | null = browserKeptLists()): ReachedLevels {
+/**
+ * The levels a game's textures reached: those its file says (`textures.json`, recorded by playing it), and those of this
+ * machine, kept for the next start (texture-streaming.ts reads them ahead).
+ */
+export function pageTextureLevels(game: string, file: () => Promise<ArrayBuffer>, kept: KeptLists | null = browserKeptLists()): ReachedLevels {
   const key = `${game}|textures`;
+  const add = (to: Map<string, number>, had: unknown): void => {
+    if (typeof had !== 'object' || had === null) return;
+    for (const [id, level] of Object.entries(had)) if (Number.isInteger(level) && level >= 0) to.set(id, Math.min(level as number, to.get(id) ?? Infinity));
+  };
+  const read = async (): Promise<ReadonlyMap<string, number>> => {
+    const levels = new Map<string, number>();
+    const [shipped, mine] = await Promise.all([
+      file().then((b) => (JSON.parse(new TextDecoder().decode(b)) as { levels?: unknown }).levels).catch(() => null),
+      kept?.get(key).catch(() => null),
+    ]);
+    add(levels, shipped);
+    add(levels, mine);
+    return levels;
+  };
+  let had: Promise<ReadonlyMap<string, number>> | null = null;
   return {
-    async read() {
-      const had = await kept?.get(key);
-      const levels = new Map<string, number>();
-      if (typeof had !== 'object' || had === null) return levels;
-      for (const [id, level] of Object.entries(had)) if (Number.isInteger(level) && level >= 0) levels.set(id, level as number);
-      return levels;
-    },
+    read: () => (had ??= read()),
     keep: (levels) => void kept?.put(key, Object.fromEntries(levels)).catch(() => undefined),
   };
 }
