@@ -72,6 +72,12 @@ const MOST_WAITS = 8;
  * nearly another away).
  */
 const LATE_ANYWAY = 2.5;
+/**
+ * A page that is to take less than its frames do, because it makes them longer itself, is late whatever its systems
+ * take only once they last this many times as long: long ones among them come of what arrives, and more of that at once
+ * makes them longer still. Past it the page is a slow one, and what arrives would never be shown.
+ */
+const LATE_AIMS = 6;
 /** The most intervals a frame counts for in how long the page's frames are, and its weight in that: a hitch or two, however long, are not how the page draws. */
 const LONGEST_COUNTED = 6;
 const LENGTH_WEIGHT = 1 / 8;
@@ -203,6 +209,7 @@ class PageWork {
   room = 0;
   private taken = 0;
   private interval = USUAL_INTERVAL_MS;
+  private aim = USUAL_INTERVAL_MS;
   /** What a frame needs beside them (ms). */
   private drawing = 0;
   private readonly takers = new Map<FrameSliceId, Taker>();
@@ -216,15 +223,17 @@ class PageWork {
 
   /** The page's frames come late whatever its systems take: each has its slice, whatever the others take. */
   get late(): boolean {
-    return this.length > LATE_ANYWAY;
+    return this.aim < this.interval ? this.interval > LATE_AIMS * this.aim : this.length > LATE_ANYWAY;
   }
 
   /** A frame begins at `at`; `aimMs`: what it is to take ({@link FrameArbiter.setInterval}). */
   open(at: number, intervalMs: number, aimMs: number): void {
     this.at = at;
     this.interval = intervalMs;
+    this.aim = Math.min(aimMs, intervalMs);
     this.taken = 0;
-    this.room = Math.max(PAGE_WORK_SHARE * aimMs, aimMs - this.drawing - Math.min(FRAME_WORK_RESERVE_MS, RESERVE_SHARE * aimMs));
+    const span = this.late ? intervalMs : this.aim;
+    this.room = Math.max(PAGE_WORK_SHARE * span, span - this.drawing - Math.min(FRAME_WORK_RESERVE_MS, RESERVE_SHARE * span));
     this.next = null;
     for (const t of this.takers.values()) {
       t.asked = false;
@@ -429,7 +438,7 @@ export class FrameArbiter {
 
   private openPage(at: number): void {
     const interval = this.interval ?? USUAL_INTERVAL_MS;
-    this.page.open(at, interval, this.aimed(interval));
+    this.page.open(at, interval, this.aim ?? interval);
   }
 
   /** The milliseconds a slice may take now; a share slice at `intervalMs`, else at the interval the host set. */
