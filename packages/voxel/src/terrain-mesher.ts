@@ -98,6 +98,8 @@ let prefixSum = new Int32Array(0);
 let prefixRise = new Uint16Array(0);
 /** Per column: the call whose prefix sums it holds (they are built only for columns a lattice test reads). */
 let prefixStamp = new Uint32Array(0);
+/** Per column: the last call in which a solid non-terrain body cell stood in it. */
+let bodyColStamp = new Uint32Array(0);
 /** Per column: the last lattice-normal window read (call stamp, window cell, its column height or −1). */
 let heightStamp = new Uint32Array(0);
 let heightAt = new Int32Array(0);
@@ -116,6 +118,124 @@ const corner = new Float64Array(8);
 const place = new Float64Array(6);
 /** The cube's four column sums (at 5, 6, 9, 10: x-major 4 × 4) from the lattice placement's window. */
 const ring = new Int32Array(16);
+const cCols = new Int32Array(4);
+const cSums = new Int32Array(4);
+let ownTotal = 0;
+let ownCount = 0;
+let ownGx = 0;
+let ownGz = 0;
+/**
+ * Whether field cells kLo … kHi of `col` are solid (full terrain or solid body)
+ * with at least one body cell.
+ */
+function isBodyColumn(
+  vals: Int32Array,
+  open: Uint8Array,
+  bodyOf: ((v: number) => number) | undefined,
+  m: number,
+  ny: number,
+  p: number,
+  s: number,
+  col: number,
+  kLo: number,
+  kHi: number,
+): boolean {
+  const f0 = col * ny;
+  const cx = Math.floor(col / m);
+  const cz = col - cx * m;
+  const src0 = ((cx - O + p) * s + (cz - O + p)) * s + (p - R);
+  let hasBody = false;
+  for (let k = kLo; k <= kHi; k++) {
+    if (field[f0 + k]! === DENSITY_FULL) continue;
+    const v = vals[src0 + k]!;
+    if (v === 0) return false;
+    const role = (v >> ROLE_SHIFT) & ROLE_MASK;
+    if (FILL_ROLE[role] === 1 || open[role] === 1) return false;
+    if ((bodyOf?.(v) ?? DENSITY_FULL) < SURFACE_ISO) return false;
+    hasBody = true;
+  }
+  return hasBody;
+}
+
+/**
+ * Where some of a dual cube's four sample columns are solid non-terrain bodies
+ * reaching at least as high as the adjacent ground columns (a wall on its
+ * foundation), keep the ground flat at the ground columns' own height up to
+ * the body face instead of letting the soft fit swell toward the wall above
+ * and slit down beside it.
+ * Returns 1 when placed (ownTotal, ownCount, ownGx, ownGz set), 0 when body
+ * columns are present but the ground slope is too steep for the lattice, or
+ * -1 when none is such a body column.
+ */
+function placeBodyLattice(
+  vals: Int32Array,
+  open: Uint8Array,
+  bodyOf: ((v: number) => number) | undefined,
+  m: number,
+  ny: number,
+  p: number,
+  s: number,
+  now: number,
+  ka: number,
+): number {
+  let seedSum = 0;
+  let seedCount = 0;
+  for (let c = 0; c < 4; c++) {
+    if (cSums[c]! >= 0 && bodyColStamp[cCols[c]!] !== now) {
+      seedSum += cSums[c]!;
+      seedCount++;
+    }
+  }
+  if (seedCount === 0) {
+    let best = -1;
+    for (let c = 0; c < 4; c++) if (cSums[c]! > best) best = cSums[c]!;
+    if (best < 0) return -1;
+    seedSum = best;
+    seedCount = 1;
+  }
+  let total = 0;
+  let g = 0;
+  let bodyCount = 0;
+  let kHi = ka + Math.floor((seedSum - 1) / (seedCount * DENSITY_FULL));
+  let kLo = Math.max(ka, kHi - 1);
+  let tMask = 0;
+  for (let c = 0; c < 4; c++) {
+    const col = cCols[c]!;
+    if (bodyColStamp[col] === now && isBodyColumn(vals, open, bodyOf, m, ny, p, s, col, kLo, kHi)) {
+      bodyCount++;
+      continue;
+    }
+    if (cSums[c]! < 0) return -1;
+    tMask |= 1 << c;
+    total += cSums[c]!;
+    g++;
+  }
+  if (g === 0 || bodyCount === 0) return -1;
+  const finalHi = ka + Math.floor((total - 1) / (g * DENSITY_FULL));
+  if (finalHi !== kHi) {
+    kHi = finalHi;
+    kLo = Math.max(ka, kHi - 1);
+    for (let c = 0; c < 4; c++) {
+      if ((tMask & (1 << c)) !== 0) continue;
+      if (!isBodyColumn(vals, open, bodyOf, m, ny, p, s, cCols[c]!, kLo, kHi)) return -1;
+    }
+  }
+  let gxSum = 0, gxCount = 0;
+  if ((tMask & 0b0011) === 0b0011) { gxSum += cSums[1]! - cSums[0]!; gxCount++; }
+  if ((tMask & 0b1100) === 0b1100) { gxSum += cSums[3]! - cSums[2]!; gxCount++; }
+  let gzSum = 0, gzCount = 0;
+  if ((tMask & 0b0101) === 0b0101) { gzSum += cSums[2]! - cSums[0]!; gzCount++; }
+  if ((tMask & 0b1010) === 0b1010) { gzSum += cSums[3]! - cSums[1]!; gzCount++; }
+  const gx = gxCount === 0 ? 0 : gxSum / (gxCount * DENSITY_FULL);
+  const gz = gzCount === 0 ? 0 : gzSum / (gzCount * DENSITY_FULL);
+  if (gx * gx + gz * gz > LATTICE_STEEPEST * LATTICE_STEEPEST) return 0;
+  ownTotal = total;
+  ownCount = g;
+  ownGx = gx;
+  ownGz = gz;
+  return 1;
+}
+
 /** The 4 × 4 column sums round a lattice vertex in the window at its height. */
 const wide16 = new Int32Array(16);
 /** Weights of the four columns (or rows) across a lattice vertex's gradient: a tent. */
@@ -225,6 +345,7 @@ export function terrainSurface(n: Neighbourhood, bodyOf?: (v: number) => number)
     prefixSum = new Int32Array(m * m * (ny + 1));
     prefixRise = new Uint16Array(m * m * (ny + 1));
     prefixStamp = new Uint32Array(m * m);
+    bodyColStamp = new Uint32Array(m * m);
     heightStamp = new Uint32Array(m * m);
     heightAt = new Int32Array(m * m);
     heightOf = new Int32Array(m * m);
@@ -241,9 +362,12 @@ export function terrainSurface(n: Neighbourhood, bodyOf?: (v: number) => number)
   let inside0 = 0;
   const kLo = R - 1;
   const kHi = R + e;
+  const BCS = bodyColStamp;
+  const now = call;
   for (let cx = 0; cx < m; cx++) for (let cz = 0; cz < m; cz++) {
     const src = ((cx - O + p) * s + (cz - O + p)) * s + (p - R);
-    const dst = (cx * m + cz) * ny;
+    const col = cx * m + cz;
+    const dst = col * ny;
     if (cx >= O - 1 && cx <= e + O && cz >= O - 1 && cz <= e + O) {
       for (let k = 0; k < ny; k++) {
         const v = vals[src + k]!;
@@ -254,7 +378,10 @@ export function terrainSurface(n: Neighbourhood, bodyOf?: (v: number) => number)
         const role = (v >> ROLE_SHIFT) & ROLE_MASK;
         const d = FILL_ROLE[role] === 1 ? shapes[src + k]! : 0;
         F[dst + k] = d;
-        if (FILL_ROLE[role] === 0 && open[role] === 0) built++;
+        if (FILL_ROLE[role] === 0 && open[role] === 0) {
+          built++;
+          BCS[col] = now;
+        }
         if (d >= SURFACE_ISO && k >= kLo && k <= kHi) inside0++;
       }
     } else {
@@ -266,7 +393,10 @@ export function terrainSurface(n: Neighbourhood, bodyOf?: (v: number) => number)
         }
         const role = (v >> ROLE_SHIFT) & ROLE_MASK;
         F[dst + k] = FILL_ROLE[role] === 1 ? shapes[src + k]! : 0;
-        if (FILL_ROLE[role] === 0 && open[role] === 0) built++;
+        if (FILL_ROLE[role] === 0 && open[role] === 0) {
+          built++;
+          BCS[col] = now;
+        }
       }
     }
   }
@@ -278,7 +408,6 @@ export function terrainSurface(n: Neighbourhood, bodyOf?: (v: number) => number)
   const PS = prefixSum;
   const PR = prefixRise;
   const stamp = prefixStamp;
-  const now = call;
   const prefixes = (col: number): void => {
     stamp[col] = now;
     const f0 = col * ny;
@@ -337,12 +466,33 @@ export function terrainSurface(n: Neighbourhood, bodyOf?: (v: number) => number)
     const ka = y - W + R;
     const kb = ka + 2 * W + 1;
     let total = 0;
+    let valid = 0;
+    let anyBody = false;
     for (let c = 0; c < 4; c++) {
-      const sum = columnHeight(colOf(x + (c & 1), z + (c >> 1)), ka, kb);
-      if (sum < 0) return false;
-      ring[(1 + (c & 1)) * 4 + 1 + (c >> 1)] = sum;
-      total += sum;
+      const col = colOf(x + (c & 1), z + (c >> 1));
+      cCols[c] = col;
+      const sum = columnHeight(col, ka, kb);
+      cSums[c] = sum;
+      if (sum >= 0) {
+        ring[(1 + (c & 1)) * 4 + 1 + (c >> 1)] = sum;
+        total += sum;
+        valid++;
+      }
+      if (built > 0 && BCS[col] === now) anyBody = true;
     }
+    if (anyBody) {
+      const bodyHit = placeBodyLattice(vals, open, bodyOf, m, ny, p, s, now, ka);
+      if (bodyHit === 1) {
+        const rel = ownTotal - ownCount * DENSITY_FULL * W;
+        if (rel < 0 || rel > 2 * ownCount * DENSITY_FULL) return false;
+        place[0] = (x + 2) * STEPS;
+        place[1] = (y - W + 1) * STEPS + Math.round((ownTotal * STEPS) / (ownCount * DENSITY_FULL));
+        place[2] = (z + 2) * STEPS;
+        return true;
+      }
+      if (bodyHit === 0) return false;
+    }
+    if (valid !== 4) return false;
     // Height in local cells: (y − W) + total / (4 · full); kept within [y, y + 2] (the cube's samples ± half a cell).
     const rel = total - 4 * DENSITY_FULL * W;
     if (rel < 0 || rel > 2 * 4 * DENSITY_FULL) return false;
@@ -351,6 +501,8 @@ export function terrainSurface(n: Neighbourhood, bodyOf?: (v: number) => number)
     const gx = ring[9]! + ring[10]! - ring[5]! - ring[6]!;
     const gz = ring[6]! + ring[10]! - ring[5]! - ring[9]!;
     if (gx * gx + gz * gz > LATTICE_SLOPE_SQ) return false;
+    ownGx = gx / (2 * DENSITY_FULL);
+    ownGz = gz / (2 * DENSITY_FULL);
     place[0] = (x + 2) * STEPS;
     place[1] = (y - W + 1) * STEPS + Math.round((total * STEPS) / (4 * DENSITY_FULL));
     place[2] = (z + 2) * STEPS;
@@ -408,8 +560,8 @@ export function terrainSurface(n: Neighbourhood, bodyOf?: (v: number) => number)
       // A soft vertex on a slope too steep for the lattice reads the blurred field's gradient, as its placement did.
       if (!own && gx * gx + gz * gz > LATTICE_STEEPEST * LATTICE_STEEPEST) return false;
     } else if (own) {
-      gx = (ring[9]! + ring[10]! - ring[5]! - ring[6]!) / (2 * DENSITY_FULL);
-      gz = (ring[6]! + ring[10]! - ring[5]! - ring[9]!) / (2 * DENSITY_FULL);
+      gx = ownGx;
+      gz = ownGz;
     } else {
       return false;
     }
