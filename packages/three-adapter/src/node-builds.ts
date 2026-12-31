@@ -60,6 +60,15 @@ export const RELEASED_BUILD_KEEP_MS = 30_000;
 export const RELEASED_PIPELINES_KEPT = 256;
 
 /**
+ * How many node builds no object uses are kept past {@link RELEASED_BUILD_KEEP_MS} while their scenes stay, those let
+ * go last. A loading screen builds what a level is made of, and most of it is seen minutes later: a wall's material
+ * once somebody walks in, a pane's edge once it breaks. Built again then it is 10 to 20 ms of the page in one picture.
+ * A build holds its material's nodes, so they go with the scenes ({@link pinBuilds}' release): with the second let go
+ * since, as a menu's scene goes when the level begins, whose materials are often those the menu made ready.
+ */
+export const RELEASED_BUILDS_KEPT = 512;
+
+/**
  * The page flag that shortens the hold (`?buildKeep=<ms>`, 0 up to RELEASED_BUILD_KEEP_MS): a leak test
  * that waits for every released program to really go waits the hold out after each loop; with a short hold
  * the same hold, sweep and release run, sooner.
@@ -632,17 +641,21 @@ export function installBuildMarks(renderer: unknown): boolean {
 type Pin = (object: unknown) => boolean;
 /** The pins in force, asked by every renderer's keep. */
 const pins = new Set<Pin>();
+/** Those whose release says that a scene was let go. */
+const scenePins = new WeakSet<Pin>();
 /** Every renderer's keep: a pin let go starts the keep of what it held, in each. */
 const installedKeeps = new Set<{ unpinned(pin: Pin): void }>();
 
 /**
  * Keep the builds, pipelines and programs whose last user `keeps` names (the render object's object: a held instance
  * set's draw) past the keep time, until the returned release (its scenes let go): a walk back to props let go meanwhile
- * builds nothing. Released, what it kept is kept {@link RELEASED_BUILD_KEEP_MS} more, as if let go then.
+ * builds nothing. Released, what it kept is kept {@link RELEASED_BUILD_KEEP_MS} more, as if let go then; the pin
+ * `ofScenes` counts as a scene let go for all other builds no object uses as well ({@link RELEASED_BUILDS_KEPT}).
  */
-export function pinBuilds(keeps: (object: unknown) => boolean): () => void {
+export function pinBuilds(keeps: (object: unknown) => boolean, ofScenes = false): () => void {
   const pin: Pin = (o) => keeps(o);
   pins.add(pin);
+  if (ofScenes) scenePins.add(pin);
   return () => {
     if (!pins.delete(pin)) return;
     for (const k of installedKeeps) k.unpinned(pin);
@@ -682,13 +695,15 @@ interface Held {
   until: number;
   pin: Pin | null;
   past?: boolean;
+  /** Scenes let go since: past its time it goes with the second, however few are kept. */
+  scenes?: number;
 }
 
 /**
  * Keep a renderer's node builds, pipelines and programs
  * {@link RELEASED_BUILD_KEEP_MS} after their last user went (once per
  * renderer), longer while a pin keeps them ({@link pinBuilds}), and the last
- * `most` pipelines past that (a page that shortens the hold keeps none).
+ * `most` pipelines and `mostBuilds` builds past that (a page that shortens the hold keeps none).
  * Returns the holder, or null where the internals are not there.
  */
 export function installBuildReuse(
@@ -696,6 +711,7 @@ export function installBuildReuse(
   keepMs: number = RELEASED_BUILD_KEEP_MS,
   clock: () => number = () => performance.now(),
   most: number = keepMs < RELEASED_BUILD_KEEP_MS ? 0 : RELEASED_PIPELINES_KEPT,
+  mostBuilds: number = keepMs < RELEASED_BUILD_KEEP_MS ? 0 : RELEASED_BUILDS_KEPT,
 ): BuildReuse | null {
   const r = renderer as RendererLike;
   const parts = internalsOf(renderer);
@@ -749,14 +765,10 @@ export function installBuildReuse(
         // Its last user goes (the hold aside): held, or held longer, for one made in its place.
         if (state.usedTimes - (held !== undefined ? 1 : 0) === 1 && nodes.nodeBuilderCache!.get(key) === state) {
           const pin = pinOf(ro.object);
-          if (held !== undefined) {
-            held.until = clock() + keepMs;
-            held.pin = pin;
-            held.object = ro.object;
-          } else {
-            state.usedTimes += 1;
-            builds.set(state, { key, object: ro.object, until: clock() + keepMs, pin });
-          }
+          // (The last let go is the last of the map.)
+          if (held !== undefined) builds.delete(state);
+          else state.usedTimes += 1;
+          builds.set(state, { key, object: ro.object, until: clock() + keepMs, pin });
           schedule();
         }
       }
@@ -792,6 +804,11 @@ export function installBuildReuse(
   const keep = {
     unpinned(pin: Pin): void {
       const until = clock() + keepMs;
+      if (scenePins.has(pin))
+        for (const h of builds.values()) {
+          h.scenes = (h.scenes ?? 0) + 1;
+          h.until = Math.max(h.until, until);
+        }
       for (const m of [builds, heldPipelines, heldPrograms] as Map<unknown, Held>[])
         for (const h of m.values())
           if (h.pin === pin) {
@@ -809,11 +826,20 @@ export function installBuildReuse(
       return { builds: builds.size, pipelines: heldPipelines.size, programs: heldPrograms.size, pinned };
     },
     sweep(now = clock()): void {
-      for (const [state, h] of builds) {
+      let over = builds.size - (now === Infinity ? 0 : mostBuilds);
+      for (const [state, h] of [...builds]) {
         // Used again meanwhile: the users keep it; the hold ends when it would have.
         if (kept(h, now)) continue;
+        if (over <= 0 && (h.scenes ?? 0) < 2 && state.usedTimes === 1) {
+          // Kept on without the object it was made for (its geometry would stay with it).
+          if (h.past !== true) notifyReleased(h.object);
+          h.past = true;
+          h.object = null;
+          continue;
+        }
+        over -= 1;
         builds.delete(state);
-        if (dropBuild(nodes, h.key, state)) notifyReleased(h.object);
+        if (dropBuild(nodes, h.key, state) && h.past !== true) notifyReleased(h.object);
       }
       // Pipelines before programs (a pipeline's programs are released after it, as three does).
       const least = now === Infinity ? 0 : most;
