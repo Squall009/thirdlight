@@ -106,8 +106,8 @@ export class AdapterFrame {
   /** What the simulation hides, from all pictures and from some, and the render graph's revision it was last hidden at. */
   private readonly hidden = new HiddenInPictures();
   private hiddenAt = -1;
-  /** The scene set's `placed` at the last transform sync (a change: every transform is read again). */
-  private syncedPlaces = -1;
+  /** Whether every object was put where the runtime has it once (from then on only what moved or was realized is). */
+  private everyPlaced = false;
   /** What scripts asked of objects that are still on their way. */
   private readonly waitingEffects = new WaitingRequests<Parameters<AdapterEffects['frame']>[0][number]>((id) => this.p.scenes.comes(id));
   private readonly waitingDecals = new WaitingRequests<DecalRequestLike>((id) => this.p.scenes.comes(id));
@@ -144,6 +144,13 @@ export class AdapterFrame {
   private readonly applyInterpolated = (id: string, position: readonly number[], rotation: readonly number[], scale: readonly number[]): void => {
     this.p.graph.world.setLocal(id, position, rotation, scale);
   };
+
+  private readonly at = { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+  /** One object goes where the runtime has it now. */
+  private placeAlone(id: string): void {
+    const { position, rotation, scale } = this.at;
+    if (this.p.opts.runtime.readInterpolated!(id, position, rotation, scale)) this.applyInterpolated(id, position, rotation, scale);
+  }
 
   private readonly ownDraws: OwnDraws = {
     any: () => this.p.level.seeThrough.fading || drawsDecals(this.p.scene),
@@ -188,15 +195,17 @@ export class AdapterFrame {
     // A runtime that hands out its interpolated transforms in reused arrays is read without a per-frame copy.
     if (opts.runtime.forEachInterpolated !== undefined) {
       scenes.sync();
-      // Only the entities that moved (a runtime that tracks them); every one when entities came, as a newly
-      // realized entity starts from its authored transform (a scene that comes a few objects a frame: once all of
-      // it is there). Unchanged values change nothing.
+      // Only the entities that moved (a runtime that tracks them), and those realized since: a newly realized
+      // entity starts from its authored transform. (Every one where the runtime does not tell one alone; unchanged
+      // values change nothing.)
       const moved = opts.runtime.forEachMoved?.(this.applyInterpolated);
-      const all = moved === undefined || scenes.placed !== this.syncedPlaces;
-      this.syncedPlaces = scenes.placed;
-      if (moved === false || (all && !opts.runtime.forEachInterpolated(this.applyInterpolated))) {
+      const alone = moved !== undefined && this.everyPlaced && opts.runtime.readInterpolated !== undefined;
+      const fresh = scenes.takeRealized();
+      if (moved === false || ((moved === undefined || (!alone && (fresh.length > 0 || !this.everyPlaced))) && !opts.runtime.forEachInterpolated(this.applyInterpolated))) {
         return adapterError('render_failed', 'runtime state unavailable: runtime is disposed');
       }
+      this.everyPlaced = true;
+      if (alone) for (const id of fresh) this.placeAlone(id);
     } else {
       const st = opts.runtime.getInterpolatedState();
       if (!st.ok) return adapterError('render_failed', `runtime state unavailable: ${st.error.message}`);

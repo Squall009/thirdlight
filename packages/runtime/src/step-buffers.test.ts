@@ -6,31 +6,38 @@ import type { TransformState } from './types';
 
 const at = (x: number): TransformState => ({ position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
 
-/** A world whose objects come and go, and copies of it: of one the keys are changed along with the world, as the runtime does with the step before. */
+/** A world whose objects come and go, and copies of it: of one the keys are changed along with the world, as the runtime does with the step before, and one is told of each that comes and goes too. */
 function world(ids: readonly string[]) {
   const live = new Map(ids.map((id, i) => [id, at(i)]));
   const beside = new TransformMirror();
   const along = new TransformMirror();
+  const told = new TransformMirror();
   let shape = 0;
   let next = 100;
   return {
     live,
     beside,
     along,
+    told,
     add(id: string): void {
       const t = at(next++);
       live.set(id, t);
       along.map.set(id, { position: [...t.position], rotation: [...t.rotation], scale: [...t.scale] });
+      told.map.set(id, at(-1));
       shape += 1;
+      told.came(live, [id], shape - 1, shape);
     },
     remove(id: string): void {
       live.delete(id);
       along.map.delete(id);
+      told.map.delete(id);
       shape += 1;
+      told.went(live, new Set([id]), shape - 1, shape);
     },
     copy(): void {
       beside.copyFrom(live, shape);
       along.copyFrom(live, shape);
+      told.copyFrom(live, shape);
     },
   };
 }
@@ -63,12 +70,37 @@ describe("the step's copies of all transforms", () => {
       w.copy();
       expectCopy(w.beside, w.live);
       expectCopy(w.along, w.live);
+      expectCopy(w.told, w.live);
       // And the next copy, nothing having come or gone, writes over the same objects.
       for (const t of w.live.values()) (t.position as number[])[1] = 7;
       w.copy();
       expectCopy(w.beside, w.live);
       expectCopy(w.along, w.live);
+      expectCopy(w.told, w.live);
     }
+  });
+
+  it('that are told of each that comes and goes hold the world at once, and look through none of it', () => {
+    const w = world(Array.from({ length: 200 }, (_, i) => `e${i}`));
+    w.copy();
+    const kept = [...w.told.map.values()];
+    w.add('shot');
+    w.add('shell');
+    w.remove('shot');
+    expectCopy(w.told, w.live);
+    const made = w.told.generation;
+    w.copy();
+    expect(w.told.generation).toBe(made);
+    expect([...w.told.map.values()].slice(0, 200).every((t, i) => t === kept[i])).toBe(true);
+    // Too many at once, or one it was not told of: it finds out by itself at the next copy, and goes on being told.
+    const all = new Set([...w.live.keys()].slice(0, 150));
+    for (const id of all) w.live.delete(id);
+    w.told.went(w.live, all, 3, 4);
+    w.remove('e190');
+    w.copy();
+    expectCopy(w.told, w.live);
+    w.add('last');
+    expectCopy(w.told, w.live);
   });
 
   it('leave nothing behind but the copy of what went: all that stayed keeps its own', () => {

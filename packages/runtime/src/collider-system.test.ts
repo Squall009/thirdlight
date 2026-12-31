@@ -58,6 +58,43 @@ describe('the collider system', () => {
     w.curr.get('cart')!.position[0] = 3;
     expect(w.system.poses().map((p) => [p.entityId, p.position])).toEqual([['side', [4, 0, 0]]]);
     expect(w.system.poses()[0]!.aabb).toEqual({ min: [-0.5, -0.5, -0.5], max: [0.5, 0.5, 0.5] });
+    expect(w.system.poses()[0]!.port).toEqual({ entityId: 'side', position: { x: 4, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } });
+  });
+
+  it('answers with the pose given before for a collider that stands still, in the order of the ids whoever comes and goes', () => {
+    const w = world([
+      { id: 'cart', components: { transform: T([0, 0, 0]) } },
+      { id: 'b', parentId: 'cart', components: { transform: T([1, 0, 0]), collider: box } },
+      { id: 'a', components: { transform: T([9, 0, 0]), collider: box } },
+    ]);
+    w.own(['cart', 'b', 'a']);
+    w.system.markDirty();
+    expect(w.system.sync()).toBeNull();
+    const [a, b] = w.system.poses();
+    expect([a!.entityId, b!.entityId]).toEqual(['a', 'b']);
+    expect(w.system.poses()).toEqual([a, b]);
+    expect(w.system.poses()[1]).toBe(b);
+    // Only the one whose parent moved is worked out again.
+    w.curr.get('cart')!.position[2] = 2;
+    const next = w.system.poses();
+    expect(next[0]).toBe(a);
+    expect(next[1]!.position).toEqual([1, 0, 2]);
+    // A turn alone makes another box.
+    w.curr.get('a')!.rotation[1] = Math.SQRT1_2;
+    w.curr.get('a')!.rotation[3] = Math.SQRT1_2;
+    w.curr.get('a')!.scale[0] = 1;
+    expect(w.system.poses()[0]).not.toBe(a);
+    // Switched off it is posed no more, and back again in its place.
+    w.system.activeChanged(['a'], []);
+    w.off.add('a');
+    expect(w.system.poses().map((p) => p.entityId)).toEqual(['b']);
+    w.off.delete('a');
+    w.system.activeChanged([], ['a']);
+    expect(w.system.sync()).toBeNull();
+    expect(w.system.poses().map((p) => p.entityId)).toEqual(['a', 'b']);
+    // Detached with its scene it is gone at the very next step, before anything is brought in line again.
+    w.system.forget(new Set(['a']));
+    expect(w.system.poses().map((p) => p.entityId)).toEqual(['b']);
   });
 
   it('a timeline\'s move and a mover parent make it follow too; a mesh stays static with one warning', () => {

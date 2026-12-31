@@ -223,6 +223,8 @@ interface Playing extends EffectPlayParts {
   object: THREE.Object3D | null;
   offset: THREE.Vector3;
   position: THREE.Vector3;
+  /** Where it stood when it was last asked (the same object while it stands). */
+  at: EffectOrigin | null;
   handle: number;
   entityId: string | null;
   /** An entity's own component play (kept while the entity exists; restarted by its signal). */
@@ -324,26 +326,41 @@ function shapeModels(def: EffectDefLike): string[] {
   return [...out];
 }
 
-/** Where a play stands now (its object's pose and offset, or its fixed position), also written into `out`. */
-function originOf(rec: Pick<Playing, 'object' | 'offset' | 'position'>, out: THREE.Matrix4): EffectOrigin {
-  const pos = new THREE.Vector3();
-  const quat = new THREE.Quaternion();
-  const scl = new THREE.Vector3(1, 1, 1);
+const pos = new THREE.Vector3();
+const quat = new THREE.Quaternion();
+const scl = new THREE.Vector3();
+const reach = new THREE.Vector3();
+
+/**
+ * Where a play stands now (its object's pose and offset, or its fixed position), also written into `out`. One that
+ * stands where it stood is answered with the very origin given before: most of a scene's plays stand still, and each is
+ * asked in every picture.
+ */
+function originOf(rec: Pick<Playing, 'object' | 'offset' | 'position' | 'at'>, out: THREE.Matrix4): EffectOrigin {
+  quat.identity();
+  scl.set(1, 1, 1);
   if (rec.object !== null) {
     rec.object.updateWorldMatrix(true, false);
     rec.object.matrixWorld.decompose(pos, quat, scl);
-    toSeenPlace(rec.object, pos.add(rec.offset.clone().multiply(scl).applyQuaternion(quat)));
+    toSeenPlace(rec.object, pos.add(reach.copy(rec.offset).multiply(scl).applyQuaternion(quat)));
   } else {
     pos.copy(rec.position);
   }
   out.compose(pos, quat, scl);
-  return { position: [pos.x, pos.y, pos.z], rotation: [quat.x, quat.y, quat.z, quat.w], scale: [scl.x, scl.y, scl.z] };
+  const was = rec.at;
+  if (was !== null && standsAt(was)) return was;
+  return (rec.at = { position: [pos.x, pos.y, pos.z], rotation: [quat.x, quat.y, quat.z, quat.w], scale: [scl.x, scl.y, scl.z] });
+}
+
+/** Whether an origin is the place just worked out. */
+function standsAt({ position: p, rotation: q, scale: s }: EffectOrigin): boolean {
+  return p[0] === pos.x && p[1] === pos.y && p[2] === pos.z && q[0] === quat.x && q[1] === quat.y && q[2] === quat.z && q[3] === quat.w && s[0] === scl.x && s[1] === scl.y && s[2] === scl.z;
 }
 
 /** An effect's bounds (authored in effect space, round its origin) in the world, written into `out`. */
 function boundsAt(def: EffectDefLike, origin: THREE.Matrix4, out: THREE.Box3): THREE.Box3 {
   const { center: c, size: s } = def.bounds;
-  return out.setFromCenterAndSize(new THREE.Vector3(c[0], c[1], c[2]), new THREE.Vector3(s[0], s[1], s[2])).applyMatrix4(origin);
+  return out.setFromCenterAndSize(pos.set(c[0], c[1], c[2]), reach.set(s[0], s[1], s[2])).applyMatrix4(origin);
 }
 
 let nextTurn = 0;
@@ -356,6 +373,7 @@ const playOf = (def: EffectDefLike, params: Playing['overrides'], parts: EffectP
   object: null,
   offset: new THREE.Vector3(),
   position: new THREE.Vector3(),
+  at: null,
   handle: 0,
   entityId: null,
   component: false,
@@ -608,16 +626,17 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
       const seen = rec.hidden ? 0 : views.seeing(boundsAt(rec.def, matrix, box));
       const { steps, dt } = stepsOf(rec, dtAll, seen, turns);
       most = Math.max(most, steps);
-      const input: StepInput = { origin, ...(steps > 0 && rec.flees && movers !== undefined ? { movers: moversNear(movers(), box, views.eyes) } : {}) };
+      const input: StepInput = { origin };
+      if (steps > 0 && rec.flees && movers !== undefined) input.movers = moversNear(movers(), box, views.eyes);
       ready.push({ rec, input, matrix, seen, steps, dt });
     }
     // Plays take their substeps together: each substep's GPU work for all of them is one dispatch (the batches).
     for (let k = 0; k < most; k++) {
       for (const { rec, input, steps, dt } of ready) {
         if (k >= steps) continue;
-        const wt = worldTime !== undefined ? { worldTime: worldTime - dt * (steps - k - 1) } : {};
-        if (rec.cpu !== null) rec.cpu.step(dt, { ...input, ...wt });
-        else if (rec.gpu !== null) rec.gpu.step(renderer, dt, { ...input, ...wt });
+        if (worldTime !== undefined) input.worldTime = worldTime - dt * (steps - k - 1);
+        if (rec.cpu !== null) rec.cpu.step(dt, input);
+        else if (rec.gpu !== null) rec.gpu.step(renderer, dt, input);
       }
       batches.flushStep(renderer);
     }

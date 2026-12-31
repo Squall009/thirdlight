@@ -125,7 +125,7 @@ export function surfaceFieldsCells(input: SurfaceFieldsInput, decompress: (b: Ui
       const from = (lx * e + lz) * e;
       const to = ((c.dx * e + lx + pad) * side + (c.dz * e + lz + pad)) * rows + y0;
       if (one > 0) values.fill(one, to, to + e);
-      else if (whole) values.set(packed!.subarray(from, from + e), to);
+      else if (whole) for (let y = 0; y < e; y++) values[to + y] = packed![from + y]!;
       else if (any) for (let y = 0; y < e; y++) {
         const m = material[from + y]!;
         if (m !== 0) values[to + y] = (m | (role[from + y]! << ROLE_SHIFT) | (shape[from + y]! << SHAPE_SHIFT) | (wetness[from + y]! << WETNESS_SHIFT)) >>> 0;

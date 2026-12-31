@@ -22,6 +22,9 @@ function cloneTransform(t: TransformState): TransformState {
   };
 }
 
+/** From this many on what goes is not looked for one by one: the source is walked through. */
+const MANY_GONE = 64;
+
 /** Copy `src` into `dst` element by element (both own their arrays). */
 function copyTransform(dst: TransformState, src: TransformState): void {
   const dp = dst.position;
@@ -101,6 +104,44 @@ export class TransformMirror {
       this.walk(src, 0);
     }
     this.source = src;
+    this.shape = shape;
+    this.generation += 1;
+  }
+
+  /** Whether this is a copy of `src` as it was at `shape` (so what comes or goes can be told it alone). */
+  private follows(src: ReadonlyMap<string, TransformState>, shape: number): boolean {
+    return src === this.source && shape === this.shape;
+  }
+
+  /** Entries the source just got at its end, before which it had shape `before` and with which it has `shape`: they are here too. */
+  came(src: ReadonlyMap<string, TransformState>, ids: readonly string[], before: number, shape: number): void {
+    if (!this.follows(src, before)) return;
+    for (const id of ids) {
+      const t = src.get(id)!;
+      const copy = cloneTransform(t);
+      // (Whoever told the copy of it put an object of theirs there.)
+      this.map.delete(id);
+      this.map.set(id, copy);
+      this.ids.push(id);
+      this.src.push(t);
+      this.dst.push(copy);
+    }
+    this.shape = shape;
+    this.generation += 1;
+  }
+
+  /** Entries the source just lost: they are gone here too. What comes and goes is mostly among the last that came, so they are looked for from the end. */
+  went(src: ReadonlyMap<string, TransformState>, gone: ReadonlySet<string>, before: number, shape: number): void {
+    if (!this.follows(src, before) || gone.size > MANY_GONE) return;
+    for (let i = this.ids.length - 1, left = gone.size; i >= 0 && left > 0; i -= 1) {
+      const id = this.ids[i]!;
+      if (!gone.has(id)) continue;
+      this.map.delete(id);
+      this.ids.splice(i, 1);
+      this.src.splice(i, 1);
+      this.dst.splice(i, 1);
+      left -= 1;
+    }
     this.shape = shape;
     this.generation += 1;
   }

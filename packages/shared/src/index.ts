@@ -43,7 +43,7 @@ export { escapePointer, hasUtf8Bom, JSON_DEPTH_LIMIT, parseStrictJsonText, type 
 export { JOIN_QUERY, pageFlagOn } from './page-flags';
 export { isNearHost, isOwnHost } from './near-host';
 export { wallClock } from './clock';
-export { PROFILE_FRAMES, PROFILE_SPANS_PER_FRAME, PROFILER_THREADS, SPAN_CATEGORIES, SpanRecorder, threadProfiler, type PackedProfile, type ProfileFrame, type ProfileSpan, type ProfilerThread, type SpanCategory, type SpanId } from './profiler';
+export { packedFrames, PROFILE_FRAMES, PROFILE_SPANS_PER_FRAME, PROFILER_THREADS, SPAN_CATEGORIES, SpanRecorder, threadProfiler, type PackedProfile, type ProfileFrame, type ProfileSpan, type ProfilerThread, type SpanCategory, type SpanId } from './profiler';
 export { nextTask } from './next-task';
 export { FRAME_SHADOW_RESERVE_MS, FRAME_SLICE_DEFAULTS, FRAME_SLICE_IDS, FRAME_WORK_RESERVE_MS, FrameArbiter, FrameSpending, frameArbiter, frameSliceMs, type FrameSlice, type FrameSliceId, type FrameSliceReading } from './frame-arbiter';
 export { FrameTurns, frameTurns, RESTLESS_FRAMES, TURN_LATE_MS, turnsFromUrl, TURNS_URL_PARAM } from './frame-turns';

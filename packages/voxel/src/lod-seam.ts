@@ -141,8 +141,10 @@ class Rows {
   readonly nrm: number[] = [];
   private readonly ids = new Map<number, number>();
   private readonly directed = new Map<number, number>();
-  /** Triangles with a vertex at the face, of the surfaces added with `own`: welded ids (−1: not at the face) and positions and normals. */
-  readonly tris: Array<{ readonly ids: number[]; readonly p: number[]; readonly n: number[] }> = [];
+  /** The corners of the triangles with a vertex at the face, of the surfaces added with `own`: welded id (−1: not at the face), and position and normal (three numbers each). */
+  readonly triIds: number[] = [];
+  readonly triPos: number[] = [];
+  readonly triNrm: number[] = [];
 
   constructor(
     private readonly axis: number,
@@ -214,16 +216,15 @@ class Rows {
       const i0 = I[t]!, i1 = I[t + 1]!, i2 = I[t + 2]!;
       const k = near[i0]! + near[i1]! + near[i2]!;
       if (own && k > 0) {
-        const tri = { ids: [] as number[], p: [] as number[], n: [] as number[] };
-        for (const v of [i0, i1, i2]) {
+        for (let j = 0; j < 3; j++) {
+          const v = I[t + j]!;
           const b = v * SURFACE_VERTEX_BYTES;
-          tri.ids.push(near[v] ? id(v) : -1);
-          for (let c = 0; c < 3; c++) tri.p.push((o[c]! + view.getUint16(b + 2 * c, true)) * scale);
+          this.triIds.push(near[v] ? id(v) : -1);
+          for (let c = 0; c < 3; c++) this.triPos.push((o[c]! + view.getUint16(b + 2 * c, true)) * scale);
           const nx = view.getInt8(b + 8), ny = view.getInt8(b + 9), nz = view.getInt8(b + 10);
           const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-          tri.n.push(nx / l, ny / l, nz / l);
+          this.triNrm.push(nx / l, ny / l, nz / l);
         }
-        this.tris.push(tri);
       }
       if (k < 2) continue;
       if (near[i0] && near[i1]) this.edge(id(i0), id(i1));
@@ -293,14 +294,6 @@ type Corner = readonly [readonly [number, number, number], readonly [number, num
 class PieceOut {
   readonly ground: number[] = [];
   readonly base: number[] = [];
-}
-
-function closest(px: number, py: number, pz: number, A: readonly number[], B: readonly number[]): [number, number, number, number] {
-  const dx = B[0]! - A[0]!, dy = B[1]! - A[1]!, dz = B[2]! - A[2]!;
-  const l2 = dx * dx + dy * dy + dz * dz;
-  let t = l2 === 0 ? 0 : ((px - A[0]!) * dx + (py - A[1]!) * dy + (pz - A[2]!) * dz) / l2;
-  t = t < 0 ? 0 : t > 1 ? 1 : t;
-  return [A[0]! + t * dx, A[1]! + t * dy, A[2]! + t * dz, t];
 }
 
 /**
@@ -412,66 +405,67 @@ export function buildFaceSeam(input: SeamFaceInput): FaceSeam {
     // A thin slab's top and underside lie a fine cell apart, so by distance alone a coarse underside lands on the fine
     // top and the fine underside is left to a flap, which reaches a coarse cell inward and so stands out through the
     // slab's top.
+    const FN = fine.nrm;
     const facing = (i: number, cn: readonly [number, number, number]): number => {
-      const [u, w] = fEdges[i]!;
-      const a = fine.normal(u), b = fine.normal(w);
-      const m = [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-      const l = Math.hypot(m[0]!, m[1]!, m[2]!) || 1;
-      return (m[0]! * cn[0] + m[1]! * cn[1] + m[2]! * cn[2]) / l;
+      const u = 3 * fEdges[i]![0], w = 3 * fEdges[i]![1];
+      const lu = Math.sqrt(FN[u]! * FN[u]! + FN[u + 1]! * FN[u + 1]! + FN[u + 2]! * FN[u + 2]!) || 1;
+      const lw = Math.sqrt(FN[w]! * FN[w]! + FN[w + 1]! * FN[w + 1]! + FN[w + 2]! * FN[w + 2]!) || 1;
+      const mx = FN[u]! / lu + FN[w]! / lw, my = FN[u + 1]! / lu + FN[w + 1]! / lw, mz = FN[u + 2]! / lu + FN[w + 2]! / lw;
+      const l = Math.hypot(mx, my, mz) || 1;
+      return (mx * cn[0] + my * cn[1] + mz * cn[2]) / l;
     };
     const project = (v: number): Proj => {
       const known = proj.get(v);
       if (known !== undefined) return known;
-      const [x, y, z] = coarse.point(v);
+      const pt = coarse.point(v);
+      const [x, y, z] = pt;
       const cn = coarse.normal(v);
-      const pt = [x, y, z];
       const hu = Math.floor(pt[inPlane[0]]! / bucket), hw = Math.floor(pt[inPlane[1]]! / bucket);
       // The nearest fine edge; where it faces the other way (the other side of a thin slab), the nearest facing the
       // coarse vertex's way instead, when that one lies at most a coarse cell farther (the levels' surfaces lie within
       // a coarse cell of each other). Rims and creases, whose normals lean between, keep the nearest.
       let best = Infinity;
       let e = -1, t = 0;
-      let at: [number, number, number] = [x, y, z];
       let bestFacing = Infinity;
       let eFacing = -1, tFacing = 0;
-      let atFacing: [number, number, number] = [x, y, z];
-      const within = (): number => (Math.sqrt(best) + bucket) ** 2;
       for (let r = 0; r < SEARCH_RINGS; r++) {
         for (let du = -r; du <= r; du++) for (let dw = -r; dw <= r; dw++) {
           if (Math.max(Math.abs(du), Math.abs(dw)) !== r) continue;
-          for (const i of buckets.get(bkey(hu + du, hw + dw)) ?? []) {
-            const [u, w] = fEdges[i]!;
-            const c = closest(x, y, z, fine.point(u), fine.point(w));
-            const d = (c[0] - x) ** 2 + (c[1] - y) ** 2 + (c[2] - z) ** 2;
+          const list = buckets.get(bkey(hu + du, hw + dw));
+          if (list === undefined) continue;
+          for (let k = 0; k < list.length; k++) {
+            // The point of the edge nearest the vertex: `s` along it. (Every edge about is asked for every vertex: numbers, no points.)
+            const i = list[k]!;
+            const a = 3 * fEdges[i]![0], b = 3 * fEdges[i]![1];
+            const ax = FP[a]!, ay = FP[a + 1]!, az = FP[a + 2]!;
+            const dx = FP[b]! - ax, dy = FP[b + 1]! - ay, dz = FP[b + 2]! - az;
+            const l2 = dx * dx + dy * dy + dz * dz;
+            let s = l2 === 0 ? 0 : ((x - ax) * dx + (y - ay) * dy + (z - az) * dz) / l2;
+            s = s < 0 ? 0 : s > 1 ? 1 : s;
+            const d = (ax + s * dx - x) ** 2 + (ay + s * dy - y) ** 2 + (az + s * dz - z) ** 2;
             if (d < best) {
               best = d;
               e = i;
-              t = c[3];
-              at = [c[0], c[1], c[2]];
+              t = s;
             }
             if (d < bestFacing && facing(i, cn) > SEAM_SAME_SIDE) {
               bestFacing = d;
               eFacing = i;
-              tFacing = c[3];
-              atFacing = [c[0], c[1], c[2]];
+              tFacing = s;
             }
           }
         }
         // Buckets past ring r lie at least r buckets away on the face.
-        if (Math.min(bestFacing, within()) <= (r * bucket) ** 2) break;
+        if (Math.min(bestFacing, (Math.sqrt(best) + bucket) ** 2) <= (r * bucket) ** 2) break;
       }
-      if (e >= 0 && eFacing >= 0 && eFacing !== e && facing(e, cn) < -SEAM_SAME_SIDE && bestFacing <= within()) {
+      if (e >= 0 && eFacing >= 0 && eFacing !== e && facing(e, cn) < -SEAM_SAME_SIDE && bestFacing <= (Math.sqrt(best) + bucket) ** 2) {
         e = eFacing;
         t = tFacing;
-        at = atFacing;
       }
       // The nearer end of the edge, not the point on it: every seam vertex is then exactly a vertex of one of the
       // two surfaces (a point inside a fine edge, rounded to whole steps, leaves a sliver along the boundary).
-      let out: Proj = { e, t, v: -1, p: at, n: coarse.normal(v) };
-      if (e >= 0) {
-        const end = t < 0.5 ? fEdges[e]![0] : fEdges[e]![1];
-        out = { e, t, v: end, p: fine.point(end), n: fine.normal(end) };
-      }
+      const end = e < 0 ? -1 : t < 0.5 ? fEdges[e]![0] : fEdges[e]![1];
+      const out: Proj = { e, t, v: end, p: end < 0 ? pt : fine.point(end), n: end < 0 ? cn : fine.normal(end) };
       proj.set(v, out);
       return out;
     };
@@ -520,15 +514,22 @@ export function buildFaceSeam(input: SeamFaceInput): FaceSeam {
       for (let i = 1; i + 1 < poly.length; i++) write([poly[0]!, poly[i]!, poly[i + 1]!], piece, false);
     }
     // The coarse triangles at the face drawn again with their boundary vertices moved.
-    for (const t of coarse.tris) {
+    const { triIds, triPos, triNrm } = coarse;
+    const movedTo = (v: number): Proj | undefined => {
+      const m = v < 0 ? undefined : proj.get(v);
+      return m !== undefined && m.e >= 0 ? m : undefined;
+    };
+    const cornerOf = (c: number): Corner => [movedTo(triIds[c]!)?.p ?? [triPos[3 * c]!, triPos[3 * c + 1]!, triPos[3 * c + 2]!], [triNrm[3 * c]!, triNrm[3 * c + 1]!, triNrm[3 * c + 2]!]];
+    for (let t = 0; t < triIds.length; t += 3) {
       // Only triangles a move changed (a vertex already on the fine boundary moves by nothing).
-      if (!t.ids.some((v, j) => { const m = v >= 0 ? proj.get(v) : undefined; return m !== undefined && m.e >= 0 && (m.p[0] !== t.p[3 * j] || m.p[1] !== t.p[3 * j + 1] || m.p[2] !== t.p[3 * j + 2]); })) continue;
-      const tri: Corner[] = [0, 1, 2].map((j): Corner => {
-        const v = t.ids[j]!;
-        const m = v >= 0 ? proj.get(v) : undefined;
-        return [m !== undefined && m.e >= 0 ? m.p : [t.p[3 * j]!, t.p[3 * j + 1]!, t.p[3 * j + 2]!], [t.n[3 * j]!, t.n[3 * j + 1]!, t.n[3 * j + 2]!]];
-      });
-      const piece = pieceOf((tri[0]![0][inPlane[0]]! + tri[1]![0][inPlane[0]]! + tri[2]![0][inPlane[0]]!) / 3, (tri[0]![0][inPlane[1]]! + tri[1]![0][inPlane[1]]! + tri[2]![0][inPlane[1]]!) / 3);
+      let changed = false;
+      for (let c = t; c < t + 3 && !changed; c++) {
+        const to = movedTo(triIds[c]!)?.p;
+        changed = to !== undefined && (to[0] !== triPos[3 * c] || to[1] !== triPos[3 * c + 1] || to[2] !== triPos[3 * c + 2]);
+      }
+      if (!changed) continue;
+      const tri = [cornerOf(t), cornerOf(t + 1), cornerOf(t + 2)] as const;
+      const piece = pieceOf((tri[0][0][inPlane[0]]! + tri[1][0][inPlane[0]]! + tri[2][0][inPlane[0]]!) / 3, (tri[0][0][inPlane[1]]! + tri[1][0][inPlane[1]]! + tri[2][0][inPlane[1]]!) / 3);
       write(tri, piece, false);
       counts.moved++;
     }

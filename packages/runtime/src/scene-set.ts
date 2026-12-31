@@ -13,6 +13,7 @@ import type { AddedCharacter3D, CharacterControllerTuning, PhysicsInitConfig3D }
 
 export { colliderShape3DOf, colliderSpecs3D, staticColliderOf3D, worldTransformsOf, type ColliderContext } from './collider-specs';
 import type { BehaviorTagQuery, ModelBounds, PlayerCapsule } from './types';
+import { withoutLast } from './without-last';
 
 /** The entities with `at` added to every root entity's position (children follow their parent). */
 export function offsetEntities(entities: readonly EntityV3[], at: readonly [number, number, number] | undefined): EntityV3[] {
@@ -235,7 +236,7 @@ export class LiveTagIndex implements BehaviorTagQuery {
 
   remove(ids: ReadonlySet<string>): void {
     for (const id of ids) this.masks.delete(id);
-    this.order = this.order.filter((id) => !ids.has(id));
+    this.order = withoutLast(this.order, ids);
     this.cache.clear();
   }
 

@@ -8,6 +8,7 @@ import { controllerPlayerOf, resolvePlayers, type ResolvedPlayers } from '@third
 import { playerNameProblem, validateRosterEntry, type PlayersControl, type PlayerView, type Runtime, type RuntimeSnapshot } from '@thirdlight/runtime';
 import type { LocalPlayers } from '@thirdlight/input';
 import type { GameHostObservation, HostInputOwner } from './host-types';
+import { readOnce } from './read-once';
 import type { SimCommand } from './sim-protocol';
 import type { FrameMirror } from './sim-state';
 
@@ -38,15 +39,17 @@ export function createHostPlayers(snapshot: RuntimeSnapshot, input: Pick<HostInp
   };
 }
 
+/** The characters placed in a scene and whose each is. */
+const controllersIn = readOnce((entities: RuntimeSnapshot['scene']['entities']) =>
+  entities.flatMap((e): [string, number][] => {
+    const { controller } = (e.components ?? {}) as { readonly controller?: unknown };
+    return controller === undefined ? [] : [[e.id, controllerPlayerOf(controller)]];
+  }),
+);
+
 /** The placed characters and whose each is: the start set's, then those that arrived with later scenes, in load order (the runtime's order). */
 function controllersOf(snapshot: RuntimeSnapshot, rt: Pick<Runtime, 'sceneSet'>): ReadonlyMap<string, number> {
-  const entities = [snapshot.scene.entities, ...(rt.sceneSet?.().batches.map((b) => b.entities) ?? [])].flat();
-  return new Map(
-    entities.flatMap((e): [string, number][] => {
-      const { controller } = (e.components ?? {}) as { readonly controller?: unknown };
-      return controller === undefined ? [] : [[e.id, controllerPlayerOf(controller)]];
-    }),
-  );
+  return new Map([snapshot.scene.entities, ...(rt.sceneSet?.().batches.map((b) => b.entities) ?? [])].flatMap((entities) => controllersIn(entities as RuntimeSnapshot['scene']['entities'])));
 }
 
 /** The placed characters, as the interface takes an object it names. */

@@ -28,7 +28,7 @@
  * Pure.
  */
 import { brushHash, copyRotation, type Quat } from './instance-brush';
-import { SCATTER_MIN_NORMAL_Y, scatterRuleSeed, type HangAxis, type ScatterRect, type ScatterRule, type ScatterSurface } from './scatter';
+import { SCATTER_MIN_NORMAL_Y, scatterRuleSeed, type HangAxis, type ScatterGround, type ScatterRect, type ScatterRule, type ScatterSurface } from './scatter';
 import { ruleConditionsAt, ruleRangeAt } from './surface-rules';
 
 /** Floats a point takes. */
@@ -105,6 +105,10 @@ export interface CoverCandidate {
   readonly iz: number;
 }
 
+/** Where each candidate cell's kept candidates begin ({@link coverCandidates}; made once for the largest box asked). */
+let starts = new Int32Array(4096);
+const NO_LAYERS: NonNullable<ScatterRule['layers']> = [];
+
 /**
  * The candidates rule `rule` keeps over the world XZ box `rect`, read from `surface` (every floor it gives): those its
  * conditions keep, its `spacing` held among them (decided from the candidates within it past the box too, so a
@@ -115,55 +119,63 @@ export function coverCandidates(rule: ScatterRule, surface: ScatterSurface, rect
   const seed = scatterRuleSeed(rule);
   const spacing = Math.max(0, rule.spacing ?? 0);
   const blocks = rule.blocks !== undefined ? new Set(rule.blocks) : null;
-  const point = (ix: number, iz: number): [number, number] => [(ix + brushHash(seed, ix, iz, LANE.jx)) * size, (iz + brushHash(seed, ix, iz, LANE.jz)) * size];
+  const layers = rule.layers ?? NO_LAYERS;
   const lane = (c: CoverCandidate, l: number): number => brushHash(seed, c.ix, c.iz, l + c.floor * FLOOR_LANES);
-  // The candidates the conditions keep, by cell, over the box and the spacing round it.
-  const kept = new Map<string, CoverCandidate[]>();
+  // The candidates the conditions keep, over the box and the spacing round it, cell after cell: those of the cell
+  // numbered c are kept[starts[c]] … kept[starts[c + 1] − 1]. A chunk asks for some thousand cells a rule, and most
+  // keep nothing: a cell itself makes no object.
+  const kept: CoverCandidate[] = [];
   const x0 = Math.floor((rect[0] - spacing) / size);
   const z0 = Math.floor((rect[1] - spacing) / size);
   const x1 = Math.floor((rect[2] + spacing) / size);
   const z1 = Math.floor((rect[3] + spacing) / size);
+  const across = Math.max(0, x1 - x0 + 1);
+  const cells = across * Math.max(0, z1 - z0 + 1);
+  if (starts.length <= cells) starts = new Int32Array(cells + 1);
+  let g: ScatterGround | null = null;
+  const cavity = (r: number): number => g!.cavity(r);
+  let cell = 0;
   for (let iz = z0; iz <= z1; iz++) {
     for (let ix = x0; ix <= x1; ix++) {
-      const [x, z] = point(ix, iz);
+      starts[cell++] = kept.length;
+      const x = (ix + brushHash(seed, ix, iz, LANE.jx)) * size;
+      const z = (iz + brushHash(seed, ix, iz, LANE.jz)) * size;
       if ((rule.exclude !== undefined && surface.excluded?.(x, z, rule.exclude) === true) || surface.cleared?.(x, z, rule.id) === true) continue;
-      const list: CoverCandidate[] = [];
-      let g = surface.at(x, z);
+      g = surface.at(x, z);
       for (let floor = 0; g !== null; floor++) {
-        const y = g.y;
+        const y: number = g.y;
         if (g.ny > SCATTER_MIN_NORMAL_Y) {
-          let f = ruleConditionsAt(rule, g, blocks, (r) => g!.cavity(r));
-          for (const c of rule.layers ?? []) if (f > 0) f *= ruleRangeAt(c, g.layer(c.layer));
-          const cand: CoverCandidate = { x, y, z, nx: g.nx, ny: g.ny, nz: g.nz, floor, ix, iz };
-          if (f > 0 && lane(cand, LANE.keep) < f) list.push(cand);
+          let f = ruleConditionsAt(rule, g, blocks, cavity);
+          for (let k = 0; k < layers.length && f > 0; k++) f *= ruleRangeAt(layers[k]!, g.layer(layers[k]!.layer));
+          if (f > 0 && brushHash(seed, ix, iz, LANE.keep + floor * FLOOR_LANES) < f) kept.push({ x, y, z, nx: g.nx, ny: g.ny, nz: g.nz, floor, ix, iz });
         }
         g = surface.under?.(x, z, y) ?? null;
         // Each floor lies under the one before (a surface answering otherwise ends the column).
         if (g !== null && g.y >= y) break;
       }
-      if (list.length > 0) kept.set(`${ix},${iz}`, list);
     }
   }
+  starts[cells] = kept.length;
   // Spacing: a candidate gives way to one within it (any floor) with the higher priority, as the stored scatter decides.
   const reach = Math.ceil(spacing / size);
   const gap = spacing * spacing;
   const gives = (c: CoverCandidate): boolean => {
     if (spacing <= 0) return false;
     const mine = lane(c, LANE.priority);
-    for (let dz = -reach; dz <= reach; dz++) {
-      for (let dx = -reach; dx <= reach; dx++) {
-        for (const o of kept.get(`${c.ix + dx},${c.iz + dz}`) ?? []) {
-          if (o === c || (o.x - c.x) ** 2 + (o.y - c.y) ** 2 + (o.z - c.z) ** 2 >= gap) continue;
-          const theirs = lane(o, LANE.priority);
-          if (theirs > mine || (theirs === mine && (o.iz < c.iz || (o.iz === c.iz && (o.ix < c.ix || (o.ix === c.ix && o.floor < c.floor)))))) return true;
-        }
+    for (let iz = Math.max(z0, c.iz - reach); iz <= Math.min(z1, c.iz + reach); iz++) {
+      // The cells beside each other in a row, and with them their candidates.
+      const row = (iz - z0) * across - x0;
+      const end = starts[row + Math.min(x1, c.ix + reach) + 1]!;
+      for (let k = starts[row + Math.max(x0, c.ix - reach)]!; k < end; k++) {
+        const o = kept[k]!;
+        if (o === c || (o.x - c.x) ** 2 + (o.y - c.y) ** 2 + (o.z - c.z) ** 2 >= gap) continue;
+        const theirs = lane(o, LANE.priority);
+        if (theirs > mine || (theirs === mine && (o.iz < c.iz || (o.iz === c.iz && (o.ix < c.ix || (o.ix === c.ix && o.floor < c.floor)))))) return true;
       }
     }
     return false;
   };
-  const out: CoverCandidate[] = [];
-  for (const list of kept.values()) for (const c of list) if (c.x >= rect[0] && c.x < rect[2] && c.z >= rect[1] && c.z < rect[3] && !gives(c)) out.push(c);
-  return out;
+  return kept.filter((c) => c.x >= rect[0] && c.x < rect[2] && c.z >= rect[1] && c.z < rect[3] && !gives(c));
 }
 
 /** Candidates of rule `rule` (kept over `rect`, {@link coverCandidates}) as its point set over that chunk, in the frame of a source at world `origin`. */

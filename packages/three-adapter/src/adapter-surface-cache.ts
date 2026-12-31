@@ -138,15 +138,30 @@ export class SurfaceLights {
   private readonly c = new THREE.Color();
   /** Ids of the directional lights three draws per pixel this frame (none held by a bake). */
   drawnSuns: ReadonlySet<string> = new Set();
+  /** The lights three draws, each the same object while nothing of it changes, and all lights as last given. */
+  private readonly drawn: CacheLight[] = [];
+  private seen = 0;
+  private changed = true;
+  private all: readonly CacheLight[] = [];
 
   constructor(private readonly docs: ReadonlyMap<string, EntityDoc>, private readonly graph: RenderGraph) {}
 
-  now(lights: SceneLights, t = performance.now()): CacheLight[] {
+  /** The lights now: the very list given before while none of them changed (it is asked for in every frame, and few lamps move). */
+  now(lights: SceneLights, t = performance.now()): readonly CacheLight[] {
     if (t - this.readAt >= DOC_LIGHTS_MS) {
       this.readAt = t;
       this.readDocs();
+      this.changed = true;
     }
-    const drawn = surfaceLightsOf(lights);
+    this.seen = 0;
+    lights.forEachLight(this.look);
+    const { drawn } = this;
+    if (drawn.length !== this.seen) {
+      drawn.length = this.seen;
+      this.changed = true;
+    }
+    if (!this.changed) return this.all;
+    this.changed = false;
     this.drawnSuns = new Set(drawn.filter((l) => l.on && l.kind === 'directional').map((l) => l.id));
     const byId = new Map(drawn.map((l) => [l.id, l]));
     const out: CacheLight[] = [];
@@ -156,8 +171,19 @@ export class SurfaceLights {
       out.push(d === undefined ? l : { ...l, on: d.on, color: d.color, position: d.position, direction: d.direction, range: d.range, cone: d.cone, penumbra: d.penumbra });
     }
     for (const d of drawn) if (!this.docIds.has(d.id)) out.push(d);
-    return out;
+    return (this.all = out);
   }
+
+  /** One of the lights three draws, in its place in the list. */
+  private readonly look: Parameters<SceneLights['forEachLight']>[0] = (id, kind, light, direction) => {
+    if (kind !== 'point' && kind !== 'spot' && kind !== 'directional') return;
+    const k = this.seen++;
+    const was = this.drawn[k];
+    const now = drawnLight(id, kind, light, direction, was);
+    if (now === was) return;
+    this.drawn[k] = now;
+    this.changed = true;
+  };
 
   private readDocs(): void {
     const out: CacheLight[] = [];
@@ -245,45 +271,48 @@ export class SurfaceLights {
   }
 }
 
+/** A drawn light in numbers: position, direction, colour, range, cone, penumbra. */
+const lamp = new Float64Array(12);
+
+/** Whether a light is what {@link lamp} holds. */
+function isLamp(l: CacheLight): boolean {
+  for (let k = 0; k < 3; k += 1) if (l.position[k] !== lamp[k] || l.direction[k] !== lamp[3 + k] || l.color[k] !== lamp[6 + k]) return false;
+  return l.range === lamp[9] && l.cone === lamp[10] && l.penumbra === lamp[11];
+}
+
 /**
- * The page's point, spot and directional lights three draws, as the cache's
- * change tracking reads them (once a frame; their world matrices as last drawn).
+ * A point, spot or directional light three draws, as the cache's change tracking reads it (its world matrix as last
+ * drawn): `was` when that is what it still is.
  */
-export function surfaceLightsOf(lights: SceneLights): CacheLight[] {
-  const out: CacheLight[] = [];
-  lights.forEachLight((id, kind, light, direction) => {
-    if (kind !== 'point' && kind !== 'spot' && kind !== 'directional') return;
-    const m = light.matrixWorld.elements;
-    const k = light.intensity;
-    const color = [light.color.r * k, light.color.g * k, light.color.b * k];
-    const on = light.visible;
-    if (kind === 'directional') {
-      // Toward the light: against the way its light travels.
-      const d = direction ?? [0, -1, 0];
-      const l = Math.hypot(d[0]!, d[1]!, d[2]!) || 1;
-      out.push({ id, kind, on, position: [m[12]!, m[13]!, m[14]!], direction: [-d[0]! / l, -d[1]! / l, -d[2]! / l], color, range: 0, cone: 0, penumbra: 0 });
-      return;
-    }
-    const spot = kind === 'spot' ? (light as THREE.SpotLight) : null;
-    // A spot's axis: toward its target (a child of the light, placed and turned with it).
-    let axis = [0, -1, 0];
-    if (spot !== null) {
-      const t = spot.target.matrixWorld.elements;
-      const a = [t[12]! - m[12]!, t[13]! - m[13]!, t[14]! - m[14]!];
-      const l = Math.hypot(a[0]!, a[1]!, a[2]!);
-      if (l > 1e-9) axis = [a[0]! / l, a[1]! / l, a[2]! / l];
-    }
-    out.push({
-      id,
-      kind,
-      on,
-      position: [m[12]!, m[13]!, m[14]!],
-      direction: axis,
-      color,
-      range: (light as THREE.PointLight).distance ?? 0,
-      cone: spot === null ? 0 : Math.cos(spot.angle),
-      penumbra: spot?.penumbra ?? 0,
-    });
-  });
-  return out;
+function drawnLight(id: string, kind: 'point' | 'spot' | 'directional', light: THREE.Light, direction: readonly number[] | null, was: CacheLight | undefined): CacheLight {
+  const m = light.matrixWorld.elements;
+  // A point light has no axis; a sun without a direction, and a spot whose target stands in it, shine down.
+  let x = 0;
+  let y = -1;
+  let z = 0;
+  if (kind === 'directional' && direction !== null) [x, y, z] = [direction[0]!, direction[1]!, direction[2]!];
+  if (kind === 'spot') {
+    // Toward its target (a child of the light, placed and turned with it).
+    const t = (light as THREE.SpotLight).target.matrixWorld.elements;
+    const l = Math.hypot(t[12]! - m[12]!, t[13]! - m[13]!, t[14]! - m[14]!);
+    if (l > 1e-9) [x, y, z] = [(t[12]! - m[12]!) / l, (t[13]! - m[13]!) / l, (t[14]! - m[14]!) / l];
+  }
+  // Toward the light: against the way a sun's light travels.
+  const far = kind === 'directional' ? -(Math.hypot(x, y, z) || 1) : 1;
+  const spot = kind === 'spot' ? (light as THREE.SpotLight) : null;
+  lamp[0] = m[12]!;
+  lamp[1] = m[13]!;
+  lamp[2] = m[14]!;
+  lamp[3] = x / far;
+  lamp[4] = y / far;
+  lamp[5] = z / far;
+  lamp[6] = light.color.r * light.intensity;
+  lamp[7] = light.color.g * light.intensity;
+  lamp[8] = light.color.b * light.intensity;
+  lamp[9] = kind === 'directional' ? 0 : ((light as THREE.PointLight).distance ?? 0);
+  lamp[10] = spot === null ? 0 : Math.cos(spot.angle);
+  lamp[11] = spot?.penumbra ?? 0;
+  const on = light.visible;
+  if (was !== undefined && was.id === id && was.kind === kind && was.on === on && isLamp(was)) return was;
+  return { id, kind, on, position: [lamp[0], lamp[1], lamp[2]], direction: [lamp[3], lamp[4], lamp[5]], color: [lamp[6], lamp[7], lamp[8]], range: lamp[9], cone: lamp[10], penumbra: lamp[11] };
 }

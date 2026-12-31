@@ -333,15 +333,22 @@ const ASKS_EVERY_FRAMES = 30;
 /** The chunks (`w` by `d` metres) that the squares of `reach` round the eyes meet, each once. */
 export function chunksNear(eyes: readonly (readonly [number, number])[], reach: number, w: number, d: number): [number, number][] {
   const out: [number, number][] = [];
-  const ranges = eyes.map(([x, z]) => [Math.floor((x - reach) / w), Math.floor((x + reach) / w), Math.floor((z - reach) / d), Math.floor((z + reach) / d)] as const);
-  ranges.forEach(([x0, x1, z0, z1], i) => {
-    for (let cz = z0; cz <= z1; cz += 1) {
-      for (let cx = x0; cx <= x1; cx += 1) {
+  /** Whether the square round eye `i` meets the chunk. */
+  const meets = (i: number, cx: number, cz: number): boolean => {
+    const [x, z] = eyes[i]!;
+    return cx >= Math.floor((x - reach) / w) && cx <= Math.floor((x + reach) / w) && cz >= Math.floor((z - reach) / d) && cz <= Math.floor((z + reach) / d);
+  };
+  for (let i = 0; i < eyes.length; i += 1) {
+    const [x, z] = eyes[i]!;
+    for (let cz = Math.floor((z - reach) / d); cz <= Math.floor((z + reach) / d); cz += 1) {
+      for (let cx = Math.floor((x - reach) / w); cx <= Math.floor((x + reach) / w); cx += 1) {
         // One an earlier eye's square holds too has been listed with it.
-        if (!ranges.slice(0, i).some(([a, b, c, e]) => cx >= a && cx <= b && cz >= c && cz <= e)) out.push([cx, cz]);
+        let listed = false;
+        for (let k = 0; k < i && !listed; k += 1) listed = meets(k, cx, cz);
+        if (!listed) out.push([cx, cz]);
       }
     }
-  });
+  }
   return out;
 }
 

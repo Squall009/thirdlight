@@ -111,6 +111,12 @@ export interface PackedProfile {
   readonly data: Float64Array;
 }
 
+/** How many frames a pack holds (0: it is none). */
+export function packedFrames(p: PackedProfile): number {
+  const n = p?.data instanceof Float64Array ? p.data[0] : undefined;
+  return n !== undefined && n > 0 ? n : 0;
+}
+
 /** A span name once registered (an index: recording passes it, not the string). */
 export type SpanId = number;
 
@@ -373,23 +379,24 @@ export class SpanRecorder {
     this.fCount[s] = n + 1;
   }
 
-  /** The ring slots of the closed frames still kept, oldest first (an open frame already holds the oldest's slot). */
-  private keptSlots(from = 0): number[] {
+  /** The ring slots of the closed frames still kept, oldest first (an open frame already holds the oldest's slot), before frame `to`. */
+  private keptSlots(from = 0, to = this.closed): number[] {
     const first = Math.max(0, from, this.closed - this.frames + (this.open ? 1 : 0));
     const out: number[] = [];
-    for (let f = first; f < this.closed; f++) out.push(f % this.frames);
+    for (let f = first; f < to; f++) out.push(f % this.frames);
     return out;
   }
 
   /**
    * The kept closed frames, oldest first, as plain data: the thread's own
    * spans, and (`jobs`) the job workers' spans recorded on it as a frame of
-   * the `jobs` thread with the same frame id.
+   * the `jobs` thread with the same frame id. Only the newest `last`, and of
+   * those not the newest `but`.
    */
-  read(last: number = this.frames): { readonly own: ProfileFrame[]; readonly jobs: ProfileFrame[] } {
+  read(last: number = this.frames, but = 0): { readonly own: ProfileFrame[]; readonly jobs: ProfileFrame[] } {
     const own: ProfileFrame[] = [];
     const jobs: ProfileFrame[] = [];
-    for (const s of this.keptSlots(this.closed - last)) {
+    for (const s of this.keptSlots(this.closed - last, this.closed - but)) {
       own.push(this.frameOf(s, false));
       if (this.hasJobs(s)) jobs.push(this.frameOf(s, true));
     }

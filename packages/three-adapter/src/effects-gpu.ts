@@ -357,11 +357,11 @@ export class GpuSystem {
   }
 
   /** The next step of `slot`: its particles are cleared or grow `dt` older (unless they are `held`), then so many are born. */
-  plan(slot: number, step: { clear: boolean; dt: number; held: boolean; births: number }): void {
+  plan(slot: number, dt: number, clear: boolean, held: boolean, births: number): void {
     const left = this.left[slot]!;
-    if (step.clear || left > 0) this.moving.add(slot);
-    this.left[slot] = step.clear ? 0 : step.held && this.program.held ? left : left - step.dt;
-    if (step.births > 0) this.left[slot] = Math.max(this.left[slot]!, this.longest[slot]! + LIFE_MARGIN);
+    if (clear || left > 0) this.moving.add(slot);
+    this.left[slot] = clear ? 0 : held && this.program.held ? left : left - dt;
+    if (births > 0) this.left[slot] = Math.max(this.left[slot]!, this.longest[slot]! + LIFE_MARGIN);
   }
 
   /** Whether a particle of the play in `slot` may be alive once the planned step is done. */

@@ -98,6 +98,38 @@ describe('EntityAccess', () => {
     expect(withRig.h('body').set('object', { active: false })).toMatchObject({ ok: false, code: 'entity_character', field: 'object.active' });
   });
 
+  it('what comes is off with its parent, and only what goes from the switched-off set is told', () => {
+    const t = harness([ent('group', {}), ent('a', {}, 'group'), ent('other', {})]);
+    t.h('group').set('object', { active: false });
+    t.next();
+    expect([...t.access.inactive()]).toEqual(['group', 'a']);
+    t.changes.length = 0;
+    const before = t.access.inactive();
+    // Copies come under what is on: nothing is told, and the set is the same.
+    const arrive = (...es: EntityV3[]): void => {
+      for (const e of es) t.docs.set(e.id, e);
+      t.access.added(es);
+    };
+    const leave = (...ids: string[]): void => {
+      for (const id of ids) t.docs.delete(id);
+      t.access.removed(new Set(ids));
+    };
+    arrive(ent('shell', {}), ent('smoke', {}, 'shell'), ent('mark', {}, 'other'));
+    leave('smoke', 'shell');
+    expect([t.access.inactive() === before, t.changes]).toEqual([true, []]);
+    // One under what is off, with what is under it.
+    arrive(ent('c', {}, 'a'), ent('d', {}, 'c'), ent('e', {}));
+    expect([...t.access.inactive()]).toEqual(['group', 'a', 'c', 'd']);
+    expect(t.changes).toEqual([{ off: ['c', 'd'], on: [] }]);
+    leave('d', 'e');
+    expect([...t.access.inactive()]).toEqual(['group', 'a', 'c']);
+    // Switched on again, all are back.
+    t.h('group').set('object', { active: true });
+    t.next();
+    expect([...t.access.inactive()]).toEqual([]);
+    expect(t.changes.at(-1)).toEqual({ off: [], on: ['group', 'a', 'c'] });
+  });
+
   it('a static object is fixed; a baked light too', () => {
     const t = harness([ent('wall', {}, undefined, { static: true }), ent('sun', { light: { type: 'point', color: '#ffffff', intensity: 3, mode: 'baked' } })]);
     expect(t.h('wall').set('object', { visible: false })).toMatchObject({ ok: false, code: 'entity_static' });
