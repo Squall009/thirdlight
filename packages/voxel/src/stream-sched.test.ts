@@ -469,7 +469,7 @@ describe('chooseLevels and StreamLod swap dirtiness', () => {
     expect(lod.pending(false)).toBe(true);
   });
 
-  it('chooses again for what became ready ten times a second at most, however much comes, and always for the last of it', () => {
+  it('chooses again for what became ready bit by bit ten times a second at most, at once for much of it, and always for the last of it', () => {
     vi.useFakeTimers({ toFake: ['performance'] });
     try {
       const seams = { setSelection: (_sel: DrawnLevels, cb: () => void) => cb(), nodeChanged: () => {} } as unknown as StreamSeams;
@@ -488,10 +488,12 @@ describe('chooseLevels and StreamLod swap dirtiness', () => {
       );
       lod.update();
       const before = lod.counters.choices;
-      // A chunk in every update of a second, 5 ms apart.
+      // A chunk in every fourth update of a second, 5 ms apart.
       for (let i = 0; i < 200; i++) {
-        ready.add(chunkKey(grid, (i % 20) - 10, 0, Math.floor(i / 20) - 5));
-        lod.changed();
+        if (i % 4 === 3) {
+          ready.add(chunkKey(grid, (i % 20) - 10, 0, Math.floor(i / 20) - 5));
+          lod.changed();
+        }
         lod.update();
         vi.advanceTimersByTime(5);
       }
@@ -507,23 +509,39 @@ describe('chooseLevels and StreamLod swap dirtiness', () => {
         const c = chunkOfKey(grid, k, { cx: 0, cy: 0, cz: 0 });
         expect(lod.drawn.drawn(0, c.cx, c.cy, c.cz)).toBe(true);
       }
-      // A view and characters that go on are followed as often (a run of a second, a cell every 40 ms).
-      vi.advanceTimersByTime(100);
-      let still = lod.counters.choices;
-      for (let i = 0; i < 200; i++) {
-        at = { ...at, x: 16 + i / 8 };
-        lod.setFoci([{ x: 80 - i / 8, y: 16, z: 16 }]);
+      // Eight at a time are drawn as they come (a swap of all that a tenth of a second brings would be one long picture).
+      const some = lod.counters.choices;
+      for (let i = 0; i < 80; i++) {
+        lod.changed();
         lod.update();
-        vi.advanceTimersByTime(5);
+        vi.advanceTimersByTime(1);
       }
-      expect(lod.counters.choices - still).toBeGreaterThan(5);
-      expect(lod.counters.choices - still).toBeLessThanOrEqual(11);
+      expect(lod.counters.choices - some).toBe(10);
+      // Characters that go on, and a view at a walk, are followed ten times a second (a cell every 80 ms).
+      vi.advanceTimersByTime(100);
+      const go = (cells: number): number => {
+        const from = lod.counters.choices;
+        const x = at.x;
+        for (let i = 1; i <= 200; i++) {
+          at = { ...at, x: x + (i * cells) / 200 };
+          lod.setFoci([{ x: 80 - i / 4, y: 16, z: 16 }]);
+          lod.update();
+          vi.advanceTimersByTime(5);
+        }
+        return lod.counters.choices - from;
+      };
+      const walking = go(12.5);
+      expect(walking).toBeGreaterThan(5);
+      expect(walking).toBeLessThanOrEqual(11);
       // The last of the way is waited for, too.
       vi.advanceTimersByTime(100);
       lod.update();
       expect(lod.pending()).toBe(false);
-      // A view that is put elsewhere is followed at once, one that comes too.
-      still = lod.counters.choices;
+      // A view that falls is followed every two cells, one that is put elsewhere at once.
+      expect(go(56)).toBeGreaterThanOrEqual(25);
+      vi.advanceTimersByTime(100);
+      lod.update();
+      const still = lod.counters.choices;
       at = { ...at, x: 200 };
       lod.update();
       expect(lod.counters.choices).toBe(still + 1);
