@@ -242,7 +242,7 @@ export class ReliefPass {
           });
         });
       });
-    })().compute([1, 1, 1], [WORKGROUP]);
+    })().compute([1, 1, 1], [WORKGROUP]).setName('tl-relief-split');
   }
 
   private writePass(): ComputePass {
@@ -257,7 +257,7 @@ export class ReliefPass {
         args.element(at.add(uint(4))).assign(start);
         TSL.atomicStore(tally.element(level), uint(0));
       });
-    })().compute([1, 1, 1], [LEVELS]);
+    })().compute([1, 1, 1], [LEVELS]).setName('tl-relief-write');
   }
 }
 

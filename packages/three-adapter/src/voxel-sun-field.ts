@@ -573,7 +573,7 @@ export class SunField {
       const x = sx.mul(tile).add(li).add(select(far, float(T), float(0)));
       const y = sz.mul(tile).add(lj);
       textureStore(this.shadeWrite, uvec2(uint(x), uint(y)), vec4(all, farLine, 0, 0));
-    })().compute(2 * rowColumns, [64]);
+    })().compute(2 * rowColumns, [64]).setName('tl-sun-field');
   }
 
   /** The two shade lines of world column (i, j) of a window (`far`: the far one); unknown outside it, and before every row was marched once. */

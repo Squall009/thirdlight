@@ -71,9 +71,8 @@ describe('the passes all effects share', () => {
     for (const type of ['update.flock', 'update.flee', 'update.cruise', 'update.collide.depth']) expect(jointChains(system(burst('a', 1, 1, [{ type }])), nothing), type).toBeNull();
     const p = playing([burst('sparks', 40, 1), burst('birds', 10, 1, [{ type: 'update.flock' }])]);
     const passes = p.step()[0]!;
-    // Its flock's two, its update and its births.
-    expect(passes.filter((q) => q.name === '')).toHaveLength(4);
-    expect(passes.filter((q) => q.name !== '')).toHaveLength(2);
+    // Its flock's two, its update and its births, beside the two all others share.
+    expect(passes.map((q) => q.name as string).sort()).toEqual(['tl-effects-birth', 'tl-effects-flock-add', 'tl-effects-flock-clear', 'tl-effects-move', 'tl-effects-own-birth', 'tl-effects-own-move']);
     for (const q of p.plays) q.dispose(p.r);
   });
 

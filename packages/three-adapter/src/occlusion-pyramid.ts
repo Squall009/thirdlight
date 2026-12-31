@@ -422,7 +422,7 @@ export class DepthPyramid {
         });
         TSL.workgroupBarrier();
       }
-    })().compute([1, 1, 1], [half, half]);
+    })().compute([1, 1, 1], [half, half]).setName('tl-depth-pyramid');
     return {
       node,
       standins: s !== null,
@@ -462,7 +462,7 @@ export class DepthPyramid {
         srcWidth.assign(dstWidth);
         srcHeight.assign(dstHeight);
       });
-    })().compute([1, 1, 1], [TAIL_THREADS]);
+    })().compute([1, 1, 1], [TAIL_THREADS]).setName('tl-depth-pyramid-tail');
   }
 
   private freeStandins(): void {

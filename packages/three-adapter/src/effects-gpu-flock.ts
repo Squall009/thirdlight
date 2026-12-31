@@ -80,8 +80,8 @@ export class GpuFlock {
     const ints = slots * spec.cells * L.stride;
     this.sums = instancedArray(ints, 'int').toAtomic();
     this.plain = TSL.storage(this.sums.value, 'int', ints);
-    this.clearPass = this.buildClear()().compute(slots * spec.cells);
-    this.addPass = this.buildAdd(particles)().compute(slots * capacity);
+    this.clearPass = this.buildClear()().compute(slots * spec.cells).setName('tl-effects-flock-clear');
+    this.addPass = this.buildAdd(particles)().compute(slots * capacity).setName('tl-effects-flock-add');
   }
 
   private buildClear(): N {

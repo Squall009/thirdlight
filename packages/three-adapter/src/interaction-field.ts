@@ -535,7 +535,7 @@ export class InteractionField {
       });
       TSL.textureStore(writeA, TSL.uvec2(x, y), a);
       TSL.textureStore(writeB, TSL.uvec2(x, y), b);
-    })().compute(T * T, [WORKGROUP]);
+    })().compute(T * T, [WORKGROUP]).setName('tl-interaction-field');
   }
 }
 

@@ -29,6 +29,8 @@ import { voxelStandInLook } from './voxel-chunk-view';
 import { VoxelReliefDraw } from './voxel-relief-draw';
 import { RELIEF_PAGE_PATCHES, RELIEF_PAGES } from './voxel-relief-store';
 import { createVoxelSurface, VOXEL_SURFACE_KEY } from './voxel-surface';
+import { surfaceWarmGeometry } from './voxel-warm';
+import { GROUND_DEPTH_REACH } from './voxel-ground-depth';
 
 /** A row's words (`voxel-ground-rows.ts`): two slope phases, cell and grid phase, the slot at 8, the place at 12, the flat neighbours at 15. */
 const ROW_WORDS = 16;
@@ -1075,6 +1077,193 @@ describe('ground whose programs are still to be built', () => {
     expect(s.picture()).toEqual({ alone: [1, 3], shared: [2] });
     s.own.clear();
     expect(s.picture()).toEqual({ alone: [], shared: [1, 2] });
+  });
+});
+
+describe('the depth of near ground, drawn before all else of a picture', () => {
+  /**
+   * Its frames drawn by three's own renderer, without the GPU. `picture`: the slots of the surfaces whose depth goes first
+   * and of those the shared draws then draw, by the picture of one of the view's cameras.
+   */
+  async function drawn(first = true) {
+    const s = setup();
+    const { scene, pool } = s;
+    const asked: { readonly object: THREE.Object3D; done(tried: boolean): void }[] = [];
+    attachFirstDraws(scene, new FirstDraws((object, done) => void asked.push({ object, done }), () => 1000));
+    const other = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+    const stages = new Map<THREE.Camera, Awaited<ReturnType<typeof firstDrawStage>>>();
+    for (const c of [s.camera, other]) stages.set(c, await firstDrawStage(scene, c));
+    const slot = (d: Drawn, bytes: number): number => s.surface.groundRows.table.array[d.geometry.indirect.array[bytes / 4 + 4]! * ROW_WORDS + 8]!;
+    const meshes = (): Drawn[] => {
+      const out: Drawn[] = [];
+      scene.traverseVisible((o) => void ((o as THREE.Mesh).isMesh === true && o.layers.isEnabled(0) && out.push(o as Drawn)));
+      return out.sort((a, b) => a.renderOrder - b.renderOrder);
+    };
+    if (first) pool.depthFirst();
+    return {
+      ...s,
+      other,
+      depths: (): Drawn[] => meshes().filter((m) => m.name === 'voxel ground depth'),
+      picture(o: { live?: boolean; camera?: THREE.Camera; views?: readonly THREE.Camera[] } = {}): { first: number[]; then: number[] } {
+        if (o.views === undefined) s.frame();
+        else {
+          for (const c of o.views) c.updateMatrixWorld();
+          s.culler.update(o.views);
+          pool.update(s.culler.view, null, null);
+        }
+        const out = { first: [] as number[], then: [] as number[] };
+        for (const m of meshes())
+          for (const d of stages.get(o.camera ?? s.camera)!.draw(m, o.live ?? true).drawn as Drawn[]) {
+            if (d.name === 'voxel ground depth') {
+              expect(out.then, 'before every surface').toEqual([]);
+              out.first.push(...d.geometry.indirectOffset.map((at) => slot(d, at)));
+            } else if (d.name === 'voxel ground') out.then.push(...d.geometry.indirectOffset.map((at) => slot(d, at)));
+            else out.then.push((d.userData[VOXEL_SURFACE_KEY] as { slot: THREE.Vector4 }).slot.x);
+          }
+        return out;
+      },
+      /** The programs asked for so far are built. (What a picture is sure to draw is what one drew before it.) */
+      build(): void {
+        for (const { object, done } of asked.splice(0)) {
+          for (const stage of stages.values()) stage.draw(object as THREE.Mesh, false);
+          done(true);
+        }
+      },
+    };
+  }
+
+  it('is that of the surfaces the shared draws draw near the eye; a picture not drawn live has none', async () => {
+    const s = await drawn();
+    s.add(0, -40, 1);
+    s.add(0, -10, 2);
+    s.add(0, 60, 3);
+    s.add(0, -(GROUND_DEPTH_REACH + 5), 4);
+    s.picture();
+    s.build();
+    expect(s.picture()).toEqual({ first: [], then: [2, 1, 4] });
+    expect(s.picture()).toEqual({ first: [2, 1], then: [2, 1, 4] });
+    expect(s.picture({ live: false })).toEqual({ first: [], then: [2, 1, 4] });
+    // Another camera, no picture's, gets all surfaces and no depth ahead of them.
+    expect(s.picture({ camera: s.other })).toMatchObject({ first: [] });
+    // Nothing of what is left is near.
+    s.camera.position.z = 100;
+    s.pool.remove(s.root.children[2]!.children[0] as THREE.Mesh);
+    expect([s.picture().first, s.depths()]).toEqual([[], []]);
+  });
+
+  it('never holds a surface that the picture then does not draw', async () => {
+    const s = await drawn();
+    s.pool.ready = false;
+    const near = s.add(0, -10, 1);
+    s.add(0, -20, 2);
+    /** Every picture on the way. */
+    const all: { first: number[]; then: number[] }[] = [];
+    const see = (): { first: number[]; then: number[] } => (all.push(s.picture()), all.at(-1)!);
+    see();
+    s.build();
+    // Pooled: the surfaces stand in for the shared draw until its program is there, and nothing goes ahead of them.
+    s.pool.ready = true;
+    expect(see()).toEqual({ first: [], then: [1, 2] });
+    s.build();
+    expect(see()).toEqual({ first: [], then: [1, 2] });
+    expect(see()).toEqual({ first: [1, 2], then: [1, 2] });
+    // One that something reads as an object of its own draws itself.
+    s.own.add(near);
+    expect(see()).toEqual({ first: [2], then: [1, 2] });
+    s.own.clear();
+    expect(see()).toEqual({ first: [1, 2], then: [1, 2] });
+    near.visible = false;
+    s.pool.listAgain();
+    expect(see()).toEqual({ first: [2], then: [2] });
+    near.visible = true;
+    s.pool.listAgain();
+    see();
+    s.pool.remove(near);
+    near.parent!.removeFromParent();
+    expect(see()).toEqual({ first: [2], then: [2] });
+    // Whoever hides the shared draw hides what goes ahead of it.
+    s.draws()[0]!.visible = false;
+    expect(see()).toEqual({ first: [], then: [] });
+    s.draws()[0]!.visible = true;
+    expect(see()).toEqual({ first: [2], then: [2] });
+    // Without the shared program each draws itself again.
+    markRefused(s.draws()[0]!.material as THREE.Material);
+    see();
+    s.build();
+    expect([see(), s.depths()]).toEqual([{ first: [], then: [2] }, []]);
+    for (const { first, then } of all) expect(first.filter((k) => !then.includes(k))).toEqual([]);
+  });
+
+  it('goes ahead from the frame after its program is there, with nothing else changed', async () => {
+    const s = await drawn(false);
+    s.add(0, -10, 1);
+    s.picture();
+    s.build();
+    s.picture();
+    expect([s.picture(), s.depths()]).toEqual([{ first: [], then: [1] }, []]);
+    s.pool.depthFirst();
+    s.picture();
+    s.build();
+    expect(s.picture()).toEqual({ first: [1], then: [1] });
+  });
+
+  it('is each picture\'s own of a split screen', async () => {
+    const s = await drawn();
+    s.add(0, -10, 1);
+    s.add(0, 10, 2);
+    s.other.rotation.y = Math.PI;
+    const views = [s.camera, s.other];
+    s.picture({ views });
+    s.build();
+    s.picture({ views });
+    expect(s.picture({ views })).toEqual({ first: [1], then: [1] });
+    expect(s.picture({ views, camera: s.other })).toEqual({ first: [2], then: [2] });
+  });
+
+  it('is one draw a buffer whatever programs its surfaces have, and goes with the last of them', async () => {
+    const s = await drawn();
+    const a = s.add(0, -10, 1);
+    const b = s.add(0, -20, 2);
+    b.material = s.surface.materialFor({ materials: 1, projection: 'axis' });
+    s.pool.touch(b);
+    s.picture();
+    s.build();
+    expect([s.draws().length, s.depths().length]).toEqual([2, 1]);
+    s.picture();
+    const { first, then } = s.picture();
+    expect([first.sort(), then.sort()]).toEqual([[1, 2], [1, 2]]);
+    s.pool.remove(a);
+    s.pool.remove(b);
+    s.pool.update(s.culler.view, null, null);
+    expect(s.root.children.filter((o) => o.name.startsWith('voxel ground'))).toEqual([]);
+    s.add(0, -10, 3);
+    s.picture();
+    expect(s.depths().length).toBe(1);
+    s.pool.dispose();
+    expect(s.root.children.filter((o) => o.name.startsWith('voxel ground'))).toEqual([]);
+  });
+
+  it('is placed by the steps the surface is, writes no colour, and lies behind it', () => {
+    const { surface } = setup();
+    const r = wgslRenderer();
+    const m = new THREE.Mesh(surfaceWarmGeometry());
+    m.userData[VOXEL_SURFACE_KEY] = surface.objectValues();
+    const scene = litScene();
+    scene.add(m);
+    /** What the vertex stage works out, its values by what they are and not by their numbers. */
+    const steps = (material: THREE.Material): string[] => {
+      m.material = material;
+      const vertex = wgslOf(r, scene, m).split('@fragment')[0]!;
+      const body = vertex.slice(vertex.indexOf('// flow'));
+      return body.split('\n').map((l) => l.trim()).filter((l) => l.endsWith(';')).map((l) => l.replace(/\b(render|object)\.nodeUniform\d+/g, '$1.value').replace(/\bnodeUniform\d+\b/g, 'rows').replace(/nodeConst\d+/g, 'const').replace(/varyings\./g, ''));
+    };
+    const depth = surface.groundDepth;
+    const own = steps(surface.pooledFor(surface.material)!);
+    const ahead = steps(depth);
+    expect(ahead.length).toBeGreaterThan(5);
+    expect(ahead.filter((l) => !own.includes(l))).toEqual([]);
+    expect([depth.colorWrite, depth.depthWrite, depth.depthTest, depth.side]).toEqual([false, true, true, surface.material.side]);
+    expect([depth.polygonOffset, depth.polygonOffsetFactor > 0, depth.polygonOffsetUnits > 0]).toEqual([true, true, true]);
   });
 });
 

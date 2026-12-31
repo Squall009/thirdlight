@@ -293,7 +293,7 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
         });
       });
     });
-  })().compute([1, 1, 1], [SELECT_WORKGROUP]);
+  })().compute([1, 1, 1], [SELECT_WORKGROUP]).setName('tl-copies-select');
 
   // Dispatched by size and bounded by their own uniforms: a compute node made with a thread count bakes an early return
   // at that count.
@@ -303,7 +303,7 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
       counts.element(i).assign(TSL.atomicLoad(tally.element(i)));
       TSL.atomicStore(tally.element(i), TSL.uint(0));
     });
-  })().compute([1, 1, 1], [SELECT_WORKGROUP]);
+  })().compute([1, 1, 1], [SELECT_WORKGROUP]).setName('tl-copies-outputs');
 
   const rows = TSL.Fn(() => {
     const r = TSL.instanceIndex;
@@ -331,7 +331,7 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
         }
       });
     });
-  })().compute([1, 1, 1], [SELECT_WORKGROUP]);
+  })().compute([1, 1, 1], [SELECT_WORKGROUP]).setName('tl-copies-rows');
 
   const nodes: Record<keyof SelectBuffers, N> = { matrices, spheres, visible: state, slots, data, floats, tally, counts, table, args };
   return {

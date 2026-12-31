@@ -152,7 +152,7 @@ export class SortTogether {
               this.order.element(at.order.add(other)).assign(entry);
             });
           });
-        })().compute([1, 1, 1], [SORT_BLOCK]),
+        })().compute([1, 1, 1], [SORT_BLOCK]).setName('tl-sort-keys'),
       });
     }
     this.farther.push({
@@ -168,7 +168,7 @@ export class SortTogether {
 
   private inBlocks(body: (at: At, mem: Memory) => void): N {
     const mem = { keys: TSL.workgroupArray('float', SORT_BLOCK).setName('tlSortKeys'), from: TSL.workgroupArray('uint', SORT_BLOCK).setName('tlSortFrom') };
-    return TSL.Fn(() => body(this.at(), mem))().compute([1, 1, 1], [SORT_BLOCK]);
+    return TSL.Fn(() => body(this.at(), mem))().compute([1, 1, 1], [SORT_BLOCK]).setName('tl-sort');
   }
 
   /** Which entry of which list a thread stands at. */

@@ -29,7 +29,7 @@
 import * as THREE from 'three';
 import { IndirectStorageBufferAttribute, type WebGPURenderer } from 'three/webgpu';
 
-import { CopyGeometryPools, type CopyGeometryPoolLease, type GeometryPart } from './copy-geometry-pool';
+import { CopyGeometryPools, type CopyGeometryChunk, type CopyGeometryPoolLease, type GeometryPart } from './copy-geometry-pool';
 import { disposeObjectTree, disposeSharingGeometry, liveRenderers, releaseStorage } from './dispose';
 import { choosesWhatIsDrawn } from './draw-hooks';
 import { mayBeLeftOut, STAND_INS_KEY } from './first-draws';
@@ -41,6 +41,7 @@ import { meetsAny, SphereList, type Listed, type WorldBox } from './sphere-list'
 import type { CullView } from './view-cull';
 import { HIDDEN_BY_ISOLATION, HIDDEN_BY_POOL, hiddenFromView, hideFromView, hidingStamp, mayBeShown, viewNumberOf, viewsLeftOut } from './view-hidden';
 import { GroundCasters } from './voxel-ground-casters';
+import { GROUND_DEPTH_REACH, GroundDepth } from './voxel-ground-depth';
 import { GROUND_ROWS } from './voxel-ground-rows';
 import { PIECE_RENDER_ORDER } from './voxel-piece-batches';
 import { reliefPlaceKey, reliefSurface, type OwnReason, type ReliefLines, type ReliefSurface, type VoxelReliefDraw } from './voxel-relief-draw';
@@ -88,8 +89,9 @@ interface Seen {
   /** The surfaces drawn for it, nearest first, and those in its view that draw alone. */
   readonly inView: Member[];
   readonly alone: Member[];
-  /** The byte offsets of the arguments drawn for it. */
+  /** The byte offsets of the arguments drawn for it, those of the surfaces near enough for the depth drawn first (`voxel-ground-depth.ts`) before the others: how many. */
   readonly offsets: number[];
+  near: number;
 }
 
 /** One draw of many surfaces. */
@@ -103,6 +105,7 @@ interface SharedDraw {
 /** The surfaces of one program and one buffer. */
 interface Group {
   readonly key: string;
+  readonly buffer: CopyGeometryChunk;
   readonly members: SphereList<Member>;
   /** Draws those no decal lies on. */
   readonly plain: SharedDraw;
@@ -194,6 +197,8 @@ export class VoxelGroundPool implements NearSurfaces {
   private readonly groups = new Map<string, Group>();
   /** What the pooled ones cast through (null: each casts by its own mesh). */
   private casters: GroundCasters | null = null;
+  /** Their depth, drawn before all else (null: it is not, its program is not built). */
+  private depth: GroundDepth | null = null;
   /** A surface came, went or changed: those that came or changed are followed. */
   private changed = false;
   /** Those that did, and those without a place in the shared draws (tried again whenever a surface comes or goes, which may leave one). */
@@ -215,6 +220,8 @@ export class VoxelGroundPool implements NearSurfaces {
     /** What the surfaces hang below (their places are within it). */
     private readonly root: THREE.Object3D,
     private readonly surface: VoxelSurface,
+    /** Whether their depth is to go before all else of a picture, once its program is built ({@link depthFirst}). */
+    readonly depthWanted = true,
   ) {}
 
   /** `scene`'s frames bring it up to date from now on (until it is disposed). */
@@ -229,6 +236,12 @@ export class VoxelGroundPool implements NearSurfaces {
   castTogether(isStatic: boolean): void {
     this.casters ??= new GroundCasters(this.root, this.args, isStatic);
     this.relook = true;
+  }
+
+  /** The program of their depth alone is built: the near ones' is drawn before all else of a picture from the next frame on. */
+  depthFirst(): void {
+    this.depth ??= new GroundDepth(this.root, this.surface.groundDepth, this.args, (camera) => this.cameras.indexOf(camera));
+    this.relist = true;
   }
 
   add(mesh: THREE.Mesh, bodies: SurfaceBodies | null = null): void {
@@ -331,6 +344,7 @@ export class VoxelGroundPool implements NearSurfaces {
       if (programRefused(g.plain.mesh.material as THREE.Material)) {
         this.ready = false;
         for (const m of this.members.values()) this.leave(m);
+        this.depth?.follow([]);
         this.relief?.list([], []);
         return;
       }
@@ -372,6 +386,7 @@ export class VoxelGroundPool implements NearSurfaces {
       for (const g of grids) g.list(seen, carved);
     }
     for (const g of this.groups.values()) this.list(g, seen, carved, relist);
+    this.depth?.follow([...this.groups.values()].map((g) => [g.buffer, drawsOf(g)]));
     this.relief?.list(carved, [...this.cameras]);
   }
 
@@ -432,6 +447,7 @@ export class VoxelGroundPool implements NearSurfaces {
     if (this.scene !== null) drawnIn.get(this.scene)?.delete(this);
     for (const m of this.members.values()) this.leave(m);
     for (const list of [this.members, this.came, this.apart]) list.clear();
+    this.depth?.dispose();
     this.pools.dispose();
     // three frees a geometry's own buffers with it, never the arguments it draws by.
     for (const r of liveRenderers()) releaseStorage(r, [this.args]);
@@ -544,7 +560,7 @@ export class VoxelGroundPool implements NearSurfaces {
     const key = `${material.uuid}|${lease.chunk.id}`;
     const known = this.groups.get(key);
     if (known !== undefined) return known;
-    const g: Group = { key, members: new SphereList(), plain: this.sharedDraw(lease.chunk.geometry, material, like), marked: null, marks: false };
+    const g: Group = { key, buffer: lease.chunk, members: new SphereList(), plain: this.sharedDraw(lease.chunk.geometry, material, like), marked: null, marks: false };
     // Those that decals lie on have a draw of their own: nothing drawn here takes one.
     g.plain.mesh.userData[DECAL_LAYERS_KEY] = 0;
     this.groups.set(key, g);
@@ -629,7 +645,7 @@ export class VoxelGroundPool implements NearSurfaces {
     const { plain, marked } = g;
     const draws = drawsOf(g);
     for (const d of draws) {
-      while (d.views.length < view.count) d.views.push({ inView: [], alone: [], offsets: [] });
+      while (d.views.length < view.count) d.views.push({ inView: [], alone: [], offsets: [], near: 0 });
       d.views.length = view.count;
       for (const v of d.views) v.inView.length = v.alone.length = v.offsets.length = 0;
       if (relist) d.all.length = 0;
@@ -650,11 +666,14 @@ export class VoxelGroundPool implements NearSurfaces {
       const seen = plain.views[i]!.alone.slice();
       alone ||= seen.length > 0;
       for (const d of draws) {
-        const { inView, offsets } = d.views[i]!;
+        const v = d.views[i]!;
+        const { inView, offsets } = v;
         inView.sort(nearFirst);
+        v.near = 0;
         for (const m of inView) {
           const rest = restOf(m);
           if (rest !== null) offsets.push(rest);
+          if (m.distance < GROUND_DEPTH_REACH) v.near = offsets.length;
           seen.push(m);
         }
         // (One place for all the pictures: the first one's.)

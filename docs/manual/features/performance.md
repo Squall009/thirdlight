@@ -227,6 +227,9 @@ on an export's URL they apply directly):
   buffer on the graphics card (off unless asked for; `split`: the points in one
   of their own);
 - `?shadowcache=off` — the sun's whole shadow map drawn every frame;
+- `?groundDepth=off` — a voxel world's near ground and walls no longer go into
+  the depth before everything else of a picture is drawn (a comparison: what
+  stands behind a wall is then shaded for nothing);
 - `?casterPacks=off` — what casts a shadow that moves, from the sun or near a
   lamp, is a draw of its own each (a comparison);
 - `?sunReach=near` — the sun's maps take what stands up to 20 m toward the sun
