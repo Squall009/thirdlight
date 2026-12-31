@@ -3,7 +3,7 @@
  * renderer, programs and observers; only the graphics card is absent. Counts of draws, never time.
  */
 import * as THREE from 'three';
-import { attribute, attributeArray, float, instanceIndex, mrt, output, positionLocal, texture, uniform, vec3 } from 'three/tsl';
+import { attribute, attributeArray, float, instanceIndex, mrt, output, positionLocal, renderGroup, texture, uniform, vec3, vec4 } from 'three/tsl';
 import { MeshStandardNodeMaterial, NodeMaterial, NodeUpdateType, TempNode, TextureNode } from 'three/webgpu';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { frameTurns, RESTLESS_FRAMES } from '@thirdlight/shared';
@@ -705,6 +705,41 @@ describe('kept draws', () => {
     (mesh.material as THREE.Material).dispose();
     expect(frame(mesh)).toBe(0);
     expect(card.drawn).toHaveLength(1);
+  });
+
+  it('are given what a render shares, of every kind, as three gives it', () => {
+    const values = {
+      number: uniform(1), whole: uniform(1, 'int'), two: uniform(new THREE.Vector2(1, 2)), three: uniform(new THREE.Vector3(1, 2, 3)), four: uniform(new THREE.Vector4(1, 2, 3, 4)),
+      colour: uniform(new THREE.Color(0.1, 0.2, 0.3)), turn: uniform(new THREE.Matrix3()), place: uniform(new THREE.Matrix4()),
+    };
+    for (const v of Object.values(values)) v.setGroup(renderGroup);
+    const { number, whole, two, three, four, colour, turn, place } = values;
+    const material = new NodeMaterial();
+    material.fragmentNode = place.mul(four).add(vec4(turn.mul(three).add(colour), number.add(two.x).add(two.y).add(float(whole))));
+    settled(material);
+    const group = keptDrawsOf(card.r)!.last!.parts[0]!.uniforms.shared.find((g) => (g.binding as unknown as { uniforms: { nodeUniform: { node: object } }[] }).uniforms.some((u) => u.nodeUniform.node === place))!;
+    const theirs = group.binding as unknown as { buffer: Float32Array; clone(): { buffer: Float32Array; update(): boolean } };
+    /** What three writes from nothing. */
+    const anew = (): number[] => {
+      const c = theirs.clone();
+      c.update();
+      return [...c.buffer];
+    };
+    group.update();
+    expect([...theirs.buffer]).toEqual(anew());
+    expect(group.update()).toBe(false);
+    const changes: (() => void)[] = [
+      () => void (number.value = 5), () => void (whole.value = 7), () => two.value.setY(9), () => three.value.setX(9), () => three.value.setZ(8), () => four.value.setW(6), () => four.value.setZ(5),
+      () => colour.value.setRGB(0.1, 0.2, 0.9), () => colour.value.setRGB(0.5, 0.2, 0.9), ...Array.from({ length: 9 }, (_, k) => () => void (turn.value.elements[k]! += 3)), ...Array.from({ length: 16 }, (_, k) => () => void (place.value.elements[k]! += 3)),
+      // (Another object in its place.)
+      () => void (place.value = new THREE.Matrix4().makeTranslation(1, 2, 3)),
+    ];
+    for (const change of changes) {
+      change();
+      expect(group.update()).toBe(true);
+      expect([...theirs.buffer]).toEqual(anew());
+      expect(group.update()).toBe(false);
+    }
   });
 
   it('take up anew what they hold of the card only when a buffer of theirs went, though it is there again', () => {

@@ -4,6 +4,7 @@ import * as WEBGPU from 'three/webgpu';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { directDrawOf, drawDirect, type DirectRecord, type PassData } from './direct-draw';
+import { SharedBindGroups } from './shared-bind-groups';
 
 type Call = readonly unknown[];
 
@@ -154,6 +155,22 @@ describe('direct draws', () => {
       Object.assign(card.get(own), { group: { name: 'third' } });
       alone(d);
       expect(untilRecorded(d)).toBe(8);
+    });
+
+    it('are made by their own calls again once something a shared group binds is exchanged in it', () => {
+      // A group shared among draws, as three keeps it (`shared-bind-groups.ts`).
+      const shared = new SharedBindGroups();
+      const layout = {};
+      const entries = [{ binding: 0, buffer: { type: 'uniform' } }, { binding: 1 }];
+      shared.layoutOf({ name: 'object', bindings: [{ isUniformBuffer: true, byteLength: 128 }, {}] }, entries, () => true);
+      shared.madeLayout(layout, entries);
+      const texture = {};
+      const placed = shared.groupOf({ layout, entries: [{ binding: 0, resource: { buffer: {}, offset: 256, size: 128 } }, { binding: 1, resource: texture }] }, () => ({ name: 'with the small one' }));
+      const d = directDrawOf(record(box(), pipelines[0]!, [groups[0]!, named({}, { group: placed })]), card);
+      untilRecorded(d);
+      shared.exchange(new Set([texture]), {}, () => ({ name: 'with the large one' }));
+      expect(alone(d)).toContainEqual(['setBindGroup', 1, placed]);
+      expect(untilRecorded(d)).toBe(16);
     });
 
     it('are another with other numbers, another buffer, or a place elsewhere among the counted', () => {

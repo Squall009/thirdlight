@@ -22,6 +22,7 @@ import * as THREE from 'three';
 import { pageFlagOn } from '@thirdlight/shared';
 
 import { pageSearch } from './renderer-factory';
+import { cardsGroup } from './shared-bind-groups';
 
 type GpuObject = object;
 
@@ -133,7 +134,7 @@ class OwnRecording {
   /** The draws the things below were the same for, and how many of them it takes. */
   private times = 0;
   private wait = SAME_BEFORE;
-  /** What it was made with last: the pipeline, the bind groups, the index buffer, the vertex buffers, one after another. */
+  /** What it was made with last: the pipeline, the bind groups (three's and the card's own), the index buffer, the vertex buffers, one after another. */
   private readonly things: (GpuObject | null)[] = [];
   private indirect: GpuObject | null = null;
   private offset: Counts['offset'] = 0;
@@ -177,7 +178,12 @@ class OwnRecording {
     }
     let n = 0;
     if (this.other(n++, d.pipeline.pipeline!)) same = false;
-    for (let i = 0; i < groups.length; i += 1) if (this.other(n++, groups[i]!.group!)) same = false;
+    for (let i = 0; i < groups.length; i += 1) {
+      const group = groups[i]!.group!;
+      // (Where it is shared, a texture that comes in another size is exchanged in it, and the one of before is destroyed.)
+      if (this.other(n++, group)) same = false;
+      if (this.other(n++, cardsGroup(group))) same = false;
+    }
     if (this.other(n++, d.indexData === null ? null : d.indexData.buffer!)) same = false;
     for (let i = 0; i < vertexData.length; i += 1) if (this.other(n++, vertexData[i]!.buffer!)) same = false;
     return same;
