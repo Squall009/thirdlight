@@ -258,9 +258,9 @@ export class RigPoser {
     return out;
   }
 
-  /** A node's index by name (−1 when the model has no such node). */
+  /** A node's index by name (−1 when the model has no such node). Exact match wins; `<name>_LOD0` matches when LODs renamed a mesh node. */
   nodeIndex(name: string): number {
-    return this.byName.get(name) ?? -1;
+    return this.byName.get(name) ?? this.byName.get(`${name}_LOD0`) ?? -1;
   }
 
   /**
