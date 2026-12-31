@@ -22,6 +22,11 @@ export function withShortLists(body: unknown): unknown {
   const out: Record<string, unknown> = { ...body };
   if (isPlainObject(out['change']) && BATCH_CHANGES.has(out['change']['type'])) out['change'] = cutLists(out['change']);
   for (const report of FILE_REPORTS) if (out[report] !== undefined) out[report] = cutLists(out[report]);
+  // A folder import repeats rejected files at the top level so callers do not miss them.
+  if (isPlainObject(out['folderImport']) && Array.isArray(out['rejected']) && out['rejected'].length > LISTED_MAX) {
+    if (out['rejectedCount'] === undefined) out['rejectedCount'] = out['rejected'].length;
+    out['rejected'] = cutLists(out['rejected'].slice(0, LISTED_MAX));
+  }
   // The refusal of an update names each asset.
   if (isPlainObject(out['error']) && Array.isArray(out['error']['details'])) out['error'] = cutLists(out['error']);
   return out;

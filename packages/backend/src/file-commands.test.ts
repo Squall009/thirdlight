@@ -14,8 +14,11 @@ import { deflateSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { pngBytes } from '@thirdlight/shared';
+import type { MutationResult, WorkspaceService } from '@thirdlight/workspace';
 
+import { createFileCommands } from './file-commands';
 import { createFileProgress } from './file-progress';
+import type { FolderImport, FolderImportReport } from './folder-import';
 import { api, mkRequestId, startBackend, type TestBackend } from './test-helpers';
 
 const PID = 'demo-0001';
@@ -127,5 +130,88 @@ describe('the progress of file work', () => {
       { projectId: 'a', type: 'files.progress', done: 1, total: 5 },
       { projectId: 'a', type: 'files.progress', done: 0, total: 0 },
     ]);
+  });
+});
+
+describe('importAssets rejected file reporting', () => {
+  const makeReport = (overrides: Partial<FolderImportReport> = {}): FolderImportReport => ({
+    folder: 'assets/mixed',
+    prepared: 0,
+    skipped: [],
+    unsupported: [],
+    rejected: [],
+    ...overrides,
+  });
+
+  const runImport = async (report: FolderImportReport, cmdResult: MutationResult, onReimport?: (r: FolderImportReport) => void) => {
+    const service = {
+      answerNow: () => null,
+      runPreparedCommand: () => cmdResult,
+    } as unknown as WorkspaceService;
+    const folderImport: FolderImport = {
+      prepare: async () => ({ ok: true as const, report }),
+      reimportKnown: async (_projectId, r) => {
+        onReimport?.(r);
+      },
+      importFiles: async () => [],
+    };
+    const fileCommands = createFileCommands({
+      service,
+      folderImport,
+      assetFiles: { update: async () => ({ result: cmdResult, report: null }) },
+    });
+    return (await fileCommands(PID, { op: 'importAssets', projectId: PID, requestId: mkRequestId(), args: { folder: report.folder } }, () => undefined))!;
+  };
+
+  it('leaves clean imports unchanged without top-level rejected fields', async () => {
+    const ok: MutationResult = { ok: true, op: 'importAssets', projectId: PID, requestId: 'r1', revision: 2, duplicated: false, change: { type: 'importAssets', folder: 'assets/mixed', added: [], removed: [] } as never, history: { undoDepth: 1, redoDepth: 0 } };
+    const answer = await runImport(makeReport({ prepared: 1 }), ok);
+    expect(answer.result).toEqual(ok);
+    expect(answer.report).not.toHaveProperty('rejected');
+    expect(answer.report).not.toHaveProperty('rejectedSummary');
+  });
+
+  it('surfaces rejected files and summary on a successful partial import without altering change', async () => {
+    const rejected = [{ path: 'assets/mixed/bad.png', code: 'import_rejected', message: 'bad header' }];
+    const change = { type: 'importAssets', folder: 'assets/mixed', added: [{ assetId: 'good' }], removed: [] };
+    const ok: MutationResult = { ok: true, op: 'importAssets', projectId: PID, requestId: 'r2', revision: 3, duplicated: false, change: change as never, history: { undoDepth: 1, redoDepth: 0 } };
+    const answer = await runImport(makeReport({ prepared: 1, rejected }), ok);
+    expect(answer.result).toEqual(ok);
+    expect(answer.report).toMatchObject({
+      rejected,
+      rejectedSummary: '1 file rejected: assets/mixed/bad.png (import_rejected: bad header)',
+      folderImport: { rejected },
+    });
+  });
+
+  it('keeps no_change code while explaining rejected files in error.message (including after reimportKnown)', async () => {
+    const noChange: MutationResult = { ok: false, error: { code: 'no_change', cls: 'validation', message: 'no change' } as never };
+    const allRejected = await runImport(
+      makeReport({ rejected: [{ path: 'assets/mixed/big.png', code: 'import_rejected', message: 'the texture file is too large' }] }),
+      noChange,
+    );
+    expect(allRejected.result).toMatchObject({
+      ok: false,
+      error: {
+        code: 'no_change',
+        message: 'no files were imported; 1 file rejected: assets/mixed/big.png (import_rejected: the texture file is too large)',
+      },
+    });
+    expect(allRejected.report).toMatchObject({
+      rejected: [{ path: 'assets/mixed/big.png', code: 'import_rejected', message: 'the texture file is too large' }],
+      rejectedSummary: '1 file rejected: assets/mixed/big.png (import_rejected: the texture file is too large)',
+    });
+
+    const withReimport = await runImport(makeReport(), noChange, (r) => {
+      r.reimported = [{ path: 'assets/mixed/a.wav', assetId: 'a', version: 2 }];
+      r.rejected.push({ path: 'assets/mixed/b.glb', code: 'part_for_differs', message: 'different rig' });
+    });
+    expect(withReimport.result).toMatchObject({
+      ok: false,
+      error: {
+        code: 'no_change',
+        message: 'no new files were imported (1 changed file reimported); 1 file rejected: assets/mixed/b.glb (part_for_differs: different rig)',
+      },
+    });
   });
 });

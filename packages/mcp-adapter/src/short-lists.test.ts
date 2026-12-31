@@ -23,9 +23,17 @@ describe('short lists for agents', () => {
     expect(JSON.stringify(out).length).toBeLessThan(2000);
   });
 
-  it('cuts a refusal\'s details, and leaves an edit\'s change whole however long it is', () => {
+  it('cuts a refusal\'s details, top-level folderImport rejected list, and leaves an edit\'s change whole however long it is', () => {
     const refused = withShortLists({ ok: false, error: { code: 'no_change', details: ids(100) } }) as { error: { details: string[]; detailsCount: number } };
     expect([refused.error.details.length, refused.error.detailsCount]).toEqual([LISTED_MAX, 100]);
+    const importRefused = withShortLists({ ok: false, error: { code: 'no_change' }, folderImport: { prepared: 0, rejected: ids(40) }, rejected: ids(40), rejectedSummary: '40 files rejected' }) as {
+      folderImport: { rejected: string[]; rejectedCount: number };
+      rejected: string[];
+      rejectedCount: number;
+      rejectedSummary: string;
+    };
+    expect([importRefused.folderImport.rejected.length, importRefused.folderImport.rejectedCount]).toEqual([LISTED_MAX, 40]);
+    expect([importRefused.rejected.length, importRefused.rejectedCount, importRefused.rejectedSummary]).toEqual([LISTED_MAX, 40, '40 files rejected']);
     const edit = { ok: true, change: { type: 'setComponent', next: { points: ids(100) } } };
     expect(withShortLists(edit)).toEqual(edit);
   });
