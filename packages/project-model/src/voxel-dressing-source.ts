@@ -67,7 +67,6 @@ import {
   surfaceFieldsOf,
   surfaceNormal,
   surfacePointOut,
-  surfaceRows,
   surfaceTable,
   surfaceTopDown,
   SURFACE_NO_ROW,
@@ -245,9 +244,10 @@ export function voxelScatterSurface(reader: VoxelSurfaceReader, species: VoxelSp
     const role = valueRole(v);
     return v !== 0 && isCoverRole(role) && isFarBodyRole(role) && roleBlocksAt(role, valueShape(v) === SHAPE_FULL);
   };
-  /** The ground of box surface (cx, cz, row) for the point (x, z). */
-  const answer = (x: number, z: number, cx: number, cz: number, row: number): ScatterGround => {
-    const c = cx * sz + cz;
+  /** The ground of the surface at row `row` of box column c for the point (x, z). */
+  const answer = (x: number, z: number, c: number, row: number): ScatterGround => {
+    const cz = c % sz;
+    const cx = (c - cz) / sz;
     ground.x = x;
     ground.z = z;
     ground.y = heightOf(c, row);
@@ -274,26 +274,25 @@ export function voxelScatterSurface(reader: VoxelSurfaceReader, species: VoxelSp
     ground.nz = n[2]!;
     return ground;
   };
-  const column = (x: number, z: number): [number, number] | null => {
+  /** The box column a point lies in (−1: outside the box). */
+  const columnAt = (x: number, z: number): number => {
     const cx = Math.floor(x / cellM) - ox;
     const cz = Math.floor(z / cellM) - oz;
-    return cx < 0 || cz < 0 || cx >= sx || cz >= sz ? null : [cx, cz];
+    return cx < 0 || cz < 0 || cx >= sx || cz >= sz ? -1 : cx * sz + cz;
   };
   return {
     at(x, z) {
-      const col = column(x, z);
-      if (col === null) return null;
-      const rows = surfaceRows(t, col[0], col[1]);
-      return rows.length === 0 ? null : answer(x, z, col[0], col[1], rows[rows.length - 1]!);
+      const c = columnAt(x, z);
+      if (c < 0) return null;
+      const end = t.start[c + 1]!;
+      return end === t.start[c] ? null : answer(x, z, c, t.rows[end - 1]!);
     },
     under(x, z, y) {
-      const col = column(x, z);
-      if (col === null) return null;
-      const rows = surfaceRows(t, col[0], col[1]);
-      const c = col[0] * sz + col[1];
+      const c = columnAt(x, z);
+      if (c < 0) return null;
       // Under the floor last answered here (a floating plant's height is its water's, over its own floor).
       const below = ground.x === x && ground.z === z && ground.y === y ? Math.min(y, bed) : y;
-      for (let i = rows.length - 1; i >= 0; i--) if (heightOf(c, rows[i]!) < below) return answer(x, z, col[0], col[1], rows[i]!);
+      for (let i = t.start[c + 1]! - 1, first = t.start[c]!; i >= first; i--) if (heightOf(c, t.rows[i]!) < below) return answer(x, z, c, t.rows[i]!);
       return null;
     },
   };
