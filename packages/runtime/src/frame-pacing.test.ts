@@ -196,7 +196,7 @@ describe('frame pacing', () => {
     expect(aim.read({ ...late, drawnFrames: 140, ahead: ahead(1020) })).toBe(14);
     expect(aim.read({ ...late, displayMs: 1000 / 240, drawnFrames: 150, ahead: ahead(1020) })).toBeCloseTo(1000 / 120);
     // A game that asks for fewer frames has them longer.
-    expect(aim.read({ ...late, frameRateCap: 90, drawnFrames: 160, ahead: ahead(1020) })).toBeCloseTo(1000 / 90);
+    expect(aim.read({ ...late, frameRateCap: 60, drawnFrames: 160, ahead: ahead(1020) })).toBeCloseTo(1000 / 60);
     // Where nothing tells what the GPU is done with, or no rate is known yet, a frame has what it is long.
     expect(new PacedAim().read({ ...late, drawnFrames: 10 })).toBe(14);
     expect(new PacedAim().read({ frameRateCap: null, displayMs: 0, drawnFrames: 0, ahead: ahead(0) })).toBeNull();
