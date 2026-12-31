@@ -110,6 +110,8 @@ interface TextureStream extends AskedTexture {
   readonly layers: number;
   /** The largest level it may hold (`limit`; 0: no cap). */
   top: number;
+  /** Its root is on the GPU for whoever comes, before anything draws with it. */
+  ahead: boolean;
   /** A level failed to read or decode: no new load before this time (the page's clock). */
   retryAt: number;
   /** What the streamer hears of one of its textures: three has made its GPU texture, it leaves, its GPU texture was let go. */
@@ -427,7 +429,12 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
 
   const hears: TextureStream['hears'] = {
     made: (s, t) => {
-      if (gpu !== null && !s.closed) stages.made(gpu, s, t);
+      if (gpu === null || s.closed) return;
+      stages.made(gpu, s, t);
+      // The one made ahead of any user has handed its levels on: only what is drawn stays on the GPU.
+      if (t === s.root || !s.ahead) return;
+      s.ahead = false;
+      s.root.dispatchEvent({ type: 'dispose' });
     },
     leaves: (s, t) => {
       if (gpu !== null && !s.closed) stages.leaves(gpu, s, t);
@@ -582,7 +589,10 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
     if (gpu === null) return;
     for (const s of spare) {
       if (loads >= most) return;
-      if (!stages.holds(s) && !stages.drawn(gpu, s)) for (const t of s.copies.size > 0 ? s.copies : [s.root]) gpu.initTexture(t);
+      if (!stages.holds(s) && !stages.drawn(gpu, s)) {
+        s.ahead = s.copies.size === 0;
+        for (const t of s.ahead ? [s.root] : s.copies) gpu.initTexture(t);
+      }
       if (canLoad(s)) loadNext(s);
     }
   };
@@ -693,6 +703,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
         loading: null,
         closed: false,
         pinned: false,
+        ahead: false,
         retryAt: 0,
         layers,
         top: 0,

@@ -6,7 +6,7 @@
  * What the machine keeps is let go once the shipped file or the game's build is another: another engine build writes
  * other programs, and the next start meets what is still lacking.
  */
-import { mergeProgramLists, programListOf, type ProgramListDoc, type ProgramListPort, type ReachedLevels } from '@thirdlight/three-adapter';
+import { mergeProgramLists, programListOf, type ProgramListDoc, type ProgramListPort, type ReachedLevels, type SceneAdapter } from '@thirdlight/three-adapter';
 
 const DATABASE = 'thirdlight-shaders';
 const STORE = 'lists';
@@ -95,5 +95,30 @@ export function pageTextureLevels(game: string, kept: KeptLists | null = browser
       return levels;
     },
     keep: (levels) => void kept?.put(key, Object.fromEntries(levels)).catch(() => undefined),
+  };
+}
+
+/** How many textures are opened ahead at once: the page's own loads go between. */
+const OPENED_AT_ONCE = 8;
+
+/**
+ * Opens the textures `levels` names and holds them until the answer is called: a streamed one is a few kilobytes then,
+ * and its larger levels come while there is room for them, before the first object that wears it.
+ */
+export function holdReachedTextures(levels: Pick<ReachedLevels, 'read'>, adapter: Pick<SceneAdapter, 'holdAssets'>): () => void {
+  const holds: { release(): void }[] = [];
+  let over = false;
+  void (async () => {
+    const ids = [...(await levels.read()).keys()];
+    for (let i = 0; i < ids.length && !over; i += OPENED_AT_ONCE) {
+      const hold = adapter.holdAssets?.([], ids.slice(i, i + OPENED_AT_ONCE));
+      if (hold === undefined) return;
+      holds.push(hold);
+      await hold.ready;
+    }
+  })().catch(() => undefined);
+  return () => {
+    over = true;
+    for (const h of holds.splice(0)) h.release();
   };
 }

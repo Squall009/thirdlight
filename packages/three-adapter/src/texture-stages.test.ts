@@ -685,6 +685,28 @@ describe('levels reached when the game was played before', () => {
     second.streamer.dispose();
   });
 
+  it('are on the GPU once when the first user comes: it has them from the one made ahead, which goes', async () => {
+    const p = await page(PICTURE, { reached: store({ texture: 0 }) });
+    p.mesh.removeFromParent();
+    p.map.dispose();
+    p.drawnMaps.length = 0;
+    await p.settle();
+    expect([p.state().resident, p.fake.alive().length]).toEqual([0, 1]);
+    const late = p.root.clone() as AnyStreamed;
+    p.drawnMaps.push(late);
+    await p.frame();
+    await p.frame();
+    p.whole(late, 0);
+    expect(p.fake.alive()).toHaveLength(1);
+    // One that comes after it has them from it.
+    const later = p.root.clone() as AnyStreamed;
+    p.drawnMaps.push(later);
+    await p.frame();
+    p.whole(later, 0);
+    expect(p.fake.alive()).toHaveLength(2);
+    p.streamer.dispose();
+  });
+
   it('are read behind a loading screen too, and never past the budget', async () => {
     frameArbiter.cover(true);
     try {
