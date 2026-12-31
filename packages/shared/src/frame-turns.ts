@@ -2,10 +2,10 @@
  * Turns: work of the page's frames that nobody sees done a frame later.
  *
  * Much of a frame goes into asking whether something is as it was: a material's values, who stands by a curtain, how
- * sharp a texture has to be. The answer is yes nearly every time. At 60 frames a second it is at most 17 ms old; at 120
- * the same questions are asked twice as often, in half the time a frame has. So what is asked like that has its turn in
- * one of a few frames ({@link FrameTurns.of}), as many as go into {@link TURN_LATE_MS}: every frame up to 74 a second,
- * every second one from there, every third from 111.
+ * sharp a texture has to be. The answer is yes nearly every time. At 30 frames a second it is up to 33 ms old and nobody
+ * sees it; at 120 the same questions are asked four times as often, in a quarter of the time a frame has. So what is
+ * asked like that has its turn in one of a few frames ({@link FrameTurns.of}), as many as go into {@link TURN_LATE_MS}:
+ * every frame up to 47 a second, every second one from there, every third from 72, every fifth from 120.
  *
  * Several things asked the same have their turns one after the other ({@link FrameTurns.has}): a third of them in this
  * frame, a third in the next, so that no frame is longer than the one before it.
@@ -18,8 +18,12 @@
  */
 import { frameArbiter, type FrameArbiter } from './frame-arbiter';
 
-/** How long (ms) what has turns may go unasked: under two frames of a 60 Hz display. */
-export const TURN_LATE_MS = 27;
+/**
+ * How long (ms) what has turns may go unasked: five frames of a 120 Hz display, two and a half of a 60 Hz one. A page that
+ * falls behind such a display (80 or 90 frames a second) still asks a third of everything in a frame: if it asked more
+ * the slower it is, it would be slower for that.
+ */
+export const TURN_LATE_MS = 42;
 
 /**
  * For so many frames more what was seen to change in its turn is asked in every one: what plays (a colour, a place)

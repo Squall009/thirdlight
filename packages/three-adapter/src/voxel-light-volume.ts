@@ -996,7 +996,7 @@ export class VoxelLightVolume {
     const followed = list.length - stale;
     const still = this.refiner.worth * this.tuning.share('idleMs', gpuPassIdleBudgetMs(fb, 'lighting'));
     const own = this.pacing.worksEvenly(still * held) ? this.pacing.bricks(still * held, used.length) : null;
-    const idle = unseen ? 0 : this.refiner.room(list.length, n, own, still / planned);
+    const idle = unseen ? 0 : this.refiner.room(list.length, n, own, this.pacing.beside(still * held), still / planned);
     const cap = this.marks.refinedTo;
     if (idle > 0 && !this.lightFollow.following) this.refiner.take(() => this.bricks.values(), (b) => b.slot >= 0 && b.updates < cap && !this.stale.has(b), eyes, forwards, idle, list, cap);
     if (list.length === 0) return;

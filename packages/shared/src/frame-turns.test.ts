@@ -28,37 +28,37 @@ describe('turns', () => {
       new Drawer(turns).draw(100, at(hz));
       return turns.of;
     };
-    expect([24, 30, 60, 74].map(of)).toEqual([1, 1, 1, 1]);
-    expect([75, 90, 100, 112, 120, 144, 240].map(of)).toEqual([2, 2, 2, 3, 3, 3, 6]);
-    for (const hz of [75, 90, 120, 144, 165, 240]) expect((of(hz) * 1000) / hz).toBeLessThanOrEqual(TURN_LATE_MS);
+    expect([24, 30, 47].map(of)).toEqual([1, 1, 1]);
+    expect([48, 60, 72, 85, 100, 120, 144, 240].map(of)).toEqual([2, 2, 3, 3, 4, 5, 6, 9]);
+    for (const hz of [48, 60, 75, 90, 120, 144, 165, 240]) expect((of(hz) * 1000) / hz).toBeLessThanOrEqual(TURN_LATE_MS);
   });
 
   it('come once in so many frames, one thing after the other', () => {
     const turns = new FrameTurns(page());
     const d = new Drawer(turns).draw(100, at(120));
-    const had = [0, 1, 2, 3, 4, 5].map(() => 0);
-    d.draw(12, at(120), () => {
+    const had = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(() => 0);
+    d.draw(15, at(120), () => {
       const now = had.map((_, one) => turns.has(one));
       expect(now.filter(Boolean)).toHaveLength(2);
       now.forEach((has, one) => (had[one]! += has ? 1 : 0));
     });
-    expect(had).toEqual([4, 4, 4, 4, 4, 4]);
+    expect(had).toEqual([3, 3, 3, 3, 3, 3, 3, 3, 3, 3]);
   });
 
   it('go by how fast the pictures come, not by the display; one long picture changes nothing, and neither does a rate that sways', () => {
     const turns = new FrameTurns(page(1000 / 240));
-    const d = new Drawer(turns).draw(100, at(60));
+    const d = new Drawer(turns).draw(100, at(40));
     expect(turns.of).toBe(1);
     d.draw(200, at(120));
-    expect(turns.of).toBe(3);
+    expect(turns.of).toBe(5);
     d.draw(1, () => 180);
-    expect(turns.of).toBe(3);
+    expect(turns.of).toBe(5);
     d.draw(20, at(120));
     const seen = new Set<number>();
-    d.draw(200, (i) => 1000 / (i % 40 < 20 ? 104 : 118), () => seen.add(turns.of));
-    expect([...seen]).toEqual([3]);
+    d.draw(200, (i) => 1000 / (i % 40 < 20 ? 112 : 122), () => seen.add(turns.of));
+    expect([...seen]).toEqual([5]);
     // It is slower for good: the turns follow.
-    d.draw(100, at(60));
+    d.draw(100, at(40));
     expect(turns.of).toBe(1);
   });
 
@@ -66,16 +66,16 @@ describe('turns', () => {
     const turns = new FrameTurns(page());
     const game = new Drawer(turns);
     const view = new Drawer(turns);
-    const had = [0, 0, 0];
+    const had = [0, 0, 0, 0, 0];
     for (let i = 0; i < 120; i += 1) {
       game.draw(1, at(120));
       if (i >= 90) had.forEach((_, one) => (had[one]! += turns.has(one) ? 1 : 0));
-      expect(turns.of).toBeLessThanOrEqual(3);
-      // (Its own pictures come half as often.)
-      if (i % 2 === 0) view.draw(1, at(60));
-      if (i % 2 === 0) expect(turns.of).toBe(1);
+      expect(turns.of).toBeLessThanOrEqual(5);
+      // (Its own pictures come a third as often.)
+      if (i % 3 === 0) view.draw(1, at(40));
+      if (i % 3 === 0) expect(turns.of).toBe(1);
     }
-    expect(had).toEqual([10, 10, 10]);
+    expect(had).toEqual([6, 6, 6, 6, 6]);
   });
 
   it('are in every frame while nobody sees them, where no display sets the pace, and as the page says', () => {
@@ -84,7 +84,7 @@ describe('turns', () => {
     new Drawer(turns).draw(100, at(120));
     expect([0, 1, 2].every((one) => turns.has(one))).toBe(true);
     p.unseen = false;
-    expect(turns.of).toBe(3);
+    expect(turns.of).toBe(5);
     expect(new Drawer(new FrameTurns(page(null))).draw(100, at(120)).turns.of).toBe(1);
     turns.fixed = 4;
     expect([0, 1, 2, 3].filter((one) => turns.has(one))).toHaveLength(1);

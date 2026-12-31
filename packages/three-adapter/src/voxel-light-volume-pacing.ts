@@ -159,6 +159,14 @@ export class VolumePacing {
   }
 
   /**
+   * Bricks `budgetMs` holds in a dispatch that others need anyway: its fixed time is theirs (as many as asked for before
+   * a cost is known).
+   */
+  beside(budgetMs: number): number {
+    return this.model === null ? Infinity : probed(Math.floor(budgetMs / this.model.msPerBrick), this.probeUp);
+  }
+
+  /**
    * Whether a dispatch of `ms` is mostly work, its fixed time a small part of it: then nearly as much is done by a small
    * one every frame as by a large one every other, and one frame takes as long as the next. It stays so until that time is
    * most of it: read anew with every dispatch, it wanders. (Not before two sizes were read.)
