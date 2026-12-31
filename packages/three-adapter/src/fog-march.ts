@@ -12,8 +12,9 @@
  *   over its last cells toward its edges and ends in the air instead of at a
  *   cell's face; faded to none over the window's outer texel (the texture
  *   repeats, and its neighbour across the seam is the window's other side).
- *   A gas's `noiseMetres` breaks it up with procedural noise of that size
- *   ({@link FOG_NOISE_STRENGTH}, the engine's one strength); no texture.
+ *   A gas's `noiseMetres` breaks it up with noise of that size
+ *   ({@link FOG_NOISE_STRENGTH}, the engine's one strength), read from one
+ *   repeating tile (fog-noise.ts).
  * - **Steps**: the tier's `marchSteps` spread evenly over the span it
  *   crosses, each started at a per-pixel offset that changes every frame
  *   where the stack resolves frames over time (the temporal upscale), so the
@@ -21,7 +22,12 @@
  *   almost nothing behind shows through ({@link FOG_MARCH_CLEAR}). A ray
  *   whose steps would lie closer than what there is to see between them (a
  *   window's texel; less in a gas so dense or a noise so fine that it shows:
- *   {@link fogFinestStep}) takes fewer: a wall 8 m away needs no 64.
+ *   {@link fogFinestStep}) takes fewer: a wall 8 m away needs no 64. Where
+ *   a ray has only thin gases near it (a haze over a street,
+ *   {@link fogThinGas}), one read stands for as many of its steps as those
+ *   need no closer ({@link fogThinStep}, {@link fogStepsAtOnce}): so little
+ *   of one shows that no single step can be told, and a haze fills the
+ *   picture. How near another gas is, the window's empty air says.
  * - **Light**: fog-light.ts's one term. The sun's shade by the sun field at
  *   each step and, at `sunSamples` above 0 (medium and high), the gas
  *   toward the sun from each step (a few reads, each twice as far as the
@@ -30,13 +36,13 @@
  *   ({@link FOG_THIN_SUN}) takes one read for them all. At low the shade is read once a
  *   ray, at the middle of the fog it crossed (no shafts). The ambient is read
  *   once a ray there. The local lights (fog-lamps.ts) are read once for every
- *   run of `lampStride` steps, where the pixel's offset falls in the fog the
- *   run holds ({@link fogLampReadAt}), and that light stands for the run's
- *   fog: neither a thin sheet nor the front of a thick bank goes unlit or is
- *   lit from beside it, and over the frames the reads mean what one in every
- *   step would. Every pixel reads at the same steps, so a GPU's thread group
- *   makes the reads together: a run of 2 or 4 steps halves or
- *   quarters their cost. A ray crossing two gases takes their weighed mean
+ *   run of `lampStride` reads of the gas, where the pixel's offset falls in
+ *   the fog the run holds ({@link fogLampReadAt}), and that light stands for
+ *   the run's fog: neither a thin sheet nor the front of a thick bank goes
+ *   unlit or is lit from beside it, and over the frames the reads mean what
+ *   one in every step would. Every pixel reads them at the same rounds of its
+ *   loop, so a GPU's thread group makes the reads together: a run of 2 or 4
+ *   halves or quarters their cost. A ray crossing two gases takes their weighed mean
  *   colour, lit share and glow ({@link fogResolve}).
  * - **Resolution**: drawn into its own target at the tier's `marchScale` of
  *   the scene pass's size, colour premultiplied and the light let through,
@@ -80,8 +86,9 @@ import { drawnTexture } from './drawn-texture';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
 import type { FogDensityWindow } from './fog-density-window';
-import { AIR_BLOCK_TEXELS, fogAirSteps } from './fog-empty-air';
+import { AIR_BLOCK_TEXELS, fogAirSteps, fogClearBlocks } from './fog-empty-air';
 import { fogLight, fogLitNode, gasLitColour, type FogLightTerms } from './fog-light';
+import { FOG_NOISE_TILE, fogNoiseTexture } from './fog-noise';
 import { FogPresence } from './fog-presence';
 import { gpuPassHides } from './gpu-pass-hides';
 import type { InteractionField } from './interaction-field';
@@ -90,7 +97,7 @@ import { drawInPart, partTexture, type PictureRooms } from './picture-part';
 import { pageSearch } from './renderer-factory';
 
 const TSL: N = TSLTyped;
-const { Break, Fn, If, Loop, abs, clamp, float, floor, getViewPosition, int, interleavedGradientNoise, ivec2, ivec3, length, max, min, mix, mod, mx_noise_float, outputStruct, round, screenCoordinate, select, texture, texture3D, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL;
+const { Break, Fn, If, Loop, abs, clamp, float, floor, getViewPosition, int, interleavedGradientNoise, ivec2, ivec3, length, max, min, mix, mod, outputStruct, round, screenCoordinate, select, texture, texture3D, uniform, uniformArray, uv, vec2, vec3, vec4 } = TSL;
 
 /** How far a gas's detail noise moves its density either way (a share of it): the engine's one strength. */
 export const FOG_NOISE_STRENGTH = 0.7;
@@ -204,30 +211,31 @@ export function fogResolve<F, B>(o: FogOps<F, B>, W: F, sc: F, slit: F, sglow: F
   return o.mul(gasLitColour(o, o.mul(sc, k), light, o.mul(slit, k), o.mul(sglow, k)), W);
 }
 
-/** The most steps a run between two reads of the local lights holds: what one vector keeps the fog of. */
+/** The steps a ray's count is a whole multiple of: pixels beside each other then end their rays at the same rounds of the loop. */
+const FOG_STEP_RUN = 4;
+/** The most reads of the gas between two reads of the local lights: what one vector keeps the fog of. */
 const FOG_LAMP_RUN = 4;
 
 /**
- * Where a run of steps reads the local lights that stand for all of it, in steps from its start: where `x` (0 … 1, the
- * pixel's offset) of its fog lies before, `held` what the eye sees of the fog of each step. So a step is read as often
- * as its fog counts, and pixels' and frames' offsets, evenly spread, read evenly over an even fog. A run without fog
- * has nothing to light.
+ * Where a run of reads of the gas reads the local lights that stand for all of it, in steps from its start: where `x`
+ * (0 … 1, the pixel's offset) of its fog lies before, `held` what the eye sees of the fog of each read and `spans` the
+ * steps it stands for. So a read counts as often as its fog does, and pixels' and frames' offsets, evenly spread, fall
+ * evenly over an even fog. A run without fog has nothing to light.
  */
-export function fogLampReadAt<F, B>(o: FogOps<F, B>, held: readonly F[], x: F): F {
+export function fogLampReadAt<F, B>(o: FogOps<F, B>, held: readonly F[], spans: readonly F[], x: F): F {
   const before: F[] = [o.n(0)];
-  for (const w of held) before.push(o.add(before.at(-1)!, w));
+  const starts: F[] = [o.n(0)];
+  for (let k = 0; k < held.length; k++) {
+    before.push(o.add(before[k]!, held[k]!));
+    starts.push(o.add(starts[k]!, spans[k]!));
+  }
   const share = o.mul(x, before.at(-1)!);
-  let at = o.n(held.length);
+  let at: F = starts.at(-1)!;
   for (let k = held.length - 1; k >= 0; k--) {
-    const into = o.div(o.sub(share, before[k]!), o.max(held[k]!, o.n(1e-9)));
-    at = o.select(o.lt(share, before[k + 1]!), o.add(o.n(k), o.min(into, o.n(1))), at);
+    const into = o.min(o.div(o.sub(share, before[k]!), o.max(held[k]!, o.n(1e-9))), o.n(1));
+    at = o.select(o.lt(share, before[k + 1]!), o.add(starts[k]!, o.mul(into, spans[k]!)), at);
   }
   return at;
-}
-
-/** Whether going on from step `i` of `steps` to step `next` ends a run of `stride` steps, for which the local lights are read once (0: they are not read). */
-export function fogLampRunEnds(i: number, next: number, stride: number, steps: number): boolean {
-  return stride > 0 && (Math.floor(next / stride) > Math.floor(i / stride) || next >= steps);
 }
 
 /** The page flag that has every ray of fog take all of the tier's steps and reads toward the sun (`?fogSpares=off`: what sparing them saves, by comparison). */
@@ -241,10 +249,27 @@ export function fogSparesFromUrl(search: string): boolean {
   return new URLSearchParams(search).get(FOG_SPARES_URL_PARAM) !== 'off';
 }
 
+/**
+ * The page flag that sets the optical depth one read of thin gas may stand for (`?fogThin=off`: the gas is read at every
+ * step everywhere, to compare; a number: that depth in place of {@link FOG_THIN_DEPTH}).
+ */
+export const FOG_THIN_URL_PARAM = 'fogThin';
+
+/** The optical depth a page's query string lets one read of thin gas stand for (0: none is taken for thin). */
+export function fogThinFromUrl(search: string): number {
+  const asked = new URLSearchParams(search).get(FOG_THIN_URL_PARAM);
+  if (asked === 'off') return 0;
+  return Number(asked) > 0 ? Number(asked) : FOG_THIN_DEPTH;
+}
+
 /** The optical depth one step may hold of the densest gas near before a short ray's steps are set closer than the window's texels. */
 const FOG_STEP_DEPTH = 0.1;
 /** A step's share of a gas's detail noise's size, at the most. */
 const FOG_STEP_NOISE = 0.25;
+/** The optical depth one read may stand for of a thin gas at its full density: what it can get wrong of the picture, before frames and neighbours even it out. */
+const FOG_THIN_DEPTH = 0.02;
+/** The window's texels a gas's own longest step spans before it counts as thin. */
+const FOG_THIN_TEXELS = 2;
 /** The optical depth a gas can hold toward the sun (all its reads' length, full density) below which one read stands for them all. */
 export const FOG_THIN_SUN = 0.15;
 
@@ -262,13 +287,44 @@ export function fogFinestStep(texelM: number, looks: Iterable<Pick<FogSlotLook, 
 }
 
 /**
+ * The longest way (metres) one read may stand for where a gas of look `g` is alone, in a window of `texelM` a texel: what
+ * it adds or hides there at most `depth` of the picture (its glow counted), its noise still met four times over, no
+ * farther than a block of the window's empty air.
+ */
+export function fogThinStep(texelM: number, g: Pick<FogSlotLook, 'perMetre' | 'glow' | 'noiseMetres'>, depth = FOG_THIN_DEPTH): number {
+  let step = AIR_BLOCK_TEXELS * texelM;
+  if (g.perMetre > 0) step = Math.min(step, depth / (g.perMetre * Math.max(1, g.glow)));
+  if (g.noiseMetres > 0) step = Math.min(step, g.noiseMetres * FOG_STEP_NOISE);
+  return step;
+}
+
+/** Whether a gas is thin: where none but such are near, one read stands for more than the window's texels ({@link fogThinStep}). */
+export function fogThinGas(texelM: number, g: Pick<FogSlotLook, 'perMetre' | 'glow' | 'noiseMetres'>, depth = FOG_THIN_DEPTH): boolean {
+  return fogThinStep(texelM, g, depth) >= FOG_THIN_TEXELS * texelM;
+}
+
+/**
  * How many steps a ray takes over `span` metres: the tier's `most` where that sets them `finest` metres apart or
- * farther, fewer over a shorter span (0: always `most`). Whole runs of lamp reads, so pixels beside each other read the
- * lamps at the same steps.
+ * farther, fewer over a shorter span (0: always `most`), in whole runs ({@link FOG_STEP_RUN}).
  */
 export function fogRaySteps<F, B>(o: FogOps<F, B>, span: F, finest: F, most: number): F {
-  const runs = o.add(o.floor(o.div(span, o.mul(o.max(finest, o.n(1e-6)), o.n(FOG_LAMP_RUN)))), o.n(1));
-  return o.select(o.lt(o.n(0), finest), o.min(o.mul(runs, o.n(FOG_LAMP_RUN)), o.n(most)), o.n(most));
+  const runs = o.add(o.floor(o.div(span, o.mul(o.max(finest, o.n(1e-6)), o.n(FOG_STEP_RUN)))), o.n(1));
+  return o.select(o.lt(o.n(0), finest), o.min(o.mul(runs, o.n(FOG_STEP_RUN)), o.n(most)), o.n(most));
+}
+
+/** The most steps of `dt` metres one read of the gas may stand for where thin gases alone are near, `thinM` the way they allow ({@link fogThinStep}; 0: no gas is thin). */
+export function fogLongestRead<F, B>(o: FogOps<F, B>, thinM: F, dt: F): F {
+  return o.max(o.floor(o.div(thinM, dt)), o.n(1));
+}
+
+/**
+ * How many steps the next read of the gas stands for: up to `longest` ({@link fogLongestRead}) as long as they stay
+ * clear of gas that needs short steps, `clear` blocks of the empty air away from where they begin (0: it is there), a
+ * step going `reach` blocks along the axis it goes furthest on.
+ */
+export function fogStepsAtOnce<F, B>(o: FogOps<F, B>, clear: F, reach: F, longest: F): F {
+  const free = o.floor(o.div(fogClearBlocks(o, clear), o.max(reach, o.n(1e-6))));
+  return o.select(o.lt(clear, o.n(0.5)), o.n(1), o.max(o.min(free, longest), o.n(1)));
 }
 
 /** The one read toward the sun that stands for the first `n` of {@link fogSunRead}: their whole length, read at its middle. */
@@ -354,6 +410,8 @@ export interface FogMarchCase {
   /** The finest step ({@link fogFinestStep}; absent: every ray takes all `steps`) and the thin gases' bound ({@link FOG_THIN_SUN}; absent: every read toward the sun is taken). */
   readonly finestM?: number;
   readonly thinSun?: number;
+  /** The way one read may stand for where thin gases alone are near ({@link fogThinStep}; absent: every step is read). */
+  readonly thinM?: number;
   readonly sunDir?: readonly [number, number, number];
   /** Where gas may be (metres; absent: the window's box). */
   readonly bounds?: { readonly lo: readonly number[]; readonly hi: readonly number[] };
@@ -365,10 +423,10 @@ export interface FogMarchCase {
   readonly noise?: (p: readonly number[]) => number;
   /** How much the presence field thins interactive gas at a point (0 … 1; absent: none). */
   readonly thin?: (p: readonly number[]) => number;
-  /** The local lights' irradiance at a point (absent: none), read once for every `lampStride` steps (absent: 1). */
+  /** The local lights' irradiance at a point (absent: none), read once for every `lampStride` reads of the gas (absent: 1). */
   readonly lamps?: (p: readonly number[]) => readonly number[];
   readonly lampStride?: number;
-  /** How far the window's blocks are from the nearest gas (fog-empty-air.ts; absent: every step is read). */
+  /** How far the window's blocks are from the nearest gas, and from one that is not thin (fog-empty-air.ts; absent: every step is read, no gas is known to be thin). */
   readonly far?: Uint8Array;
 }
 
@@ -391,10 +449,18 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
     tFar = o.min(tFar, t1);
   }
   if (!(tFar > tNear)) return { colour: [0, 0, 0], through: 1, span: null };
+  const inWindow = (p: readonly number[]): number[] => p.map((v, a) => (v - win.boxMin[a]!) / win.texelM);
+  // Blocks of the empty air a metre goes along the axis the ray goes furthest on.
+  const across = Math.max(...c.dir.map(Math.abs)) / (win.texelM * AIR_BLOCK_TEXELS);
+  const airAt = (w: readonly number[]): number => {
+    const b = w.map((v, a) => Math.floor((((v + win.phase[a]!) % win.size[a]!) + win.size[a]!) % win.size[a]! / AIR_BLOCK_TEXELS));
+    return c.far?.[b[0]! + (win.size[0] / AIR_BLOCK_TEXELS) * (b[1]! + (win.size[1] / AIR_BLOCK_TEXELS) * b[2]!)] ?? 0;
+  };
   const steps = fogRaySteps(o, o.sub(tFar, tNear), c.finestM ?? 0, c.steps);
   const dt = o.div(o.sub(tFar, tNear), steps);
+  const longest = fogLongestRead(o, c.thinM ?? 0, dt);
   const density = (p: readonly number[]): { d: number; w: number[] } => {
-    const w = p.map((v, a) => (v - win.boxMin[a]!) / win.texelM);
+    const w = inWindow(p);
     const fade = o.min(o.min(fogEdgeFade(o, w[0]!, win.size[0]), fogEdgeFade(o, w[1]!, win.size[1])), fogEdgeFade(o, w[2]!, win.size[2]));
     return { d: o.mul(fogWindowDensity(win, w), fade), w };
   };
@@ -405,21 +471,22 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
   let sglow = 0;
   let sshade = 0;
   const sp = [0, 0, 0];
-  // The lamps' weighed sum, and the fog of each step of the run they are read for next.
+  // The lamps' weighed sum; of the run of reads they are read for next, the fog of each and the steps it stands for, and its first step.
   const sl = [0, 0, 0];
   const stride = c.lamps === undefined ? 0 : Math.min(c.lampStride ?? 1, FOG_LAMP_RUN);
   const held = Array.from({ length: stride }, () => 0);
-  const reach = (Math.max(...c.dir.map(Math.abs)) * dt) / (win.texelM * AIR_BLOCK_TEXELS);
-  const airAt = (w: readonly number[]): number => {
-    const b = w.map((v, a) => Math.floor((((v + win.phase[a]!) % win.size[a]!) + win.size[a]!) % win.size[a]! / AIR_BLOCK_TEXELS));
-    return c.far?.[b[0]! + (win.size[0] / AIR_BLOCK_TEXELS) * (b[1]! + (win.size[1] / AIR_BLOCK_TEXELS) * b[2]!)] ?? 0;
-  };
-  for (let i = 0, next = 0; i < steps; i = next) {
-    const t = o.add(tNear, o.mul(o.add(o.n(i), o.n(c.jitter)), dt));
-    const p = [0, 1, 2].map((a) => c.eye[a]! + c.dir[a]! * t);
+  const spans = [...held];
+  let first = 0;
+  const reach = o.mul(across, dt);
+  const placeAt = (step: number): number[] => [0, 1, 2].map((a) => c.eye[a]! + c.dir[a]! * o.add(tNear, o.mul(step, dt)));
+  for (let i = 0, next = 0, reads = 0; i < steps; i = next, reads++) {
+    // The steps this read stands for.
+    const k = longest > 1.5 ? o.min(fogStepsAtOnce(o, o.floor(o.div(airAt(inWindow(placeAt(i))), 16)), reach, longest), steps - i) : 1;
+    const p = placeAt(o.add(i, o.mul(c.jitter, k)));
     const { d, w } = density(p);
-    const far = airAt(w);
-    next = far > 0 ? i + fogAirSteps(o, far, reach) : i + 1;
+    const far = airAt(w) % 16;
+    next = i + (far > 0 ? o.max(k, fogAirSteps(o, far, reach)) : k);
+    if (stride > 0) spans[reads % stride] = k;
     if (far === 0 && d > 0) {
       const look = slots.get(fogWindowSlot(win, w));
       if (look !== undefined) {
@@ -437,7 +504,7 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
           }
           shade = o.mul(c.shadeAt?.(p) ?? 1, o.exp(o.sub(0, tau)));
         }
-        const s = fogStep(o, T, sigma, dt);
+        const s = fogStep(o, T, sigma, o.mul(dt, k));
         T = s.T;
         W = o.add(W, s.w);
         for (let a = 0; a < 3; a++) {
@@ -447,20 +514,20 @@ export function fogMarchReference(win: FogWindowBytes, slots: ReadonlyMap<number
         slit = o.add(slit, o.mul(s.w, look.lit));
         sglow = o.add(sglow, o.mul(s.w, look.glow));
         sshade = o.add(sshade, o.mul(s.w, shade));
-        if (stride > 0) held[i % stride] = s.w;
+        if (stride > 0) held[reads % stride] = s.w;
       }
     }
-    const ends = fogLampRunEnds(i, next, stride, steps);
-    if (ends) {
-      const fog = held.reduce((x, w) => o.add(x, w));
-      if (fog > 0) {
-        const at = o.add(tNear, o.mul(o.add(o.n(i - (i % stride)), fogLampReadAt(o, held, o.n(c.jitter))), dt));
-        const lamp = c.lamps!([0, 1, 2].map((a) => c.eye[a]! + c.dir[a]! * at));
-        for (let a = 0; a < 3; a++) sl[a] = o.add(sl[a]!, o.mul(fog, lamp[a]!));
-        held.fill(0);
-      }
+    // A run ends after `stride` reads, before a stretch of air, and with the ray.
+    if (stride > 1 && (reads + 1) % stride !== 0 && next - i <= k && next < steps) continue;
+    const fog = held.reduce((x, w) => o.add(x, w), 0);
+    if (fog > 0) {
+      const lamp = c.lamps!(placeAt(o.add(first, fogLampReadAt(o, held, spans, c.jitter))));
+      for (let a = 0; a < 3; a++) sl[a] = o.add(sl[a]!, o.mul(fog, lamp[a]!));
     }
-    if ((ends || stride === 0) && T < FOG_MARCH_CLEAR) break;
+    held.fill(0);
+    spans.fill(0);
+    first = next;
+    if (T < FOG_MARCH_CLEAR) break;
   }
   if (c.sunSamples === 0) {
     const mid = sp.map((v) => v / Math.max(W, 1e-6));
@@ -545,6 +612,8 @@ class FogMarchUniforms {
   /** The finest step a ray takes (metres; 0: every ray takes the tier's steps), and the thin gases' bound toward the sun (0: none is thin). */
   readonly finestM = uniform(0);
   readonly thinSun = uniform(0);
+  /** The way one read may stand for where thin gases alone are near (metres; 0: every step is read). */
+  readonly thinM = uniform(0);
   /** 1: the march steps over air at once; 0: every step is read. */
   readonly overAir = uniform(1);
   /** A frame count for the start offset. */
@@ -608,10 +677,14 @@ export class FogMarch {
   /** The same of the drawn window's empty air (blank: a texel at no distance, so every step is read). */
   private readonly blankAir = blankWindow('air');
   private readonly airTex: N = texture3D(this.blankAir);
+  /** The gases' noise (made with the first program that reads it). */
+  private noise: THREE.Data3DTexture | null = null;
   /** Held at rest for a GPU measurement (the `fog` category's hide): the stage stays in the stack, its body skipped. */
   hidden = false;
   /** Short rays take fewer steps and thin gases one read toward the sun; false (`?fogSpares=off`): all of the tier's everywhere, to compare. */
   spares = fogSparesFromUrl(pageSearch());
+  /** The optical depth one read of thin gas may stand for; 0 (`?fogThin=off`): the gas is read at every step, to compare. */
+  thinDepth = fogThinFromUrl(pageSearch());
   /** The march steps over the air between gases at once; false (`?fogAir=off`): it reads every step, to compare. */
   overAir = pageFlagOn(pageSearch(), FOG_AIR_URL_PARAM);
   /** Where movers cleared interactive fog, round each group of pictures near each other: the march reads them through the first (null: no interaction field on this page, WebGL 2's). */
@@ -811,7 +884,10 @@ export class FogMarch {
       looks[slot]!.set(g.colour[0], g.colour[1], g.colour[2], g.perMetre);
       lights[slot]!.set(g.lit, g.glow, g.noiseMetres, g.regrowSeconds);
     }
-    u.finestM.value = this.spares ? fogFinestStep(phase.w, held) : 0;
+    const thin = this.spares && this.thinDepth > 0 ? held.filter((g) => fogThinGas(phase.w, g)) : [];
+    u.thinM.value = thin.reduce((step, g) => Math.min(step, fogThinStep(phase.w, g, this.thinDepth)), thin.length === 0 ? 0 : Infinity);
+    // (Thin gases alone in the whole window: the steps themselves are as long, no read needs to look for another.)
+    u.finestM.value = !this.spares ? 0 : thin.length > 0 && thin.length === held.length ? u.thinM.value : fogFinestStep(phase.w, held);
     u.thinSun.value = this.spares ? FOG_THIN_SUN : 0;
     u.overAir.value = this.overAir ? 1 : 0;
     return s;
@@ -886,6 +962,7 @@ export class FogMarch {
     const u = this.u;
     const win = this.windowTex;
     const air = this.airTex;
+    const noiseTex: N = texture3D((this.noise ??= fogNoiseTexture()));
     const { depth, invProjection, cameraWorld } = input;
     return Fn(() => {
       const out = vec4(0, 0, 0, 1).toVar();
@@ -906,11 +983,15 @@ export class FogMarch {
           tFar.assign(min(tFar, t1));
         }
         If(tFar.greaterThan(tNear), () => {
-          const steps = int(fogRaySteps(o, tFar.sub(tNear), u.finestM, t.marchSteps)).toVar();
-          const dt = tFar.sub(tNear).div(float(steps)).toVar();
-          const jitter = fogPixelJitter(input.temporal, u.frame).toVar();
           const texelM = u.phase.w;
           const winAt = (pL: N): N => pL.sub(u.boxMin).div(texelM);
+          const airAt = (w: N): N => round(air.load(ivec3(min(floor(mod(w.add(u.phase.xyz), u.size).div(AIR_BLOCK_TEXELS)), u.size.div(AIR_BLOCK_TEXELS).sub(1)))).r.mul(255));
+          // Blocks of the empty air a metre goes along the axis the ray goes furthest on.
+          const across = max(max(abs(dirL.x), abs(dirL.y)), abs(dirL.z)).div(texelM.mul(AIR_BLOCK_TEXELS)).toVar();
+          const steps = int(fogRaySteps(o, tFar.sub(tNear), u.finestM, t.marchSteps)).toVar();
+          const dt = tFar.sub(tNear).div(float(steps)).toVar();
+          const longest = fogLongestRead(o, u.thinM, dt).toVar();
+          const jitter = fogPixelJitter(input.temporal, u.frame).toVar();
           const density = (w: N): N => {
             const fade = o.min(o.min(fogEdgeFade(o, w.x, u.size.x), fogEdgeFade(o, w.y, u.size.y)), fogEdgeFade(o, w.z, u.size.z));
             return win.sample(w.add(u.phase.xyz).div(u.size)).r.mul(fade);
@@ -923,24 +1004,35 @@ export class FogMarch {
           const sshade = float(0).toVar();
           const sp = vec3(0).toVar();
           const most = float(0).toVar();
-          // The local lights: their weighed sum, and the fog of each step of the run they are read for next.
+          // The local lights: their weighed sum; of the run of reads they are read for next, the fog of each and the steps it stands for, and its first step.
           const stride = terms.lamps ? Math.min(t.lampStride, FOG_LAMP_RUN) : 0;
           const sl = vec3(0).toVar();
           const held = vec4(0).toVar();
+          const spans = vec4(0).toVar();
+          const first = int(0).toVar();
+          const reads = int(0).toVar();
+          const each = (v: N): N[] => [v.x, v.y, v.z, v.w].slice(0, stride);
           // Blocks a step goes along the axis it goes furthest on.
-          const reach = max(max(abs(dirL.x), abs(dirL.y)), abs(dirL.z)).mul(dt).div(texelM.mul(AIR_BLOCK_TEXELS)).toVar();
-          const airAt = (w: N): N => air.load(ivec3(min(floor(mod(w.add(u.phase.xyz), u.size).div(AIR_BLOCK_TEXELS)), u.size.div(AIR_BLOCK_TEXELS).sub(1)))).r.mul(255).mul(u.overAir);
+          const reach = across.mul(dt).toVar();
+          const alongAt = (step: N): N => tNear.add(step.mul(dt));
           const i = int(0).toVar();
           Loop(i.lessThan(steps), () => {
-            const next = i.add(1).toVar();
-            const tt = tNear.add(float(i).add(jitter).mul(dt));
+            // The steps this read stands for: more than one where thin gases alone are near.
+            const k = float(1).toVar();
+            If(longest.greaterThan(1.5), () => {
+              const clear = floor(airAt(winAt(eyeL.add(dirL.mul(alongAt(float(i)))))).div(16)).toVar();
+              k.assign(min(fogStepsAtOnce(o, clear, reach, longest), float(steps.sub(i))));
+            });
+            const next = i.add(int(k)).toVar();
+            const tt = alongAt(float(i).add(jitter.mul(k))).toVar();
             const pL = eyeL.add(dirL.mul(tt)).toVar();
             const w = winAt(pL).toVar();
-            const far = airAt(w).toVar();
+            const far = mod(airAt(w), 16).mul(u.overAir).toVar();
             const d = float(0).toVar();
+            if (stride > 0) spans.element(reads.mod(stride)).assign(k);
             // Air as far as `far` says: on to the first step that may lie in gas.
             If(far.greaterThan(0.5), () => {
-              next.assign(i.add(int(fogAirSteps(o, far, reach))));
+              next.assign(i.add(int(max(k, fogAirSteps(o, far, reach)))));
             }).Else(() => {
               d.assign(density(w));
             });
@@ -955,12 +1047,20 @@ export class FogMarch {
               const slot = int(round(near.mul(255)));
               const look = u.looks.element(slot);
               const light = u.lights.element(slot);
-              const noisy = select(light.z.greaterThan(0), float(1), float(0));
-              const n = clamp(mx_noise_float(pL.add(u.originM).div(max(light.z, 1e-3))).mul(0.5).add(0.5), 0, 1);
-              const p = eye.add(dir.mul(tt));
+              const p = eye.add(dir.mul(tt)).toVar();
+              // (Each worked out only where its gas has it: a thin haze without either crosses many pixels.)
+              const noise = float(1).toVar();
+              If(light.z.greaterThan(0), () => {
+                noise.assign(fogNoiseFactor(o, noiseTex.sample(pL.add(u.originM).div(light.z.mul(FOG_NOISE_TILE))).level(0).r, float(1)));
+              });
               // Interactive gas is thinned where a mover passed (its material's regrow time above 0).
-              const kept = presence === null ? d : d.mul(select(light.w.greaterThan(0), presence.thinNode(p).oneMinus(), float(1)));
-              const sigma = kept.mul(look.w).mul(fogNoiseFactor(o, n, noisy));
+              const kept = d.toVar();
+              if (presence !== null) {
+                If(light.w.greaterThan(0), () => {
+                  kept.mulAssign(presence.thinNode(p).oneMinus());
+                });
+              }
+              const sigma = kept.mul(look.w).mul(noise);
               let shade: N = float(1);
               if (t.sunSamples > 0) {
                 const tau = float(0).toVar();
@@ -973,7 +1073,7 @@ export class FogMarch {
                 });
                 shade = terms.shadeAt(p).mul(o.exp(tau.negate()));
               }
-              const s = fogStep(o, T, sigma, dt);
+              const s = fogStep(o, T, sigma, dt.mul(k));
               const sw = s.w.toVar();
               T.assign(s.T);
               W.addAssign(sw);
@@ -983,28 +1083,29 @@ export class FogMarch {
               sshade.addAssign(shade.mul(sw));
               sp.addAssign(p.mul(sw));
               most.assign(max(most, d));
-              if (stride > 0) held.element(i.mod(stride)).assign(sw);
+              if (stride > 0) held.element(reads.mod(stride)).assign(sw);
             });
             const runEnds = (): void => {
               if (stride > 0) {
-                const fogs = [held.x, held.y, held.z, held.w].slice(0, stride);
-                const fog = fogs.reduce((x, w) => x.add(w)).toVar();
+                const fog = each(held).reduce((x, w) => x.add(w)).toVar();
                 If(fog.greaterThan(0), () => {
-                  const first = i.div(stride).mul(stride);
-                  const at = tNear.add(float(first).add(fogLampReadAt(o, fogs, jitter)).mul(dt));
+                  const at = alongAt(float(first).add(fogLampReadAt(o, each(held), each(spans), jitter)));
                   sl.addAssign(terms.lampsAt(eye.add(dir.mul(at))).mul(fog));
-                  held.assign(vec4(0));
                 });
+                held.assign(vec4(0));
+                spans.assign(vec4(0));
+                first.assign(next);
               }
               If(T.lessThan(FOG_MARCH_CLEAR), () => {
                 Break();
               });
             };
+            // A run ends after `stride` reads, before a stretch of air, and with the ray.
             if (stride <= 1) runEnds();
             else {
-              const whole = next.div(stride).greaterThan(i.div(stride));
-              If(t.marchSteps % stride === 0 && FOG_LAMP_RUN % stride === 0 ? whole : whole.or(next.greaterThanEqual(steps)), runEnds);
+              If(reads.add(1).mod(stride).equal(0).or(next.sub(i).greaterThan(int(k))).or(next.greaterThanEqual(steps)), runEnds);
             }
+            reads.addAssign(1);
             i.assign(next);
           });
           const mid = sp.div(max(W, 1e-6)).toVar();
@@ -1026,5 +1127,6 @@ export class FogMarch {
     for (const field of this.presences?.all ?? []) field.dispose();
     this.blank.dispose();
     this.blankAir.dispose();
+    this.noise?.dispose();
   }
 }

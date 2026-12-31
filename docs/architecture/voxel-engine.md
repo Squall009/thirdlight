@@ -720,14 +720,21 @@ page in the same commit.
   under 1 % shows through. A ray whose steps would lie closer than the window's texels (closer than 0.1 of optical depth
   of the densest gas near, or a quarter of the finest noise, where that is less: `fogFinestStep`) takes fewer, in whole
   runs of 4 (`fogRaySteps`); a gas whose full density holds under 0.15 of optical depth over all the reads toward the sun
-  takes one read for them all (`fogSunWhole`). `?fogSpares=off` takes every step and read, to compare. Between two gases
+  takes one read for them all (`fogSunWhole`). `?fogSpares=off` takes every step and read, to compare. A gas so thin that
+  0.02 of optical depth of it spans two of the window's texels or more, and whose noise is as coarse (a haze over a
+  street: `fogThinGas`), is read less often: one read stands for as many steps as that depth and a quarter of the noise
+  allow (`fogThinStep`), as long as those stay clear of every gas that is not thin (`fogStepsAtOnce`; the window's empty
+  air holds for each block how far the nearest such is, beside how far any is). `?fogThin=off` reads it at every step,
+  to compare; a number sets that depth. Between two gases
   a ray goes over the air in one go, to the very step it would have come to one by one, so the picture is the same
   (`fog-empty-air.ts`: blocks of 8³ texels hold how many blocks away the nearest gas is, made anew when a fill brings gas
   where there was none or takes the last of it; `?fogAir=off` takes the steps in between, to compare). **Density**: the window's filtered (trilinear) read, so a bank thins over its last texel
   toward every edge and ends in the air, never at a cell's face; faded to none over the window's outer texel (the
   texture repeats); the slot (its gas) read nearest, or in a rim's outer half texel the highest of the eight texels
-  the read blends; a gas's `noiseMetres` breaks the density up with procedural noise of that size on the world's grid
-  (`FOG_NOISE_STRENGTH` 0.7 either way: the engine's one strength; no texture). **Light**: fog-light.ts's one term
+  the read blends; a gas's `noiseMetres` breaks the density up with noise of that size on the world's grid
+  (`FOG_NOISE_STRENGTH` 0.7 either way: the engine's one strength), Perlin's gradient noise read from one repeating
+  tile (`fog-noise.ts`: 16 noise lengths a side, 128³ bytes, made on the page with the first program that reads it:
+  worked out in the shader it took about half of every read). **Light**: fog-light.ts's one term
   (`fogLightTerms`, over `ScalarOps`, the fog volumes' too): the key light's colour by the sun field's shade plus the
   ambient (the light volume's open-air read at medium and high, the flat term under the stand-in's share at low),
   through the Lambert factor, the material's `lit` share of its colour drawn by it and `glow` added. At medium and
@@ -741,9 +748,9 @@ page in the same commit.
   point and spot lights by three's falloff and cone, rect and line lights by their centre (colour × the cosine from
   their facing over d², both sides where two-sided, d² not below the half diagonal's square; no LTC), a shadowed light
   by one compare in the shadow atlas at the point (bias only), no cookie, no room test, a light whose mask leaves out
-  layer 1 none; an unshadowed lamp lights fog through walls, as surfaces. Read once for every run of `lampStride` steps
-  (the tier's fog row: 4 at low, 2 at medium and high; 0 none), at the run's end, the same step for every pixel (a
-  pixel's own would keep its thread group reading at every step): where the pixel's offset falls in the fog the run holds
+  layer 1 none; an unshadowed lamp lights fog through walls, as surfaces. Read once for every run of `lampStride` reads
+  of the gas (the tier's fog row: 4 at low, 2 at medium and high; 0 none), at the run's end, the same round of the loop
+  for every pixel (a pixel's own would keep its thread group reading in every one): where the pixel's offset falls in the fog the run holds
   (`fogLampReadAt`), and that light stands for the run's fog. A thin sheet is lit where it stands, a thick bank at its
   front, and over pixels and frames the reads mean what one in every step gives (D1914). A draw's
   program keys on the clusters' `shadows` and `areas` flags alone, a post pass's (the march, the fog volumes) on whether
@@ -980,8 +987,9 @@ page in the same commit.
   far water in `FarMediaViews`) draws its runs as **boxes** in their own program beside the far shade, adding no
   texture to it (0 / 5 textures at medium and high: see-through's mask, the sun field's shade lines, the volume's
   pool and index, the lamps' shadow atlas; 0 / 3 at low; the field's cover and the light lists two storage buffers):
-  at each pixel the ray's span through the box (the face toward the eye from outside,
-  away from it from inside, so a ray takes a box once), its opacity 1 − e^(−the density gathered in 8 steps along
+  at each pixel the ray's span through the box (drawn with its faces toward the eye; one the eye stands in is turned
+  inside out, so a ray takes a box once, and one that lies wholly in the density window, where the march draws its gas,
+  has no pixel at all), its opacity 1 − e^(−the density gathered in 8 steps along
   the span × the gas's extinction). A box is **shaped**, not a slab: each side blends toward the columns past it (to
   their mean where gas goes on, at whatever level is drawn there; to none where they are empty) over 3 columns, its
   top thins over the upper 0.6 of its run (the run's amount kept), its bottom stands on its ground; so a bank thins

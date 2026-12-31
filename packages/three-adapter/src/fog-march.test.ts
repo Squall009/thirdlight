@@ -17,7 +17,9 @@ import { fogBodySpec, fogDensityAt } from '@thirdlight/voxel';
 
 import { buildPostPipeline, type PostPlan } from './environment-nodes';
 import { FOG_LAMBERT, fogLight, gasLitColour } from './fog-light';
-import { CPU_FOG_OPS, FOG_THIN_SUN, fogFinestStep, FogMarch, fogMarchReference, fogNoiseFactor, fogRaySteps, fogSunRead, fogSunWhole, fogTexelDepth, fogTexelWeight, fogWindowDensity, type FogMarchCase, type FogSlotLook, type FogWindowBytes } from './fog-march';
+import { FogEmptyAir } from './fog-empty-air';
+import { CPU_FOG_OPS, FOG_THIN_SUN, fogFinestStep, fogLongestRead, FogMarch, fogMarchReference, fogNoiseFactor, fogRaySteps, fogStepsAtOnce, fogSunRead, fogSunWhole, fogTexelDepth, fogTexelWeight, fogThinFromUrl, fogThinGas, fogThinStep, fogWindowDensity, type FogMarchCase, type FogSlotLook, type FogWindowBytes } from './fog-march';
+import { gasSource, marchWith } from './fog-march-fixture';
 import { wgslRenderer } from './test-wgsl';
 import type { FogDensityWindow } from './fog-density-window';
 
@@ -258,6 +260,112 @@ describe('the steps and reads a ray is spared', () => {
     expect(fogFinestStep(1, [])).toBe(1);
   });
 
+  it('a gas so thin that a step of it cannot be told is read less often: by what a read stands for and glows, by its noise, a block at the most', () => {
+    const haze = { perMetre: 0.0092, glow: 0, noiseMetres: 9 };
+    expect(fogThinStep(0.5, haze)).toBeCloseTo(0.02 / 0.0092);
+    expect(fogThinStep(0.5, { ...haze, glow: 3 })).toBeCloseTo(0.02 / 0.0092 / 3);
+    expect(fogThinStep(0.5, { ...haze, noiseMetres: 6 })).toBeCloseTo(1.5);
+    expect(fogThinStep(0.5, { ...haze, perMetre: 0.001, noiseMetres: 0 })).toBe(4);
+    expect([haze, { ...haze, glow: 3 }, { ...haze, noiseMetres: 3.9 }, { ...haze, perMetre: 0.08 }].map((g) => fogThinGas(0.5, g))).toEqual([true, false, false, false]);
+    expect(['', '?fogThin=off', '?fogThin=0.01', '?fogThin=on'].map(fogThinFromUrl)).toEqual([0.02, 0, 0.01, 0.02]);
+  });
+
+  it('one read stands for as many steps as thin gas allows, as long as they stay clear of any other', () => {
+    expect([[2.17, 1], [2.17, 0.5], [2.17, 1.6], [2.17, 3], [0, 0.5]].map(([thin, dt]) => fogLongestRead(o, thin!, dt!))).toEqual([2, 4, 1, 1, 1]);
+    // Steps of a quarter of a block: in a block with such gas none, half a block free beside one, two whole ones three away.
+    expect([0, 1, 2, 3, 15].map((clear) => fogStepsAtOnce(o, clear, 0.25, 100))).toEqual([1, 2, 4, 8, 56]);
+    expect([0, 1, 2, 3].map((clear) => fogStepsAtOnce(o, clear, 0.25, 4))).toEqual([1, 2, 4, 4]);
+    expect([1, 2, 3].map((clear) => fogStepsAtOnce(o, clear, 1.2, 4))).toEqual([1, 1, 1]);
+  });
+
+  it('a ray reads thin gas less often, but every step near another gas, and no step twice or not at all', () => {
+    // Haze everywhere, and a puff of mist (slot 2) floating in it.
+    const win = windowOf(() => 12);
+    const inPuff = (x: number, y: number, z: number): boolean => inBox(x, 20, 27) && inBox(y, 8, 14) && inBox(z, 38, 43);
+    for (let z = 0; z < SIZE[2]; z++) for (let y = 0; y < SIZE[1]; y++) for (let x = 0; x < SIZE[0]; x++) if (inPuff(x, y, z)) win.data[2 * (((x + PHASE[0]) % SIZE[0]) + SIZE[0] * (((y + PHASE[1]) % SIZE[1]) + SIZE[1] * ((z + PHASE[2]) % SIZE[2]))) + 1] = 2;
+    const air = new FogEmptyAir(SIZE);
+    air.filled(win.data, { lo: [0, 0, 0], hi: SIZE }, Uint8Array.of(0, 0, 1));
+    air.settle();
+    const haze: FogSlotLook = { ...MIST, perMetre: 0.0092 };
+    const slots = new Map([[1, haze], [2, MIST]]);
+    const [finestM, thinM] = [fogFinestStep(TEXEL_M, [haze, MIST]), fogThinStep(TEXEL_M, haze)];
+    let s = 5;
+    const next = (): number => (s = (s * 16807) % 2147483647) / 2147483647;
+    const inside = (v: number, n: number): number => 1 + v * (n * TEXEL_M - 2);
+    const count = { through: 0, thin: 0, reads: 0, steps: 0 };
+    for (let k = 0; k < 900; k++) {
+      const eye = [inside(next(), SIZE[0]), inside(next(), SIZE[1]), inside(next(), SIZE[2])] as const;
+      const to = [inside(next(), SIZE[0]), inside(next(), SIZE[1]), inside(next(), SIZE[2])] as const;
+      const way = to.map((v, a) => v - eye[a]!) as [number, number, number];
+      const read = (thin: number): { places: number[]; through: number } => {
+        const places: number[] = [];
+        // (Every read of gas asks for the shade at its place once.)
+        const shadeAt = (p: readonly number[]): number => {
+          places.push(Math.hypot(...p.map((v, a) => v - eye[a]!)));
+          return 1;
+        };
+        const jitter = 0.1 + 0.8 * ((k * 0.618) % 1);
+        return { places, through: fogMarchReference(win, slots, ray(eye, way, Math.hypot(...way), { jitter, far: air.far, finestM, thinM: thin, sunSamples: 1, sunDir: [0, 1, 0], shadeAt })).through };
+      };
+      const [all, got] = [read(0), read(thinM)];
+      // An even haze: the ray lets through exactly what it does with every step read, so each is counted once, and those in the puff's reach at their own places.
+      expect(got.through, `ray ${k}`).toBeCloseTo(all.through, 12);
+      const near = all.places.filter((m) => {
+        const w = eye.map((v, a) => (v + (way[a]! / Math.hypot(...way)) * m) / TEXEL_M);
+        return w[0]! > 19.5 && w[0]! < 27.5 && w[1]! > 7.5 && w[1]! < 14.5 && w[2]! > 37.5 && w[2]! < 43.5;
+      });
+      for (const m of near) expect(got.places.some((v) => Math.abs(v - m) < 1e-9), `ray ${k}, ${m} m`).toBe(true);
+      if (near.length > 0) count.through++;
+      else if (got.places.length <= Math.ceil(all.places.length / fogLongestRead(o, thinM, Math.hypot(...way) / all.places.length)) + 1) count.thin++;
+      count.reads += got.places.length;
+      count.steps += all.places.length;
+    }
+    expect(count.through).toBeGreaterThan(30);
+    expect(count.thin, JSON.stringify(count)).toBeGreaterThan(200);
+    expect(count.reads / count.steps).toBeLessThan(0.45);
+  });
+
+  it('a read that stands for several steps lies where the pixel\'s offset falls in all of them, so none of the way is left out', () => {
+    const win = windowOf(() => 12);
+    const air = new FogEmptyAir(SIZE);
+    air.filled(win.data, { lo: [0, 0, 0], hi: SIZE }, Uint8Array.of(0, 0));
+    air.settle();
+    const slots = new Map([[1, { ...MIST, perMetre: 0.0092 }]]);
+    // Haze alone over 16 m in 64 steps, a read allowed to stand for a metre: sixteen reads, each in its own metre.
+    const places = (jitter: number): number[] => {
+      const at: number[] = [];
+      const shadeAt = (p: readonly number[]): number => (at.push(p[2]! - 2), 1);
+      fogMarchReference(win, slots, ray([8, 4, 2], [0, 0, 1], 16, { jitter, far: air.far, thinM: 1, sunSamples: 1, sunDir: [0, 1, 0], shadeAt }));
+      return at;
+    };
+    for (const jitter of [0.25, 0.75]) {
+      const at = places(jitter);
+      expect(at).toHaveLength(16);
+      for (const [n, m] of at.entries()) expect(m).toBeCloseTo(n + jitter, 6);
+    }
+  });
+
+  it('the march is told the thin gases\' step, and to look for others only where there are some', () => {
+    const haze: FogSlotLook = { ...MIST, perMetre: 0.0092, noiseMetres: 9 };
+    const told = (looks: readonly FogSlotLook[], set: (m: FogMarch) => void = () => undefined): number[] => {
+      const { march } = marchWith(LIGHTING_TIER_SETTINGS.high.fog, { ...gasSource(new Map(looks.map((l, k) => [40 + k, l]))) });
+      set(march);
+      (march.current()!.window!.phase.value as THREE.Vector4).w = 0.5;
+      march.update(new THREE.PerspectiveCamera(), null);
+      const at = [march.u.finestM.value as number, march.u.thinM.value as number];
+      march.dispose();
+      return at;
+    };
+    const step = 0.02 / 0.0092;
+    expect(told([haze])).toEqual([step, step]);
+    expect(told([haze, MIST])).toEqual([0.2, step]);
+    expect(told([haze, { ...haze, noiseMetres: 6 }, MIST])).toEqual([0.2, 1.5]);
+    expect(told([MIST])).toEqual([0.2, 0]);
+    expect(told([haze, MIST], (m) => (m.thinDepth = 0))).toEqual([0.2, 0]);
+    expect(told([haze, MIST], (m) => (m.thinDepth = 0.01))).toEqual([0.2, step / 2]);
+    expect(told([haze, MIST], (m) => (m.spares = false))).toEqual([0, 0]);
+  });
+
   it('one read toward the sun covers the length of those it stands for', () => {
     for (const n of [1, 2, 4]) {
       const all = Array.from({ length: n }, (_, k) => fogSunRead(k));
@@ -276,9 +384,11 @@ describe('the steps and reads a ray is spared', () => {
     const win = windowOf((x, y, z) => Math.max(0, Math.round((9 + 5 * Math.sin(x / 3) * Math.cos(z / 4)) * (1 - y / 16))));
     const shadeAt = (p: readonly number[]): number => (p[0]! + p[1]! > 9 ? 1 : 0);
     const noise = (p: readonly number[]): number => 0.5 + 0.5 * Math.sin(p[0]! * 2.1 + p[1]!) * Math.sin(p[2]! * 1.7);
+    const tried = new Set<number>();
     for (const [name, look] of gases) {
       const slots = new Map([[1, look]]);
-      const spare = { finestM: fogFinestStep(TEXEL_M, [look]), thinSun: FOG_THIN_SUN };
+      const spares = [{ finestM: fogFinestStep(TEXEL_M, [look]), thinSun: FOG_THIN_SUN }];
+      if (fogThinGas(TEXEL_M, look)) spares.push({ finestM: fogThinStep(TEXEL_M, look), thinSun: FOG_THIN_SUN });
       for (const dir of [[1, 0.1, 0.4], [1, -0.05, 1], [0.3, 0.2, 1]] as const)
         for (const sceneM of [2, 5, 11]) {
           const mean = (extra: Partial<FogMarchCase>): number[] => {
@@ -290,9 +400,11 @@ describe('the steps and reads a ray is spared', () => {
             return sum;
           };
           const all = mean({});
-          mean(spare).forEach((v, a) => expect(Math.abs(v - all[a]!), `${name} ${dir.join()} ${sceneM} m`).toBeLessThan(1 / 255));
+          for (const spare of spares) mean(spare).forEach((v, a) => expect(Math.abs(v - all[a]!), `${name} ${dir.join()} ${sceneM} m, steps of ${spare.finestM} m`).toBeLessThan(1 / 255));
+          tried.add(spares.length);
         }
     }
+    expect([...tried]).toEqual([2, 1]);
   });
 });
 
