@@ -161,13 +161,13 @@ describe('the far ground where a near chunk fades', () => {
     // The last chunk ahead comes, the first behind goes.
     cover.set(row(1, 6), [[0, 0, 0]]);
     const eye: Vec = [3.5, 0.5, 0.5];
-    const depth = (hit: Vec, threshold: number, facing: number): number => {
+    const depth = (hit: Vec, threshold: number, normal: Vec): number => {
       const [x, y, z] = metres(hit);
       const away = Math.hypot(...hit.map((v, a) => v - eye[a]!)) * CHUNK_M;
       const memo = new Map<unknown, never>([[TSL.cameraPosition, metres(eye)], [ditherThreshold, threshold], [(cover as unknown as { clock: N }).clock, fadeClock(now)]] as unknown as [unknown, never][]);
-      return -(evaluate(cover.behindNear(TSL.vec3(x, y, z), TSL.float(-away), TSL.float(facing)), Math.fround, memo) as number) - away;
+      return -(evaluate(cover.behindNear(TSL.vec3(x, y, z), TSL.float(-away), TSL.vec3(...normal)), Math.fround, memo) as number) - away;
     };
-    const share = (hit: Vec): number => Array.from({ length: 50 }, (_, i) => depth(hit, (i + 0.5) / 50, 1)).filter((d) => d < -0.5).length / 50;
+    const share = (hit: Vec): number => Array.from({ length: 50 }, (_, i) => depth(hit, (i + 0.5) / 50, [-1, 0, 0])).filter((d) => d < -0.5).length / 50;
     const comes: Vec = [6.4, 0.5, 0.5];
     const goes: Vec = [0.6, 0.5, 0.5];
     const { fadeS } = new ChunkFades();
@@ -179,7 +179,9 @@ describe('the far ground where a near chunk fades', () => {
       expect(share([3.4, 0.5, 0.9]), 'a chunk that stays').toBe(0);
     }
     now = 40;
+    // A surface in the very border of the chunk that comes, its ground on the far side, is that chunk's.
+    expect(depth([5.999, 0.5, 0.5], 0.5, [-1, 0, 0])).toBeLessThan(-0.5);
     // In front by a metre across the surface, more where the ray grazes it, and never by much of the way.
-    expect([depth(comes, 0.5, 1), depth(comes, 0.5, -0.5), depth(comes, 0.5, 0)].map((d) => Math.round(d * 100) / 100)).toEqual([-1, -2, -Math.round(0.08 * 2.9 * CHUNK_M * 100) / 100]);
+    expect([depth(comes, 0.5, [-1, 0, 0]), depth(comes, 0.5, [0.5, Math.sqrt(0.75), 0]), depth(comes, 0.5, [0, 1, 0])].map((d) => Math.round(d * 100) / 100)).toEqual([-1, -2, -Math.round(0.08 * 2.9 * CHUNK_M * 100) / 100]);
   });
 });

@@ -134,6 +134,8 @@ export const COVER_TEXEL_BYTES = 4;
  */
 const FAR_BESIDE_NEAR_M = 1;
 const FAR_AHEAD_SHARE = 0.08;
+/** How far under a far surface the chunk it belongs to is looked up (metres). */
+const FADE_UNDER_M = 0.5;
 
 /** The cover's texture is made in whole steps of this many chunks a side: a cover a chunk longer than the last still fits. */
 const COVER_ROOM_CHUNKS = 8;
@@ -537,18 +539,20 @@ export class FarCover {
    * for a depth the near field is tested against (the frame's): a depth that sorts far hits among themselves takes a
    * hit's own, as the far ground behind the edge ring does.
    *
-   * `facing` (a fragment's: the cosine between its ray and the far surface's normal): where the chunk there fades, the
-   * hit is drawn in front of it at the pixels of the dither that are the far field's still, or again.
+   * `normal` (a fragment's: the far surface's, world space): where the chunk there fades, the hit is drawn in front of it
+   * at the pixels of the dither that are the far field's still, or again. The chunk is the one under the surface: ground
+   * and walls often lie in the very border of two chunks, where a hit falls into the empty one as often as not.
    */
-  behindNear(world: N, viewZ: N, facing: N | null = null): N {
+  behindNear(world: N, viewZ: N, normal: N | null = null): N {
     const hit = this.chunks(world).toVar();
-    const texel = this.texel(hit).toVar();
-    const v = texel.r;
+    const v = this.texel(hit).r;
     const end = nearRunEnd(this.chunks(cameraPosition), hit, this.size, (chunk) => this.nearest(chunk).r.greaterThan(0.25));
     const behind = select(v.greaterThan(0.25).and(v.lessThan(0.75)), viewZ.mul(end), viewZ);
-    if (facing === null || !this.fading) return behind.toVar(BEHIND_NEAR_NAME);
-    const ahead = viewZ.add(min(float(FAR_BESIDE_NEAR_M).div(max(abs(facing), 0.01)), viewZ.negate().mul(FAR_AHEAD_SHARE)));
-    return select(ditherThreshold.lessThan(this.farShare(texel)), ahead, behind).toVar(BEHIND_NEAR_NAME);
+    if (normal === null || !this.fading) return behind.toVar(BEHIND_NEAR_NAME);
+    const facing = abs(normal.dot(world.sub(cameraPosition).normalize()));
+    const ahead = viewZ.add(min(float(FAR_BESIDE_NEAR_M).div(max(facing, 0.01)), viewZ.negate().mul(FAR_AHEAD_SHARE)));
+    const under = this.texel(this.chunks(world.sub(normal.mul(FADE_UNDER_M)))).toVar();
+    return select(ditherThreshold.lessThan(this.farShare(under)), ahead, behind).toVar(BEHIND_NEAR_NAME);
   }
 
   /** How much of a chunk's place is the far field's in front of it, by its texel: 0 where it does not fade (the shader's twin of `ChunkFades.farShare`). */

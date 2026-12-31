@@ -342,7 +342,7 @@ distance and a dense one stays.
   where it has geometry and the far field only fills gaps.
   A piece of ground that comes into the near field, or leaves it, dissolves
   from one to the other over a quarter of a second, pixel by pixel, as trees
-  do between their levels. Ground with water or gas in it, a change between
+  do between their levels. Ground with water in it, a change between
   two near levels, the views of a split screen and moving structures change
   between two frames. The page flag `?voxelFade=off` turns the dissolve off,
   to compare.

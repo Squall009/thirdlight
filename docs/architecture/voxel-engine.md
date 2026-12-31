@@ -1299,7 +1299,7 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   `FAR_BESIDE_NEAR_M` across it) at the pixels of the dither that are the far field's, behind it at the others. No near
   program has a discard for it (they would lose early depth on all ground, D950) and there is no program more; when each
   fade began is in the cover's texture. A chunk that goes keeps its draw until then (`LeavingChunks`). At once: chunks
-  with liquid or gas, changes between near levels, views with parts of their own, grids, and `?voxelFade=off`.
+  with liquid, changes between near levels, views with parts of their own, grids, and `?voxelFade=off`.
 - **Level swaps** (`stream-lod.ts`) draw nothing new until the seams they add are built; those seams go in the
   pool's near lane, ahead of the ring's outer loads and derives and of the mip work, so the first near chunks round
   a start's focus come with its first swap, not after the whole load ring (voxel `stream-seams.ts`).

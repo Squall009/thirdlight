@@ -515,11 +515,8 @@ export class VoxelChunkView {
       this.near?.listAgain();
     }, {
       has: (at) => this.far.nodes > 0 && levelZeroAt(...at) !== undefined,
-      // What lies under a liquid or a gas would show through it.
-      whole: (at) => {
-        const m = levelZeroAt(...at);
-        return m !== undefined && (m.liquidPart !== null || m.gasPart !== null);
-      },
+      // What lies under a liquid would show through it. (Gas is drawn by its window, not by the chunk.)
+      whole: (at) => (levelZeroAt(...at)?.liquidPart ?? null) !== null,
       remove: (chunks) => this.inBatch(() => {
         for (const at of chunks) this.remove(...at);
       }),
