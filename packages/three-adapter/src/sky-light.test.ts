@@ -271,6 +271,29 @@ describe('the light of a sky', () => {
     expect(l.lights()).toBe(atOnce(from(PICTURE, picture)));
   });
 
+  it("is a picture's own size from the start where the look to come has one, so the programs built before it comes stay", () => {
+    const l = lit({ toCome: [{ sky: DAY }, { sky: PICTURE }] });
+    l.light.follow(from(COLOUR), null, null);
+    l.frame('whole');
+    const { environment } = l.scene;
+    const picture = pictureOf(4096);
+    l.light.follow(from(PICTURE), null, null);
+    l.frame('whole');
+    expect(l.scene.environment).toBe(environment);
+    l.light.follow(from(PICTURE, picture), null, null);
+    l.frame('whole');
+    expect(l.scene.environment).toBe(environment);
+    expect(l.scene.environmentIntensity).toBe(1);
+    expect(l.lights()).toBe(atOnce(from(PICTURE, picture)));
+    // A sky that is no picture is not made larger for one that may come.
+    const plain = lit({ toCome: [{ sky: PICTURE }] });
+    plain.light.follow(from(DAY), null, null);
+    plain.frame('later');
+    const own = plain.scene.environment;
+    plain.until();
+    expect(plain.scene.environment).toBe(own);
+  });
+
   it('is there with a picture that is held for its programs, and gives a frame that has none to spare nothing to do', () => {
     const l = lit();
     l.light.follow(from(DUSK), null, null);

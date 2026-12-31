@@ -141,7 +141,7 @@ export function withOutputsAside<T>(renderer: OwnTargetRenderer, draw: () => T):
 
 /** What the environment asks of three's PMREM generator. */
 export interface PmremLike {
-  fromScene(scene: THREE.Scene, sigma?: number, near?: number, far?: number, options?: { renderTarget?: unknown }): { texture: THREE.Texture; dispose(): void };
+  fromScene(scene: THREE.Scene, sigma?: number, near?: number, far?: number, options?: { renderTarget?: unknown; size?: number }): { texture: THREE.Texture; dispose(): void };
   fromEquirectangular(texture: THREE.Texture, target?: unknown): { texture: THREE.Texture; dispose(): void };
   fromCubemap(texture: THREE.CubeTexture, target?: unknown): { texture: THREE.Texture; dispose(): void };
   dispose(): void;
