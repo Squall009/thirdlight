@@ -102,6 +102,26 @@ describe('the large plants drawn as stored copies', () => {
     expect([update(20, 1010, 2001), told.length]).toEqual([5, before + 1]);
   });
 
+  it('makes every kind the world grows ready before one comes near, and keeps it when the last one leaves', () => {
+    const { stored, plants, moves } = host();
+    plants.setTable({ dressings: [{ dressingId: 'woods', species: [GRASS, TREE, { ...TREE, model: 'fir' }] }], materials: [[3, 0]] });
+    plants.setWorld('w', [plant(5000, 10), plant(5100, 10), plant(9000, 10, 0, 1, 2)]);
+    const made = (): Set<GpuCopySet> => new Set(stored.meshes().map((m) => (m.userData[GPU_COPIES_KEY] as { set: GpuCopySet }).set));
+    const at = (x: number): { drawn: number; sets: number; there: number } => {
+      plants.update(eyeAt(x, 0, 10), () => 50);
+      for (let i = 0; i < 3; i += 1) stored.update();
+      return { drawn: plants.stats().drawn, sets: made().size, there: [...made()].reduce((n, set) => n + thereIn(set).length, 0) };
+    };
+    // Nobody is near a plant: a set of each kind is there with nothing to be seen in it.
+    expect(at(0)).toEqual({ drawn: 0, sets: 2, there: 0 });
+    const [sets, came] = [made(), moves()];
+    // Coming near one and leaving it again writes into the set there is.
+    expect(at(5000)).toEqual({ drawn: 1, sets: 2, there: 1 });
+    expect(at(0)).toEqual({ drawn: 0, sets: 2, there: 0 });
+    expect(made()).toEqual(sets);
+    expect(moves()).toBe(came);
+  });
+
   it("makes a tile's rows from its list: one copy a plant of a large species, at its foot, turned and sized as it is", () => {
     const { stored, plants } = host();
     const list = [plant(10, 10, 0, 1), plant(30, 12, 90, 0.5), plant(50, 14, 45, 1.5), plant(70, 16, 30, 2), plant(90, 18, 0, 1, 0), { ...plant(110, 20), dressing: 'gone' }];
