@@ -29,11 +29,12 @@ export type DecalReceiverKind = 'voxel' | 'instances' | 'meshes';
  * - `page_layer_empty`: its row reads no image and sets no value (every channel off), or an image layer the bound
  *   page array does not have;
  * - `image_not_arrived`: its albedo image is still on its way (not counted as drawn yet);
+ * - `too_far`: every eye is further away than it fades out at (not counted as drawn);
  * - `unplaced`: its images are on another page array than the one bound (not counted as drawn);
  * - `counted_not_drawn`: it reaches receivers, but no draw of the last frame that drew the scene wore the decal variant over any of them
  *   (they were out of view, or their draws took another path: another scene, an override material).
  */
-export type DecalNoMarkReason = 'no_receiver_in_box' | 'receiver_not_in_layers' | 'page_layer_empty' | 'image_not_arrived' | 'unplaced' | 'counted_not_drawn';
+export type DecalNoMarkReason = 'no_receiver_in_box' | 'receiver_not_in_layers' | 'page_layer_empty' | 'image_not_arrived' | 'too_far' | 'unplaced' | 'counted_not_drawn';
 
 /** One decal's reach (diagnostics `renderer.projectedDecals.reach`). */
 export interface DecalReach {
@@ -125,6 +126,8 @@ export interface DecalReachInput {
   readonly on: string | null;
   /** Its albedo image is here and its material was placed by the last build (false: on its way). */
   readonly arrived: boolean;
+  /** An eye is near enough to see anything of it. */
+  readonly near: boolean;
   /** Its box and table row (undefined / null: not drawn). */
   readonly box: DecalHitBox | undefined;
   readonly row: DecalRow | null;
@@ -149,7 +152,7 @@ export function decalReach(scene: THREE.Object3D, pages: THREE.Texture | null, d
   const pageLayers = typeof depth === 'number' && depth > 0 ? depth : 1;
   const reach: DecalReach[] = decals.map((d) => {
     const base = { id: d.id, handle: d.handle, on: d.on };
-    if (d.box === undefined || d.row === null) return { ...base, receivers: { voxel: 0, instances: 0, meshes: 0 }, receiverDraws: 0, reason: d.arrived ? 'unplaced' : 'image_not_arrived' };
+    if (d.box === undefined || d.row === null) return { ...base, receivers: { voxel: 0, instances: 0, meshes: 0 }, receiverDraws: 0, reason: !d.arrived ? 'image_not_arrived' : d.near ? 'unplaced' : 'too_far' };
     const r = reachOf(d.box, receivers);
     const reached = r.receivers.voxel + r.receivers.instances + r.receivers.meshes;
     const receiverDraws = receiverDrawsOf(d.box, draws);

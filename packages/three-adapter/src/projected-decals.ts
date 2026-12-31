@@ -178,6 +178,9 @@ let nextId = 1;
  */
 export const DECALS_URL_PARAM = 'decals';
 
+/** Whether the page draws the decal steps on all that takes decals, whatever a decal reaches or how far off it is. */
+export const decalsEverywhere = (): boolean => new URLSearchParams(pageSearch()).get(DECALS_URL_PARAM) === 'all';
+
 /**
  * The projected decals of a scene: the data buffer (table, then index), the
  * page array (every set's pages in one: project-model `decalPageArrays`, its
@@ -215,7 +218,7 @@ export class ProjectedDecals {
   private boxes: (DecalHitBox | undefined)[] = [];
   private live = 0;
   /** `?decals=all`: every object a decal could mark is drawn as one that is marked. */
-  private readonly everywhere = new URLSearchParams(pageSearch()).get(DECALS_URL_PARAM) === 'all';
+  private readonly everywhere = decalsEverywhere();
   private coarse = new Map<number, number[]>();
   private big = new Set<number>();
   private layerUnion = 0;

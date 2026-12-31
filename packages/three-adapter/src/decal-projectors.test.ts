@@ -35,6 +35,13 @@ async function host(extra: { onProblem?: (code: string, message: string) => void
   return { h, scene, held, tick: (seconds: number) => (clock += seconds * 1000) };
 }
 
+/** A node at (`x`, 0, 0). */
+const nodeAt = (x: number): THREE.Object3D => {
+  const node = new THREE.Object3D();
+  node.position.x = x;
+  return node;
+};
+
 const spawnAt = (handle: number, x: number, more: Partial<DecalRequestLike> = {}): DecalRequestLike => ({ op: 'spawn', handle, entityId: null, decal: { size: [0.4, 0.4, 0.4], material: 'stain' }, position: [x, 0, 0], rotation: [0, 0, 0, 1], lifetime: 0, ...more });
 
 /**
@@ -215,10 +222,8 @@ describe('the decal host changing in place', () => {
       await drawnOnceItComes('first b', 2);
       frame(h, [{ ...spawnAt(1, 10), decal: { size: [0.4, 0.4, 0.4], material: 'c' } }]);
       await drawnOnceItComes('first c', 3);
-      // (Its images leave the pages: they are laid out anew.)
-      const { builds } = h.observe();
       frame(h, [{ ...spawnAt(0, 0), op: 'clear' }]);
-      expect(h.observe()).toMatchObject({ drawn: 2, builds: builds + 1 });
+      expect(h.observe()).toMatchObject({ drawn: 2 });
       h.remove('two');
       wearing('second');
       h.refresh();
@@ -285,14 +290,12 @@ describe('the decal host changing in place', () => {
     const { h, scene } = await host();
     h.beforeFrame(renderer, [spawnAt(1, 0)]);
     const { data } = projectedDecalsOf(scene)!;
-    const first = data.updateRanges.map((u) => u.count);
+    // Only the lines in use are sent, not the room left for more.
+    expect(data.updateRanges).toHaveLength(1);
+    expect(data.updateRanges[0]!.count).toBeLessThan(data.array.length);
     for (let k = 0; k < 4; k += 1) h.beforeFrame(renderer, Array.from({ length: 30 }, (_, i) => spawnAt(2 + k * 30 + i, k * 30 + i * 3)));
     expect(h.observe().drawn).toBe(121);
     expect(projectedDecalsOf(scene)!.data).toBe(data);
-    // Only the lines in use are sent, not the room left for more.
-    expect(data.updateRanges).toHaveLength(1);
-    expect(data.updateRanges[0]!.count).toBeGreaterThan(first[0]!);
-    expect(data.updateRanges[0]!.count).toBeLessThan(data.array.length);
     h.dispose();
   });
 
@@ -308,13 +311,14 @@ describe('the decal host changing in place', () => {
     });
     h.beforeFrame(renderer);
     const { data } = projectedDecalsOf(scene)!;
-    const sent = data.updateRanges[0]!.count;
+    const { cells } = h.observe();
     // Each by itself.
     nodes.forEach((node, i) => node.position.set((i % 20) * 5.5, Math.floor(i / 20) * 5.5, 0.5));
     h.beforeFrame(renderer);
-    expect(h.observe()).toMatchObject({ drawn: 340, builds: 2 });
+    h.beforeFrame(renderer);
+    expect(h.observe()).toMatchObject({ drawn: 340 });
+    expect(h.observe().cells).toBeGreaterThan(20 * cells);
     expect(projectedDecalsOf(scene)!.data).toBe(data);
-    expect(data.updateRanges[0]!.count).toBeGreaterThan(4 * sent);
     h.dispose();
   });
 
@@ -374,6 +378,271 @@ describe('the decal host changing in place', () => {
     expect(h.observe().dropped).toBeGreaterThan(0);
     h.beforeFrame(renderer, [spawnAt(102, 0)]);
     expect(problems).toEqual(['decal_overlap']);
+    h.dispose();
+  });
+});
+
+/** A host whose materials' images are on the build's pages: `here` lets one's pages arrive ('bent' has a normal map too, that of 'scar' comes by itself). */
+async function pagedHost(materials: readonly string[]) {
+  const pages = new THREE.DataArrayTexture(new Uint8Array(4 * 8), 1, 1, 8);
+  const comes = new Map<string, (() => void)[]>();
+  const library = createMaterialLibrary({ loadTexture: (id) => new Promise((done) => void comes.set(id, [...(comes.get(id) ?? []), () => done(pages)])) });
+  library.setMaterials(materials.map((id, layer) => ({ materialId: id, name: id, shader: 'decal', params: {}, textures: {}, decalPage: { rect: [0, 0, 1, 1], mip: 2, albedo: { texture: `page of ${id}`, layer }, ...(id === 'bent' ? { normal: { texture: `page of ${id}`, layer: 7 } } : id === 'scar' ? { normal: { texture: 'normals of scar', layer: 6 } } : {}) } })));
+  const scene = new THREE.Scene();
+  let clock = 0;
+  const h = createDecalProjectors({ scene, materialOf: (k, id) => library.projectedDecal!(k, id), now: () => clock });
+  const here = async (id: string, what = 'page'): Promise<void> => {
+    // (Asked for once a decal wears it.)
+    library.projectedDecal!(`probe ${id}`, id);
+    for (const done of comes.get(`${what} of ${id}`)!) done();
+    await settle();
+  };
+  return { h, scene, here, tick: (seconds: number) => (clock += seconds * 1000) };
+}
+
+describe('decals whose images are on the build\'s pages', () => {
+  it('the first of a kind goes in beside the others, and so do those whose image arrives: nothing is built again', async () => {
+    const { h, scene, here } = await pagedHost(['stain', 'hole', 'late']);
+    await here('stain');
+    await here('hole');
+    for (let i = 0; i < 3; i += 1) h.set(`d${i}`, nodeAt(i * 4), { size: [1, 1, 1], material: 'stain' });
+    h.beforeFrame(renderer);
+    expect(h.observe()).toMatchObject({ drawn: 3, builds: 1 });
+    h.beforeFrame(renderer, [{ ...spawnAt(1, 30), decal: { size: [0.4, 0.4, 0.4], material: 'hole' } }, { ...spawnAt(2, 40), decal: { size: [0.4, 0.4, 0.4], material: 'late' } }]);
+    expect([listedAt(scene, 30), listedAt(scene, 40)]).toEqual([1, 0]);
+    await here('late');
+    h.beforeFrame(renderer);
+    expect([listedAt(scene, 30), listedAt(scene, 40)]).toEqual([1, 1]);
+    // Its layer of the pages is what the row reads.
+    const { data } = projectedDecalsOf(scene)!;
+    expect([3, 4].map((row) => data.array[(row * DECAL_ROW_TEXELS + 4) * 4])).toEqual([1, 2]);
+    // The last of a kind goes, and one comes again.
+    h.beforeFrame(renderer, [{ ...spawnAt(0, 0), op: 'clear' }]);
+    h.beforeFrame(renderer, [{ ...spawnAt(3, 50), decal: { size: [0.4, 0.4, 0.4], material: 'hole' } }]);
+    expect(listedAt(scene, 50)).toBe(1);
+    expect(h.observe()).toMatchObject({ drawn: 4, unplaced: 0, builds: 1 });
+    h.dispose();
+  });
+
+  it('one that nobody wore while another image of it came is read with it once it is worn again', async () => {
+    const { h, scene, here } = await pagedHost(['stain', 'scar']);
+    await here('stain');
+    await here('scar');
+    h.set('d', nodeAt(0), { size: [1, 1, 1], material: 'stain' });
+    /** The layer the second row reads its normals from. */
+    const normals = (): number => projectedDecalsOf(scene)!.data.array[(DECAL_ROW_TEXELS + 4) * 4 + 1]!;
+    const scar = (handle: number): DecalRequestLike => ({ ...spawnAt(handle, 30), decal: { size: [0.4, 0.4, 0.4], material: 'scar' } });
+    h.beforeFrame(renderer);
+    h.beforeFrame(renderer, [scar(1)]);
+    expect([listedAt(scene, 30), normals()]).toEqual([1, -1]);
+    h.beforeFrame(renderer, [{ ...spawnAt(0, 0), op: 'clear' }]);
+    await here('scar', 'normals');
+    h.beforeFrame(renderer, [scar(2)]);
+    expect([listedAt(scene, 30), normals()]).toEqual([1, 6]);
+    expect(h.observe().builds).toBe(1);
+    h.dispose();
+  });
+
+  it('what is sent of a change is what changed: the card\'s copy is the page\'s after every frame', async () => {
+    const { h, scene, here, tick } = await pagedHost(['stain', 'hole']);
+    await here('stain');
+    await here('hole');
+    let s = 11;
+    const rnd = (): number => ((s = (s * 48271) % 2147483647) / 2147483647);
+    const nodes = Array.from({ length: 300 }, (_, i) => {
+      const node = new THREE.Object3D();
+      node.position.set(rnd() * 200, rnd() * 4, rnd() * 200);
+      h.set(`d${i}`, node, { size: [1 + rnd() * 3, 1, 2], material: 'stain', fadeDistance: 30 });
+      return node;
+    });
+    let card: Float32Array | null = null;
+    let sent = 0;
+    let of: THREE.BufferAttribute | null = null;
+    /** What three does with a buffer a draw reads: all of it once, then the parts named. */
+    const upload = (): void => {
+      const { data } = projectedDecalsOf(scene)!;
+      if (data !== of) [of, card] = [data, new Float32Array(data.array.length)];
+      sent = 0;
+      for (const { start, count } of data.updateRanges) {
+        card!.set((data.array as Float32Array).subarray(start, start + count), start);
+        sent += count;
+      }
+      data.clearUpdateRanges();
+      expect(card!.findIndex((v, i) => v !== data.array[i])).toBe(-1);
+    };
+    const eye = [100, 1, 100];
+    let small = 0;
+    let faded = 0;
+    for (let f = 0; f < 400; f += 1) {
+      eye[0] = 100 + 60 * Math.cos(f / 80);
+      eye[2] = 100 + 60 * Math.sin(f / 80);
+      if (f % 3 === 0) nodes[Math.floor(rnd() * nodes.length)]!.position.x += rnd() - 0.5;
+      tick(1 / 60);
+      h.beforeFrame(renderer, f % 5 === 0 ? [{ ...spawnAt(f, eye[0]! + rnd()), decal: { size: [0.2, 0.2, 0.2], material: 'hole' }, lifetime: 2 }] : [], () => null, false, eye);
+      // (A picture may go by that draws nothing marked: what waits is sent with the next.)
+      if (f % 4 !== 1) upload();
+      if (f > 0 && sent < 20_000) small += 1;
+      faded += h.observe().fading > 0 ? 1 : 0;
+    }
+    expect(faded, 'frames in which some fade').toBeGreaterThan(200);
+    expect(h.observe().updates).toBeGreaterThan(200);
+    expect(h.observe().builds).toBeLessThan(12);
+    // A twentieth of the buffer at most, in nearly every frame.
+    expect(small).toBeGreaterThan(380);
+    h.dispose();
+  });
+});
+
+describe('the level\'s decals that fade out with the distance', () => {
+  /** One every 5 m along a road of `length`, each seen from 20 m. */
+  const road = async (length: number, more: Partial<{ fadeDistance: number }> = {}) => {
+    const made = await host();
+    const nodes = Array.from({ length: Math.floor(length / 5) + 1 }, (_, i) => {
+      const node = nodeAt(i * 5);
+      made.h.set(`d${i}`, node, { size: [1, 1, 1], material: 'stain', fadeDistance: 20, ...more });
+      return node;
+    });
+    const frame = (...eyes: number[]): void => made.h.beforeFrame(renderer, [], () => null, false, eyes.flatMap((x) => [x, 0, 0]));
+    /** Where along the road a decal is listed. */
+    const listed = (): number[] => nodes.map((_, i) => i * 5).filter((x) => listedAt(made.scene, x) > 0);
+    return { ...made, nodes, frame, listed };
+  };
+
+  it('are in the table while an eye is near enough to see them, on its way through the level without a build', async () => {
+    const { h, frame, listed } = await road(2000);
+    let most = 0;
+    for (let x = 0; x <= 1000; x += 0.7) {
+      frame(x);
+      const { drawn } = h.observe();
+      most = Math.max(most, drawn);
+      if (Math.round(x / 0.7) % 40 !== 0) continue;
+      const there = listed();
+      expect(there).toHaveLength(drawn);
+      for (let at = Math.ceil(Math.max(0, x - 20) / 5) * 5; at <= x + 20; at += 5) expect(there).toContain(at);
+    }
+    // Those of some fifty metres to each side at most, of 2 km.
+    expect(most).toBeLessThan(22);
+    expect(h.observe()).toMatchObject({ builds: 1, decals: 401 });
+    expect(h.observe().far + h.observe().drawn).toBe(401);
+    h.dispose();
+  });
+
+  it('all count, however far off, with ?decals=all: a recording of a game\'s shaders meets what each of them marks', async () => {
+    vi.stubGlobal('location', { search: '?decals=all' });
+    try {
+      const { h, frame } = await road(2000);
+      frame(-500);
+      expect(h.observe()).toMatchObject({ drawn: 401, far: 0 });
+      h.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('an eye that goes to and fro takes none in and out', async () => {
+    const { h, frame } = await road(400);
+    frame(100);
+    for (const x of [105, 100, 95, 100]) frame(x);
+    const { updates } = h.observe();
+    for (let i = 0; i < 20; i += 1) for (const x of [105, 100, 95, 100]) frame(x);
+    expect(h.observe().updates).toBe(updates);
+    h.dispose();
+  });
+
+  it('each eye of several sees its own; one that jumps has a new table at once, built whole', async () => {
+    const { h, frame, listed } = await road(2000);
+    frame(0, 1000);
+    expect(listed()).toEqual(expect.arrayContaining([0, 5, 10, 15, 20, 980, 1000, 1020]));
+    expect(listed()).not.toContain(500);
+    frame(500, 500);
+    expect(listed()).toEqual(expect.arrayContaining([480, 500, 520]));
+    expect(listed()).not.toContain(1000);
+    h.dispose();
+    const many = await road(4000, { fadeDistance: 600 });
+    many.frame(0);
+    many.frame(3000);
+    expect(many.h.observe()).toMatchObject({ builds: 2, updates: 0 });
+    many.h.dispose();
+  });
+
+  it('one that is moved to an eye, or fades out nowhere, is there whatever the others are', async () => {
+    const { h, scene, nodes, frame } = await road(1000);
+    h.set('always', nodeAt(903), { size: [1, 1, 1], material: 'stain' });
+    frame(0);
+    expect([listedAt(scene, 903), listedAt(scene, 900)]).toEqual([1, 0]);
+    // (Off the road, beside the eye.)
+    nodes[150]!.position.x = -3;
+    h.moved('d150');
+    frame(0);
+    expect(listedAt(scene, -3)).toBe(1);
+    nodes[150]!.position.x = 750;
+    h.moved('d150');
+    frame(0);
+    expect([listedAt(scene, -3), listedAt(scene, 750)]).toEqual([0, 0]);
+    // It fades out further away now.
+    h.set('d150', nodes[150]!, { size: [1, 1, 1], material: 'stain', fadeDistance: 800 });
+    frame(0);
+    expect(listedAt(scene, 750)).toBe(1);
+    h.dispose();
+  });
+
+  it('what those far away change is blended from the start: coming near them makes no program anew', async () => {
+    const { h, scene, here } = await pagedHost(['stain', 'bent']);
+    await here('stain');
+    await here('bent');
+    h.set('near', new THREE.Object3D(), { size: [1, 1, 1], material: 'stain', fadeDistance: 20 });
+    h.set('far', nodeAt(500), { size: [1, 1, 1], material: 'bent', fadeDistance: 20 });
+    h.beforeFrame(renderer, [], () => null, false, [0, 0, 0]);
+    const { uses } = projectedDecalsOf(scene)!;
+    expect(uses & 2).toBe(2);
+    h.beforeFrame(renderer, [], () => null, false, [500, 0, 0]);
+    expect([listedAt(scene, 0), listedAt(scene, 500)]).toEqual([0, 1]);
+    expect(projectedDecalsOf(scene)!.uses).toBe(uses);
+    expect(h.observe().reach.find((r) => r.id === 'near')!.reason).toBe('too_far');
+    h.dispose();
+  });
+
+  it('one that comes and changes what none there did has it blended from then on, without a build, even while it is far off', async () => {
+    const { h, scene, here } = await pagedHost(['stain', 'bent']);
+    await here('stain');
+    await here('bent');
+    const frame = (): void => h.beforeFrame(renderer, [], () => null, false, [0, 0, 0]);
+    h.set('near', new THREE.Object3D(), { size: [1, 1, 1], material: 'stain', fadeDistance: 20 });
+    frame();
+    const { uses } = projectedDecalsOf(scene)!;
+    expect(uses & 2).toBe(0);
+    h.set('far', nodeAt(500), { size: [1, 1, 1], material: 'bent', fadeDistance: 20 });
+    frame();
+    expect(projectedDecalsOf(scene)!.uses & uses).toBe(uses);
+    expect(projectedDecalsOf(scene)!.uses & 2).toBe(2);
+    expect(h.observe()).toMatchObject({ builds: 1, drawn: 1, far: 1 });
+    h.dispose();
+  });
+
+  it('one that goes leaves the others where they are, whichever is kept in its place', async () => {
+    const { h, frame, listed } = await road(1000);
+    frame(0);
+    h.remove('d2');
+    frame(5);
+    expect(listed()).toEqual([0, 5, 15, 20, 25, 30]);
+    frame(1000);
+    expect(listed()).toEqual([975, 980, 985, 990, 995, 1000]);
+    h.dispose();
+  });
+
+  it('of thousands at rest only a share is looked at in a frame, all of them in turn', async () => {
+    const { h, nodes, frame } = await road(10_000);
+    for (let i = 0; i <= RESTLESS_FRAMES; i += 1) frame(0);
+    const looks = new Map<THREE.Object3D, number>();
+    for (const node of nodes) node.updateWorldMatrix = () => void looks.set(node, (looks.get(node) ?? 0) + 1);
+    const each: number[] = [];
+    for (let i = 0; i < 8; i += 1) {
+      looks.clear();
+      frame(0);
+      each.push(looks.size);
+    }
+    expect(Math.max(...each)).toBeLessThanOrEqual(256);
+    expect(each.reduce((a, b) => a + b, 0)).toBe(nodes.length);
     h.dispose();
   });
 });

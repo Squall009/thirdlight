@@ -253,19 +253,27 @@ How a pixel takes it:
   diagnostics count the dropped entries (`renderer.projectedDecals.dropped`).
   It is a cost per spot, not a cap: a level may hold any number of decals,
   spread out.
-- A decal added, removed, changed or moved rewrites only its own row of the
-  decal table and the grid cells it left and entered (a few microseconds);
-  the objects it may reach are looked for only near it. A still frame costs
-  nothing. The whole grid is built again only when the images change (a
-  page arrives, a material is edited), when a decal of a material not
-  placed yet comes, or when the grid's layout cannot take a change (far
-  more decals or much larger ones than it was built for): 10–20 ms for 200
-  decals.
+- **Give every decal of a level a `fadeDistance`.** One that has it counts
+  only while the camera (of a split screen: one of them) is near enough to
+  see anything of it, and a few metres more: past that it is in no list, no
+  pixel looks for it, and what only it marks draws with its own shader. So a
+  map of kilometres costs what is around the player: of 4,800 marks in a
+  city, 130 to 470. One without it counts from anywhere.
+- A decal added, removed, changed or moved, and one the camera comes near to
+  or leaves behind, rewrites only its own row of the decal table and the grid
+  cells it left and entered (a few microseconds), and only that is sent to
+  the graphics card; the objects it may reach are looked for only near it. So
+  does the first decal of a material, and one whose image arrives. A still
+  frame looks at a share of the decals (at most 256) and asks nothing of the
+  rest. The whole grid is built again only when a material is edited, when
+  the camera jumps to where none of the decals is that were near, or when the
+  grid's layout cannot take a change (far more decals, or most of them of
+  another size, than it was built for): 5–20 ms for 200 to 500 decals.
 - Measured on this engine's test host (Iris Xe, 1080p, uncapped), 200
   decals spread over a test level's ground, walls and props (they reach 226
   of its 238 scene draws): the scene pass +0.62 ms GPU, the main thread
   +0.35–0.4 ms (WebGPU) and +0.45–0.6 ms (WebGL 2) a frame, 2 more shaders; table
-  and grid 368 KiB. With 20 of them moving and 30 spawned a second (about
+  and grid 1 MiB, the least there is (4 for 500 near ones). With 20 of them moving and 30 spawned a second (about
   500 in all, 30 fading at a time): the changes 0.4–0.7 ms a frame (about
   50 decals changed), the frame as with 200 still decals. Without projected
   decals: nothing.
@@ -282,7 +290,8 @@ decal atlas has composed the build's pages (**Rebuild pages**), the pages
 themselves, as Play does.
 
 **Diagnostics.** Play's `renderer.projectedDecals`: `decals` (loaded,
-spawned ones included), `drawn`, `unplaced` (an image on a page array other
+spawned ones included), `drawn`, `far` (further from every camera than they
+fade out at: not drawn), `unplaced` (an image on a page array other
 than the one bound: not drawn), the grid's `cells` and `entries`, `dropped` (over
 the overlap budget), `builds` and `buildMs` (whole builds, the last one's
 time), `updates` and `updateMs` (frames that changed decals in place, the
@@ -300,7 +309,8 @@ decals over one of those: what proves a mark) and `reason` when it marks nothing
 `no_receiver_in_box`, `receiver_not_in_layers` (something stands in its box,
 in no decal layer it marks; a skinned mesh is in none),
 `page_layer_empty` (no image or value to mark with, or an image layer the
-bound pages lack), `image_not_arrived`, `unplaced` or `counted_not_drawn` (it reaches receivers but no draw of
+bound pages lack), `image_not_arrived`, `too_far` (from every camera),
+`unplaced` or `counted_not_drawn` (it reaches receivers but no draw of
 the last frame blended it over them: out of view, or drawn another way, such as another scene or an override
 material). The first time a spot has more decals than
 the overlap budget, Play's Problems say so (`decal_overlap`). `?decals=off`
