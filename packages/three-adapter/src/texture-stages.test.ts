@@ -10,6 +10,7 @@ import { planKtx2Parts, readKtx2Layout } from '@thirdlight/project-model';
 
 import { STAGE_WRITE_BYTES_A_FRAME } from './texture-stages';
 import { createTextureStreamer, type AnyStreamed, type StreamSource } from './texture-streaming';
+import type { ReachedLevels } from './texture-reached';
 
 const BC7 = THREE.RGBA_BPTC_Format as number;
 const RGBA = THREE.RGBAFormat as number;
@@ -191,7 +192,7 @@ function expectWhole(shape: Shape, gpu: Gpu | undefined, top: number): void {
   }
 }
 
-async function page(shape: Shape, o: { readonly refuse?: (width: number) => boolean; readonly own?: boolean; readonly fill?: boolean; readonly budgetBytes?: number } = {}) {
+async function page(shape: Shape, o: { readonly refuse?: (width: number) => boolean; readonly own?: boolean; readonly fill?: boolean; readonly budgetBytes?: number; readonly reached?: ReachedLevels } = {}) {
   const fake = fakeRenderer(shape, o.refuse);
   /** The data of every level decoded so far, and (`own`) every part read. */
   const decoded: Uint8Array[] = [];
@@ -209,7 +210,7 @@ async function page(shape: Shape, o: { readonly refuse?: (width: number) => bool
   };
   let clock = 0;
   const sizes: number[] = [];
-  const streamer = createTextureStreamer({ budgetBytes: o.budgetBytes ?? 1 << 30, fill: o.fill === true, now: () => clock, decode, onResize: (_i, _t, bytes) => sizes.push(bytes) });
+  const streamer = createTextureStreamer({ budgetBytes: o.budgetBytes ?? 1 << 30, fill: o.fill === true, ...(o.reached !== undefined ? { reached: o.reached } : {}), now: () => clock, decode, onResize: (_i, _t, bytes) => sizes.push(bytes) });
   const root = await streamer.open('texture', o.own === true ? { parts: file.parts, own: true, read: own } : file);
   const map = root.clone() as AnyStreamed;
   const scene = new THREE.Scene();
@@ -655,5 +656,47 @@ describe('textures held at full size while there is room (`fill`)', () => {
     await refused.settle();
     expect(refused.state().resident).toBe(1);
     refused.streamer.dispose();
+  });
+});
+
+describe('levels reached when the game was played before', () => {
+  const store = (had: Record<string, number> = {}): ReachedLevels & { readonly kept: Map<string, number> } => {
+    const kept = new Map(Object.entries(had));
+    return { kept, read: async () => new Map(kept), keep: (levels) => levels.forEach((l, id) => kept.set(id, l)) };
+  };
+
+  it('are kept as the scene asks for them, and there at the next start before anything sees them, no further', async () => {
+    const reached = store();
+    const first = await page(PICTURE, { reached });
+    first.mesh.position.z = -1;
+    await first.settle();
+    const level = first.state().wanted;
+    expect(level).toBeLessThan(first.state().tail);
+    expect(reached.kept).toEqual(new Map([['texture', level]]));
+    first.streamer.dispose();
+
+    const second = await page(PICTURE, { reached });
+    second.mesh.position.z = 400;
+    second.drawnMaps.length = 0;
+    const frames = await second.settle();
+    expect([second.state().wanted, second.state().resident]).toEqual([second.state().tail, level]);
+    second.whole(second.map, level);
+    expect(Math.max(...frames.map((f) => f.sent + f.whole))).toBeLessThanOrEqual(STAGE_WRITE_BYTES_A_FRAME);
+    second.streamer.dispose();
+  });
+
+  it('are read behind a loading screen too, and never past the budget', async () => {
+    frameArbiter.cover(true);
+    try {
+      for (const budgetBytes of [1 << 30, PICTURE.bytes(1)]) {
+        const p = await page(PICTURE, { reached: store({ texture: 0 }), budgetBytes });
+        p.mesh.position.z = 400;
+        await p.settle();
+        expect(p.state().resident).toBe(budgetBytes === 1 << 30 ? 0 : 1);
+        p.streamer.dispose();
+      }
+    } finally {
+      frameArbiter.cover(false);
+    }
   });
 });

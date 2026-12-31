@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { pageShaderLists, type KeptLists } from './shader-lists';
+import { pageShaderLists, pageTextureLevels, type KeptLists } from './shader-lists';
 
 const list = (key: string) => ({ v: 1 as const, texts: { t: 'wgsl' }, layouts: {}, programs: [{ key, name: key, levels: ['high'], of: { layout: 'auto' as const, compute: { module: 't' } } }] });
 const file = async (engine: string, of = list('shipped')): Promise<ArrayBuffer> => new Response(new Blob([JSON.stringify({ engine, ...of })]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
@@ -36,5 +36,18 @@ describe('an exported page\'s shader lists', () => {
     expect(await gone(null).read()).toEqual([]);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+});
+
+describe('the levels a game\'s textures reached', () => {
+  it('are there at its next start, beside its shaders and apart from another game\'s; what is no level is left out', async () => {
+    const kept = machine();
+    expect((await pageTextureLevels('a', kept).read()).size).toBe(0);
+    pageTextureLevels('a', kept).keep(new Map([['bark', 0], ['wall', 2]]));
+    expect(await pageTextureLevels('a', kept).read()).toEqual(new Map([['bark', 0], ['wall', 2]]));
+    expect((await pageTextureLevels('b', kept).read()).size).toBe(0);
+    await kept.put('b|textures', { bark: -1, wall: 'x', sky: 1 });
+    expect(await pageTextureLevels('b', kept).read()).toEqual(new Map([['sky', 1]]));
+    expect((await pageTextureLevels('a', null).read()).size).toBe(0);
   });
 });

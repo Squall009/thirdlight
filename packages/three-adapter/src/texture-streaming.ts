@@ -54,6 +54,7 @@ import { updateSceneMatrices } from './scene-matrices';
 import type { TakeTextureRenderer } from './region-texture';
 import { exchangeable, exchangeGpuTexture } from './texture-exchange';
 import { TextureNeeds, type AskedTexture, type SideBySide } from './texture-needs';
+import { TextureReached, type ReachedLevels } from './texture-reached';
 import { TextureStages, textureLike } from './texture-stages';
 import type { ViewLens } from './view-eyes';
 
@@ -285,6 +286,11 @@ export interface TextureStreamerOptions {
    * none behind a loading screen. Default false.
    */
   readonly fill?: boolean;
+  /**
+   * The levels textures reached when this game was played before. They are read ahead of the need while the budget has
+   * room and nothing seen waits, behind a loading screen too: what a player comes to is there before they do.
+   */
+  readonly reached?: ReachedLevels;
   /** How often the needs are worked out again (ms): the frames in between look at a share of the scene each. */
   readonly intervalMs?: number;
   readonly now?: () => number;
@@ -344,6 +350,8 @@ const INTERVAL_MS = 200;
 const LEAST_SHARE = 1 / 60;
 /** After a level failed to read or decode, the texture waits this long before the next try (a lost connection is not hammered). */
 const LEVEL_RETRY_MS = 2000;
+/** Level reads and decodes at once behind a loading screen, where no frame waits for them. */
+const UNSEEN_LOADS = 6;
 /** Levels `first..last` of a stream, decoded from its head and the `parts` read (by their index). */
 async function decodeLevels(decode: NonNullable<TextureStreamerOptions['decode']>, s: TextureStream, first: number, last: number, parts: ReadonlyMap<number, Uint8Array>): Promise<Mip[]> {
   const read = (range: Ktx2Range): Uint8Array => {
@@ -369,7 +377,7 @@ const bytesOf = (s: TextureStream, level: number): number => residentBytes({ lev
 /** Its GPU textures: one for each user that samples it its own way. */
 const copiesOf = (s: TextureStream): number => Math.max(1, s.copies.size);
 
-/** The streams a level is to be read for, in order: what the scene asks for (the furthest below what it needs, then the larger on screen), and what is only asked for while there is room (`fill`). */
+/** The streams a level is to be read for, in order: what the scene asks for (the furthest below what it needs, then the larger on screen), and what is only asked for while there is room (ahead of the need, or `fill`). */
 function waitingOf(target: ReadonlyMap<TextureStream, number>, at: number): { readonly needed: TextureStream[]; readonly spare: TextureStream[] } {
   const needed: TextureStream[] = [];
   const spare: TextureStream[] = [];
@@ -379,6 +387,22 @@ function waitingOf(target: ReadonlyMap<TextureStream, number>, at: number): { re
   return { needed, spare };
 }
 
+/** What the round has found so far is asked for (`whole`: it is through, so what it did not find no longer is); whether that asks for more than before. */
+function heed(streams: Iterable<TextureStream>, whole: boolean): boolean {
+  let more = false;
+  for (const s of streams) {
+    if (s.pinned) {
+      s.wanted = 0;
+      s.weight = Number.MAX_SAFE_INTEGER;
+      continue;
+    }
+    more ||= s.asked < s.wanted;
+    s.wanted = whole ? s.asked : Math.min(s.wanted, s.asked);
+    s.weight = whole ? s.askedWeight : Math.max(s.weight, s.askedWeight);
+  }
+  return more;
+}
+
 export function createTextureStreamer(options: TextureStreamerOptions): TextureStreamer {
   const bound = options.boundBytes ?? Infinity;
   let budget = Math.max(0, Math.min(bound, options.budgetBytes));
@@ -386,6 +410,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
   const inFlight = Math.max(1, options.inFlight ?? 2);
   const interval = options.intervalMs ?? INTERVAL_MS;
   const fill = options.fill === true;
+  const reached = new TextureReached(options.reached, now, () => (lastUpdate = -Infinity));
   let refusedAt = Infinity; // What the textures held when the device refused one more: the budget goes no higher.
   const streams = new Set<TextureStream>();
   /** When the scene was measured last (−Infinity: it is to be at its next frame, whatever the time). */
@@ -538,23 +563,27 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
 
   /** Start the loads the plan asks for (neediest first), up to the in-flight limit. */
   const pump = (): void => {
-    if (loads >= inFlight) return;
+    const most = frameArbiter.unseen ? Math.max(inFlight, UNSEEN_LOADS) : inFlight;
+    if (loads >= most) return;
     const at = now();
     const { needed, spare } = waitingOf(target, at);
     for (const s of needed.filter(canLoad)) {
-      if (loads >= inFlight) break;
+      if (loads >= most) break;
       loadNext(s);
     }
-    if (loads === 0 && !frameArbiter.unseen) loadSpare(spare);
+    // What was reached before comes with what is needed, in what that leaves free; the rest (`fill`) one at a time.
+    loadSpare(spare.filter((s) => s.resident > reached.of(s.id)), most);
+    if (!frameArbiter.unseen) loadSpare(spare, 1);
   };
 
-  /** A level nothing seen asks for (`fill`). One never drawn has its tail made on the GPU first: the level is made beside it. */
-  const loadSpare = (spare: readonly TextureStream[]): void => {
+  /** Levels nothing seen asks for, until `most` load. One never drawn has its tail made on the GPU first: the level is made beside it. */
+  const loadSpare = (spare: readonly TextureStream[], most: number): void => {
     // (Drawn on WebGL a texture's data stay in the page's memory too: gigabytes of what nobody looks at.)
     if (gpu === null) return;
     for (const s of spare) {
+      if (loads >= most) return;
       if (!stages.holds(s) && !stages.drawn(gpu, s)) for (const t of s.copies.size > 0 ? s.copies : [s.root]) gpu.initTexture(t);
-      if (canLoad(s)) return loadNext(s);
+      if (canLoad(s)) loadNext(s);
     }
   };
 
@@ -562,32 +591,17 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
   const needs = new TextureNeeds();
   let looked = -Infinity;
 
-  /** What the round has found so far is asked for (`whole`: it is through, so what it did not find no longer is); whether that asks for more than before. */
-  const heed = (whole: boolean): boolean => {
-    let more = false;
-    for (const s of streams) {
-      if (s.pinned) {
-        s.wanted = 0;
-        s.weight = Number.MAX_SAFE_INTEGER;
-        continue;
-      }
-      more ||= s.asked < s.wanted;
-      s.wanted = whole ? s.asked : Math.min(s.wanted, s.asked);
-      s.weight = whole ? s.askedWeight : Math.max(s.weight, s.askedWeight);
-    }
-    return more;
-  };
-
   const plan = (): void => {
+    reached.asked(streams);
     const candidates: MipCandidate[] = [];
     const byId = new Map<string, TextureStream>();
     let i = 0;
     for (const s of streams) {
       const id = `${i++}`;
       byId.set(id, s);
-      candidates.push({ id, levelBytes: s.levelBytes, tail: s.tail, resident: s.resident, wanted: s.wanted, copies: copiesOf(s), weight: s.weight, top: s.top });
+      candidates.push({ id, levelBytes: s.levelBytes, tail: s.tail, resident: s.resident, wanted: s.wanted, copies: copiesOf(s), weight: s.weight, top: s.top, ahead: fill ? 0 : Math.min(s.tail, reached.of(s.id)) });
     }
-    const p = planMipLevels(candidates, Math.min(budget, refusedAt), fixedBytes(), fill);
+    const p = planMipLevels(candidates, Math.min(budget, refusedAt), fixedBytes());
     target = new Map();
     for (const [id, t] of p.target) target.set(byId.get(id)!, t);
     // Drops at once (the budget holds before any load lands); loads one level at a time.
@@ -725,7 +739,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
         needs.begin(scene, also, batches);
       }
       const through = needs.look(views, share, t);
-      if (heed(through) || through) plan();
+      if (heed(streams, through) || through) plan();
     },
 
     pin(texture) {

@@ -1,12 +1,12 @@
 /**
  * Where an exported page's lists of GPU programs come from (three-adapter's program-list.ts compiles them): the file
  * the export ships beside index.html, and what this player's machine met beyond it, kept in the browser for the
- * page's next start.
+ * page's next start. The levels its textures reached are kept beside them.
  *
  * What the machine keeps is let go once the shipped file or the game's build is another: another engine build writes
  * other programs, and the next start meets what is still lacking.
  */
-import { mergeProgramLists, programListOf, type ProgramListDoc, type ProgramListPort } from '@thirdlight/three-adapter';
+import { mergeProgramLists, programListOf, type ProgramListDoc, type ProgramListPort, type ReachedLevels } from '@thirdlight/three-adapter';
 
 const DATABASE = 'thirdlight-shaders';
 const STORE = 'lists';
@@ -80,5 +80,20 @@ export function pageShaderLists(o: PageShaderLists): ProgramListPort {
       // Nothing is lost that a next run would not meet again.
       kept?.put(o.game, { of, list: mine } satisfies Kept).catch(() => undefined);
     },
+  };
+}
+
+/** The levels a game's textures reached on this machine, for its next start (texture-streaming.ts reads them ahead). */
+export function pageTextureLevels(game: string, kept: KeptLists | null = browserKeptLists()): ReachedLevels {
+  const key = `${game}|textures`;
+  return {
+    async read() {
+      const had = await kept?.get(key);
+      const levels = new Map<string, number>();
+      if (typeof had !== 'object' || had === null) return levels;
+      for (const [id, level] of Object.entries(had)) if (Number.isInteger(level) && level >= 0) levels.set(id, level as number);
+      return levels;
+    },
+    keep: (levels) => void kept?.put(key, Object.fromEntries(levels)).catch(() => undefined),
   };
 }
