@@ -5,7 +5,7 @@ import { canonicalEnvironment, validateEnvironment, type PostConfig } from './ma
 import { TEXTURE_BUDGET_DEFAULT_MB, textureBudgetBoundOf, textureBudgetBytesOf } from './texture-streaming';
 import type { DeviceGpuClass } from './quality-device';
 import { voxelPoolSlotEdge, voxelPoolUsableBytes } from './voxel-pool-size';
-import { DEFAULT_QUALITY_LEVELS, FLUID_RIPPLE_BUDGET_BYTES_BY_TIER, FOG_WINDOW_BUDGET_BYTES_BY_TIER, FOG_WINDOW_TEXEL_BYTES, FOG_PRESENCE_BUDGET_BYTES_BY_TIER, FOG_PRESENCE_BYTES, IMPOSTOR_BUDGET_BYTES_BY_TIER, INSTANCE_SETS_READING_BYTES, SCENE_COLOUR_BUDGET_BYTES_BY_TIER, FRAME_BUDGET_BY_TIER, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, gpuPassBudgetMs, gpuPassIdleBudgetMs, LIGHT_VOLUME_BUDGET_BYTES_BY_TIER, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, PROBE_RESIDENT_BYTES, REGION_STITCH_BUDGET_BYTES, SUN_FIELD_BUDGET_BYTES, WALK_GRAPH_BUDGET_BYTES, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_WALK_GPU_BUDGET_BYTES, voxelLightVolumeSettingsProblems, frameBudgetMs, levelFrameBudget, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, levelLeastScaleShare, levelLighting, levelPost, levelScalingIsEngineDefault, levelVoxels, LOW_FRAME_RATE_CAP, LOW_MEMORY_BUDGET_MIB, qualityLevelOf, UPSCALED_RENDER_SCALE, qualityLevelsOf, type QualityLevelConfig, DISCRETE_ASSUMED_GIB, gpuTarget, largestTransientBytes, memoryBudgetBytes, memoryBudgetOn, memoryScale, playerMayRaise, MEMORY_SCALE_MAX, PLAYER_MEMORY_SCALE_MAX, SHARED_MEMORY_SCALE_MAX, SYSTEM_MEMORY_SCALE_MAX, voxelWorldBudgets, MEMORY_SCALED_IDS, VOXEL_TEXEL_DENSITY_BY_TIER, type MachineMemory } from './quality-levels';
+import { DEFAULT_QUALITY_LEVELS, FLUID_RIPPLE_BUDGET_BYTES_BY_TIER, FOG_WINDOW_BUDGET_BYTES_BY_TIER, FOG_WINDOW_TEXEL_BYTES, FOG_PRESENCE_BUDGET_BYTES_BY_TIER, FOG_PRESENCE_BYTES, IMPOSTOR_BUDGET_BYTES_BY_TIER, INSTANCE_SETS_READING_BYTES, SCENE_COLOUR_BUDGET_BYTES_BY_TIER, FRAME_BUDGET_BY_TIER, GPU_PASS_BUDGET, GPU_PASS_CATEGORIES, gpuPassBudgetMs, gpuPassIdleBudgetMs, LIGHT_VOLUME_BUDGET_BYTES_BY_TIER, MEMORY_BUDGET_BY_TIER, PHYSICS_MEMORY_CAP_BYTES, PROBE_RESIDENT_BYTES, REGION_STITCH_BUDGET_BYTES, SOFTWARE_VOXEL_MATERIAL_POOL_BYTES, SUN_FIELD_BUDGET_BYTES, WALK_GRAPH_BUDGET_BYTES, VOXEL_COVER_BUDGET_BYTES_BY_TIER, VOXEL_MATERIAL_POOL_BYTES_BY_TIER, VOXEL_WALK_GPU_BUDGET_BYTES, voxelLightVolumeSettingsProblems, frameBudgetMs, levelFrameBudget, LIGHTING_TIERS, LIGHTING_TIER_SETTINGS, levelLeastScaleShare, levelLighting, levelPost, levelScalingIsEngineDefault, levelVoxels, LOW_FRAME_RATE_CAP, LOW_MEMORY_BUDGET_MIB, qualityLevelOf, UPSCALED_RENDER_SCALE, qualityLevelsOf, type QualityLevelConfig, DISCRETE_ASSUMED_GIB, gpuTarget, largestTransientBytes, memoryBudgetBytes, memoryBudgetOn, memoryScale, playerMayRaise, MEMORY_SCALE_MAX, PLAYER_MEMORY_SCALE_MAX, SHARED_MEMORY_SCALE_MAX, SYSTEM_MEMORY_SCALE_MAX, voxelWorldBudgets, MEMORY_SCALED_IDS, VOXEL_TEXEL_DENSITY_BY_TIER, type MachineMemory } from './quality-levels';
 import { validateQualityBindings } from './save-schema';
 import { bucketSystemMemoryGiB, FRAME_SLICE_DEFAULTS, MEMORY_BUDGET_IDS, SPAN_CATEGORIES } from '@thirdlight/shared';
 import { SETTLE_SPANS_PER_TICK, FAR_BUDGET_BYTES, FAR_GPU_BUDGET_BYTES_BY_TIER, UNDO_MEMORY_BUDGET_BYTES, VOXEL_STREAM_BUDGET_BYTES } from '@thirdlight/voxel';
@@ -459,6 +459,7 @@ describe('the memory budgets on a machine (memoryScale, memoryBudgetBytes)', () 
             expect(e.id).toBe(f.id);
             if (f.id === 'voxelStream') expect(e.bytes).toBe(f.bytes * Math.min(SYSTEM_MEMORY_SCALE_MAX, Math.max(1, m.systemGiB! / 8)));
             else if (!scaled.has(f.id)) expect(e.bytes).toBe(f.bytes);
+            else if (c === 'software' && f.id === 'voxelMaterials') expect(e.bytes).toBe(Math.min(f.bytes, SOFTWARE_VOXEL_MATERIAL_POOL_BYTES));
             else {
               expect(e.bytes).toBeGreaterThanOrEqual(f.bytes);
               expect(e.bytes).toBeLessThanOrEqual(MEMORY_SCALE_MAX * f.bytes);
@@ -473,7 +474,7 @@ describe('the memory budgets on a machine (memoryScale, memoryBudgetBytes)', () 
           if (c === 'software') expect(s).toBe(1);
           // Above the floor the GPU rows and the largest transient fit the machine's target; at the floor they are the floor's.
           if (s > 1) expect(on.sums.gpu + largestTransientBytes({ lighting: t }, m)).toBeLessThanOrEqual(gpuTarget(m));
-          else expect(on.sums.gpu).toBe(floor.sums.gpu);
+          else expect(on.sums.gpu).toBe(c === 'software' ? floor.sums.gpu - Math.max(0, VOXEL_MATERIAL_POOL_BYTES_BY_TIER[t] - SOFTWARE_VOXEL_MATERIAL_POOL_BYTES) : floor.sums.gpu);
           expect(on.target!.gpu).toBeGreaterThanOrEqual(gpuTarget(m));
         }
       }
@@ -499,6 +500,11 @@ describe('the memory budgets on a machine (memoryScale, memoryBudgetBytes)', () 
     // The voxel pool never gets more than its layers can hold at the level's slots.
     const low = memoryBudgetBytes({ lighting: 'low' }, 'voxelMaterials', { systemGiB: 1024, gpuGiB: 1024, gpuClass: 'discrete' });
     expect(low).toBeLessThanOrEqual(voxelPoolUsableBytes(voxelPoolSlotEdge(VOXEL_TEXEL_DENSITY_BY_TIER.low)));
+    // Software adapters stay under the array size limit on every tier; real GPUs and unknown machines keep their floor/scale.
+    for (const t of LIGHTING_TIERS) {
+      expect(memoryBudgetBytes({ lighting: t }, 'voxelMaterials', { gpuClass: 'software' })).toBe(SOFTWARE_VOXEL_MATERIAL_POOL_BYTES);
+      expect(memoryBudgetBytes({ lighting: t }, 'voxelMaterials', null)).toBe(VOXEL_MATERIAL_POOL_BYTES_BY_TIER[t]);
+    }
   });
 
   it("the chunks round the player follow the system's memory, whatever the GPU: what the simulation is told", () => {
