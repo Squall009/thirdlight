@@ -32,7 +32,7 @@ The limits and defaults `@thirdlight/project-model` defines, by source file. Val
 
 | Constant | Value | What it is |
 |---|---|---|
-| <a id="limit-voxel-array-max-bytes"></a>`VOXEL_ARRAY_MAX_BYTES` | `2873098240` | The most bytes one texture array may hold. A graphics card's memory says nothing of it: on a 32 GB card with 28 GB free an array of 128 layers of 4096² (2,731 MiB) was made and one of 192 (4,096 MiB) refused. What was made is the limit, so a pool never plans an array the device may refuse. |
+| <a id="limit-voxel-array-max-bytes"></a>`VOXEL_ARRAY_MAX_BYTES` | `4278190080` | The most bytes one texture array may hold. A graphics card's memory says nothing of it: on a 32 GB card with 28 GB free an array of 191 layers of 4096² (4,075 MiB) was made and one of 192 (4,096 MiB) refused. What was made is the limit, so a pool never plans an array the device may refuse. |
 | <a id="limit-voxel-pool-max-layers"></a>`VOXEL_POOL_MAX_LAYERS` | `256` | The array layers a voxel material pool asks for at most where the device says nothing (WebGPU's default limit). |
 
 <a id="limits-project-model--voxel-portal"></a>
