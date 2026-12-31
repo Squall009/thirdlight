@@ -25,6 +25,7 @@ import { dialogueVoicesAhead, type Runtime, type RuntimeDialogueData } from '@th
 import type { AudioSpatialLike, GameAudioOwner } from './audio';
 import type { AudioSourceSpatial } from './audio-loops';
 import type { ListeningView } from './audio-space';
+import { readOnce } from './read-once';
 
 /** One audio file a scene or the project names, with its preload setting. */
 export interface AudioRow {
@@ -59,6 +60,31 @@ export interface HostAudio {
   dispose(): void;
 }
 
+type Entities = HostAudioConfig['snapshot']['scene']['entities'];
+
+interface AudioSource {
+  readonly id: string;
+  readonly assetId: string;
+  readonly volume: number;
+  readonly range: number;
+  readonly spatial: AudioSourceSpatial;
+}
+
+/** The audio sources among these objects. */
+function sourcesAmong(entities: Entities): AudioSource[] {
+  return entities.flatMap((e) => {
+    const a = ((e.components ?? {}) as { audioSource?: { assetId: string; volume: number; range: number; distanceModel?: AudioSpatialLike['distanceModel']; refDistance?: number; rolloff?: number; muffle?: number; echo?: number } }).audioSource;
+    if (a === undefined) return [];
+    // The panner model's distance fade — the range is its max distance; absent fields keep the
+    // legacy curve's shape (linear from a quarter of the range).
+    const spatial = { distanceModel: a.distanceModel ?? 'linear', refDistance: Math.min(a.range, a.refDistance ?? a.range / 4), maxDistance: a.range, rolloff: a.rolloff ?? 1, ...(a.muffle !== undefined ? { muffle: a.muffle } : {}), ...(a.echo !== undefined ? { echo: a.echo } : {}) };
+    return [{ id: e.id, assetId: a.assetId, volume: a.volume, range: a.range, spatial }];
+  });
+}
+const sourcesOfScene = readOnce(sourcesAmong);
+/** The first object of a scene a player drives. */
+const controllerOfScene = readOnce((entities: Entities): string | null => entities.find((e) => ((e.components ?? {}) as Record<string, unknown>)['controller'] !== undefined)?.id ?? null);
+
 type Transform = { position: number[]; rotation: number[]; scale: number[] };
 const at = (): Transform => ({ position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
 
@@ -74,7 +100,7 @@ export function createHostAudio(config: HostAudioConfig): HostAudio {
 
   /** The loaded audio sources (recomputed when the scene set changes). */
   let sourcesRevision = -1;
-  let sources: { id: string; assetId: string; volume: number; range: number; spatial: AudioSourceSpatial }[] = [];
+  let sources: readonly AudioSource[] = [];
   const liveLoops = new Set<string>();
 
   /** The scenes whose preloaded files are held (scene id → its holder). */
@@ -116,18 +142,11 @@ export function createHostAudio(config: HostAudioConfig): HostAudio {
     const revision = set?.revision ?? 0;
     if (revision !== sourcesRevision) {
       sourcesRevision = revision;
-      const loaded = set !== undefined && set.batches.length > 0 ? set.batches.flatMap((b) => b.entities) : config.snapshot.scene.entities;
-      // A spawned copy's audio source plays too.
-      const entities = [...loaded, ...((set?.spawned ?? []) as unknown as typeof loaded)];
+      const scenes: readonly Entities[] = set !== undefined && set.batches.length > 0 ? set.batches.map((b) => b.entities) : [config.snapshot.scene.entities];
       // (One may arrive with a later scene.)
-      characterId = [...config.snapshot.scene.entities, ...loaded].find((e) => ((e.components ?? {}) as Record<string, unknown>)['controller'] !== undefined)?.id ?? null;
-      sources = [];
-      for (const e of entities) {
-        const a = ((e.components ?? {}) as unknown as { audioSource?: { assetId: string; volume: number; range: number; distanceModel?: AudioSpatialLike['distanceModel']; refDistance?: number; rolloff?: number; muffle?: number; echo?: number } }).audioSource;
-        // The panner model's distance fade — the range is its max distance; absent fields keep the
-        // legacy curve's shape (linear from a quarter of the range).
-        if (a !== undefined) sources.push({ id: e.id, assetId: a.assetId, volume: a.volume, range: a.range, spatial: { distanceModel: a.distanceModel ?? 'linear', refDistance: Math.min(a.range, a.refDistance ?? a.range / 4), maxDistance: a.range, rolloff: a.rolloff ?? 1, ...(a.muffle !== undefined ? { muffle: a.muffle } : {}), ...(a.echo !== undefined ? { echo: a.echo } : {}) } });
-      }
+      characterId = [config.snapshot.scene.entities, ...scenes].map((entities) => controllerOfScene(entities)).find((id) => id !== null) ?? null;
+      // A spawned copy's audio source plays too.
+      sources = [...scenes.flatMap((entities) => sourcesOfScene(entities)), ...sourcesAmong((set?.spawned ?? []) as unknown as Entities)];
     }
     if (sources.length === 0 && liveLoops.size === 0) return;
     // Only the characters and the sources are read (no per-frame copy of every transform).

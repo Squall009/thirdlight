@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { createSimulationRegistry, instantiateRuntime, neutralFrame, type Runtime, type SpritePicture } from '@thirdlight/runtime';
 
 import { FrameEncoder, FrameMirror, MIRROR_AUDIO_LIMIT, MIRROR_EFFECT_LIMIT } from './sim-state';
-import { STEP_PAIR_STRIDE, TRANSFORM_STRIDE } from './sim-protocol';
+import { STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState } from './sim-protocol';
+import { NO_OBJECT } from './sim-rows';
 
 const frame = (seq: number, audio: number, effects: number) => ({
   seq,
@@ -152,6 +153,120 @@ describe('FrameEncoder → FrameMirror: what moved', () => {
       expect(m.xf[29 * STEP_PAIR_STRIDE + TRANSFORM_STRIDE]).toBe(32);
     });
   }
+});
+
+describe('FrameEncoder → FrameMirror: what comes and goes', () => {
+  /** A runtime whose entities are `at` (id → x), in the order they came. */
+  const runtime = (at: Map<string, number>) => ({
+    getDiagnostics: () => ({ ok: false }),
+    interpolationAlpha: 0,
+    forEachInterpolated: (visit: (id: string, p: number[], r: number[], sc: number[]) => void) => {
+      for (const [id, x] of at) visit(id, [x, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
+      return true;
+    },
+  });
+  const drawn = (m: FrameMirror): [string, number][] => {
+    const p = [0, 0, 0];
+    return m.ids.flatMap((id, i): [string, number][] => {
+      if (id === NO_OBJECT) return [];
+      m.readRow(i, p, [0, 0, 0, 1], [1, 1, 1]);
+      return [[id, p[0]!]];
+    });
+  };
+  const placed = (m: FrameMirror): string[] => {
+    const out: string[] = [];
+    m.takeMoved((i) => out.push(m.ids[i]!), m.rowCount());
+    return out;
+  };
+
+  for (const shared of [false, true]) {
+    it(`tells the page of those alone, and it has every one where the runtime has it (${shared ? 'shared memory' : 'messages'})`, () => {
+      const at = new Map(Array.from({ length: 300 }, (_, i): [string, number] => [`e${i}`, i]));
+      const rt = runtime(at);
+      const enc = new FrameEncoder({ shared });
+      const m = new FrameMirror();
+      let seq = 0;
+      const frame = (): FrameState => {
+        const { state } = enc.encode(rt as never, (seq += 1), {});
+        m.apply(state);
+        expect(drawn(m)).toEqual([...at]);
+        expect([...m.index].map(([id, i]) => m.ids[i] === id)).not.toContain(false);
+        expect(m.index.size).toBe(at.size);
+        return state;
+      };
+      frame();
+      expect(placed(m)).toHaveLength(300);
+      // Two come, one of the first goes and one moves: the page places the two and the one that moved.
+      at.set('a', 1000).set('b', 1001).delete('e5');
+      at.set('e7', 70);
+      expect(frame().rows).toEqual({ gone: [5], from: 300, ids: ['a', 'b'] });
+      expect(placed(m)).toEqual(['e7', 'a', 'b']);
+      // Nothing changes: nothing is told.
+      expect(frame().rows).toBeUndefined();
+      expect(placed(m)).toEqual([]);
+      // One goes and comes again at once, where it was: it is new.
+      at.delete('a');
+      at.set('a', 1000);
+      expect(frame().rows).toEqual({ gone: [300], from: 302, ids: ['a'] });
+      expect(placed(m)).toEqual(['a']);
+      // What came last goes before the page looked: it places nothing.
+      at.set('c', 5);
+      frame();
+      at.delete('c');
+      frame();
+      expect(placed(m)).toEqual([]);
+      // Many come and go for long: the rows do not grow with it, and the level's own are never told again.
+      for (let i = 0; i < 2000; i += 1) {
+        at.set(`s${i}`, i);
+        if (i >= 20) at.delete(`s${i - 20}`);
+        if (i % 7 === 0) at.set('e9', i);
+        const { rows } = frame();
+        expect(rows!.from).toBeGreaterThan(290);
+        expect(placed(m).length).toBeLessThan(40);
+      }
+      expect(m.rowCount()).toBeLessThan(500);
+      // Another level takes its place.
+      at.clear();
+      for (let i = 0; i < 10; i += 1) at.set(`n${i}`, i);
+      frame();
+      expect(placed(m)).toEqual([...at.keys()]);
+      at.clear();
+      frame();
+      expect(placed(m)).toEqual([]);
+      frame();
+    });
+  }
+
+  it('what moved between two steps before it went is not drawn on, and what takes its row starts anew', () => {
+    const at = new Map([['a', 0], ['b', 1]]);
+    let x = 0;
+    const t = (v: number) => ({ position: [v, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
+    const rt = {
+      getDiagnostics: () => ({ ok: false }),
+      interpolationAlpha: 0,
+      interpolationRate: 1,
+      forEachStepPair: (visit: (id: string, prev: unknown, curr: unknown) => void) => {
+        for (const [id, v] of at) visit(id, t(v), t(id === 'b' ? v + x : v));
+        return true;
+      },
+    };
+    const enc = new FrameEncoder({ shared: false });
+    const m = new FrameMirror();
+    m.apply(enc.encode(rt as never, 1, {}).state, 0);
+    placed(m);
+    x = 1;
+    m.apply(enc.encode(rt as never, 2, {}).state, 0);
+    placed(m);
+    m.present(0.004);
+    expect(placed(m)).toEqual(['b']);
+    // It goes, and one that stands still comes into its row.
+    at.delete('b');
+    at.set('c', 9);
+    m.apply(enc.encode(rt as never, 3, {}).state, 0.008);
+    expect(placed(m)).toEqual(['c']);
+    m.present(0.012);
+    expect(placed(m)).toEqual([]);
+  });
 });
 
 describe('FrameMirror draws between the last two steps by the page clock', () => {

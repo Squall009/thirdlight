@@ -23,12 +23,15 @@ import { SETTLE_TICK_HZ } from '@thirdlight/voxel';
 import { AUDIO_MAX_QUEUED_COMMANDS, DEFAULT_FIXED_STEP_HZ, drawnSecondsAt, EFFECT_MAX_QUEUED_REQUESTS, interpolateTransformInto, materialChangeKey, movedAlpha, PAD_REQUESTS_MAX, type TransformState } from '@thirdlight/runtime';
 import { applyUiOutput, mergeUiOutput, type DebugCommandState, type AnimatorPose, type AudioCommand, type Runtime, type RuntimeDiagnostics, type RuntimeDiagnosticsHead, type SceneSetView, type PointerSample, type UiOutput, type UiStateView, type ModeView, type OnlineView, type PlayerView, type SpritePicture, type WrittenVisuals } from '@thirdlight/runtime';
 import { PosesSent } from './poses-sent';
-import { STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type Requests, type SceneEntities, type SceneSetWire } from './sim-protocol';
+import { STEP_PAIR_STRIDE, TRANSFORM_STRIDE, type FrameState, type Requests, type RowsNews, type SceneEntities, type SceneSetWire } from './sim-protocol';
+import { NO_OBJECT, ObjectRows } from './sim-rows';
 import { ViewsSent, ViewsShown } from './sim-views';
 import { deepFreeze, threadProfiler } from '@thirdlight/shared';
 
 /** Send every transform when more than this share of the entities moved (the index list would cost more). */
 const FULL_SHARE = 0.25;
+/** How much room the page makes for the rows of what comes: this many times what it needs now. */
+const ROOM_OVER = 1.25;
 /** Diagnostics ride along at least this often (frames) even when nothing notable changed. */
 const DIAG_EVERY = 60;
 /** The runtime's diagnostics read for a frame (whether or not they ride along). */
@@ -64,14 +67,12 @@ function readDiagnostics(rt: Runtime): RuntimeDiagnostics | null {
 
 /** Worker side: builds one `FrameState` per frame from the real runtime. */
 export class FrameEncoder {
-  private ids: string[] = [];
-  private scratchIds: string[] = [];
-  private count = 0;
+  /** The row of each object, and by row its transform now and as last sent. */
+  private readonly rows = new ObjectRows();
   private cur = new Float64Array(0);
   private last = new Float64Array(0);
-  /** Scratch: the indices that moved this frame. */
+  /** Scratch: the rows that moved or came this frame. */
   private readonly moved: number[] = [];
-  private idsDirty = true;
   private readonly pool: ArrayBuffer[] = [];
   private hidden: string[] | null = null;
   /** The switched-off objects last sent. */
@@ -136,18 +137,17 @@ export class FrameEncoder {
   constructor(opts: { shared: boolean }) {
     this.useShared = opts.shared && typeof (globalThis as SharedGlobal).SharedArrayBuffer === 'function';
     const row = (id: string): number => {
-      const i = this.count;
-      if (this.scratchIds.length <= i) this.scratchIds.push(id);
-      else this.scratchIds[i] = id;
-      if (!this.idsDirty && this.ids[i] !== id) this.idsDirty = true;
-      const need = (i + 1) * STEP_PAIR_STRIDE;
-      if (this.cur.length < need) {
-        const grown = new Float64Array(Math.max(need, this.cur.length * 2, 64 * STEP_PAIR_STRIDE));
-        grown.set(this.cur);
-        this.cur = grown;
+      const o = this.rows.next(id) * STEP_PAIR_STRIDE;
+      if (this.cur.length < o + STEP_PAIR_STRIDE) {
+        const grown = (from: Float64Array<ArrayBuffer>): Float64Array<ArrayBuffer> => {
+          const to = new Float64Array(Math.max(o + STEP_PAIR_STRIDE, from.length * 2, 64 * STEP_PAIR_STRIDE));
+          to.set(from);
+          return to;
+        };
+        this.cur = grown(this.cur);
+        this.last = grown(this.last);
       }
-      this.count = i + 1;
-      return i * STEP_PAIR_STRIDE;
+      return o;
     };
     this.visit = (id, prev, curr) => {
       const o = row(id);
@@ -204,23 +204,19 @@ export class FrameEncoder {
       debugHeld: rt.debugHeld === true,
     };
     // Transforms.
-    this.count = 0;
-    this.idsDirty = false;
+    this.rows.begin();
     if (rt.forEachStepPair !== undefined) rt.forEachStepPair(this.visit);
     else if (rt.forEachInterpolated !== undefined) rt.forEachInterpolated(this.visitOne);
     else {
       const s = rt.getInterpolatedState();
       if (s.ok) for (const t of s.state.transforms) this.visitOne(t.id, t.position, t.rotation, t.scale);
     }
-    const n = this.count;
-    if (n !== this.ids.length) this.idsDirty = true;
+    const news = this.rows.end((from, to) => this.cur.copyWithin(to * STEP_PAIR_STRIDE, from * STEP_PAIR_STRIDE, (from + 1) * STEP_PAIR_STRIDE));
+    if (news !== null) out.rows = news;
+    const n = this.rows.count;
     out.alpha = rt.interpolationAlpha ?? alphaOf(rt);
     if (head?.clockAhead) out.ahead = head.clockAhead;
     out.rate = rt.forEachStepPair !== undefined ? (rt.interpolationRate ?? 0) : 0;
-    if (this.idsDirty) {
-      this.ids = this.scratchIds.slice(0, n);
-      out.ids = this.ids;
-    }
     const floats = n * STEP_PAIR_STRIDE;
     if (this.useShared) {
       if (this.shared === null || this.shared.slotFloats < floats) {
@@ -234,31 +230,34 @@ export class FrameEncoder {
       out.xfShared = { slot: sh.slot, count: n, slotFloats: sh.slotFloats, ...(sh.fresh ? { buffer: sh.sab } : {}) };
       sh.fresh = false;
     }
-    // Which entities moved since the last frame (the page places only those): known unless the order changed.
-    const known = !this.idsDirty && this.last.length >= floats;
+    // Which rows moved since the last frame (the page places only those), and the ones that are new.
+    const newFrom = news?.from ?? n;
     const moved = this.moved;
     let changed = 0;
-    if (known) {
-      const c = this.cur;
-      const l = this.last;
-      for (let i = 0; i < n; i += 1) {
-        const o = i * STEP_PAIR_STRIDE;
-        for (let k = 0; k < STEP_PAIR_STRIDE; k += 1) {
-          if (!Object.is(c[o + k], l[o + k])) {
-            if (moved.length <= changed) moved.push(i);
-            else moved[changed] = i;
-            changed += 1;
-            break;
-          }
+    const move = (i: number): void => {
+      if (moved.length <= changed) moved.push(i);
+      else moved[changed] = i;
+      changed += 1;
+    };
+    const c = this.cur;
+    const l = this.last;
+    for (let i = 0; i < newFrom; i += 1) {
+      const o = i * STEP_PAIR_STRIDE;
+      for (let k = 0; k < STEP_PAIR_STRIDE; k += 1) {
+        if (!Object.is(c[o + k], l[o + k])) {
+          move(i);
+          break;
         }
       }
     }
+    for (let i = newFrom; i < n; i += 1) move(i);
     const movedList = (): Uint32Array => {
       const idx = new Uint32Array(changed);
       for (let j = 0; j < changed; j += 1) idx[j] = moved[j]!;
       transfer.push(idx.buffer as ArrayBuffer);
       return idx;
     };
+    const known = news === null || newFrom > 0;
     if (this.useShared) {
       if (known) out.xfMoved = movedList();
     } else {
@@ -282,8 +281,10 @@ export class FrameEncoder {
         transfer.push(idx.buffer as ArrayBuffer, val.buffer as ArrayBuffer);
       }
     }
-    if (this.last.length < floats) this.last = new Float64Array(Math.max(floats, this.cur.length));
-    this.last.set(this.cur.subarray(0, floats));
+    for (let j = 0; j < changed; j += 1) {
+      const o = moved[j]! * STEP_PAIR_STRIDE;
+      for (let k = o; k < o + STEP_PAIR_STRIDE; k += 1) l[k] = c[k]!;
+    }
     // Hidden entities.
     const hidden = rt.hiddenEntities?.();
     if (hidden !== undefined && !sameSet(hidden, this.hidden)) {
@@ -600,8 +601,9 @@ export class FrameMirror {
    */
   private pausedSet: { value: boolean; untilSeq: number } | null = null;
   private heldSet: { value: boolean; untilSeq: number } | null = null;
-  ids: readonly string[] = [];
-  index = new Map<string, number>();
+  /** The object in each row of the transforms (`NO_OBJECT`: none), and the row of each. */
+  readonly ids: string[] = [];
+  readonly index = new Map<string, number>();
   xf: Float64Array<ArrayBufferLike> = new Float64Array(0);
   hidden: ReadonlySet<string> = new Set();
   /** The switched-off objects and the light values scripts wrote. */
@@ -722,7 +724,7 @@ export class FrameMirror {
     this.heldSet = { value: held, untilSeq: lastTickSeq };
   }
 
-  /** The number of rows the transform array holds. */
+  /** The number of rows the transform array holds, empty ones too. */
   rowCount(): number {
     return Math.min(this.ids.length, Math.floor(this.xf.length / STEP_PAIR_STRIDE));
   }
@@ -742,8 +744,8 @@ export class FrameMirror {
   }
 
   /**
-   * Visit the indices whose transform changed since the last call (every
-   * index after the entity order changed), then forget them.
+   * Visit the rows whose transform changed since the last call, those that
+   * came among them (every row when all are new), then forget them.
    */
   takeMoved(visit: (index: number) => void, count: number): void {
     const alphaMoved = !Object.is(this.alpha, this.alphaTaken);
@@ -752,7 +754,7 @@ export class FrameMirror {
       this.allMoved = false;
       for (const i of this.movedList) this.movedRows[i] = 0;
       this.movedList.length = 0;
-      for (let i = 0; i < count; i += 1) visit(i);
+      for (let i = 0; i < count; i += 1) if (this.ids[i] !== NO_OBJECT) visit(i);
       return;
     }
     if (this.visitedAt.length < count) this.visitedAt = new Uint32Array(Math.max(count, this.visitedAt.length * 2, 64));
@@ -761,7 +763,7 @@ export class FrameMirror {
     for (let k = 0; k < list.length; k += 1) {
       const i = list[k]!;
       this.movedRows[i] = 0;
-      if (i < count) {
+      if (i < count && this.ids[i] !== NO_OBJECT) {
         this.visitedAt[i] = round;
         visit(i);
       }
@@ -814,6 +816,29 @@ export class FrameMirror {
     }
   }
 
+  /** Which object is in which row, where that changed. */
+  private takeRows({ gone, from, ids }: RowsNews): void {
+    const leave = (row: number): void => {
+      this.index.delete(this.ids[row]!);
+      this.ids[row] = NO_OBJECT;
+      if (row < this.motionRows.length) this.motionRows[row] = 0;
+    };
+    for (const row of gone) leave(row);
+    for (let row = from; row < this.ids.length; row += 1) if (this.ids[row] !== NO_OBJECT) leave(row);
+    this.ids.length = Math.min(from, this.ids.length);
+    for (const id of ids) this.index.set(id, this.ids.push(id) - 1);
+  }
+
+  /** The transforms, with room for `rows` of them. */
+  private roomFor(rows: number): Float64Array<ArrayBufferLike> {
+    if (this.xf.length < rows * STEP_PAIR_STRIDE) {
+      const grown = new Float64Array(Math.ceil(rows * ROOM_OVER) * STEP_PAIR_STRIDE);
+      grown.set(this.xf);
+      this.xf = grown;
+    }
+    return this.xf;
+  }
+
   /** Apply one frame of the worker; its own alpha is drawn at page time `now` (seconds). */
   apply(s: FrameState, now = 0): void {
     this.seq = s.seq;
@@ -833,33 +858,27 @@ export class FrameMirror {
       this.heldSet = null;
       this.debugHeld = s.debugHeld;
     }
-    if (s.ids !== undefined) {
-      this.ids = s.ids;
-      this.index = new Map(s.ids.map((id, i) => [id, i]));
-    }
+    if (s.rows !== undefined) this.takeRows(s.rows);
     // What moved since the presenter last read it (`takeMoved`).
-    if (s.xfIdx !== undefined) this.noteMoved(s.xfIdx);
-    else if (s.xf !== undefined || s.xfShared !== undefined) {
-      if (s.xfMoved !== undefined && s.ids === undefined) this.noteMoved(s.xfMoved);
-      else this.allMoved = true;
-    }
+    const changed = s.xfIdx ?? s.xfMoved;
+    if (changed !== undefined) this.noteMoved(changed);
+    else if (s.xf !== undefined || s.xfShared !== undefined) this.allMoved = true;
     if (s.xf !== undefined) {
       // The replaced buffer goes back to the worker with the next tick (no garbage per frame).
       if (this.xf.byteLength > 0 && this.spare === null && !isShared(this.xf.buffer)) this.spare = this.xf.buffer as ArrayBuffer;
       this.xf = s.xf;
     } else if (s.xfIdx !== undefined && s.xfVal !== undefined) {
-      const xf = this.xf;
+      const xf = this.roomFor(this.ids.length);
       for (let j = 0; j < s.xfIdx.length; j += 1) xf.set(s.xfVal.subarray(j * STEP_PAIR_STRIDE, (j + 1) * STEP_PAIR_STRIDE), s.xfIdx[j]! * STEP_PAIR_STRIDE);
     } else if (s.xfShared !== undefined) {
       if (s.xfShared.buffer !== undefined) this.sharedSab = s.xfShared.buffer;
       if (this.sharedSab !== null) this.xf = new Float64Array(this.sharedSab, s.xfShared.slot * s.xfShared.slotFloats * 8, s.xfShared.count * STEP_PAIR_STRIDE);
     }
-    // Which rows move between draws: the changed ones again, every one when the order or all of them changed.
+    // Which rows move between draws: the changed ones again, every one when all of them are new.
     const rows = this.rowCount();
-    const changed = s.xfIdx ?? (s.ids === undefined ? s.xfMoved : undefined);
     if (changed !== undefined) {
       for (let k = 0; k < changed.length; k += 1) if (changed[k]! < rows) this.noteMotion(changed[k]!);
-    } else if (s.xf !== undefined || s.xfShared !== undefined || s.ids !== undefined) {
+    } else if (s.xf !== undefined || s.xfShared !== undefined) {
       this.motionRows.fill(0);
       this.motionList.length = 0;
       for (let i = 0; i < rows; i += 1) this.noteMotion(i);

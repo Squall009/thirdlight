@@ -6,7 +6,14 @@
  */
 import type { Runtime, SceneSetView } from '@thirdlight/runtime';
 
+import { readOnce } from './read-once';
 import type { ScenePreloader } from './scene-preload';
+
+type MayLead = { readonly components?: { readonly trigger?: { readonly sceneTransition?: { readonly scene?: unknown } } } };
+
+/** The scenes these objects lead to. */
+const leadTo = (entities: readonly MayLead[]): unknown[] => entities.flatMap((e) => e.components?.trigger?.sceneTransition?.scene ?? []);
+const sceneLeadsTo = readOnce(leadTo);
 
 /** The scenes worth reading ahead: the listed scene's next, then the transitions' targets. */
 export function scenesToReadAhead(set: SceneSetView, listed: readonly { readonly scene: string }[] | undefined, listedIndex: number): string[] {
@@ -15,10 +22,8 @@ export function scenesToReadAhead(set: SceneSetView, listed: readonly { readonly
     if (typeof id === 'string' && set.status[id] === 'unloaded' && !out.includes(id)) out.push(id);
   };
   if (listed !== undefined && listed.length > 0) add(listed[Math.max(0, listedIndex + 1)]?.scene);
-  for (const b of set.batches) {
-    for (const e of b.entities as readonly { components?: { trigger?: { sceneTransition?: { scene?: unknown } } } }[]) add(e.components?.trigger?.sceneTransition?.scene);
-  }
-  for (const e of set.spawned as readonly { components?: { trigger?: { sceneTransition?: { scene?: unknown } } } }[]) add(e.components?.trigger?.sceneTransition?.scene);
+  for (const b of set.batches) for (const scene of sceneLeadsTo(b.entities as readonly MayLead[])) add(scene);
+  for (const scene of leadTo(set.spawned as readonly MayLead[])) add(scene);
   return out;
 }
 

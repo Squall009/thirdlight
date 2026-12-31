@@ -253,6 +253,15 @@ export interface Requests<T> {
   readonly dropped: number;
 }
 
+/** What changed of the transform arrays' rows (`ObjectRows`): some are empty now, and from one on they hold what `ids` says. */
+export interface RowsNews {
+  /** The rows whose entity went. */
+  readonly gone: readonly number[];
+  /** From this row on the rows are `ids` and no more: what came, or with it the last ones numbered anew. */
+  readonly from: number;
+  readonly ids: readonly string[];
+}
+
 /** Worker → main: the simulation's state after one frame (unchanged parts omitted). */
 export interface FrameState {
   readonly seq: number;
@@ -268,19 +277,19 @@ export interface FrameState {
   readonly state: RuntimeDiagnostics['state'];
   readonly paused: boolean;
   readonly debugHeld: boolean;
-  /** The entity order of the transform arrays (when it changed). */
-  readonly ids?: readonly string[];
-  /** Every entity's last two finished steps (`STEP_PAIR_STRIDE` floats each). */
+  /** Which entity is in which row of the transform arrays, where that changed. */
+  readonly rows?: RowsNews;
+  /** Every row's last two finished steps (`STEP_PAIR_STRIDE` floats each; an empty row's mean nothing). */
   readonly xf?: Float64Array;
-  /** Only the entities that moved: their indices and values. */
+  /** Only the rows that moved or came: their indices and values. */
   readonly xfIdx?: Uint32Array;
   readonly xfVal?: Float64Array;
   /** Shared memory: the slot the transforms are in (and the buffer when it was (re)allocated). */
   readonly xfShared?: { readonly slot: number; readonly count: number; readonly slotFloats: number; readonly buffer?: SharedArrayBuffer };
   /**
-   * With every transform (`xf` or `xfShared`): the indices whose transform
-   * changed since the last frame. Absent there: every one may have (the
-   * entity order changed, or the first frame). `xfIdx` is its own list.
+   * With every transform (`xf` or `xfShared`): the rows whose transform
+   * changed since the last frame, those that came among them. Absent there:
+   * every one is new (`rows` from the first on). `xfIdx` is its own list.
    */
   readonly xfMoved?: Uint32Array;
   readonly hidden?: readonly string[];
