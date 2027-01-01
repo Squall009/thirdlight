@@ -7,7 +7,7 @@ import * as THREE from 'three';
 
 import type { VoxelChunkView } from './voxel-chunk-view';
 import type { PictureEye } from './voxel-fluid-handover';
-import { pictureSight, sharperSight, type PictureSight } from './voxel-material-sight';
+import { pictureSight, sharperSight, sightView, type PictureSight, type SightView } from './voxel-material-sight';
 import type { WorldPicture } from './voxel-near-parts';
 
 /** What is asked of a world's draws here (`shared`: a structure grid's, whose world has the ground round every view). */
@@ -24,6 +24,7 @@ export class WorldPictures {
   further: readonly THREE.Camera[] = [];
   /** Stands where the first is seen from. */
   private readonly first = new THREE.Camera();
+  private readonly viewScratch: SightView[] = [];
 
   constructor(
     private readonly worlds: ReadonlyMap<string, ShownWorld>,
@@ -59,6 +60,22 @@ export class WorldPictures {
   sight(): PictureSight | null {
     const [first, ...further] = this.now.map((p) => pictureSight(p.camera.projectionMatrix.elements, p.lines ?? 0));
     return first === undefined ? null : further.reduce(sharperSight, first);
+  }
+
+  /** Perspective sight views with camera orientation and eye position (null when empty or any view is non-perspective). */
+  sightViews(): readonly SightView[] | null {
+    const { now, viewScratch } = this;
+    if (now.length === 0) return null;
+    const at = this.eye();
+    viewScratch.length = 0;
+    for (let i = 0; i < now.length; i += 1) {
+      const p = now[i]!;
+      p.camera.updateMatrixWorld();
+      const v = sightView(p.camera.projectionMatrix.elements, p.camera.matrixWorld.elements, p.lines ?? 0, i === 0 && at !== null ? at : undefined);
+      if (v === null) return null;
+      viewScratch.push(v);
+    }
+    return viewScratch;
   }
 
   /** Cameras that stand where the pictures are seen from (none: no camera yet), the first's first: the further ones' are their own. */

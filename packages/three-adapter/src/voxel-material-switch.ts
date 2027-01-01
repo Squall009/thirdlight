@@ -22,7 +22,7 @@ import { voxelPoolSlots } from '@thirdlight/project-model';
 import type { LevelCopyRenderer } from './region-texture';
 import type { VoxelMaterialPool } from './voxel-material-pool';
 import type { ResidencyUse } from './voxel-material-residency';
-import type { PictureSight } from './voxel-material-sight';
+import type { PictureSight, SightView } from './voxel-material-sight';
 
 /** What a quality level asks of the pool: its largest slot edge (texels), memory (bytes) and the device's layers. */
 export interface PoolTarget {
@@ -88,17 +88,17 @@ export class MaterialPoolSwitch {
    * kept past the target's memory begins its replacement. True when the fill took over this frame (the surfaces are to
    * be given the new arrays and every value).
    */
-  frame(renderer: LevelCopyRenderer | null, eye: readonly number[], velocity: readonly number[], uses: readonly ResidencyUse[], now: number, uploadBytes: number, sight: PictureSight | null = null): boolean {
+  frame(renderer: LevelCopyRenderer | null, eye: readonly number[], velocity: readonly number[], uses: readonly ResidencyUse[], now: number, uploadBytes: number, sight: PictureSight | null = null, views: readonly SightView[] | null = null): boolean {
     const p = this.pool;
     if (p === null) return false;
     if (this.fill === null && this.target !== null && this.drawnKey !== this.key && p.bytes > this.target.budget) {
       this.shrinks++;
       this.begin(this.target);
     }
-    p.frame(renderer, eye, velocity, uses, now, uploadBytes, sight);
+    p.frame(renderer, eye, velocity, uses, now, uploadBytes, sight, views);
     const f = this.fill;
     if (f === null) return false;
-    f.frame(renderer, eye, velocity, uses, now, uploadBytes, sight);
+    f.frame(renderer, eye, velocity, uses, now, uploadBytes, sight, views);
     if (!f.tailsIn()) return false;
     p.dispose();
     this.pool = f;

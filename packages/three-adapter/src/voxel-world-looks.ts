@@ -34,7 +34,7 @@ import { VOXEL_POOL_MAX_LAYERS, VOXEL_POOL_NEAR_METRES, VOXEL_QUARTER_LEVELS } f
 import { VoxelMaterialPool, type VoxelMaterialPoolStats } from './voxel-material-pool';
 import { MaterialPoolSwitch, poolSlotsAt, type PoolTarget } from './voxel-material-switch';
 import type { ResidencyUse } from './voxel-material-residency';
-import type { PictureSight } from './voxel-material-sight';
+import type { PictureSight, SightView } from './voxel-material-sight';
 import { SLOT_FILE_WORDS, type DecodedLevels, type VoxelMapFile } from './voxel-slot-files';
 import type { VoxelMaterialLook, VoxelSurface } from './voxel-surface';
 
@@ -82,6 +82,8 @@ export interface LooksUses {
   readonly uses: readonly ResidencyUse[];
   /** How sharp the pictures show it (absent, null: nothing says). */
   readonly sight?: PictureSight | null;
+  /** Per-picture perspective frustum sight views (absent, null: fall back to global sight). */
+  readonly sightViews?: readonly SightView[] | null;
 }
 
 /** What the looks read of the page's draws. */
@@ -253,7 +255,7 @@ export class WorldLooks {
     this.lastAt = now;
     const uploadBytes = voxelPoolUploadBytes(this.host.opts.residency?.level()?.lighting ?? DEFAULT_LIGHTING_TIER, frameArbiter.intervalMs);
     const t0 = performance.now();
-    const filled = this.switch.frame(this.host.renderer(), at.eye, velocity, at.uses, now, uploadBytes, at.sight ?? null);
+    const filled = this.switch.frame(this.host.renderer(), at.eye, velocity, at.uses, now, uploadBytes, at.sight ?? null, at.sightViews ?? null);
     frameArbiter.took('voxelMaterialUpload', performance.now() - t0);
     if (filled) {
       // The filled pool took over: every surface given its arrays and every value at once (the old arrays are gone).
