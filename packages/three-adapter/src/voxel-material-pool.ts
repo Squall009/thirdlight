@@ -73,7 +73,8 @@ import { frameArbiter } from '@thirdlight/shared';
 import { decodeKtx2, decodeKtx2Rgba } from './ktx2';
 import type { VolumeBounceMeans } from './voxel-light-volume-colours';
 import { MEAN_UNKNOWN, VoxelMaterialMeans, type MeansPair } from './voxel-material-means';
-import type { LevelCopyRenderer } from './region-texture';
+import { frameTextureBudget, noteFrameTextureUpload, type LevelCopyRenderer } from './region-texture';
+import { STAGE_WRITE_BYTES_A_FRAME } from './texture-stages';
 import { VoxelMapPool } from './voxel-map-pool';
 import { MaterialWrites, VOXEL_TAIL_EDGE, type BandResult, type MaterialWrite } from './voxel-material-writes';
 import { fullClassReach, MaterialClasses, secondsAhead, slotBytesAt, VOXEL_POOL_MAX_LAYERS, VOXEL_QUARTER_LEVELS, type ClassRoom } from './voxel-material-levels';
@@ -1247,7 +1248,12 @@ export class VoxelMaterialPool {
 
   /** Queued levels written within the frame's bytes, in bands (see {@link MaterialWrites.drain}). */
   private upload(renderer: LevelCopyRenderer, budget: number, now: number): void {
-    this.counts.uploadBytes += this.writes.drain(budget, (w, row, rows) => this.write(renderer, w, row, rows, now));
+    if (this.writes.size === 0) return;
+    const allowed = frameArbiter.unseen ? budget : frameTextureBudget(renderer, 'voxel', budget, Math.max(budget, STAGE_WRITE_BYTES_A_FRAME));
+    if (allowed <= 0) return;
+    const spent = this.writes.drain(allowed, (w, row, rows) => this.write(renderer, w, row, rows, now));
+    if (spent > 0) noteFrameTextureUpload(renderer, 'voxel', spent);
+    this.counts.uploadBytes += spent;
   }
 
   /**

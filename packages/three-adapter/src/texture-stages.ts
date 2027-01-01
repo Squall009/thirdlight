@@ -20,7 +20,7 @@
 import { frameArbiter, giveBack } from '@thirdlight/shared';
 import * as THREE from 'three';
 
-import { initTextureGuarded, isOnGpu, LevelCopies, takeGpuTexture, uploadTextureRegion, type TakeTextureRenderer, type TexelBlock } from './region-texture';
+import { frameTextureBudget, initTextureGuarded, isOnGpu, LevelCopies, noteFrameTextureUpload, takeGpuTexture, uploadTextureRegion, type TakeTextureRenderer, type TexelBlock } from './region-texture';
 import { exchangeGpuTexture } from './texture-exchange';
 import { formatBlock } from './voxel-slot-files';
 
@@ -30,6 +30,8 @@ export const STAGE_WRITE_BYTES_A_FRAME = 4 * 1024 * 1024;
 export const STAGE_COPY_BYTES_A_FRAME = 32 * 1024 * 1024;
 /** Frames' shares that go in one while nobody sees them (`FrameArbiter.unseen`): one is drawn now and then only, and what loads then is waited for. */
 const STAGE_UNSEEN_SHARES = 8;
+/** Maximum GPU texture exchanges per live frame so bind-group/bundle re-records stay spread out. */
+export const STAGE_EXCHANGES_A_FRAME = 2;
 
 /** One level: every layer's data in a row (null: on the GPU only), its size in texels. */
 export interface StageLevel {
@@ -207,10 +209,13 @@ export class TextureStages<S extends StagedTexture = StagedTexture> {
     const fills = this.fillsOf(renderer, s, level);
     if (fills.length === 0) this.startOver(s);
     if (fills.length === 0 || formatBlock(s.format) === null) return null;
+    const budget = { write: Number.MAX_SAFE_INTEGER, copy: Infinity };
     for (const f of fills) {
       renderer.initTexture(f.next);
-      this.fill(renderer, s, f, { write: Infinity, copy: Infinity });
+      this.fill(renderer, s, f, budget);
     }
+    const wrote = Number.MAX_SAFE_INTEGER - budget.write;
+    if (wrote > 0) noteFrameTextureUpload(renderer, 'stages', wrote);
     this.copies.send(renderer);
     return this.take(renderer, s, level, fills);
   }
@@ -218,11 +223,14 @@ export class TextureStages<S extends StagedTexture = StagedTexture> {
   /** A frame of the changes under way, oldest first. */
   step(renderer: TakeTextureRenderer): void {
     if (this.jobs.size === 0) return;
-    const shares = frameArbiter.unseen ? STAGE_UNSEEN_SHARES : 1;
-    const budget = { write: STAGE_WRITE_BYTES_A_FRAME * shares, copy: STAGE_COPY_BYTES_A_FRAME * shares };
+    const unseen = frameArbiter.unseen;
+    const shares = unseen ? STAGE_UNSEEN_SHARES : 1;
+    const writeBudget = unseen
+      ? STAGE_WRITE_BYTES_A_FRAME * shares
+      : frameTextureBudget(renderer, 'stages', STAGE_WRITE_BYTES_A_FRAME, STAGE_WRITE_BYTES_A_FRAME);
+    const budget = { write: writeBudget, copy: STAGE_COPY_BYTES_A_FRAME * shares };
     const whole: S[] = [];
     for (const [s, job] of this.jobs) {
-      if (budget.write <= 0 || budget.copy <= 0) break;
       let all = true;
       for (const f of job.fills) {
         // One let go meanwhile is filled for nobody.
@@ -230,7 +238,11 @@ export class TextureStages<S extends StagedTexture = StagedTexture> {
       }
       if (all) whole.push(s);
     }
+    const wrote = writeBudget - budget.write;
+    if (wrote > 0) noteFrameTextureUpload(renderer, 'stages', wrote);
     this.copies.send(renderer);
+    const maxExchanges = unseen ? Infinity : STAGE_EXCHANGES_A_FRAME;
+    let exchanged = 0;
     for (const s of whole) {
       const job = this.jobs.get(s)!;
       // With nobody left to draw it, it would be let go with nothing to start from but the tail.
@@ -238,6 +250,8 @@ export class TextureStages<S extends StagedTexture = StagedTexture> {
         this.cancel(s);
         continue;
       }
+      if (exchanged >= maxExchanges) continue;
+      exchanged += 1;
       this.jobs.delete(s);
       job.ended('drawn', this.take(renderer, s, job.level, job.fills));
     }
@@ -350,6 +364,7 @@ export class TextureStages<S extends StagedTexture = StagedTexture> {
 
   /** Sends what fits in `bytes` of the level `f` is at: whole layers, else rows of blocks of one. Answers the bytes sent. */
   private writePart(renderer: TakeTextureRenderer, s: S, f: Fill, block: TexelBlock, bytes: number): number {
+    if (bytes <= 0) return 0;
     const { across, down } = blocksOf(s.sizes[f.level]!, block);
     const rowBytes = across * block.bytes;
     const layerBytes = down * rowBytes;
