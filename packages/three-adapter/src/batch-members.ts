@@ -91,6 +91,7 @@ export class BatchMembers implements ViewCullable, SideBySide {
   private lackedAt = new Int32Array(FIRST_ROWS);
   /** What {@link eachOver} found of the batch it hands on. */
   private readonly slots: KnownSlots = { heldAt: this.heldAt, lackedAt: this.lackedAt, first: 0, losses: 0, gains: 0 };
+  private readonly seenCasting = new Set<THREE.Object3D>();
   private end = 0;
   private frame = 0;
   private standsSince: StandsSince = NONE_STANDS;
@@ -236,7 +237,8 @@ export class BatchMembers implements ViewCullable, SideBySide {
       return;
     }
     // (A few of thousands are asked for: each is found by who draws it.)
-    const seen = new Set<THREE.Object3D>();
+    const seen = this.seenCasting;
+    seen.clear();
     for (const o of these) {
       const own = byMesh.get(o);
       const mesh = own === undefined ? drawOf(o) : statics[own.at]! ? o : null;
@@ -245,6 +247,7 @@ export class BatchMembers implements ViewCullable, SideBySide {
       seen.add(mesh!);
       see(mesh!);
     }
+    seen.clear();
   }
 
   /** Each batch of which a map that goes over a kept one draws something: a member, where it is read, that the kept one has not got. */
@@ -252,7 +255,10 @@ export class BatchMembers implements ViewCullable, SideBySide {
     const { meshes, casts, statics, from, counts, heldAt } = this;
     const { losses, gains } = over.holding!;
     const { slots } = this;
-    Object.assign(slots, { heldAt, lackedAt: this.lackedAt, losses, gains });
+    slots.heldAt = heldAt;
+    slots.lackedAt = this.lackedAt;
+    slots.losses = losses;
+    slots.gains = gains;
     for (let b = 0; b < meshes.length; b += 1) {
       if (!casts[b]! || counts[b] === 0) continue;
       const mesh = meshes[b]!;
@@ -304,14 +310,16 @@ export class BatchMembers implements ViewCullable, SideBySide {
    */
   near(region: THREE.Sphere, standing: THREE.Object3D[], moving: THREE.Object3D[], mixed: THREE.Object3D[]): number {
     const { meshes, casts, statics, from, counts, looks, batchOf, end } = this;
+    const { x, y, z } = region.center;
+    const { radius } = region;
     let sum = 0;
     // (Along all rows at once: a lamp reaches few of the batches, and most have a row or three.)
-    for (let i = this.nextIn(region, 0, end); i < end; ) {
+    for (let i = this.nextIn(x, y, z, radius, 0, end); i < end; ) {
       const b = batchOf[i]!.at;
       const to = from[b]! + counts[b]!;
       if (casts[b]!) {
         let has = 0;
-        for (; i < to; i = this.nextIn(region, i + 1, to)) {
+        for (; i < to; i = this.nextIn(x, y, z, radius, i + 1, to)) {
           // (All of it is in the static map: it is one caster, and what changes of it is reported.)
           if (statics[b]!) {
             has = STANDING;
@@ -325,7 +333,7 @@ export class BatchMembers implements ViewCullable, SideBySide {
         }
         (has === STANDING ? standing : has === MOVING ? moving : mixed).push(meshes[b]!);
       }
-      i = this.nextIn(region, to, end);
+      i = this.nextIn(x, y, z, radius, to, end);
     }
     return sum;
   }
@@ -333,7 +341,9 @@ export class BatchMembers implements ViewCullable, SideBySide {
   /** Each member in `region` that stands though it is not marked static: the thing it is of, that as one number ({@link thingLook}), the member and what draws it. */
   eachUnmarked(region: THREE.Sphere, see: (thing: THREE.Object3D, as: number, o: THREE.Object3D, draw: THREE.Object3D) => void): void {
     const { meshes, casts, statics, thingLooks, things, members, batchOf, end } = this;
-    for (let i = this.nextIn(region, 0, end); i < end; i = this.nextIn(region, i + 1, end)) {
+    const { x, y, z } = region.center;
+    const { radius } = region;
+    for (let i = this.nextIn(x, y, z, radius, 0, end); i < end; i = this.nextIn(x, y, z, radius, i + 1, end)) {
       const b = batchOf[i]!.at;
       if (casts[b]! && !statics[b]! && this.stands(i) && things[i] !== undefined) see(things[i]!, thingLooks[i]!, members[i]!, meshes[b]!);
     }
@@ -346,8 +356,8 @@ export class BatchMembers implements ViewCullable, SideBySide {
     return this.stands(this.from[entry.at]! + slot);
   }
 
-  /** The next row from `i` on, before `to`, whose sphere meets `region` (`to`: none does; one nobody is in never does). */
-  private nextIn({ center: { x, y, z }, radius }: THREE.Sphere, i: number, to: number): number {
+  /** The next row from `i` on, before `to`, whose sphere meets the sphere at `(x, y, z)` with `radius` (`to`: none does; one nobody is in never does). */
+  private nextIn(x: number, y: number, z: number, radius: number, i: number, to: number): number {
     const { spheres } = this;
     for (; i < to; i += 1) {
       const p = i * SPHERE_NUMBERS;

@@ -1047,7 +1047,7 @@ export class GpuCopySet {
     const first = this.draws[0]?.mesh;
     if (first === undefined) return false;
     const w = first.matrixWorld.elements;
-    let moved = false;
+    let moved = this.world[12] !== w[12] || this.world[13] !== w[13] || this.world[14] !== w[14];
     for (let k = 0; k < 16 && !moved; k += 1) if (this.world[k] !== w[k]) moved = true;
     if (this.share !== null) {
       this.share.culled(view);
@@ -1083,7 +1083,7 @@ export class GpuCopySet {
     const castStatic = this.cast?.static === true;
     // The eyes the programs read are this frame's, whichever view the lists were made for.
     this.toDistance = 1 / (exact.zoom * this.tuning.bias);
-    viewEyes.set({ eyes: exact.eyes, count: exact.eyeCount });
+    viewEyes.setFrom(exact.eyes, exact.eyeCount);
     uToDistance.value = this.toDistance;
     const same =
       !moved &&

@@ -103,6 +103,26 @@ export class EyeNodes {
 
   /** The eyes of this frame. */
   set({ eyes, count }: EyeList): void {
+    this.setFrom(eyes, count);
+  }
+
+  /** The eyes of this frame without allocating a wrapper object; skips redundant single-eye writes. */
+  setFrom(eyes: ArrayLike<number>, count: number): void {
+    if (count === 1 && this.more.value === 0) {
+      const x = eyes[0]!;
+      const y = eyes[1]!;
+      const z = eyes[2]!;
+      if (this.flat) {
+        const v = this.first.value as THREE.Vector2;
+        if (v.x === x && v.y === z) return;
+        v.set(x, z);
+        return;
+      }
+      const v = this.first.value as THREE.Vector3;
+      if (v.x === x && v.y === y && v.z === z) return;
+      v.set(x, y, z);
+      return;
+    }
     this.count(count);
     for (let i = 0; i < Math.max(1, count); i += 1) this.put(i, eyes[i * EYE]!, eyes[i * EYE + 1]!, eyes[i * EYE + 2]!);
   }
