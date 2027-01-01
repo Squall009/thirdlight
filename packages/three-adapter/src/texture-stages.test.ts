@@ -192,7 +192,7 @@ function expectWhole(shape: Shape, gpu: Gpu | undefined, top: number): void {
   }
 }
 
-async function page(shape: Shape, o: { readonly refuse?: (width: number) => boolean; readonly own?: boolean; readonly fill?: boolean; readonly budgetBytes?: number; readonly reached?: ReachedLevels } = {}) {
+async function page(shape: Shape, o: { readonly refuse?: (width: number) => boolean; readonly own?: boolean; readonly fill?: boolean; readonly budgetBytes?: number; readonly reached?: ReachedLevels; readonly aheadMaxEdge?: number } = {}) {
   const fake = fakeRenderer(shape, o.refuse);
   /** The data of every level decoded so far, and (`own`) every part read. */
   const decoded: Uint8Array[] = [];
@@ -210,7 +210,7 @@ async function page(shape: Shape, o: { readonly refuse?: (width: number) => bool
   };
   let clock = 0;
   const sizes: number[] = [];
-  const streamer = createTextureStreamer({ budgetBytes: o.budgetBytes ?? 1 << 30, fill: o.fill === true, ...(o.reached !== undefined ? { reached: o.reached } : {}), now: () => clock, decode, onResize: (_i, _t, bytes) => sizes.push(bytes) });
+  const streamer = createTextureStreamer({ budgetBytes: o.budgetBytes ?? 1 << 30, fill: o.fill === true, ...(o.reached !== undefined ? { reached: o.reached } : {}), ...(o.aheadMaxEdge !== undefined ? { aheadMaxEdge: o.aheadMaxEdge } : {}), now: () => clock, decode, onResize: (_i, _t, bytes) => sizes.push(bytes) });
   const root = await streamer.open('texture', o.own === true ? { parts: file.parts, own: true, read: own } : file);
   const map = root.clone() as AnyStreamed;
   const scene = new THREE.Scene();
@@ -720,5 +720,17 @@ describe('levels reached when the game was played before', () => {
     } finally {
       frameArbiter.cover(false);
     }
+  });
+
+  it('stop preloading at aheadMaxEdge while unseen, and still upgrade to full size when seen close up', async () => {
+    const p = await page(PICTURE, { reached: store({ texture: 0 }), aheadMaxEdge: 2048 });
+    p.mesh.position.z = 400;
+    await p.settle();
+    expect(p.state().resident).toBe(1);
+    p.mesh.position.z = -1;
+    await p.settle();
+    expect(p.state().resident).toBe(0);
+    p.whole(p.map, 0);
+    p.streamer.dispose();
   });
 });

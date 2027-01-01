@@ -17,8 +17,36 @@
  */
 import * as THREE from 'three';
 
+import { BLOCK_FLOATS, COPY_TEXEL_FLOATS } from './copies-prepare';
 import { SAMPLED_TEXTURES_KEY } from './material-textures';
+import { maxScaleOf } from './view-cull';
 import type { ViewLens } from './view-eyes';
+
+/**
+ * Mesh user data key: a callback ({@link TextureNeedsMeasure}) that measures the view coverage of a mesh whose own
+ * `geometry.boundingSphere` spans more than its drawn surface (for instance scattered copies sharing one geometry).
+ */
+export const TEXTURE_NEEDS_MEASURE_KEY = '__tlTextureNeedsMeasure';
+
+/** A camera view passed to {@link TextureNeedsMeasure}. */
+export interface TextureNeedsView {
+  readonly frustum: THREE.Frustum;
+  readonly from: THREE.Vector3;
+  pixelsPerMetre(x: number, y: number, z: number, radius: number): number;
+}
+
+/** The strongest screen coverage found for a mesh across all active views. */
+export interface TextureNeedsCoverage {
+  /** Pixels per unit of the mesh's own geometry (UV space reference). */
+  perUnit: number;
+  /** Pixels per world metre (world-mapped texture reference). */
+  perMetre: number;
+  /** Screen radius in pixels of the largest visible copy or part. */
+  weight: number;
+}
+
+/** Custom coverage measurement hook stored at {@link TEXTURE_NEEDS_MEASURE_KEY}. Return true when something is visible. */
+export type TextureNeedsMeasure = (views: readonly TextureNeedsView[], out: TextureNeedsCoverage) => boolean;
 
 /**
  * Material user data key: textures the material samples in world space, one repeat every `tileMetres` world units
@@ -151,12 +179,83 @@ function listVisible(o: THREE.Object3D, out: THREE.Mesh[]): void {
   for (let i = 0; i < children.length; i += 1) listVisible(children[i]!, out);
 }
 
+/**
+ * Measure the strongest screen coverage across `views` for a prepared set of scattered copies (`copies-prepare.ts`),
+ * updating `out` monotonically so multiple sets can share one measurement. Returns true when any copy is visible.
+ */
+export function measurePreparedCopies(
+  blocks: Float32Array,
+  texels: Float32Array,
+  reach: number,
+  localScale: number,
+  world: THREE.Matrix4,
+  views: readonly TextureNeedsView[],
+  out: TextureNeedsCoverage,
+): boolean {
+  if (blocks.length === 0 || views.length === 0) return out.perMetre > 0;
+  const e = world.elements;
+  const ws = maxScaleOf(e);
+  const scaleMul = ws * localScale;
+  const reachWs = reach * ws;
+  const e0 = e[0]!, e1 = e[1]!, e2 = e[2]!;
+  const e4 = e[4]!, e5 = e[5]!, e6 = e[6]!;
+  const e8 = e[8]!, e9 = e[9]!, e10 = e[10]!;
+  const e12 = e[12]!, e13 = e[13]!, e14 = e[14]!;
+  for (let o = 0; o < blocks.length; o += BLOCK_FLOATS) {
+    const maxScale = blocks[o + 5]!;
+    if (maxScale <= 0) continue;
+    const lx = blocks[o]!;
+    const ly = blocks[o + 1]!;
+    const lz = blocks[o + 2]!;
+    const bx = e0 * lx + e4 * ly + e8 * lz + e12;
+    const by = e1 * lx + e5 * ly + e9 * lz + e13;
+    const bz = e2 * lx + e6 * ly + e10 * lz + e14;
+    const br = (blocks[o + 3]! + reach * maxScale) * ws;
+    const maxR = reachWs * maxScale;
+    const first = blocks[o + 6]!;
+    const end = first + blocks[o + 7]!;
+    for (let vi = 0; vi < views.length; vi += 1) {
+      const v = views[vi]!;
+      const blockCovers = v.pixelsPerMetre(bx, by, bz, br);
+      if (blockCovers <= out.perMetre && blockCovers * scaleMul * maxScale <= out.perUnit && blockCovers * maxR <= out.weight) continue;
+      _sphere.center.set(bx, by, bz);
+      _sphere.radius = br;
+      if (!v.frustum.intersectsSphere(_sphere)) continue;
+      for (let s = first; s < end; s += 1) {
+        const t = s * COPY_TEXEL_FLOATS;
+        const sc = Math.max(Math.abs(texels[t + 8]!), Math.abs(texels[t + 9]!), Math.abs(texels[t + 10]!));
+        if (sc <= 0) continue;
+        const px = texels[t]!;
+        const py = texels[t + 1]!;
+        const pz = texels[t + 2]!;
+        const wx = e0 * px + e4 * py + e8 * pz + e12;
+        const wy = e1 * px + e5 * py + e9 * pz + e13;
+        const wz = e2 * px + e6 * py + e10 * pz + e14;
+        const cr = reachWs * sc;
+        const covers = v.pixelsPerMetre(wx, wy, wz, cr);
+        const cu = covers * scaleMul * sc;
+        const cw = covers * cr;
+        if (covers <= out.perMetre && cu <= out.perUnit && cw <= out.weight) continue;
+        _sphere.center.set(wx, wy, wz);
+        _sphere.radius = cr;
+        if (!v.frustum.intersectsSphere(_sphere)) continue;
+        if (covers > out.perMetre) out.perMetre = covers;
+        if (cu > out.perUnit) out.perUnit = cu;
+        if (cw > out.weight) out.weight = cw;
+      }
+    }
+  }
+  return out.perMetre > 0;
+}
+
 /** What the meshes of a scene ask of the streamed textures they draw with. */
 export class TextureNeeds {
   private readonly meshes: THREE.Mesh[] = [];
   private next = 0;
   private round = 0;
   private readonly sights: Sight[] = [];
+  private readonly viewHelpers: TextureNeedsView[] = [];
+  private readonly coverage: TextureNeedsCoverage = { perUnit: 0, perMetre: 0, weight: 0 };
   private readonly worn = new WeakMap<THREE.Material, Worn>();
   /** The batches, how many there were as the round began, and how many of them are still to be looked at. */
   private batches: SideBySide | null = null;
@@ -207,9 +306,18 @@ export class TextureNeeds {
   }
 
   private see(views: readonly ViewLens[]): void {
-    const { sights } = this;
+    const { sights, viewHelpers } = this;
     views.forEach(({ camera, lines }, i) => {
-      const v = (sights[i] ??= { frustum: new THREE.Frustum(), from: new THREE.Vector3(), perMetre: 0, near: 0, flat: 0 });
+      let v = sights[i];
+      if (v === undefined) {
+        sights[i] = v = { frustum: new THREE.Frustum(), from: new THREE.Vector3(), perMetre: 0, near: 0, flat: 0 };
+        const sight = v;
+        viewHelpers[i] = {
+          frustum: sight.frustum,
+          from: sight.from,
+          pixelsPerMetre: (x, y, z, radius) => pixelsPerMetre(sight, x, y, z, radius),
+        };
+      }
       camera.updateMatrixWorld();
       _screen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       v.frustum.setFromProjectionMatrix(_screen, camera.coordinateSystem, camera.reversedDepth);
@@ -222,23 +330,38 @@ export class TextureNeeds {
       v.flat = ortho.isOrthographicCamera === true ? (tall * ortho.zoom) / Math.max(1e-6, ortho.top - ortho.bottom) : 0;
     });
     sights.length = views.length;
+    viewHelpers.length = views.length;
   }
 
   private measure(mesh: THREE.Mesh, at: number): void {
     const { material } = mesh;
     const several = Array.isArray(material);
+    const custom = mesh.userData[TEXTURE_NEEDS_MEASURE_KEY] as TextureNeedsMeasure | undefined;
     /** The most pixels a metre of it covers in a view (below 0: not worked out yet). */
     let px = -1;
-    let scale = 1;
+    let perUnit = 0;
+    let weight = 0;
     for (let i = 0; i < (several ? material.length : 1); i += 1) {
       const worn = this.wornBy(several ? material[i]! : material);
       if (worn.found.length === 0 && worn.mapped.length === 0) continue;
       if (px < 0) {
-        px = mesh.userData['tlBatch'] === true ? 0 : this.pixelsOf(mesh);
-        if (px === 0) return;
-        scale = Math.max(1e-6, mesh.matrixWorld.getMaxScaleOnAxis());
+        if (mesh.userData['tlBatch'] === true) return;
+        if (custom !== undefined) {
+          this.coverage.perUnit = 0;
+          this.coverage.perMetre = 0;
+          this.coverage.weight = 0;
+          if (!custom(this.viewHelpers, this.coverage) || this.coverage.perMetre <= 0) return;
+          px = this.coverage.perMetre;
+          perUnit = this.coverage.perUnit;
+          weight = this.coverage.weight;
+        } else {
+          px = this.pixelsOf(mesh);
+          if (px === 0) return;
+          perUnit = px * Math.max(1e-6, mesh.matrixWorld.getMaxScaleOnAxis());
+          weight = _sphere.radius * px;
+        }
       }
-      askFor(worn, mesh.geometry, px * scale, px, _sphere.radius * px, at);
+      askFor(worn, mesh.geometry, perUnit, px, weight, at);
     }
   }
 

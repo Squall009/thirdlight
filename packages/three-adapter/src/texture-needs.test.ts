@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 import { createAttributeInstancedMesh, type AttributeInstancedMesh } from './attribute-instancing';
 import { BatchMembers } from './batch-members';
-import { TextureNeeds, WORLD_MAPPED_TEXTURES_KEY, type AskedTexture } from './texture-needs';
+import { prepareCopies } from './copies-prepare';
+import { measurePreparedCopies, TEXTURE_NEEDS_MEASURE_KEY, TextureNeeds, WORLD_MAPPED_TEXTURES_KEY, type AskedTexture } from './texture-needs';
 
 const LEVELS = 11;
 const TAIL = 5;
@@ -231,5 +232,50 @@ describe('what meshes ask of their textures', () => {
     expect(frames).toBe(3);
     expect(needs.going).toBe(false);
     expect(w.batches.map((_, b) => b).filter((b) => !asks(b))).toEqual([3, 17]);
+  });
+
+  it('a mesh with a giant whole-island bounding sphere and per-copy measure asks for the nearest copy, not level 0', () => {
+    const map = streamed();
+    const geometry = new THREE.PlaneGeometry(2, 2);
+    // Whole-island bounding sphere enclosing the camera at (0, 250, 0).
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 600);
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map }));
+    const scene = new THREE.Scene();
+    scene.add(mesh);
+    scene.updateMatrixWorld(true);
+
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 5000);
+    camera.position.set(0, 250, 0);
+    camera.lookAt(0, 0, 0);
+    const views = [{ camera, lines: 1440 }];
+
+    // Without the per-copy measure, the giant sphere encloses the camera and falsely demands level 0.
+    const needs = new TextureNeeds();
+    again([map]);
+    needs.begin(scene);
+    expect(needs.look(views, 1, 1)).toBe(true);
+    expect(map.stream.asked).toBe(0);
+
+    // Two copies on the ground (250 m below the camera), each 1 m radius.
+    const floats = new Float32Array([
+      0, 0, 0, 0, 0, 0, 1, 1, 1, 1,
+      40, 0, -20, 0, 0, 0, 1, 1, 1, 1,
+    ]);
+    const prepared = prepareCopies(floats, 2);
+    mesh.userData[TEXTURE_NEEDS_MEASURE_KEY] = (vs: Parameters<typeof measurePreparedCopies>[5], out: Parameters<typeof measurePreparedCopies>[6]) =>
+      measurePreparedCopies(prepared.blocks, prepared.texels, 1, 1, mesh.matrixWorld, vs, out);
+
+    again([map]);
+    needs.begin(scene);
+    expect(needs.look(views, 1, 2)).toBe(true);
+    expect(map.stream.asked).toBeGreaterThan(1);
+
+    // Moving the camera right next to one copy immediately demands level 0 again.
+    camera.position.set(0, 1.5, 0);
+    camera.lookAt(0, 0, 0);
+    again([map]);
+    needs.begin(scene);
+    expect(needs.look(views, 1, 3)).toBe(true);
+    expect(map.stream.asked).toBe(0);
   });
 });

@@ -794,7 +794,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   // them are textures on the GPU like any other: the budget counts them, so they press on the streamed ones.
   const reached = o.textureLevels !== undefined ? pageTextureLevels(o.saveNamespace, o.textureLevels) : null;
   const textureStreamer = createTextureStreamer({
-    fill: new URLSearchParams(pageSearch()).get('textures') === 'all', ...(reached !== null ? { reached } : {}), budgetBytes: textureBudget, boundBytes: textureBudgetBoundOf(settings as unknown as Readonly<Record<string, unknown>>),
+    fill: new URLSearchParams(pageSearch()).get('textures') === 'all', ...(reached !== null ? { reached, aheadMaxEdge: 2048 } : {}), budgetBytes: textureBudget, boundBytes: textureBudgetBoundOf(settings as unknown as Readonly<Record<string, unknown>>),
     textureBytes: () => textureBytesOf(resources.observe()),
     onResize: (id, texture, bytes) => resources.resize('texture', id, texture, bytes),
   });

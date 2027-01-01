@@ -33,6 +33,7 @@ import type { CopyRowBinding } from './occlusion-instances';
 import type { CopyMergedPath } from './occlusion-instances-rule';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { FIXED_ORIGIN_WORLD_KEY, markStaticDraw } from './static-draws';
+import { TEXTURE_NEEDS_MEASURE_KEY } from './texture-needs';
 import { dropMark } from './user-marks';
 import { PAINT_COPIES_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
 import { restTurns } from './view-cull';
@@ -753,6 +754,7 @@ export class CopyMergedGroup {
     this.mesh.userData[SHARED_ROWS_KEY] = true;
     this.mesh.userData[INSTANCE_SET_KEY] = true;
     this.mesh.userData[COPY_MERGED_GROUP_KEY] = this;
+    this.mesh.userData[TEXTURE_NEEDS_MEASURE_KEY] = () => false;
     this.mesh.userData[SET_UP_AGAIN_KEY] = () => void (this.viewed !== null && this.preparePass('first', this.viewed));
     // Its rows draw themselves until its program is there.
     this.mesh.userData[STAND_INS_KEY] = () => this.memberList.filter((r) => r.row >= 0).map((r) => r.mesh);

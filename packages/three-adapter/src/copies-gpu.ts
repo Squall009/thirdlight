@@ -73,6 +73,7 @@ import { KEEP_MATERIAL_KEY } from './material-keys';
 import { setCopyBend, setCopyRoot } from './node-materials';
 import { PAINT_COPIES_KEY, PAINT_MESH_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
 import { CulledWithGroup, maxScaleOf, nextGuardPart, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable, type ViewCullRest } from './view-cull';
+import { measurePreparedCopies, TEXTURE_NEEDS_MEASURE_KEY, type TextureNeedsCoverage, type TextureNeedsView } from './texture-needs';
 import { EyeNodes } from './view-eyes';
 import { addRefreshRule, watched, type NeedsRefresh } from './observer-refresh';
 import { texelTexture } from './texel-texture-node';
@@ -656,6 +657,11 @@ export class GpuCopySet {
       return false;
     },
     castsStatic: () => this.cast?.eligible === true,
+    measureTextureNeeds: (views, localScale, out) => {
+      const first = this.draws[0]?.mesh;
+      if (first === undefined || this.bounds.isEmpty() || this.prepared.count === 0) return false;
+      return measurePreparedCopies(this.prepared.blocks, this.prepared.texels, this.reach, localScale, first.matrixWorld, views, out);
+    },
   };
 
   constructor(
@@ -760,6 +766,11 @@ export class GpuCopySet {
       const firstOfSet = this.draws.length === 0;
       mesh.userData[VIEW_CULL_KEY] = new CulledWithGroup(this.culler, () => (this.table !== null ? (firstOfSet ? this.table.copySets.inViewOf(this.rowsSource) : 0) : firstOfList ? list.copiesInView : 0));
       mesh.userData[INSTANCE_SET_KEY] = true;
+      const localScale = Math.max(1e-6, part.local.getMaxScaleOnAxis());
+      mesh.userData[TEXTURE_NEEDS_MEASURE_KEY] = near
+        ? () => false
+        : (views: readonly TextureNeedsView[], out: TextureNeedsCoverage): boolean =>
+            measurePreparedCopies(this.prepared.blocks, this.prepared.texels, this.reach, localScale, mesh.matrixWorld, views, out);
       const binding: CopyRowBinding = { mode: 0, list: 0, row: null };
       const row = new TableRowDraw(binding, draw.local, options.bendAway ?? INTERACTOR_DEFAULTS.ruleBend, () => this.table);
       // The marks on its geometry key its program (past the wind's reach; read from the table's pools), and three takes

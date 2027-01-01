@@ -976,7 +976,7 @@ export class VoxelMaterialPool {
         bring(s, b);
       }
     }
-    if (this.states.some((s) => s.loads.size > 0)) return;
+    if (this.states.some((s) => s.loads.size > 0) || this.writes.size > 0) return;
     const [next] = maps.flatMap((s) => {
       const b = s.blurred('whole', now);
       return b === null ? [] : [{ s, b }];
