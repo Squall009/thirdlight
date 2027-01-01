@@ -192,6 +192,7 @@ export class OccludeeRound {
    * the next call beginning another. (Where children left meanwhile it may have passed some over.)
    */
   next(scene: THREE.Object3D, n: number, each: (o: THREE.Object3D) => void): boolean {
+    const children = scene.children;
     for (let left = n; left > 0; left -= 1) {
       const { group } = this;
       const kid = group !== null && group.parent === scene && group.visible ? group.children[this.below] : undefined;
@@ -202,7 +203,7 @@ export class OccludeeRound {
         continue;
       }
       this.group = null;
-      const c = scene.children[this.child];
+      const c = children[this.child];
       if (c === undefined) {
         this.begin(this.met);
         return true;
@@ -426,7 +427,8 @@ export class OccludeeRegistry {
     const m = o as THREE.Mesh;
     if (m.isMesh !== true) return false;
     const known = this.entries.get(o);
-    const optedOut = m.userData[NOT_OCCLUDER_KEY] === true;
+    const ud = m.userData;
+    const optedOut = ud[NOT_OCCLUDER_KEY] === true;
     if (known !== undefined && known.material === m.material && known.geometry === m.geometry && known.optedOut === optedOut) {
       known.seen = this.stamp;
       this.seen += 1;
@@ -436,7 +438,7 @@ export class OccludeeRegistry {
     const matVer = Array.isArray(mat) ? materialVersionOf(mat) : mat.version;
     const geo = m.geometry;
     const frustumCulled = o.frustumCulled;
-    const marked = o.userData[OCCLUDEE_KIND_KEY];
+    const marked = ud[OCCLUDEE_KIND_KEY];
     const standin = isOccluderStandin(m);
     if (standin) this.hasStandins = this.standinMet = true;
     const transparent = Array.isArray(mat) ? hasTransparentMaterial(m) : mat.transparent;

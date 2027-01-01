@@ -753,7 +753,7 @@ export class CopyMergedGroup {
     this.mesh.userData[SHARED_ROWS_KEY] = true;
     this.mesh.userData[INSTANCE_SET_KEY] = true;
     this.mesh.userData[COPY_MERGED_GROUP_KEY] = this;
-    this.mesh.userData[SET_UP_AGAIN_KEY] = () => void (this.viewed !== null && this.preparePass('first', this.viewed));
+    this.mesh.userData[SET_UP_AGAIN_KEY] = () => void (this.viewed !== null && this.prepareFirst(this.viewed));
     // Its rows draw themselves until its program is there.
     this.mesh.userData[STAND_INS_KEY] = () => this.memberList.filter((r) => r.row >= 0).map((r) => r.mesh);
     // Picking always runs against the owning copy sets or shares, never the pool buffer.
@@ -819,13 +819,15 @@ export class CopyMergedGroup {
     const list = this.offsets.first;
     const stride = opts.argsStride * 4;
     const pooled = opts.argsPooled * 4;
+    const ran = opts.ran;
+    const hasFilter = filter !== undefined;
     let inView = 0;
     let holds = true;
     for (let m = 0; m < members.length; m += 1) {
       const row = members[m]!;
       // (One this frame lists for other passes alone would be drawn from its place.)
       if (row.row < 0) continue;
-      const wanted = drawnFirst(row, opts, filter);
+      const wanted = ran && row.cap > 0 && row.copies >= 0 && !row.otherOnly && row.firstPass && (!hasFilter || filter(row, 'first'));
       if (wanted) inView += 1;
       holds &&= row.namedAt === (wanted ? row.row * stride + pooled : -1);
     }
@@ -835,7 +837,9 @@ export class CopyMergedGroup {
     list.length = 0;
     for (let m = 0; m < members.length; m += 1) {
       const row = members[m]!;
-      const named = row.row >= 0 ? drawnFirst(row, opts, filter) : keeps && row.place >= 0 && row.namedAt >= 0;
+      const named = row.row >= 0
+        ? ran && row.cap > 0 && row.copies >= 0 && !row.otherOnly && row.firstPass && (!hasFilter || filter(row, 'first'))
+        : keeps && row.place >= 0 && row.namedAt >= 0;
       row.namedAt = named ? row.place * stride + pooled : -1;
       if (named) list.push(row.namedAt);
     }
@@ -855,17 +859,36 @@ export class CopyMergedGroup {
    * Bind pass-level mode, list flag, indirect buffer, and refilled offset array.
    * Returns false when this group has no offsets for `pass` and must not be handed to three.
    */
-  preparePass(pass: CopyMergedPass, { indirect, mode, useList }: PassSetUp): boolean {
-    const list = this.offsets[pass];
-    if (list.length === 0 || (pass === 'first' && this.inView === 0)) return false;
-    this.binding.mode = mode;
-    this.binding.list = useList ? 1 : 0;
+  prepareFirst(setUp: PassSetUp): boolean {
+    const list = this.offsets.first;
+    if (list.length === 0 || this.inView === 0) return false;
+    this.binding.mode = setUp.mode;
+    this.binding.list = setUp.useList ? 1 : 0;
     const g = this.geometry as THREE.BufferGeometry & {
       indirect: unknown;
       indirectOffset: number | number[];
       instanceCount: number;
     };
-    g.indirect = indirect;
+    g.indirect = setUp.indirect;
+    g.indirectOffset = list;
+    // Never let instanceCount reach 0, or three skips the indirect draw entirely.
+    if (g.instanceCount < 1) g.instanceCount = 1;
+    if (!this.originWorld) this.syncWorld();
+    if (this.boundsDirty) this.syncBounds();
+    return true;
+  }
+
+  preparePass(pass: CopyMergedPass, setUp: PassSetUp): boolean {
+    const list = this.offsets[pass];
+    if (list.length === 0 || (pass === 'first' && this.inView === 0)) return false;
+    this.binding.mode = setUp.mode;
+    this.binding.list = setUp.useList ? 1 : 0;
+    const g = this.geometry as THREE.BufferGeometry & {
+      indirect: unknown;
+      indirectOffset: number | number[];
+      instanceCount: number;
+    };
+    g.indirect = setUp.indirect;
     g.indirectOffset = list;
     // Never let instanceCount reach 0, or three skips the indirect draw entirely.
     if (g.instanceCount < 1) g.instanceCount = 1;
@@ -918,10 +941,6 @@ const NO_ROWS: readonly CopyRow[] = [];
 
 /** Rows at rest that a first pass's list may name whatever it has in view (beyond them: as many as it has). */
 const RESTING_LEAST = 16;
-
-/** Whether the first pass draws `row`, listed in this frame, in its group's draw. */
-const drawnFirst = (row: CopyRow, opts: CopyMergedCollectOptions, filter: ((row: CopyRow, pass: CopyMergedPass) => boolean) | undefined): boolean =>
-  opts.ran && row.cap > 0 && row.copies >= 0 && !row.otherOnly && row.firstPass && (filter === undefined || filter(row, 'first'));
 
 /** Which sides a material draws, and whether it blends (what a row is drawn together by besides {@link pollMergeMaterial}'s values). */
 const drawnSides = (m: THREE.Material): number => m.side * 2 + (m.transparent ? 1 : 0);
@@ -1059,21 +1078,23 @@ export class CopyMergedDraws {
     const gen = this.passGen.first;
     const filter = this.passFilter.first ?? opts.isRowListed;
     const active = this.firstActiveGroups;
+    const ctx = recorded === null ? undefined : this.getPassContext?.();
+    const setUp = ctx !== undefined ? this.setUpFor('first', ctx) : null;
     for (let g = 0; g < active.length; g += 1) {
       const group = active[g]!;
       const members = group.memberList;
-      let anyVisible = false;
+      let firstVis = -1;
       for (let m = 0; m < members.length; m += 1) {
         if (members[m]!.mesh.visible) {
-          anyVisible = true;
+          firstVis = m;
           break;
         }
       }
-      if (!anyVisible) continue;
+      if (firstVis < 0) continue;
       group.listFirst(opts, filter);
       group.collectedGen.first = gen;
       if (group.inView === 0) {
-        for (let m = 0; m < members.length; m += 1) {
+        for (let m = firstVis; m < members.length; m += 1) {
           const mesh = members[m]!.mesh;
           if (mesh.visible && mesh.children.length === 0) {
             mesh.visible = false;
@@ -1083,8 +1104,16 @@ export class CopyMergedDraws {
         continue;
       }
       // (The first one in view stands for all of them, unless none has to.)
-      let kept = this.takenInFirst(group, recorded);
-      for (let m = 0; m < members.length; m += 1) {
+      let kept = false;
+      if (setUp !== null) {
+        group.viewed = setUp;
+        if (recorded!(group.mesh)) {
+          group.emittedGen.first = gen;
+          this.issuedCount += group.offsets.first.length;
+          kept = true;
+        }
+      }
+      for (let m = firstVis; m < members.length; m += 1) {
         const mesh = members[m]!.mesh;
         if (!mesh.visible) continue;
         if (!kept) {
@@ -1097,17 +1126,6 @@ export class CopyMergedDraws {
         }
       }
     }
-  }
-
-  /** Whether `recorded` takes `group`, which the first pass is to draw as its offsets say. */
-  private takenInFirst(group: CopyMergedGroup, recorded: ((mesh: THREE.Mesh) => boolean) | null): boolean {
-    const ctx = recorded === null ? undefined : this.getPassContext?.();
-    if (ctx === undefined) return false;
-    group.viewed = this.setUpFor('first', ctx);
-    if (!recorded!(group.mesh)) return false;
-    group.emittedGen.first = this.passGen.first;
-    this.issuedCount += group.offsets.first.length;
-    return true;
   }
 
   /** What `pass` draws all groups with. */
@@ -1194,10 +1212,13 @@ export class CopyMergedDraws {
       return false;
     }
     const stamp = (this.syncStamp = (this.syncStamp + 1) | 0);
-    for (let i = 0; i < s.materials.length; i += 1) {
-      const m = s.materials[i]!;
+    const { rows, states, worn, materials, versions } = s;
+    const matLen = materials.length;
+    for (let i = 0; i < matLen; i += 1) {
+      const m = materials[i]!;
       const now = pollMergeMaterial(m, stamp);
-      if (now.baseVersion === s.versions[i * 3] && now.colorVersion === s.versions[i * 3 + 1] && drawnSides(m) === s.versions[i * 3 + 2]) continue;
+      const vBase = i * 3;
+      if (now.baseVersion === versions[vBase] && now.colorVersion === versions[vBase + 1] && drawnSides(m) === versions[vBase + 2]) continue;
       s.valid = false;
       s.wanted = true;
       return false;
@@ -1205,14 +1226,15 @@ export class CopyMergedDraws {
     const turns = restTurns();
     s.turn = (s.turn + 1) % turns;
     let turn = s.turn;
-    for (let i = 0; i < s.rows.length; i += 1) {
-      const row = s.rows[i]!;
-      const was = s.states[i]!;
+    const rowLen = rows.length;
+    for (let i = 0; i < rowLen; i += 1) {
+      const row = rows[i]!;
+      const was = states[i]!;
       const { mesh } = row;
       turn = turn === 0 ? turns - 1 : turn - 1;
-      if (turn !== 0 && mesh.material === s.worn[i] && mesh.layers.mask === was.layersMask && mesh.castShadow === was.castShadow && mesh.receiveShadow === was.receiveShadow && mesh.renderOrder === was.renderOrder) continue;
+      if (turn !== 0 && mesh.material === worn[i] && mesh.layers.mask === was.layersMask && mesh.castShadow === was.castShadow && mesh.receiveShadow === was.receiveShadow && mesh.renderOrder === was.renderOrder) continue;
       this.syncOneRow(row, stamp, opts);
-      if (mesh.material === s.worn[i]) continue;
+      if (mesh.material === worn[i]) continue;
       // Another material: its values are looked at from the next frame on, with all of them.
       s.valid = false;
       s.wanted = true;

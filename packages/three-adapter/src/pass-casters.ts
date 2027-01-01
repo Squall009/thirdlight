@@ -125,7 +125,13 @@ export function sphereAt(x: number, y: number, z: number, r: number): THREE.Sphe
 
 /** Whether a sphere lies wholly outside one of `planes`. */
 export function sphereOutside(planes: Float64Array, x: number, y: number, z: number, r: number): boolean {
-  for (let k = 0; k < PLANES * 4; k += 4) if (planes[k]! * x + planes[k + 1]! * y + planes[k + 2]! * z + planes[k + 3]! < -r) return true;
+  const nr = -r;
+  if (planes[0]! * x + planes[1]! * y + planes[2]! * z + planes[3]! < nr) return true;
+  if (planes[4]! * x + planes[5]! * y + planes[6]! * z + planes[7]! < nr) return true;
+  if (planes[8]! * x + planes[9]! * y + planes[10]! * z + planes[11]! < nr) return true;
+  if (planes[12]! * x + planes[13]! * y + planes[14]! * z + planes[15]! < nr) return true;
+  if (planes[16]! * x + planes[17]! * y + planes[18]! * z + planes[19]! < nr) return true;
+  if (planes[20]! * x + planes[21]! * y + planes[22]! * z + planes[23]! < nr) return true;
   return false;
 }
 
@@ -200,11 +206,30 @@ export class PassCasters implements CastersOfPass, PickedCopies {
   choose(_camera: THREE.Camera, planes: Float64Array, meets: CasterRegionTest | null, takes: MemberTest | null, known: KnownSlots | null = null): number {
     const { batch, picked } = this;
     const spheres = batch.slotSpheres();
+    const count = batch.count;
+    const heldAt = known !== null ? known.heldAt : null;
+    const first = known !== null ? known.first : 0;
+    const losses = known !== null ? known.losses : 0;
+    const p0 = planes[0]!, p1 = planes[1]!, p2 = planes[2]!, p3 = planes[3]!;
+    const p4 = planes[4]!, p5 = planes[5]!, p6 = planes[6]!, p7 = planes[7]!;
+    const p8 = planes[8]!, p9 = planes[9]!, p10 = planes[10]!, p11 = planes[11]!;
+    const p12 = planes[12]!, p13 = planes[13]!, p14 = planes[14]!, p15 = planes[15]!;
+    const p16 = planes[16]!, p17 = planes[17]!, p18 = planes[18]!, p19 = planes[19]!;
+    const p20 = planes[20]!, p21 = planes[21]!, p22 = planes[22]!, p23 = planes[23]!;
     let n = 0;
-    for (let i = 0; i < batch.count; i += 1) {
-      if (known !== null && known.heldAt[known.first + i] === known.losses) continue;
-      const x = spheres[i * 4]!, y = spheres[i * 4 + 1]!, z = spheres[i * 4 + 2]!, r = spheres[i * 4 + 3]!;
-      if (sphereOutside(planes, x, y, z, r)) continue;
+    for (let i = 0; i < count; i += 1) {
+      if (heldAt !== null && heldAt[first + i] === losses) continue;
+      const base = i * 4;
+      const x = spheres[base]!, y = spheres[base + 1]!, z = spheres[base + 2]!, r = spheres[base + 3]!;
+      const nr = -r;
+      if (
+        p0 * x + p1 * y + p2 * z + p3 < nr ||
+        p4 * x + p5 * y + p6 * z + p7 < nr ||
+        p8 * x + p9 * y + p10 * z + p11 < nr ||
+        p12 * x + p13 * y + p14 * z + p15 < nr ||
+        p16 * x + p17 * y + p18 * z + p19 < nr ||
+        p20 * x + p21 * y + p22 * z + p23 < nr
+      ) continue;
       if (meets !== null && !meets(sphereAt(x, y, z, r))) continue;
       if (takes !== null) {
         const member = this.memberIn(i);
@@ -227,10 +252,34 @@ export class PassCasters implements CastersOfPass, PickedCopies {
 
   copyTo(target: Float32Array, at: number): void {
     const { batch, picked, chosen: n } = this;
-    for (let i = 0; i < n; i += 1) {
-      const from = picked[i]! * INSTANCE_MATRIX_FLOATS;
-      const to = (at + i) * INSTANCE_MATRIX_FLOATS;
-      for (let k = 0; k < INSTANCE_MATRIX_FLOATS; k += 1) target[to + k] = batch.array[from + k]!;
+    const src = batch.array;
+    if (INSTANCE_MATRIX_FLOATS === 16) {
+      for (let i = 0; i < n; i += 1) {
+        const from = picked[i]! * 16;
+        const to = (at + i) * 16;
+        target[to] = src[from]!;
+        target[to + 1] = src[from + 1]!;
+        target[to + 2] = src[from + 2]!;
+        target[to + 3] = src[from + 3]!;
+        target[to + 4] = src[from + 4]!;
+        target[to + 5] = src[from + 5]!;
+        target[to + 6] = src[from + 6]!;
+        target[to + 7] = src[from + 7]!;
+        target[to + 8] = src[from + 8]!;
+        target[to + 9] = src[from + 9]!;
+        target[to + 10] = src[from + 10]!;
+        target[to + 11] = src[from + 11]!;
+        target[to + 12] = src[from + 12]!;
+        target[to + 13] = src[from + 13]!;
+        target[to + 14] = src[from + 14]!;
+        target[to + 15] = src[from + 15]!;
+      }
+    } else {
+      for (let i = 0; i < n; i += 1) {
+        const from = picked[i]! * INSTANCE_MATRIX_FLOATS;
+        const to = (at + i) * INSTANCE_MATRIX_FLOATS;
+        for (let k = 0; k < INSTANCE_MATRIX_FLOATS; k += 1) target[to + k] = src[from + k]!;
+      }
     }
     writeRiders(target, at, n, batch, picked);
   }
