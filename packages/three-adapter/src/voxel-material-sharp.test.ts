@@ -7,9 +7,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { VoxelMaterialFaces } from '@thirdlight/project-model';
 import { frameArbiter } from '@thirdlight/shared';
 
+import * as THREE from 'three';
 import { VoxelMaterialMeans } from './voxel-material-means';
 import { VoxelMaterialPool } from './voxel-material-pool';
 import type { ResidencyUse } from './voxel-material-residency';
+import { pictureSight, sightView } from './voxel-material-sight';
 import { countingRenderer, rgba, testDecode, testSource } from './voxel-pool-fixture';
 import { MAP_FILE_UNLISTED } from './voxel-slot-files';
 import { VOXEL_SLOT_STRIDE } from './voxel-surface-sets';
@@ -225,5 +227,58 @@ describe('the material pool\'s slots by how near they are seen', () => {
     expect(s.limit(1)).toBe(2);
     for (let i = 0; i < 12; i += 1) await s.frame(0, 0, null);
     expect(s.limit(1)).toBe(0);
+  });
+
+  it('uses per-box frustum sight to skip sharpening far behind or center-screen ultrawide boxes', async () => {
+    const camera = new THREE.PerspectiveCamera(60, 32 / 9, 0.1, 200);
+    camera.position.set(0, 0, 0);
+    camera.lookAt(10, 0, 0);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    const lines = 1440;
+    const sight = pictureSight(camera.projectionMatrix.elements, lines)!;
+    const view = sightView(camera.projectionMatrix.elements, camera.matrixWorld.elements, lines, [0, 0, 0])!;
+    // 4K tile over 4 m => 1024 texels/m at level 0.
+    const tile = 4;
+    const edge = 4096;
+    const pool = new VoxelMaterialPool(
+      {
+        file: () => {
+          const file = testSource(edge) as StreamSource;
+          return Promise.resolve({ parts: file.parts, read: (part: number) => file.read(part) });
+        },
+        decode: testDecode,
+        decodeRgba: rgba,
+      },
+      { slotEdge: edge, slotsAt: () => 128, nearMetres: 64, edgeOf: () => edge, remakeAfterWrite: false },
+      new VoxelMaterialMeans({ file: () => Promise.resolve(MAP_FILE_UNLISTED), decodeRgba: rgba }),
+    );
+    pool.setFaces(new Map([1, 2, 3, 4].map((id) => [id, [{ albedo: `m${id}` }, null, null] as VoxelMaterialFaces])), () => tile);
+    // Use 1: 10 m straight ahead (center-screen, stays mip 2)
+    // Use 2: 10 m behind camera (outside frustum & > 4 m, stays mip 2)
+    // Use 3: 2 m straight ahead (close, sharpens to mip 0)
+    // Use 4: 10 m at extreme ultrawide corner (stretched, sharpens to mip 0)
+    const box = Uint8Array.of(0, 0, 0, 0, 0, 2, 2, 2);
+    const r = Math.sqrt(3);
+    const cornerLen = Math.hypot(1, view.ty * 0.95, view.tx * 0.95);
+    const uses: ResidencyUse[] = [
+      { x: 10, y: 0, z: 0, radius: r, materials: [1], boxes: box },
+      { x: -10, y: 0, z: 0, radius: r, materials: [2], boxes: box },
+      { x: 2, y: 0, z: 0, radius: r, materials: [3], boxes: box },
+      { x: 10 / cornerLen, y: (view.ty * 0.95 * 10) / cornerLen, z: (view.tx * 0.95 * 10) / cornerLen, radius: r, materials: [4], boxes: box },
+    ];
+    const { renderer } = countingRenderer();
+    let now = 0;
+    for (let i = 0; i < 40; i += 1) {
+      now += 10;
+      pool.frame(renderer, [0, 0, 0], [0, 0, 0], uses, now, 64 * MIB, sight, [view]);
+      await new Promise((res) => setTimeout(res, 0));
+    }
+    const lim = (m: number): number | null => {
+      const v = pool.values(m)!.layers.albedo[0];
+      return v < 0 ? null : Math.floor(v / VOXEL_SLOT_STRIDE);
+    };
+    expect([lim(1), lim(2), lim(3), lim(4)]).toEqual([2, 2, 0, 0]);
+    pool.dispose();
   });
 });

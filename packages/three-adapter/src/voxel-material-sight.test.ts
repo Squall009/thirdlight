@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import * as THREE from 'three';
 
-import { levelSeen, MaterialTiles, metresFiner, pictureSight, sharperSight } from './voxel-material-sight';
+import { boxSightAt, levelSeen, levelSeenPx, MaterialTiles, metresFiner, pictureSight, sharperSight, sightView } from './voxel-material-sight';
 
 const LINES = 1440;
 
@@ -87,5 +87,31 @@ describe('how sharp a picture shows what is near', () => {
     expect(tiles.seen(2, 4096, 4, sight)).toEqual({ first: 2, whole: 0 });
     tiles.lay([1], () => 1);
     expect(tiles.finerWithin(2, 4096, sight)).toBe((4 * 4000) / 4096);
+  });
+
+  it('measures per-box sight across center, ultrawide corner, far behind, and close turn-around halo', () => {
+    const camera = new THREE.PerspectiveCamera(60, 32 / 9, 0.1, 200);
+    camera.position.set(0, 0, 0);
+    camera.lookAt(0, 0, -10);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    const view = sightView(camera.projectionMatrix.elements, camera.matrixWorld.elements, LINES, [0, 0, 0])!;
+    expect(view).not.toBeNull();
+
+    const center = { first: 0, whole: 0 };
+    boxSightAt(view, 0, 0, 0, 0, 0, -10, 0.5, 0.5, 0.5, 0, center);
+    const cornerLen = Math.hypot(view.tx * 0.95, view.ty * 0.95, 1);
+    const corner = { first: 0, whole: 0 };
+    boxSightAt(view, 0, 0, 0, (view.tx * 0.95 * 10) / cornerLen, (view.ty * 0.95 * 10) / cornerLen, -10 / cornerLen, 0.5, 0.5, 0.5, 0, corner);
+    const behindFar = { first: 0, whole: 0 };
+    boxSightAt(view, 0, 0, 0, 0, 0, 10, 0.5, 0.5, 0.5, 0, behindFar);
+    const behindClose = { first: 0, whole: 0 };
+    boxSightAt(view, 0, 0, 0, 0, 0, 2, 0.5, 0.5, 0.5, 0, behindClose);
+
+    expect(center.whole).toBeGreaterThan(0);
+    expect(corner.whole).toBeGreaterThan(center.whole * 2);
+    expect(behindFar).toEqual({ first: 0, whole: 0 });
+    expect(behindClose.first).toBeGreaterThan(0);
+    expect(levelSeenPx(1024, behindFar.whole)).toBe(Infinity);
   });
 });

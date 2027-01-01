@@ -78,7 +78,7 @@ import { VoxelMapPool } from './voxel-map-pool';
 import { MaterialWrites, VOXEL_TAIL_EDGE, type BandResult, type MaterialWrite } from './voxel-material-writes';
 import { fullClassReach, MaterialClasses, secondsAhead, slotBytesAt, VOXEL_POOL_MAX_LAYERS, VOXEL_QUARTER_LEVELS, type ClassRoom } from './voxel-material-levels';
 import { materialDistances, MaterialResidency, MaterialsDrawn, RESIDENCY_DEFAULTS, type ResidencyOptions, type ResidencyStats, type ResidencyUse } from './voxel-material-residency';
-import { MaterialTiles, type PictureSight } from './voxel-material-sight';
+import { MaterialTiles, type PictureSight, type SightView } from './voxel-material-sight';
 import { MAP_FILE_UNLISTED, openFile, readAtOnce, slotFileEdge, slotFilePlan, subsetOf, type DecodedLevels, type OpenFile, type SlotFilePlan, type SlotFileRefusal, type SlotLevels, type VoxelMapFile } from './voxel-slot-files';
 import { VOXEL_LAYER_NO_HEIGHT, VOXEL_SLOT_STRIDE, type VoxelArrayId } from './voxel-surface-sets';
 
@@ -129,6 +129,8 @@ export const UNSEEN_LOADS = 32;
 
 /** Slots sharpened at once, an array, beside its loads, while someone looks on: a finest level is as many bytes as eight pictures send. */
 const SEEN_SHARPENS = 1;
+/** Maximum metres ahead of fast movement (freefall) to pre-sharpen voxel materials when per-box frustum sight is active. */
+const SHARPEN_AHEAD_MAX_M = 24;
 
 /** A map's counts. */
 export interface VoxelMapPoolStats extends ResidencyStats {
@@ -825,7 +827,7 @@ export class VoxelMaterialPool {
    * and up to `uploadBytes` of levels written (at least one band). `now` is the page's clock (ms); `sight`: what the
    * pictures drawn show (null: nothing says, and every slot is filled whole).
    */
-  frame(renderer: LevelCopyRenderer | null, eye: readonly number[], velocity: readonly number[], uses: readonly ResidencyUse[], now: number, uploadBytes: number, sight: PictureSight | null = null): void {
+  frame(renderer: LevelCopyRenderer | null, eye: readonly number[], velocity: readonly number[], uses: readonly ResidencyUse[], now: number, uploadBytes: number, sight: PictureSight | null = null, views: readonly SightView[] | null = null): void {
     const dt = this.lastNow === null ? 0 : Math.max(0, now - this.lastNow);
     this.lastNow = now;
     this.now = now;
@@ -845,7 +847,7 @@ export class VoxelMaterialPool {
     if (this.held) return;
     const planned = this.means.waiting > 0 || !this.worked.holds(eye, now);
     if (planned) {
-      this.plan(eye, velocity, uses, now, sight);
+      this.plan(eye, velocity, uses, now, sight, views);
       this.worked.now(eye, now, renderer !== null && this.means.waiting === 0);
     }
     if (this.worked.meanMissing) this.counts.meanColourMs += dt;
@@ -864,7 +866,7 @@ export class VoxelMaterialPool {
   }
 
   /** What goes where from now on: the classes over the ranked uses, each array's slots given and taken, their loads begun, and those that are to be sharper. */
-  private plan(eye: readonly number[], velocity: readonly number[], uses: readonly ResidencyUse[], now: number, sight: PictureSight | null): void {
+  private plan(eye: readonly number[], velocity: readonly number[], uses: readonly ResidencyUse[], now: number, sight: PictureSight | null, views: readonly SightView[] | null): void {
     const q = this.quarter;
     const full = this.maps.albedo;
     const near = this.opts.nearMetres;
@@ -876,14 +878,26 @@ export class VoxelMaterialPool {
     const speed = Math.hypot(velocity[0] ?? 0, velocity[1] ?? 0, velocity[2] ?? 0);
     const edge = this.edge > 0 ? this.edge : this.opts.slotEdge;
     const within = this.tiles.finerWithin(VOXEL_QUARTER_LEVELS, edge, sight);
+    const aheadS = secondsAhead(speed);
+    const sharpenS = views !== null && views.length > 0 && speed > 0 ? Math.min(aheadS, SHARPEN_AHEAD_MAX_M / speed) : aheadS;
     // Each unique material's distance to the eye's path, computed once and shared across all four map residencies.
-    const drawn = materialDistances(eye, velocity, q.residency.opts.lookAheadSeconds, uses, within === null ? null : { metres: within, seconds: secondsAhead(speed) });
+    const drawn = materialDistances(eye, velocity, q.residency.opts.lookAheadSeconds, uses, within === null ? null : { metres: within, seconds: sharpenS, views });
     const mats = this.drawn.after(drawn, ahead && within !== null ? this.faces.keys() : null);
     // What is seen of each texture: of the drawn surface that wears it nearest to them. With nothing to go by, all there is.
     for (const s of this.states) s.look(within === null || s === q ? 0 : VOXEL_QUARTER_LEVELS, within === null ? 0 : Infinity, s.capOf(this.cap));
-    for (const [m, metres] of mats.close) {
-      const { first, whole } = this.tiles.seen(m, edge, metres, sight!);
-      for (const map of VOXEL_TEXTURE_MAPS) this.maps[map].sees(m, metres, first, whole);
+    if (mats.closePx !== undefined) {
+      for (const [m, px] of mats.closePx) {
+        const metres = mats.close.get(m) ?? Infinity;
+        const levels = this.tiles.seenPx(m, edge, px.first, px.whole);
+        const first = Number.isFinite(levels.first) ? levels.first : VOXEL_QUARTER_LEVELS;
+        const whole = Number.isFinite(levels.whole) ? levels.whole : VOXEL_QUARTER_LEVELS;
+        for (const map of VOXEL_TEXTURE_MAPS) this.maps[map].sees(m, metres, first, whole);
+      }
+    } else {
+      for (const [m, metres] of mats.close) {
+        const { first, whole } = this.tiles.seen(m, edge, metres, sight!);
+        for (const map of VOXEL_TEXTURE_MAPS) this.maps[map].sees(m, metres, first, whole);
+      }
     }
     const rank = q.residency.rankFromMaterials(mats, (m) => q.keysFor(m));
     const orderKeys = this.frameScratch.orderKeys;
