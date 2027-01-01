@@ -293,6 +293,8 @@ export interface TextureStreamerOptions {
    * room and nothing seen waits, behind a loading screen too: what a player comes to is there before they do.
    */
   readonly reached?: ReachedLevels;
+  /** Largest edge (texels) reached textures preload ahead of need (absent: no cap). Textures seen close up still load full size on demand. */
+  readonly aheadMaxEdge?: number;
   /** How often the needs are worked out again (ms): the frames in between look at a share of the scene each. */
   readonly intervalMs?: number;
   readonly now?: () => number;
@@ -385,7 +387,7 @@ function waitingOf(target: ReadonlyMap<TextureStream, number>, at: number): { re
   const spare: TextureStream[] = [];
   for (const [s, t] of target) if (!s.closed && s.loading === null && t < s.resident && at >= s.retryAt) (s.resident > s.wanted ? needed : spare).push(s);
   needed.sort((a, b) => b.resident - b.wanted - (a.resident - a.wanted) || b.weight - a.weight);
-  spare.sort((a, b) => b.weight - a.weight);
+  spare.sort((a, b) => (a.levelBytes[a.resident - 1] ?? 0) - (b.levelBytes[b.resident - 1] ?? 0) || b.weight - a.weight);
   return { needed, spare };
 }
 
@@ -405,6 +407,13 @@ function heed(streams: Iterable<TextureStream>, whole: boolean): boolean {
   return more;
 }
 
+/** The coarsest level within `maxEdge` that is no coarser than what `reached` asked for (clamped to `s.tail`). */
+function aheadLevel(s: TextureStream, reached: number, maxEdge: number): number {
+  let l = Math.min(s.tail, reached);
+  while (l < s.tail && Math.max(s.sizes[l]!.width, s.sizes[l]!.height) > maxEdge) l += 1;
+  return l;
+}
+
 export function createTextureStreamer(options: TextureStreamerOptions): TextureStreamer {
   const bound = options.boundBytes ?? Infinity;
   let budget = Math.max(0, Math.min(bound, options.budgetBytes));
@@ -412,6 +421,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
   const inFlight = Math.max(1, options.inFlight ?? 2);
   const interval = options.intervalMs ?? INTERVAL_MS;
   const fill = options.fill === true;
+  const aheadMaxEdge = options.aheadMaxEdge ?? Infinity;
   const reached = new TextureReached(options.reached, now, () => (lastUpdate = -Infinity));
   let refusedAt = Infinity; // What the textures held when the device refused one more: the budget goes no higher.
   const streams = new Set<TextureStream>();
@@ -579,7 +589,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
       loadNext(s);
     }
     // What was reached before comes with what is needed, in what that leaves free; the rest (`fill`) one at a time.
-    loadSpare(spare.filter((s) => s.resident > reached.of(s.id)), most);
+    loadSpare(spare.filter((s) => s.resident > aheadLevel(s, reached.of(s.id), aheadMaxEdge)), frameArbiter.unseen ? most : 1);
     if (!frameArbiter.unseen) loadSpare(spare, 1);
   };
 
@@ -609,7 +619,7 @@ export function createTextureStreamer(options: TextureStreamerOptions): TextureS
     for (const s of streams) {
       const id = `${i++}`;
       byId.set(id, s);
-      candidates.push({ id, levelBytes: s.levelBytes, tail: s.tail, resident: s.resident, wanted: s.wanted, copies: copiesOf(s), weight: s.weight, top: s.top, ahead: fill ? 0 : Math.min(s.tail, reached.of(s.id)) });
+      candidates.push({ id, levelBytes: s.levelBytes, tail: s.tail, resident: s.resident, wanted: s.wanted, copies: copiesOf(s), weight: s.weight, top: s.top, ahead: fill ? 0 : aheadLevel(s, reached.of(s.id), aheadMaxEdge) });
     }
     const p = planMipLevels(candidates, Math.min(budget, refusedAt), fixedBytes());
     target = new Map();

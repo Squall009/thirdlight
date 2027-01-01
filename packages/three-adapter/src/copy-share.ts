@@ -32,6 +32,7 @@ import { CulledWithGroup, nextGuardPart, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY
 import { DRAWN_ELSEWHERE_KEY, oneByProgramKey, programKeyOf, type WarmDraw } from './program-warmer';
 import { markStaticDraw } from './static-draws';
 import { markOwnMatrices } from './scene-matrices';
+import { TEXTURE_NEEDS_MEASURE_KEY, type TextureNeedsCoverage, type TextureNeedsView } from './texture-needs';
 import { dropMark } from './user-marks';
 import { syncWindStill, WIND_STILL_ATTRIBUTE, windKeyOf } from './wind-reach';
 
@@ -70,6 +71,8 @@ export interface ShareMember {
   meetsRegion?(meets: (sphere: THREE.Sphere) => boolean, out: THREE.Sphere): boolean;
   /** It casts into the cached static shadow map, or will once placed (`SetStaticCast.eligible`). */
   castsStatic(): boolean;
+  /** Measure screen coverage of this set's copies for streamed texture selection (true when any copy is visible). */
+  measureTextureNeeds?(views: readonly TextureNeedsView[], localScale: number, out: TextureNeedsCoverage): boolean;
 }
 
 /** One shared draw. */
@@ -107,6 +110,7 @@ export function ownDrawKeys(): ReadonlySet<string> {
       STATIC_CASTER_KEY,
       SOURCE_MATERIAL_KEY,
       MATERIAL_IDS_KEY,
+      TEXTURE_NEEDS_MEASURE_KEY,
     ]);
   }
   return ownDrawKeysCache;
@@ -194,6 +198,14 @@ export class ModelShare {
       mesh.userData[COPY_ROW_KEY] = row;
       mesh.userData[INSTANCE_SET_KEY] = true;
       mesh.userData[SHARED_ROWS_KEY] = true;
+      const localScale = Math.max(1e-6, spec.local.getMaxScaleOnAxis());
+      mesh.userData[TEXTURE_NEEDS_MEASURE_KEY] = spec.near
+        ? () => false
+        : (views: readonly TextureNeedsView[], out: TextureNeedsCoverage): boolean => {
+            let hit = false;
+            for (const m of this.members) if (m.measureTextureNeeds?.(views, localScale, out) === true) hit = true;
+            return hit;
+          };
       const index = this.draws.length;
       // Culled through its members (their culls want it); the frame probe reads the copies the view sees once.
       mesh.userData[VIEW_CULL_KEY] = new CulledWithGroup(NOOP_VIEW_CULL, () => (index === 0 && this.table !== null ? this.table.copySets.inViewOfShare(this.rows) : 0));
