@@ -115,20 +115,44 @@ export function writeSlotStep(t: SlotTable, slot: number, s: SlotStep): void {
   f[o + 1] = s.time;
   f[o + 2] = s.worldTime;
   f[o + 3] = s.flags;
+  const cur = s.current;
+  const pos = cur.position;
   o = at(t, slot, SLOT_ROW.position);
-  f.set(s.current.position.slice(0, 3), o);
+  f[o] = pos[0]!;
+  f[o + 1] = pos[1]!;
+  f[o + 2] = pos[2]!;
   f[o + 3] = s.playing ? 1 : 0;
+  const rot = cur.rotation;
   o = at(t, slot, SLOT_ROW.rotation);
-  f.set(s.current.rotation.slice(0, 4), o);
+  f[o] = rot[0]!;
+  f[o + 1] = rot[1]!;
+  f[o + 2] = rot[2]!;
+  f[o + 3] = rot[3]!;
+  const scl = cur.scale;
   o = at(t, slot, SLOT_ROW.scale);
-  f.set(s.current.scale.slice(0, 3), o);
+  f[o] = scl[0]!;
+  f[o + 1] = scl[1]!;
+  f[o + 2] = scl[2]!;
   f[o + 3] = s.step % FLOCK_STEPS;
+  const prev = s.previousPosition;
   o = at(t, slot, SLOT_ROW.previous);
-  f.set(s.previousPosition.slice(0, 3), o);
-  if (t.layout.movers === null) return;
-  const movers = (s.movers ?? []).slice(0, EFFECT_MOVERS);
-  f[o + 3] = movers.length;
-  movers.forEach((m, i) => f.set([m.position[0], m.position[1], m.position[2], m.radius], at(t, slot, t.layout.movers! + i)));
+  f[o] = prev[0]!;
+  f[o + 1] = prev[1]!;
+  f[o + 2] = prev[2]!;
+  const moversRow = t.layout.movers;
+  if (moversRow === null) return;
+  const movers = s.movers;
+  const count = movers === undefined ? 0 : movers.length < EFFECT_MOVERS ? movers.length : EFFECT_MOVERS;
+  f[o + 3] = count;
+  for (let i = 0; i < count; i += 1) {
+    const m = movers![i]!;
+    const mo = at(t, slot, moversRow + i);
+    const mp = m.position;
+    f[mo] = mp[0]!;
+    f[mo + 1] = mp[1]!;
+    f[mo + 2] = mp[2]!;
+    f[mo + 3] = m.radius;
+  }
 }
 
 /** A system's planned births of one step (`EffectInstance.plans()`). */
@@ -166,16 +190,42 @@ export function clearSlotSteps(t: SlotTable, slots: Iterable<number>): void {
 
 /** A play's constants: its parameters and the wind. */
 export function writeSlotConstants(t: SlotTable, slot: number, params: (key: string) => readonly number[] | null, wind: { direction: readonly number[]; strength: number; gust: number; gustFrequency: number; turbulence: number }): void {
+  const f = t.floats;
   for (const [key, p] of t.layout.params) {
-    const v = params(key) ?? [0];
+    const v = params(key);
     const o = at(t, slot, p.row);
-    t.floats.set([v[0] ?? 0, v[1] ?? 0, v[2] ?? 0, p.type === 'color' ? (v[3] ?? 1) : (v[3] ?? 0)], o);
+    if (v === null) {
+      f[o] = 0;
+      f[o + 1] = 0;
+      f[o + 2] = 0;
+      f[o + 3] = p.type === 'color' ? 1 : 0;
+    } else {
+      f[o] = v[0] ?? 0;
+      f[o + 1] = v[1] ?? 0;
+      f[o + 2] = v[2] ?? 0;
+      f[o + 3] = p.type === 'color' ? (v[3] ?? 1) : (v[3] ?? 0);
+    }
   }
-  const d = new THREE.Vector3(wind.direction[0] ?? 0, 0, wind.direction[1] ?? 0);
-  if (d.lengthSq() > 1e-24) d.normalize();
-  else d.set(0, 0, 0);
-  t.floats.set([d.x, d.y, d.z, wind.strength], at(t, slot, SLOT_ROW.wind));
-  t.floats.set([wind.gust, wind.gustFrequency, wind.turbulence, 0], at(t, slot, SLOT_ROW.gust));
+  const wx = wind.direction[0] ?? 0;
+  const wz = wind.direction[1] ?? 0;
+  const lenSq = wx * wx + wz * wz;
+  let o = at(t, slot, SLOT_ROW.wind);
+  if (lenSq > 1e-24) {
+    const inv = 1 / Math.sqrt(lenSq);
+    f[o] = wx * inv;
+    f[o + 1] = 0;
+    f[o + 2] = wz * inv;
+  } else {
+    f[o] = 0;
+    f[o + 1] = 0;
+    f[o + 2] = 0;
+  }
+  f[o + 3] = wind.strength;
+  o = at(t, slot, SLOT_ROW.gust);
+  f[o] = wind.gust;
+  f[o + 1] = wind.gustFrequency;
+  f[o + 2] = wind.turbulence;
+  f[o + 3] = 0;
 }
 
 /** Free slots handed out lowest first (the table's uploaded prefix stays short). */
@@ -263,6 +313,10 @@ export class GpuEffectBatch {
   private stepped = new Set<number>();
   /** The systems some slot has births for in the next dispatch. */
   private births = new Set<GpuSystem>();
+  /** Reused pass lists and step descriptor returned by `takeStep`/`sortPasses`. */
+  private readonly stepPassList: N[] = [];
+  private readonly sortPassList: N[] = [];
+  private readonly stepResult: { passes: readonly N[]; fixed: readonly N[]; table: THREE.BufferAttribute | null } = { passes: [], fixed: [], table: null };
 
   /** The options its buffers and passes were built for ({@link batchOptionsKey}): a play with others joins another batch. */
   readonly optionsKey: string;
@@ -405,18 +459,51 @@ export class GpuEffectBatch {
     if (this.stepped.size === 0) return NO_STEP;
     const joint = this.joint();
     if (joint !== null) this.addJobs(joint);
-    if (!this.systems.some((s) => s.readsTable)) return NO_STEP;
+    const systems = this.systems;
+    const sysLen = systems.length;
+    let readsTable = false;
+    for (let j = 0; j < sysLen; j += 1) {
+      if (systems[j]!.readsTable) {
+        readsTable = true;
+        break;
+      }
+    }
+    if (!readsTable) return NO_STEP;
     const table = this.tableNode.value as THREE.BufferAttribute;
+    const extent = this.pool.extent;
     table.clearUpdateRanges();
-    table.addUpdateRange(0, this.pool.extent * this.table.layout.rows * 4);
-    const passes = this.systems.flatMap((s) => s.stepPasses(this.pool.extent, this.births.has(s)));
+    table.addUpdateRange(0, extent * this.table.layout.rows * 4);
+    const passes = this.stepPassList;
+    passes.length = 0;
+    for (let j = 0; j < sysLen; j += 1) {
+      const s = systems[j]!;
+      const sp = s.stepPasses(extent, this.births.has(s));
+      for (let k = 0, len = sp.length; k < len; k += 1) passes.push(sp[k]!);
+    }
     // (What collides with the picture's depth reads the camera it was drawn with.)
-    return this.depth.enabled ? { passes, fixed: [], table } : { passes: [], fixed: passes, table };
+    const result = this.stepResult;
+    if (this.depth.enabled) {
+      result.passes = passes;
+      result.fixed = NO_STEP.fixed;
+    } else {
+      result.passes = NO_STEP.passes;
+      result.fixed = passes;
+    }
+    result.table = table;
+    return result;
   }
 
   /** What puts the particles of its sorted systems in order, back to front as the eye sees them. */
   sortPasses(): readonly N[] {
-    return this.systems.flatMap((s) => s.sortPasses(this.pool.extent));
+    const out = this.sortPassList;
+    out.length = 0;
+    const systems = this.systems;
+    const extent = this.pool.extent;
+    for (let j = 0, sysLen = systems.length; j < sysLen; j += 1) {
+      const sp = systems[j]!.sortPasses(extent);
+      for (let k = 0, len = sp.length; k < len; k += 1) out.push(sp[k]!);
+    }
+    return out;
   }
 
   /** After the dispatch: the stepped slots idle until written again. */
@@ -425,7 +512,8 @@ export class GpuEffectBatch {
     clearSlotSteps(this.table, this.stepped);
     this.stepped = emptied(this.stepped);
     this.births = emptied(this.births);
-    for (const s of this.systems) s.stepDone();
+    const systems = this.systems;
+    for (let j = 0, len = systems.length; j < len; j += 1) systems[j]!.stepDone();
   }
 
   dispose(renderer?: THREE.WebGPURenderer | null): void {
@@ -473,6 +561,14 @@ export class GpuEffectBatches {
   /** Bumped by every step: a read-back issued since the last one can be shared. */
   private generation = 0;
   private readonly reading = new Map<StoragePart, { generation: number; counts: Promise<Int32Array> }>();
+  /** Scratch arrays reused across `flushStep` and `flushDraw` (KeptDispatches.run consumes them synchronously). */
+  private readonly stepBatches: GpuEffectBatch[] = [];
+  private readonly stepPasses: N[] = [];
+  private readonly stepFixed: N[] = [];
+  private readonly stepWritten: THREE.BufferAttribute[] = [];
+  private readonly drawFixed: N[] = [];
+  private readonly drawWritten: THREE.BufferAttribute[] = [];
+  private readonly drawSorted: SortedSystem[] = [];
 
   /** `renderer`: the one they run on, which makes their memory larger where it has to be; `single`: one slot a batch (a play of its own); `sortTogether`: the particles of all plays are sorted by the same passes; `joined`: what can be is moved by passes all of them share. */
   constructor(renderer: THREE.WebGPURenderer | null = null, private readonly single = false, sortTogether = false, joined = false) {
@@ -543,16 +639,39 @@ export class GpuEffectBatches {
 
   /** Dispatch the written step of every batch: one compute call. */
   flushStep(renderer: THREE.WebGPURenderer): void {
-    const batches = [...this.byEffect.values()].flat();
-    const steps = batches.map((b) => b.takeStep());
+    const batches = this.stepBatches;
+    const passes = this.stepPasses;
+    const fixed = this.stepFixed;
+    const written = this.stepWritten;
+    batches.length = 0;
+    passes.length = 0;
+    fixed.length = 0;
+    written.length = 0;
+    for (const list of this.byEffect.values()) {
+      for (let i = 0, len = list.length; i < len; i += 1) batches.push(list[i]!);
+    }
+    for (let i = 0, len = batches.length; i < len; i += 1) {
+      const s = batches[i]!.takeStep();
+      for (let k = 0, pLen = s.passes.length; k < pLen; k += 1) passes.push(s.passes[k]!);
+      for (let k = 0, fLen = s.fixed.length; k < fLen; k += 1) fixed.push(s.fixed[k]!);
+      if (s.table !== null) written.push(s.table);
+    }
     const joint = this.joint?.takeStep();
+    if (joint !== undefined) {
+      const jWritten = joint.written;
+      for (let k = 0, wLen = jWritten.length; k < wLen; k += 1) written.push(jWritten[k]!);
+    }
     this.dispatches.run(renderer, {
-      passes: steps.flatMap((s) => s.passes),
-      fixed: steps.flatMap((s) => s.fixed),
-      chain: joint?.passes ?? [],
-      written: [...steps.flatMap((s) => s.table ?? []), ...(joint?.written ?? [])],
+      passes,
+      fixed,
+      ...(joint !== undefined ? { chain: joint.passes } : {}),
+      written,
     });
-    for (const b of batches) b.stepDone();
+    for (let i = 0, len = batches.length; i < len; i += 1) batches[i]!.stepDone();
+    batches.length = 0;
+    passes.length = 0;
+    fixed.length = 0;
+    written.length = 0;
     this.generation += 1;
   }
 
@@ -567,11 +686,31 @@ export class GpuEffectBatches {
     if (this.unordered.size === 0 && this.unorderedPlays.size === 0) return;
     const at = this.eye.value as THREE.BufferAttribute;
     at.setXYZ(0, camera.x, camera.y, camera.z);
-    if (this.sort === null) this.dispatches.run(renderer, { fixed: Array.from(this.unordered, (b) => b.sortPasses()).flat(), written: [at] });
-    else {
-      const { passes, written } = this.sort.over(Array.from(this.unorderedPlays, (p) => p.sortedSystems()).flat());
-      this.dispatches.run(renderer, { fixed: passes, written: [at, ...written] });
+    const written = this.drawWritten;
+    written.length = 0;
+    written.push(at);
+    if (this.sort === null) {
+      const fixed = this.drawFixed;
+      fixed.length = 0;
+      for (const b of this.unordered) {
+        const sp = b.sortPasses();
+        for (let k = 0, len = sp.length; k < len; k += 1) fixed.push(sp[k]!);
+      }
+      this.dispatches.run(renderer, { fixed, written });
+      fixed.length = 0;
+    } else {
+      const sorted = this.drawSorted;
+      sorted.length = 0;
+      for (const p of this.unorderedPlays) {
+        const ss = p.sortedSystems();
+        for (let k = 0, len = ss.length; k < len; k += 1) sorted.push(ss[k]!);
+      }
+      const { passes, written: sortWritten } = this.sort.over(sorted);
+      for (let k = 0, len = sortWritten.length; k < len; k += 1) written.push(sortWritten[k]!);
+      this.dispatches.run(renderer, { fixed: passes, written });
+      sorted.length = 0;
     }
+    written.length = 0;
     this.unordered = emptied(this.unordered);
     this.unorderedPlays = emptied(this.unorderedPlays);
   }
@@ -611,6 +750,7 @@ export class GpuEffectExecutor {
   private readonly slot: number;
   private needsReset = true;
   private disposed = false;
+  private readonly stepScratch: { dt: number; time: number; worldTime: number; step: number; flags: number; current: EffectOrigin; previousPosition: readonly number[]; playing: boolean; movers?: readonly EffectMover[] | undefined } = { dt: 0, time: 0, worldTime: 0, step: 0, flags: 0, current: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, previousPosition: [0, 0, 0], playing: false };
 
   constructor(
     readonly effect: EffectDef,
@@ -709,10 +849,25 @@ export class GpuEffectExecutor {
     const t0 = this.planner.time - dt;
     const D = this.effect.duration;
     const t = this.batch.table;
-    writeSlotStep(t, this.slot, { dt, time: this.effect.loop ? t0 % D : Math.min(t0, D), worldTime: input.worldTime ?? t0, step: this.planner.stepIndex - 1, flags: this.needsReset ? SLOT_FLAG_RESET : SLOT_FLAG_STEP, current, previousPosition: before.position, playing, ...(input.movers !== undefined ? { movers: input.movers } : {}) });
+    const step = this.stepScratch;
+    step.dt = dt;
+    step.time = this.effect.loop ? t0 % D : Math.min(t0, D);
+    step.worldTime = input.worldTime ?? t0;
+    step.step = this.planner.stepIndex - 1;
+    step.flags = this.needsReset ? SLOT_FLAG_RESET : SLOT_FLAG_STEP;
+    step.current = current;
+    step.previousPosition = before.position;
+    step.playing = playing;
+    step.movers = input.movers;
+    writeSlotStep(t, this.slot, step as SlotStep);
+    step.movers = undefined;
     this.needsReset = false;
     const plans = this.planner.plans();
-    this.batch.systems.forEach((s, j) => writeSlotSpawn(t, this.slot, j, s.capacity, plans[s.program.index]));
+    const systems = this.batch.systems;
+    for (let j = 0, len = systems.length; j < len; j += 1) {
+      const s = systems[j]!;
+      writeSlotSpawn(t, this.slot, j, s.capacity, plans[s.program.index]);
+    }
     this.batch.markStepped(this.slot);
     if (this.own) this.batches.flushStep(renderer);
   }
