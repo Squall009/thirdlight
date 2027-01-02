@@ -44,6 +44,7 @@ export class CopyBlocksCull {
   private wholeValid = false;
   /** The largest axis scale of the world matrix used to fill {@link whole}. */
   wholeScale = 1;
+  private sizedCache: boolean | null = null;
 
   constructor(
     private readonly prepared: PreparedCopies,
@@ -56,6 +57,7 @@ export class CopyBlocksCull {
     this.spheres = null;
     this.wholeValid = false;
     this.wholeScale = 1;
+    this.sizedCache = null;
   }
 
   /** The set's world sphere for world `w` kept in {@link whole}, that one's scale in {@link wholeScale} (valid until {@link forget}). */
@@ -105,9 +107,12 @@ export class CopyBlocksCull {
 
   /** Whether some copy has a size: a set kept ready for copies to come, or whose last one left, has none, and no pass draws it. */
   sized(): boolean {
+    if (this.sizedCache !== null) return this.sizedCache;
     const bl = this.prepared.blocks;
-    for (let o = 5; o < bl.length; o += BLOCK_FLOATS) if (bl[o]! > 0) return true;
-    return false;
+    for (let o = 5; o < bl.length; o += BLOCK_FLOATS) {
+      if (bl[o]! > 0) return (this.sizedCache = true);
+    }
+    return (this.sizedCache = false);
   }
 
   /** Whether the key light's maps may take a cast of the set for `view`, wherever its copies stand (`w`: the world it stands at). */

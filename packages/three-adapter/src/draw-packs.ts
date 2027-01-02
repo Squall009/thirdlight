@@ -146,6 +146,7 @@ interface Member {
   brief: boolean;
   /** Whether it may rest (`resting-draws.ts`) once it was what it was for a while, for how many frames it was, and its place among those that do. */
   readonly mayRest: boolean;
+  readonly simple: boolean;
   quiet: number;
   rest: number;
   others: boolean;
@@ -352,7 +353,6 @@ class DecalNews {
 const join = (into: THREE.Box3, { min, max }: DecalHitBox): THREE.Box3 => into.union(_box.set(_min.fromArray(min), _max.fromArray(max)));
 
 const _box = new THREE.Box3();
-const _center = new THREE.Vector3();
 const _min = new THREE.Vector3();
 const _max = new THREE.Vector3();
 const _sphere = new THREE.Sphere();
@@ -468,15 +468,18 @@ class PassPacks {
     if (pack === null) return false;
     if (pack.asked !== frame) {
       pack.asked = frame;
-      pack.sharedHolds = groupsHold(pack.shared);
+      const sh = pack.shared;
+      pack.sharedHolds = sh.length === 0 ? true : sh.length === 1 ? sh[0]!.data.group === sh[0]!.group : groupsHold(sh);
     }
-    if (pack.dissolved || !pack.sharedHolds || !this.same(m) || (seen && !this.marked(m, news))) {
+    const { object } = m;
+    if (pack.dissolved || !pack.sharedHolds || object.material !== m.worn || object.geometry !== m.geometry || object.receiveShadow !== m.receives || object.renderOrder !== m.order || object.onBeforeRender !== m.before || object.onAfterRender !== m.after || object.matrixWorld !== m.matrix || (seen && !this.marked(m, news))) {
       this.leave(m);
       return false;
     }
     if (!seen) return true;
     m.wanted = frame;
-    this.wantOf(pack).push(m);
+    if (pack.wanted === frame) pack.want.push(m);
+    else this.wantOf(pack).push(m);
     if (m.quiet >= RESTS_AFTER) this.rests.offer(m);
     return true;
   }
@@ -629,7 +632,8 @@ class PassPacks {
           else {
             if (pack.asked !== frame) {
               pack.asked = frame;
-              pack.sharedHolds = groupsHold(pack.shared);
+              const sh = pack.shared;
+              pack.sharedHolds = sh.length === 0 ? true : sh.length === 1 ? sh[0]!.data.group === sh[0]!.group : groupsHold(sh);
             }
             sharedOk = pack.sharedHolds;
           }
@@ -771,7 +775,15 @@ class PassPacks {
     for (let i = 0; i < apart.length; i += 1) {
       const m = apart[i]!;
       const c = m.k.geometry.boundingSphere?.center;
-      m.away = c === undefined ? Number.POSITIVE_INFINITY : _center.copy(c).applyMatrix4(m.matrix).distanceToSquared(eye);
+      if (c === undefined) {
+        m.away = Number.POSITIVE_INFINITY;
+      } else {
+        const e = m.matrix.elements;
+        const dx = e[0]! * c.x + e[4]! * c.y + e[8]! * c.z + e[12]! - eye.x;
+        const dy = e[1]! * c.x + e[5]! * c.y + e[9]! * c.z + e[13]! - eye.y;
+        const dz = e[2]! * c.x + e[6]! * c.y + e[10]! * c.z + e[14]! - eye.z;
+        m.away = dx * dx + dy * dy + dz * dz;
+      }
     }
     // (Infinity less itself is no number.)
     apart.sort((a, b) => (a.away === b.away ? 0 : a.away < b.away ? -1 : 1));
@@ -813,8 +825,14 @@ class PassPacks {
     }
     if (k.look.renderId !== mark) materialStampAt(k.look, mark);
     if (k.look.stamp !== k.lookStamp) return false;
-    if (kept.aroundStamp(k.around, r, k.scene, k.lightsNode, renderId) !== k.aroundStamp) return false;
-    if (part.rules !== null && rulesStamp(part.rules, renderId) !== part.rulesStamp) return false;
+    const { around } = k;
+    if (around.renderId !== renderId) kept.aroundStamp(around, r, k.scene, k.lightsNode, renderId);
+    if (around.stamp !== k.aroundStamp) return false;
+    const { rules } = part;
+    if (rules !== null) {
+      if (rules.renderId !== renderId) rulesStamp(rules, renderId);
+      if (rules.stamp !== part.rulesStamp) return false;
+    }
     const { common } = part;
     // (Each of them has its own copy of the values as well: one that changes is written draw by draw.)
     if (common !== null) {
@@ -839,6 +857,37 @@ class PassPacks {
     const { r, kept } = this;
     const g = m.groups;
     if (k.stale || part.life.gone || (g.length > 0 && (g.length === 1 ? g[0]!.data.group !== g[0]!.group : !groupsHold(g)))) return false;
+    if (m.simple) {
+      const { geometry, buffers } = k;
+      if (buffers.renderId !== mark) geometryStampAt(buffers, mark);
+      if (buffers.buffers !== k.buffersStamp || indirectOf(geometry) !== null) return false;
+      const written = k.writes !== buffers.writes;
+      if (written) kept.send(k);
+      if (k.moved || k.skinned || (k.movedIn !== null && kept.placeDue(k))) {
+        kept.place(k, r, camera);
+        m.quiet = 0;
+      } else if (m.mayRest) m.quiet += 1;
+      const { drawRange } = geometry;
+      if (!m.shown || written || k.start !== drawRange.start || k.count !== drawRange.count) {
+        k.start = drawRange.start;
+        k.count = drawRange.count;
+        part.record.drawRange = drawRange;
+        const p = part.record.getDrawParameters();
+        const copies = p === null ? 0 : p.instanceCount;
+        const count = p?.vertexCount ?? 0;
+        const start = p?.firstVertex ?? 0;
+        m.copies = copies;
+        const at = (m.pack!.at + m.slot) * ARGS;
+        const { numbers } = m.pack!.page;
+        if (numbers[at] !== count || numbers[at + 2] !== start || numbers[at + 1] !== copies) {
+          m.count = count;
+          m.start = start;
+          this.write(m.pack!, m, copies > 0, copies);
+        }
+        m.shown = copies > 0 && count > 0;
+      }
+      return true;
+    }
     m.setUp?.();
     const { geometry } = k;
     const hooked = k.before !== NO_BEFORE_RENDER;
@@ -858,7 +907,7 @@ class PassPacks {
     }
     const partOwn = part.own;
     if (partOwn.length > 0) for (let i = 0; i < partOwn.length; i += 1) if (!partOwn[i]!()) return false;
-    if (kept.placeDue(k)) {
+    if (k.moved || k.skinned || (k.movedIn !== null && kept.placeDue(k))) {
       kept.place(k, r, camera);
       m.quiet = 0;
     } else if (m.mayRest) m.quiet += 1;
@@ -957,14 +1006,24 @@ class PassPacks {
     // (three takes a texture that is disposed out of what a draw is bound to: its bind groups still hold it.)
     if (names === null) return;
     if (args !== null) names.push(args.buffer);
+    const setUp = (object.userData[SET_UP_AGAIN_KEY] as (() => void) | undefined) ?? null;
+    const inputs = part.inputs;
+    const simple =
+      setUp === null &&
+      k.before === NO_BEFORE_RENDER &&
+      k.after === NO_AFTER_RENDER &&
+      args === null &&
+      k.columns === null &&
+      part.own.length === 0 &&
+      (inputs === null || (inputs.ownNumbers.length === 0 && inputs.own.length === 0));
     // (Its indices are none until its first turn counts them, as the page's numbers have it: a range may be endless.)
     const m: Member = {
-      args, bundle: null, setUp: (object.userData[SET_UP_AGAIN_KEY] as (() => void) | undefined) ?? null,
+      args, bundle: null, setUp,
       of: this, sphere: sphere === null ? null : Float64Array.of(sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius), testable: vertices / 3 >= OCCLUSION_MIN_TRIANGLES,
       local: bounds === null ? new Float64Array(4) : Float64Array.of(bounds.center.x, bounds.center.y, bounds.center.z, bounds.radius),
       geometry: k.geometry, receives: k.receives, before: k.before, after: k.after, order: object.renderOrder, matrix: object.matrixWorld, world: Float64Array.from(k.world), now: object.matrixWorld.elements,
       k, part, object, worn, pack: null, slot: -1, bound: boundOf(this.backend, part.record), groups: [], set, names, wanted: -1, decalsAt: -1, away: 0, start: drawRange.start, count: 0, copies: 1, shown: false, brief: false, marks: k.material !== worn, by: k.material !== worn ? HIT_ANY : HIT_NONE,
-      layers: object.layers.mask, mayRest: mayRest(k, part) && args === null && sphere !== null && vertices / 3 < OCCLUSION_MIN_TRIANGLES, quiet: 0, rest: -1, others: false,
+      layers: object.layers.mask, mayRest: mayRest(k, part) && args === null && sphere !== null && vertices / 3 < OCCLUSION_MIN_TRIANGLES, simple, quiet: 0, rest: -1, others: false,
     };
     this.members.set(object, m);
     this.known.add(object);

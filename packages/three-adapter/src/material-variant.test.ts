@@ -94,6 +94,48 @@ describe('a variant of a material', () => {
     expect(variant.depthWrite).toBe(false);
   });
 
+  it('updates sibling variants on the same frame when draw state changes and skips redundant copies after', () => {
+    const base = new THREE.MeshStandardMaterial();
+    const v1 = makeMaterialVariant(base, {}, '|a') as THREE.MeshStandardMaterial;
+    const v2 = makeMaterialVariant(base, {}, '|b') as THREE.MeshStandardMaterial;
+    // Sync both past initial copy.
+    staticDrawsFrame(renderer);
+    let call = renderCallOf(renderer);
+    syncMaterialVariant(v1, call);
+    syncMaterialVariant(v2, call);
+    // Advance until neither is on its periodic full-copy turn (id differs by 0/1).
+    let tries = 0;
+    do {
+      staticDrawsFrame(renderer);
+      call = renderCallOf(renderer);
+      tries += 1;
+    } while ((((call + base.id) & 31) === 0 || ((call + 1 + base.id) & 31) === 0) && tries < 10);
+    v1.name = 'kept';
+    v2.name = 'kept';
+    syncMaterialVariant(v1, call);
+    syncMaterialVariant(v2, call);
+    expect(v1.name).toBe('kept');
+    expect(v2.name).toBe('kept');
+    // Mutate draw-state fields without bumping material.version.
+    base.side = THREE.DoubleSide;
+    base.depthWrite = false;
+    staticDrawsFrame(renderer);
+    call = renderCallOf(renderer);
+    syncMaterialVariant(v1, call);
+    syncMaterialVariant(v2, call);
+    expect([v1.side, v1.depthWrite]).toEqual([THREE.DoubleSide, false]);
+    expect([v2.side, v2.depthWrite]).toEqual([THREE.DoubleSide, false]);
+    // Next frame skips redundant copies for both.
+    staticDrawsFrame(renderer);
+    call = renderCallOf(renderer);
+    v1.name = 'kept';
+    v2.name = 'kept';
+    syncMaterialVariant(v1, call);
+    syncMaterialVariant(v2, call);
+    expect(v1.name).toBe('kept');
+    expect(v2.name).toBe('kept');
+  });
+
   it('is looked at itself where it was given values, and tells what is another', () => {
     const base = new THREE.MeshStandardMaterial();
     const variant = makeMaterialVariant(base, {}, '|test') as THREE.MeshStandardMaterial;

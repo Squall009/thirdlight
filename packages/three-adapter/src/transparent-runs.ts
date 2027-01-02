@@ -105,6 +105,7 @@ interface Together {
 
 /** A see-through mesh, and its copy among those it may be drawn with. */
 interface Pane {
+  readonly of: TransparentRuns;
   readonly mesh: THREE.Mesh;
   /** What it was when it was last looked at (null: look at it). */
   material: THREE.Material | null;
@@ -513,18 +514,61 @@ function coverBox(t: Turn, b: THREE.Box3, clip: THREE.Matrix4, gx: number, gy: n
   t.y1 = y1 + EDGE;
 }
 
+/** A mesh with a direct slot for its pane (multi-instance fallback stays in the WeakMap). */
+interface PaneCarrier extends THREE.Object3D {
+  _tlPane?: Pane;
+}
+
+/** Rows 0, 1 and 3 of `a * b` (column-major): `coverBox` never reads row 2. */
+function mulClip3(a: readonly number[], b: readonly number[], out: number[]): void {
+  const a00 = a[0]!, a01 = a[4]!, a02 = a[8]!, a03 = a[12]!;
+  const a10 = a[1]!, a11 = a[5]!, a12 = a[9]!, a13 = a[13]!;
+  const a30 = a[3]!, a31 = a[7]!, a32 = a[11]!, a33 = a[15]!;
+  if (b[3] === 0 && b[7] === 0 && b[11] === 0 && b[15] === 1) {
+    let b0 = b[0]!, b1 = b[1]!, b2 = b[2]!;
+    out[0] = a00 * b0 + a01 * b1 + a02 * b2;
+    out[1] = a10 * b0 + a11 * b1 + a12 * b2;
+    out[3] = a30 * b0 + a31 * b1 + a32 * b2;
+    b0 = b[4]!; b1 = b[5]!; b2 = b[6]!;
+    out[4] = a00 * b0 + a01 * b1 + a02 * b2;
+    out[5] = a10 * b0 + a11 * b1 + a12 * b2;
+    out[7] = a30 * b0 + a31 * b1 + a32 * b2;
+    b0 = b[8]!; b1 = b[9]!; b2 = b[10]!;
+    out[8] = a00 * b0 + a01 * b1 + a02 * b2;
+    out[9] = a10 * b0 + a11 * b1 + a12 * b2;
+    out[11] = a30 * b0 + a31 * b1 + a32 * b2;
+    b0 = b[12]!; b1 = b[13]!; b2 = b[14]!;
+    out[12] = a00 * b0 + a01 * b1 + a02 * b2 + a03;
+    out[13] = a10 * b0 + a11 * b1 + a12 * b2 + a13;
+    out[15] = a30 * b0 + a31 * b1 + a32 * b2 + a33;
+    return;
+  }
+  for (let c = 0; c < 16; c += 4) {
+    const b0 = b[c]!, b1 = b[c + 1]!, b2 = b[c + 2]!, b3 = b[c + 3]!;
+    out[c] = a00 * b0 + a01 * b1 + a02 * b2 + a03 * b3;
+    out[c + 1] = a10 * b0 + a11 * b1 + a12 * b2 + a13 * b3;
+    out[c + 3] = a30 * b0 + a31 * b1 + a32 * b2 + a33 * b3;
+  }
+}
+
 /** Put `t` where its object is on the screen. */
 function look(t: Turn, reversed: boolean): void {
   const o = t.object as THREE.Mesh & { isSprite?: boolean; isInstancedMesh?: boolean };
   const world = o.matrixWorld;
+  const we = world.elements;
   const { geometry } = o;
-  if (o.isSprite === true) _at.setFromMatrixPosition(world);
-  else {
+  let ax: number, ay: number, az: number;
+  if (o.isSprite === true) {
+    ax = we[12]!; ay = we[13]!; az = we[14]!;
+  } else {
     if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
-    _at.copy(geometry.boundingSphere!.center).applyMatrix4(world);
+    const c = geometry.boundingSphere!.center;
+    ax = we[0]! * c.x + we[4]! * c.y + we[8]! * c.z + we[12]!;
+    ay = we[1]! * c.x + we[5]! * c.y + we[9]! * c.z + we[13]!;
+    az = we[2]! * c.x + we[6]! * c.y + we[10]! * c.z + we[14]!;
   }
   const s = _seen.elements;
-  const z = s[2]! * _at.x + s[6]! * _at.y + s[10]! * _at.z + s[14]!;
+  const z = s[2]! * ax + s[6]! * ay + s[10]! * az + s[14]!;
   t.z = reversed ? -z : z;
   const within = o.userData[DRAWN_WITHIN_KEY] as THREE.Box3 | undefined;
   if (within !== undefined) return coverBox(t, within, _seen, 0, 0, 0);
@@ -532,12 +576,11 @@ function look(t: Turn, reversed: boolean): void {
   const reach = vertexReachOf(o);
   if (reach === null || t.pane === null && readsBehind(o)) return everywhere(t);
   if (geometry.boundingBox === null) geometry.computeBoundingBox();
-  _clip.multiplyMatrices(_seen, world);
+  mulClip3(s, we, _clip.elements);
   if (reach === 0) return coverBox(t, geometry.boundingBox!, _clip, 0, 0, 0);
-  const e = world.elements;
-  const gx = reach / Math.sqrt(e[0]! * e[0]! + e[1]! * e[1]! + e[2]! * e[2]!);
-  const gy = reach / Math.sqrt(e[4]! * e[4]! + e[5]! * e[5]! + e[6]! * e[6]!);
-  const gz = reach / Math.sqrt(e[8]! * e[8]! + e[9]! * e[9]! + e[10]! * e[10]!);
+  const gx = reach / Math.sqrt(we[0]! * we[0]! + we[1]! * we[1]! + we[2]! * we[2]!);
+  const gy = reach / Math.sqrt(we[4]! * we[4]! + we[5]! * we[5]! + we[6]! * we[6]!);
+  const gz = reach / Math.sqrt(we[8]! * we[8]! + we[9]! * we[9]! + we[10]! * we[10]!);
   coverBox(t, geometry.boundingBox!, _clip, gx, gy, gz);
 }
 
@@ -557,6 +600,7 @@ export interface TransparentRunCounts {
 export class TransparentRuns implements BatchFollower {
   private readonly panes = new WeakMap<THREE.Object3D, Pane>();
   private readonly sheets = new Map<string, Sheet>();
+  private readonly sheetList: Sheet[] = [];
   /** Which panes have to be draws of their own now, and which a decal marks (null: nothing asks for any). */
   private own: OwnDraws | null = null;
   /** Who is asked in this picture (null: nobody), where that stands, where it stood in the last one, and where it may answer otherwise since (null: anywhere). */
@@ -579,14 +623,17 @@ export class TransparentRuns implements BatchFollower {
   }
 
   regrouped(mesh: THREE.Mesh): void {
-    const p = this.panes.get(mesh);
+    let p = (mesh as PaneCarrier)._tlPane;
+    if (p === undefined || p.of !== this) p = this.panes.get(mesh);
     if (p !== undefined) p.material = null;
   }
 
   dropped(mesh: THREE.Mesh): void {
-    const p = this.panes.get(mesh);
+    let p = (mesh as PaneCarrier)._tlPane;
+    if (p === undefined || p.of !== this) p = this.panes.get(mesh);
     if (p === undefined) return;
     this.panes.delete(mesh);
+    if ((mesh as PaneCarrier)._tlPane === p) (mesh as PaneCarrier)._tlPane = undefined;
     p.sheet?.leave(p);
   }
 
@@ -630,7 +677,8 @@ export class TransparentRuns implements BatchFollower {
     for (let i = 0; i < whole.length; i += 1) this.besides(whole[i]!, camera, reversed);
     order.sort(farFirst);
     const places = this.together();
-    for (const s of this.sheets.values()) s.begin(call);
+    const { sheetList } = this;
+    for (let i = 0; i < sheetList.length; i += 1) sheetList[i]!.begin(call);
     seen.length = rest;
     _ahead.setFromMatrixColumn(camera.matrixWorld, 2).normalize().negate();
     if ((camera as THREE.OrthographicCamera).isOrthographicCamera === true) _from.set(-_ahead.x, -_ahead.y, -_ahead.z, 0);
@@ -666,14 +714,20 @@ export class TransparentRuns implements BatchFollower {
   /** The see-through draws below what is handed on whole take their turns too. */
   private besides(w: THREE.Object3D, camera: THREE.Camera, reversed: boolean): void {
     if (w.children.length === 0 && (w as THREE.Mesh).material === undefined) return;
-    w.traverseVisible((o) => {
-      const { material } = o as THREE.Mesh;
-      if (material === undefined || !camera.layers.test(o.layers) || !(Array.isArray(material) ? material.some(drawnAsTransparent) : drawnAsTransparent(material))) return;
+    this.besidesWalk(w, camera.layers.mask, reversed);
+  }
+
+  private besidesWalk(o: THREE.Object3D, mask: number, reversed: boolean): void {
+    if (!o.visible) return;
+    const { material } = o as THREE.Mesh;
+    if (material !== undefined && (o.layers.mask & mask) !== 0 && (Array.isArray(material) ? material.some(drawnAsTransparent) : drawnAsTransparent(material))) {
       const t = this.turn(o, true);
       look(t, reversed);
       // (Its group may have an order of its own: it may be drawn anywhere among them.)
       everywhere(t);
-    });
+    }
+    const ch = o.children;
+    for (let i = 0; i < ch.length; i += 1) this.besidesWalk(ch[i]!, mask, reversed);
   }
 
   private turn(object: THREE.Object3D, other: boolean): Turn {
@@ -726,11 +780,15 @@ export class TransparentRuns implements BatchFollower {
 
   /** `o` as a pane whose copy may be drawn in its place in this picture (null: it draws itself). */
   private paneOf(o: THREE.Object3D, camera: THREE.Camera): Pane | null {
-    let p = this.panes.get(o);
-    if (p === undefined) {
-      const mesh = o as THREE.Mesh;
-      p = { mesh, material: null, version: 0, geometry: mesh.geometry, sheet: null, copied: false, marked: false, since: this.picture, matrix: new Float64Array(16), flipped: false, seated: false, stamp: 0, vStart: 0, vCount: 0, iStart: 0, iCount: 0, why: null, asked: null, sphere: new Float64Array(4), sides: null };
-      this.panes.set(o, p);
+    let p = (o as PaneCarrier)._tlPane;
+    if (p === undefined || p.of !== this) {
+      p = this.panes.get(o);
+      if (p === undefined) {
+        const mesh = o as THREE.Mesh;
+        p = { of: this, mesh, material: null, version: 0, geometry: mesh.geometry, sheet: null, copied: false, marked: false, since: this.picture, matrix: new Float64Array(16), flipped: false, seated: false, stamp: 0, vStart: 0, vCount: 0, iStart: 0, iCount: 0, why: null, asked: null, sphere: new Float64Array(4), sides: null };
+        this.panes.set(o, p);
+        if ((o as PaneCarrier)._tlPane === undefined) (o as PaneCarrier)._tlPane = p;
+      }
     }
     const { mesh } = p;
     if (p.material !== mesh.material || p.version !== p.material.version || p.geometry !== mesh.geometry) this.lookAt(p);
@@ -787,13 +845,22 @@ export class TransparentRuns implements BatchFollower {
     p.asked = null;
     if (key === null || p.sheet !== null) return;
     let s = this.sheets.get(key);
-    if (s === undefined) this.sheets.set(key, (s = new Sheet(key, parts!, (gone) => this.forget(gone))));
+    if (s === undefined) {
+      s = new Sheet(key, parts!, (gone) => this.forget(gone));
+      this.sheets.set(key, s);
+      this.sheetList.push(s);
+    }
     s.panes.add(p);
     p.sheet = s;
   }
 
   private forget(s: Sheet): void {
     if (this.sheets.get(s.key) === s) this.sheets.delete(s.key);
+    const idx = this.sheetList.indexOf(s);
+    if (idx >= 0) {
+      const last = this.sheetList.pop()!;
+      if (idx < this.sheetList.length) this.sheetList[idx] = last;
+    }
     for (const p of s.panes) {
       p.sheet = null;
       p.material = null;

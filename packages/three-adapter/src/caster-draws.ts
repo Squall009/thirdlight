@@ -29,7 +29,7 @@ import { NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { sendSharedUniforms } from './draw-uniforms';
 import { leaveCaster } from './graph-share';
 import { indirectOf, isElsewhere, isMirrored, rulesStamp, type Kept, type KeptDraws, type Part, type RenderContext, type RendererParts } from './kept-draws';
-import { materialStamp, pollMark } from './material-looks';
+import { materialStampAt, pollMark } from './material-looks';
 import { collectsDraws } from './node-builds';
 import { ownBindsChanged, ownInputsChanged, ownNumbersChanged } from './node-inputs';
 import { NOT_CHOSEN, passCastersOf, planesOf, sphereOutside, type CastersOfPass, type CastersTaken, type PickedCopies } from './pass-casters';
@@ -37,7 +37,7 @@ import type { CastOtherwise } from './pass-draw-list';
 import { boundOf, drawnWith, groupsHold, sphereOf, type BoundGroup, type DrawnWith, type GpuBuffer, type RecordingBackend } from './recorded-draw';
 import { isStaticCaster, type CasterRegionTest } from './shadow-casters';
 import { shadowSourceOf, standsFor } from './shadow-source';
-import { geometryStamp } from './static-draws';
+import { geometryStampAt } from './static-draws';
 
 /** The page flag that has every caster handed to three on its own (`?casterPacks=off`: a diagnostic comparison). */
 export const CASTER_PACKS_URL_PARAM = 'casterPacks';
@@ -116,13 +116,8 @@ export function alike(p: AlikeCasters, k: Kept, part: Part): boolean {
 /** Whether `m` is still drawn by the record it is known by. */
 export const isAsKnown = ({ k, part }: KnownCaster): boolean => !k.stale && k.parts[0] === part && !part.life.gone;
 
-/** Whether the one object `m` is what it was, but for where it stands and what it wears. */
-const isTheSame = ({ object, k }: KnownCaster): boolean => object.geometry === k.geometry && object.onBeforeRender === k.before && object.onAfterRender === k.after;
-
 /** Whether the program of `part` asks which of its copies it draws. */
 const countsCopies = ({ record }: Part): boolean => record.getNodeBuilderState().vertexShader?.includes('instance_index') === true;
-
-const _sphere = new THREE.Sphere();
 
 /** A shadow map's casters that are drawn as they were; `P`: what is kept of those that are alike. */
 export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwise {
@@ -140,6 +135,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
   protected frame = 0;
   private takes = false;
   private camera: THREE.Camera | null = null;
+  private cameraMask = 0;
   private casters: CastersTaken | null = null;
   private meets: CasterRegionTest | null = null;
   private under: THREE.Object3D | null = null;
@@ -185,6 +181,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
     this.next = this.lacked = 0;
     this.takes = false;
     this.camera = camera;
+    this.cameraMask = camera.layers.mask;
     this.casters = casters;
     this.meets = meets;
     this.under = under;
@@ -198,12 +195,21 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
   take(o: THREE.Object3D): boolean {
     const m = this.members.get(o);
     if (m === undefined || m.among === null) return false;
-    const { copies, wears } = m;
-    if (passCastersOf(o) !== m.cast || m.object.material !== wears.material || !this.wornStill(wears) || !isAsKnown(m) || !groupsHold(m.groups) || (copies === null && !isTheSame(m))) {
+    const { copies, wears, k, part, groups } = m;
+    if (
+      passCastersOf(o) !== m.cast ||
+      m.object.material !== wears.material ||
+      !(wears.frame === this.frame ? wears.holds : this.wornStill(wears)) ||
+      k.stale ||
+      k.parts[0] !== part ||
+      part.life.gone ||
+      (groups.length > 0 && (groups.length === 1 ? groups[0]!.data.group !== groups[0]!.group : !groupsHold(groups))) ||
+      (copies === null && (m.object.geometry !== k.geometry || m.object.onBeforeRender !== k.before || m.object.onAfterRender !== k.after))
+    ) {
       this.leave(m);
       return false;
     }
-    if (!o.layers.test(this.camera!.layers)) return false;
+    if ((o.layers.mask & this.cameraMask) === 0) return false;
     const casters = this.casters!;
     this.takes = true;
     if (casters.allows !== null && !casters.allows(o)) return true;
@@ -259,8 +265,16 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
   private sees(o: THREE.Mesh): boolean {
     const bounds = sphereOf(o);
     if (bounds === null) return true;
-    const { center: c, radius } = _sphere.copy(bounds).applyMatrix4(o.matrixWorld);
-    return !sphereOutside(this.planes, c.x, c.y, c.z, radius);
+    const e = o.matrixWorld.elements;
+    const { x: cx, y: cy, z: cz } = bounds.center;
+    const wx = e[0]! * cx + e[4]! * cy + e[8]! * cz + e[12]!;
+    const wy = e[1]! * cx + e[5]! * cy + e[9]! * cz + e[13]!;
+    const wz = e[2]! * cx + e[6]! * cy + e[10]! * cz + e[14]!;
+    const s0 = e[0]! * e[0]! + e[1]! * e[1]! + e[2]! * e[2]!;
+    const s1 = e[4]! * e[4]! + e[5]! * e[5]! + e[6]! * e[6]!;
+    const s2 = e[8]! * e[8]! + e[9]! * e[9]! + e[10]! * e[10]!;
+    const maxSq = s0 > s1 ? (s0 > s2 ? s0 : s2) : s1 > s2 ? s1 : s2;
+    return !sphereOutside(this.planes, wx, wy, wz, bounds.radius * Math.sqrt(maxSq));
   }
 
   /**
@@ -307,7 +321,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
       for (const pack of this.packs) {
         if (pack.wanted !== frame) continue;
         const want = pack.want;
-        if (clippingKey === pack.k.clippingKey && this.sharedHolds(pack, camera, renderId)) {
+        if (clippingKey === pack.k.clippingKey && this.sharedHolds(pack, camera, renderId, mark)) {
           for (let i = 0; i < want.length; i += 1) {
             const m = want[i]!;
             if (this.isReady(m, camera, renderId, mark)) continue;
@@ -357,7 +371,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
   }
 
   /** What the casters of `pack` share is as it was, and sent for this render. */
-  private sharedHolds(pack: P, camera: THREE.Camera, renderId: number): boolean {
+  private sharedHolds(pack: P, camera: THREE.Camera, renderId: number, mark: number): boolean {
     const { r, kept } = this;
     if (pack.k.stale || pack.k.parts[0] !== pack.part || pack.part.life.gone) {
       const other = pack.want.find(isAsKnown);
@@ -377,9 +391,16 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
         nodes.updateBefore(record);
         kept.updateShared(nodes, part);
       }
-      if (materialStamp(k.look, r, renderId) !== k.lookStamp) return false;
-      if (kept.aroundStamp(k.around, r, k.scene, null, renderId) !== k.aroundStamp) return false;
-      if (part.rules !== null && rulesStamp(part.rules, renderId) !== part.rulesStamp) return false;
+      if (k.look.renderId !== mark) materialStampAt(k.look, mark);
+      if (k.look.stamp !== k.lookStamp) return false;
+      const { around } = k;
+      if (around.renderId !== renderId) kept.aroundStamp(around, r, k.scene, null, renderId);
+      if (around.stamp !== k.aroundStamp) return false;
+      const { rules } = part;
+      if (rules !== null) {
+        if (rules.renderId !== renderId) rulesStamp(rules, renderId);
+        if (rules.stamp !== part.rulesStamp) return false;
+      }
     } finally {
       leaveCaster(before);
     }
@@ -410,7 +431,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
     const { r, kept } = this;
     const { own, inputs, common, record } = part;
     for (let i = 0; i < own.length; i += 1) if (!own[i]!()) return false;
-    geometryStamp(k.buffers, r, renderId);
+    if (k.buffers.renderId !== mark) geometryStampAt(k.buffers, mark);
     if (k.buffers.buffers !== k.buffersStamp) return false;
     const written = k.writes !== k.buffers.writes;
     if (written) kept.send(k);
@@ -421,17 +442,31 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
     }
     if (common !== null || written) {
       if (inputs!.ownNumbers.length > 0 && ownNumbersChanged(inputs!, part.values, k.object)) k.moved = true;
-      const frame = inputs!.own.length > 0 || common?.due(renderId, mark) === true ? kept.aim(r._nodes!, record, k.material) : null;
-      if (common !== null) {
-        if (common.stamp(record, frame, renderId, mark) !== part.commonStamp) return false;
+      const ownLen = inputs!.own.length;
+      if (common !== null && common.isCurrent(renderId, mark)) {
+        if (common.currentStamp !== part.commonStamp) return false;
         if (common.valueStamp !== part.commonValues) {
           part.commonValues = common.valueStamp;
           k.moved = true;
         }
-      }
-      if (inputs!.own.length > 0) {
-        if (ownInputsChanged(inputs!, part.values, frame!)) k.moved = true;
-        if (ownBindsChanged(part.binds)) return false;
+        if (ownLen > 0) {
+          const frame = kept.aim(r._nodes!, record, k.material);
+          if (ownInputsChanged(inputs!, part.values, frame)) k.moved = true;
+          if (ownBindsChanged(part.binds)) return false;
+        }
+      } else {
+        const frame = ownLen > 0 || common?.due(renderId, mark) === true ? kept.aim(r._nodes!, record, k.material) : null;
+        if (common !== null) {
+          if (common.stamp(record, frame, renderId, mark) !== part.commonStamp) return false;
+          if (common.valueStamp !== part.commonValues) {
+            part.commonValues = common.valueStamp;
+            k.moved = true;
+          }
+        }
+        if (ownLen > 0) {
+          if (ownInputsChanged(inputs!, part.values, frame!)) k.moved = true;
+          if (ownBindsChanged(part.binds)) return false;
+        }
       }
     }
     if (kept.placeDue(k)) kept.place(k, r, camera);

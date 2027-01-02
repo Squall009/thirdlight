@@ -357,12 +357,19 @@ export class BatchMembers implements ViewCullable, SideBySide {
 
   /** Each member in `region` that stands though it is not marked static: the thing it is of, that as one number ({@link thingLook}), the member and what draws it. */
   eachUnmarked(region: THREE.Sphere, see: (thing: THREE.Object3D, as: number, o: THREE.Object3D, draw: THREE.Object3D) => void): void {
-    const { meshes, casts, statics, thingLooks, things, members, batchOf, end } = this;
+    const { meshes, casts, statics, from, counts, thingLooks, things, members, batchOf, end } = this;
     const { x, y, z } = region.center;
     const { radius } = region;
-    for (let i = this.nextIn(x, y, z, radius, 0, end); i < end; i = this.nextIn(x, y, z, radius, i + 1, end)) {
+    for (let i = this.nextIn(x, y, z, radius, 0, end); i < end; ) {
       const b = batchOf[i]!.at;
-      if (casts[b]! && !statics[b]! && this.stands(i) && things[i] !== undefined) see(things[i]!, thingLooks[i]!, members[i]!, meshes[b]!);
+      const to = from[b]! + counts[b]!;
+      if (casts[b]! && !statics[b]!) {
+        const draw = meshes[b]!;
+        for (; i < to; i = this.nextIn(x, y, z, radius, i + 1, to)) {
+          if (this.stands(i) && things[i] !== undefined) see(things[i]!, thingLooks[i]!, members[i]!, draw);
+        }
+      }
+      i = this.nextIn(x, y, z, radius, to, end);
     }
   }
 

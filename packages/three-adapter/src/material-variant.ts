@@ -17,7 +17,7 @@
  */
 import type * as THREE from 'three/webgpu';
 
-import { COPIES_KEY, materialLookOf, materialStampAt, pollMark, type MaterialLook } from './material-looks';
+import { COPIES_KEY, materialDrawStampAt, materialLookOf, materialStampAt, pollMark, type MaterialLook } from './material-looks';
 
 type Keyed = THREE.Material & { customProgramCacheKey(): string };
 
@@ -30,14 +30,12 @@ interface VariantState {
   /** The look at its material, and what that was when its values were copied. */
   _tlVariantLook: MaterialLook;
   _tlVariantStamp: number;
+  _tlVariantDrawStamp: number;
   [COPIES_KEY]: number;
 }
 
 /** A material's values are copied once in so many frames whether one is seen to be another or not: nobody looks at all of them. */
 const COPIED_ANYWAY = 32;
-
-/** Whether `a` is drawn as `b` is, by what a material changes of that without a new version. */
-const drawnAlike = (a: THREE.Material, b: THREE.Material): boolean => a.side === b.side && a.transparent === b.transparent && a.visible === b.visible && a.blending === b.blending && a.depthTest === b.depthTest && a.depthWrite === b.depthWrite && a.depthFunc === b.depthFunc && a.colorWrite === b.colorWrite && a.polygonOffset === b.polygonOffset && a.polygonOffsetFactor === b.polygonOffsetFactor && a.polygonOffsetUnits === b.polygonOffsetUnits;
 
 type Variant = Keyed & Record<string, unknown> & VariantState;
 
@@ -65,6 +63,7 @@ export function makeMaterialVariant(material: THREE.Material, marks: Readonly<Re
   v._tlVariantOwn = own;
   v._tlVariantLook = materialLookOf(base);
   v._tlVariantStamp = Number.NaN;
+  v._tlVariantDrawStamp = Number.NaN;
   v[COPIES_KEY] = 0;
   // Values three made unlisted (its id, accessors such as a physical material's reflectivity).
   for (const name of Object.getOwnPropertyNames(base)) {
@@ -90,7 +89,8 @@ export function syncMaterialVariant(variant: THREE.Material, call: number): void
   const look = v._tlVariantLook;
   const copies = v[COPIES_KEY];
   const stamp = call === -1 ? Number.NaN : look.renderId === call ? look.stamp : materialStampAt(look, call);
-  if (stamp === v._tlVariantStamp && ((call + of.id) & 31) !== 0 && drawnAlike(v, of)) {
+  const drawStamp = call === -1 ? materialDrawStampAt(look, -1) : look.drawAt === call ? look.drawStamp : materialDrawStampAt(look, call);
+  if (stamp === v._tlVariantStamp && drawStamp === v._tlVariantDrawStamp && ((call + of.id) & 31) !== 0) {
     v._tlVariantCall = call;
     return;
   }
@@ -101,6 +101,7 @@ export function syncMaterialVariant(variant: THREE.Material, call: number): void
   v._tlVariantOwn = own;
   v._tlVariantLook = look;
   v._tlVariantStamp = stamp;
+  v._tlVariantDrawStamp = drawStamp;
   v[COPIES_KEY] = trackedChanged ? copies + 1 : copies;
 }
 

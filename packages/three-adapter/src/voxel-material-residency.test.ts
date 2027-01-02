@@ -323,6 +323,42 @@ describe('how near a material is, close by', () => {
     // Confirm the next call clears the previous pass's entries.
     expect(close([-20, 0, 0], [0, 0, 0], uses.slice(1), 60, 0)).toEqual([[FAR_ID, 28], [FAR_ID_2, 29]]);
   });
+
+  it('prunes distant boxes, handles intersecting segments, and separates lookAheadSeconds from closeBy.seconds', () => {
+    const [A, B, C] = [10, 11, 12];
+    const uses: ResidencyUse[] = [
+      {
+        x: 0, y: 0, z: 0, radius: 8 * Math.sqrt(3), materials: [A, B, C],
+        boxes: Uint8Array.of(
+          // Material A: close box intersected by path at x in [0, 2], far box well past `was`.
+          0, 0, 16, 0, 0, 20, 16, 16,
+          0, 0, 28, 28, 28, 32, 32, 32,
+          // Material B: farther box first, nearer box second along moving path.
+          1, 0, 24, 24, 24, 32, 32, 32,
+          1, 0, 0, 0, 0, 8, 8, 8,
+          // Material C: far away so closeBy path misses it while lookAhead path reaches closer.
+          2, 0, 28, 28, 0, 32, 32, 4,
+        ),
+      },
+    ];
+    const eye = [-12, -4, -4];
+    const vel = [20, 0, 0];
+    // lookAheadSeconds = 1 (reaches x = 8), closeBy.seconds = 0.5 (reaches x = -2).
+    const res = materialDistances(eye, vel, 1, uses, { metres: 50, seconds: 0.5 });
+    const half = 8;
+    // Material A's first box spans x in [0, 2], y in [-8, 0], z in [-8, 0]; closeBy ends at (-2, -4, -4) -> 2 m away.
+    expect(res.close.get(A)).toBeCloseTo(2, 6);
+    // LookAhead ends at x = 8, so its distance to the chunk sphere is 0 (intersects).
+    expect(res.distances.get(A)).toBe(0);
+    // Material B's nearer box spans [-8, -4] x [-8, -4] x [-8, -4], crossed by closeBy segment (-12..-2, -4, -4).
+    expect(res.close.get(B)).toBe(0);
+    // Material C spans x in [6, 8], y in [6, 8], z in [-8, -6] -> distance from (-2, -4, -4) is hypot(8, 10, 2).
+    expect(res.close.get(C)).toBeCloseTo(Math.hypot(8, 10, 2), 6);
+    // Full crossing with longer closeBy.seconds intersects A's box (d === 0).
+    const crossed = materialDistances(eye, vel, 0.2, uses, { metres: 50, seconds: 1 });
+    expect(crossed.close.get(A)).toBe(0);
+    expect(crossed.distances.get(A)).toBeCloseTo(Math.max(0, Math.hypot(0 - (-8), 0 - (-4), 0 - (-4)) - half * Math.sqrt(3)), 6);
+  });
 });
 
 describe('the materials of everything drawn so far', () => {
