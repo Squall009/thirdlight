@@ -382,3 +382,37 @@ describe('animator speed and morph weights', () => {
     expect(plain.pose().morphs).toBeUndefined();
   });
 });
+
+describe('sockets on models whose mesh nodes were renamed for LODs', () => {
+  it('resolves <name>_LOD0 when <name> is absent, and prefers an exact <name> when both exist', () => {
+    const lodOnly: ModelRig = {
+      nodes: [
+        { name: 'Root', parent: -1, t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+        { name: 'Body_LOD0', parent: 0, t: [0, 2, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+      ],
+      clips: [],
+    };
+    const both: ModelRig = {
+      nodes: [
+        { name: 'Root', parent: -1, t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+        { name: 'Body_LOD0', parent: 0, t: [0, 2, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+        { name: 'Body', parent: 0, t: [0, 5, 0], r: [0, 0, 0, 1], s: [1, 1, 1] },
+      ],
+      clips: [],
+    };
+    expect(new RigPoser(lodOnly, 'm').nodeIndex('Body')).toBe(1);
+    expect(new RigPoser(lodOnly, 'm').nodeIndex('Missing')).toBe(-1);
+    expect(new RigPoser(both, 'm').nodeIndex('Body')).toBe(2);
+
+    const w = world([{ id: 'gun', kinds: ['transform', 'model'] }, { id: 'scope' }], new Map());
+    const sys = new SocketSystem({ 'model-a': lodOnly }, w.host);
+    sys.add([entity('gun', MODEL), entity('scope', {})]);
+    expect(sys.attach('scope', 'gun', 'Body')).toBe(true);
+    sys.resolve();
+    expect(w.curr.get('scope')!.position[1]).toBeCloseTo(2, 9);
+
+    const pos = [0, 0, 0];
+    expect(sys.nodeWorld('gun', 'Body', pos, [0, 0, 0, 1])).toBe(true);
+    expect(pos[1]).toBeCloseTo(2, 9);
+  });
+});
