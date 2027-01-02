@@ -43,43 +43,44 @@ export interface ObjectReader {
  */
 export const TELLS_KEY = '__tlTells';
 
-const readers = new WeakMap<THREE.Object3D, ObjectReader>();
+interface NewsCarrier extends THREE.Object3D {
+  _tlNewsReader?: ObjectReader;
+  _tlNewsTold?: boolean;
+}
 
 /** `reader` hears of `o` from now on (null: nobody does). False: somebody else does. */
 export function hearObject(o: THREE.Object3D, reader: ObjectReader | null): boolean {
+  const c = o as NewsCarrier;
   if (reader === null) {
-    readers.delete(o);
+    c._tlNewsReader = undefined;
     return true;
   }
-  const other = readers.get(o);
+  const other = c._tlNewsReader;
   if (other !== undefined && other !== reader) return false;
-  readers.set(o, reader);
+  c._tlNewsReader = reader;
   return true;
 }
 
-const told = new WeakSet<THREE.Object3D>();
-
 /** Whoever places `o` says so each time ({@link stirred}) from now on, or does not any more. */
 export function tellsMoves(o: THREE.Object3D, on: boolean): void {
-  if (on) told.add(o);
-  else told.delete(o);
+  (o as NewsCarrier)._tlNewsTold = on;
 }
 
 export function movesAreTold(o: THREE.Object3D): boolean {
-  return told.has(o);
+  return (o as NewsCarrier)._tlNewsTold === true;
 }
 
 /** `o` was placed elsewhere, or something it is drawn with has ended. */
 export function stirred(o: THREE.Object3D): void {
-  readers.get(o)?.stirred(o);
+  (o as NewsCarrier)._tlNewsReader?.stirred(o);
 }
 
 /** The view draws others of the copies of `o` from now on, or in another order. */
 export function recounted(o: THREE.Object3D): void {
-  readers.get(o)?.recounted(o);
+  (o as NewsCarrier)._tlNewsReader?.recounted(o);
 }
 
 /** A copy of `o` that moves left the bounds of all of them. */
 export function shifted(o: THREE.Object3D): void {
-  readers.get(o)?.shifted(o);
+  (o as NewsCarrier)._tlNewsReader?.shifted(o);
 }

@@ -87,9 +87,9 @@ function stands(kind: number, value: unknown, a: readonly unknown[], at: number)
 export class SharedValues {
   /** (Null: something three compares in another way is among them.) */
   private readonly nodes: Valued[] | null = [];
-  private readonly kinds: number[] = [];
-  private readonly bufKinds: number[] = [];
-  private readonly at: number[] = [];
+  private readonly kinds: Uint8Array;
+  private readonly bufKinds: Uint8Array;
+  private readonly at: Int32Array;
   private readonly hasAddRange: boolean;
   lastNodes: object | null = null;
   lastGroupVersion = Number.NaN;
@@ -101,18 +101,27 @@ export class SharedValues {
     const group = binding as unknown as UniformsGroup;
     this.hasAddRange = typeof group.addUniformUpdateRange === 'function';
     const { uniforms } = group;
+    const kinds: number[] = [];
+    const bufKinds: number[] = [];
+    const at: number[] = [];
     for (const u of uniforms ?? [null]) {
       const kind = u === null ? -1 : KINDS.findIndex((is) => u[is] === true);
       const node = u?.nodeUniform?.node;
       if (kind < 0 || node === undefined) {
         this.nodes = null;
+        this.kinds = new Uint8Array(0);
+        this.bufKinds = new Uint8Array(0);
+        this.at = new Int32Array(0);
         return;
       }
       this.nodes!.push(node);
-      this.kinds.push(kind);
-      this.bufKinds.push(bufKindOf(u!.getType?.()));
-      this.at.push(u!.offset);
+      kinds.push(kind);
+      bufKinds.push(bufKindOf(u!.getType?.()));
+      at.push(u!.offset);
     }
+    this.kinds = Uint8Array.from(kinds);
+    this.bufKinds = Uint8Array.from(bufKinds);
+    this.at = Int32Array.from(at);
   }
 
   private viewFor(buf: Float32Array, bufKind: number): Float32Array | Int32Array | Uint32Array {
@@ -134,115 +143,131 @@ export class SharedValues {
     const { values } = group;
     const uniforms = group.uniforms!;
     const buf = group.buffer;
-    const canDirect = buf !== undefined && this.hasAddRange;
+    const len = nodes.length;
     let changed = false;
-    for (let i = 0; i < nodes.length; i += 1) {
-      const kind = kinds[i]!;
+    if (buf === undefined || !this.hasAddRange) {
+      for (let i = 0; i < len; i += 1) {
+        if (!stands(kinds[i]!, nodes[i]!.value, values, at[i]!) && group.updateByType(uniforms[i]!)) changed = true;
+      }
+      return changed;
+    }
+    for (let i = 0; i < len; i += 1) {
       const o = at[i]!;
       const v = nodes[i]!.value;
-      if (!canDirect) {
-        if (!stands(kind, v, values, o) && group.updateByType(uniforms[i]!)) changed = true;
-        continue;
-      }
       if (v === null || v === undefined) {
         if (group.updateByType(uniforms[i]!)) changed = true;
         continue;
       }
-      if (kind === NUMBER) {
-        if (values[o] !== v) {
-          const bk = bufKinds[i]!;
-          const b = bk === FLOAT_BUF ? buf : this.viewFor(buf, bk);
-          b[o] = values[o] = v as number;
-          group.addUniformUpdateRange!(uniforms[i]!);
-          changed = true;
+      switch (kinds[i]!) {
+        case NUMBER: {
+          if (values[o] !== v) {
+            const bk = bufKinds[i]!;
+            const b = bk === FLOAT_BUF ? buf : this.viewFor(buf, bk);
+            b[o] = values[o] = v as number;
+            group.addUniformUpdateRange!(uniforms[i]!);
+            changed = true;
+          }
+          break;
         }
-      } else if (kind === XY) {
-        const vec = v as Vector;
-        if (values[o] !== vec.x || values[o + 1] !== vec.y) {
-          const bk = bufKinds[i]!;
-          const b = bk === FLOAT_BUF ? buf : this.viewFor(buf, bk);
-          b[o] = values[o] = vec.x;
-          b[o + 1] = values[o + 1] = vec.y;
-          group.addUniformUpdateRange!(uniforms[i]!);
-          changed = true;
+        case XY: {
+          const vec = v as Vector;
+          if (values[o] !== vec.x || values[o + 1] !== vec.y) {
+            const bk = bufKinds[i]!;
+            const b = bk === FLOAT_BUF ? buf : this.viewFor(buf, bk);
+            b[o] = values[o] = vec.x;
+            b[o + 1] = values[o + 1] = vec.y;
+            group.addUniformUpdateRange!(uniforms[i]!);
+            changed = true;
+          }
+          break;
         }
-      } else if (kind === XYZ) {
-        const vec = v as Vector;
-        if (values[o] !== vec.x || values[o + 1] !== vec.y || values[o + 2] !== vec.z) {
-          const bk = bufKinds[i]!;
-          const b = bk === FLOAT_BUF ? buf : this.viewFor(buf, bk);
-          b[o] = values[o] = vec.x;
-          b[o + 1] = values[o + 1] = vec.y;
-          b[o + 2] = values[o + 2] = vec.z;
-          group.addUniformUpdateRange!(uniforms[i]!);
-          changed = true;
+        case XYZ: {
+          const vec = v as Vector;
+          if (values[o] !== vec.x || values[o + 1] !== vec.y || values[o + 2] !== vec.z) {
+            const bk = bufKinds[i]!;
+            const b = bk === FLOAT_BUF ? buf : this.viewFor(buf, bk);
+            b[o] = values[o] = vec.x;
+            b[o + 1] = values[o + 1] = vec.y;
+            b[o + 2] = values[o + 2] = vec.z;
+            group.addUniformUpdateRange!(uniforms[i]!);
+            changed = true;
+          }
+          break;
         }
-      } else if (kind === XYZW) {
-        const vec = v as Vector;
-        if (values[o] !== vec.x || values[o + 1] !== vec.y || values[o + 2] !== vec.z || values[o + 3] !== vec.w) {
-          const bk = bufKinds[i]!;
-          const b = bk === FLOAT_BUF ? buf : this.viewFor(buf, bk);
-          b[o] = values[o] = vec.x;
-          b[o + 1] = values[o + 1] = vec.y;
-          b[o + 2] = values[o + 2] = vec.z;
-          b[o + 3] = values[o + 3] = vec.w;
-          group.addUniformUpdateRange!(uniforms[i]!);
-          changed = true;
+        case XYZW: {
+          const vec = v as Vector;
+          if (values[o] !== vec.x || values[o + 1] !== vec.y || values[o + 2] !== vec.z || values[o + 3] !== vec.w) {
+            const bk = bufKinds[i]!;
+            const b = bk === FLOAT_BUF ? buf : this.viewFor(buf, bk);
+            b[o] = values[o] = vec.x;
+            b[o + 1] = values[o + 1] = vec.y;
+            b[o + 2] = values[o + 2] = vec.z;
+            b[o + 3] = values[o + 3] = vec.w;
+            group.addUniformUpdateRange!(uniforms[i]!);
+            changed = true;
+          }
+          break;
         }
-      } else if (kind === RGB) {
-        const c = v as Colour;
-        if (values[o] !== c.r || values[o + 1] !== c.g || values[o + 2] !== c.b) {
-          buf[o] = values[o] = c.r;
-          buf[o + 1] = values[o + 1] = c.g;
-          buf[o + 2] = values[o + 2] = c.b;
-          group.addUniformUpdateRange!(uniforms[i]!);
-          changed = true;
+        case RGB: {
+          const c = v as Colour;
+          if (values[o] !== c.r || values[o + 1] !== c.g || values[o + 2] !== c.b) {
+            buf[o] = values[o] = c.r;
+            buf[o + 1] = values[o + 1] = c.g;
+            buf[o + 2] = values[o + 2] = c.b;
+            group.addUniformUpdateRange!(uniforms[i]!);
+            changed = true;
+          }
+          break;
         }
-      } else if (kind === MATRIX3) {
-        const e = (v as { readonly elements: ArrayLike<number> }).elements;
-        if (
-          values[o] !== e[0] || values[o + 1] !== e[1] || values[o + 2] !== e[2] ||
-          values[o + 4] !== e[3] || values[o + 5] !== e[4] || values[o + 6] !== e[5] ||
-          values[o + 8] !== e[6] || values[o + 9] !== e[7] || values[o + 10] !== e[8]
-        ) {
-          buf[o] = values[o] = e[0]!;
-          buf[o + 1] = values[o + 1] = e[1]!;
-          buf[o + 2] = values[o + 2] = e[2]!;
-          buf[o + 4] = values[o + 4] = e[3]!;
-          buf[o + 5] = values[o + 5] = e[4]!;
-          buf[o + 6] = values[o + 6] = e[5]!;
-          buf[o + 8] = values[o + 8] = e[6]!;
-          buf[o + 9] = values[o + 9] = e[7]!;
-          buf[o + 10] = values[o + 10] = e[8]!;
-          group.addUniformUpdateRange!(uniforms[i]!);
-          changed = true;
+        case MATRIX3: {
+          const e = (v as { readonly elements: ArrayLike<number> }).elements;
+          if (
+            values[o] !== e[0] || values[o + 1] !== e[1] || values[o + 2] !== e[2] ||
+            values[o + 4] !== e[3] || values[o + 5] !== e[4] || values[o + 6] !== e[5] ||
+            values[o + 8] !== e[6] || values[o + 9] !== e[7] || values[o + 10] !== e[8]
+          ) {
+            buf[o] = values[o] = e[0]!;
+            buf[o + 1] = values[o + 1] = e[1]!;
+            buf[o + 2] = values[o + 2] = e[2]!;
+            buf[o + 4] = values[o + 4] = e[3]!;
+            buf[o + 5] = values[o + 5] = e[4]!;
+            buf[o + 6] = values[o + 6] = e[5]!;
+            buf[o + 8] = values[o + 8] = e[6]!;
+            buf[o + 9] = values[o + 9] = e[7]!;
+            buf[o + 10] = values[o + 10] = e[8]!;
+            group.addUniformUpdateRange!(uniforms[i]!);
+            changed = true;
+          }
+          break;
         }
-      } else {
-        const e = (v as { readonly elements: ArrayLike<number> }).elements;
-        if (
-          values[o] !== e[0] || values[o + 1] !== e[1] || values[o + 2] !== e[2] || values[o + 3] !== e[3] ||
-          values[o + 4] !== e[4] || values[o + 5] !== e[5] || values[o + 6] !== e[6] || values[o + 7] !== e[7] ||
-          values[o + 8] !== e[8] || values[o + 9] !== e[9] || values[o + 10] !== e[10] || values[o + 11] !== e[11] ||
-          values[o + 12] !== e[12] || values[o + 13] !== e[13] || values[o + 14] !== e[14] || values[o + 15] !== e[15]
-        ) {
-          buf[o] = values[o] = e[0]!;
-          buf[o + 1] = values[o + 1] = e[1]!;
-          buf[o + 2] = values[o + 2] = e[2]!;
-          buf[o + 3] = values[o + 3] = e[3]!;
-          buf[o + 4] = values[o + 4] = e[4]!;
-          buf[o + 5] = values[o + 5] = e[5]!;
-          buf[o + 6] = values[o + 6] = e[6]!;
-          buf[o + 7] = values[o + 7] = e[7]!;
-          buf[o + 8] = values[o + 8] = e[8]!;
-          buf[o + 9] = values[o + 9] = e[9]!;
-          buf[o + 10] = values[o + 10] = e[10]!;
-          buf[o + 11] = values[o + 11] = e[11]!;
-          buf[o + 12] = values[o + 12] = e[12]!;
-          buf[o + 13] = values[o + 13] = e[13]!;
-          buf[o + 14] = values[o + 14] = e[14]!;
-          buf[o + 15] = values[o + 15] = e[15]!;
-          group.addUniformUpdateRange!(uniforms[i]!);
-          changed = true;
+        default: {
+          const e = (v as { readonly elements: ArrayLike<number> }).elements;
+          if (
+            values[o] !== e[0] || values[o + 1] !== e[1] || values[o + 2] !== e[2] || values[o + 3] !== e[3] ||
+            values[o + 4] !== e[4] || values[o + 5] !== e[5] || values[o + 6] !== e[6] || values[o + 7] !== e[7] ||
+            values[o + 8] !== e[8] || values[o + 9] !== e[9] || values[o + 10] !== e[10] || values[o + 11] !== e[11] ||
+            values[o + 12] !== e[12] || values[o + 13] !== e[13] || values[o + 14] !== e[14] || values[o + 15] !== e[15]
+          ) {
+            buf[o] = values[o] = e[0]!;
+            buf[o + 1] = values[o + 1] = e[1]!;
+            buf[o + 2] = values[o + 2] = e[2]!;
+            buf[o + 3] = values[o + 3] = e[3]!;
+            buf[o + 4] = values[o + 4] = e[4]!;
+            buf[o + 5] = values[o + 5] = e[5]!;
+            buf[o + 6] = values[o + 6] = e[6]!;
+            buf[o + 7] = values[o + 7] = e[7]!;
+            buf[o + 8] = values[o + 8] = e[8]!;
+            buf[o + 9] = values[o + 9] = e[9]!;
+            buf[o + 10] = values[o + 10] = e[10]!;
+            buf[o + 11] = values[o + 11] = e[11]!;
+            buf[o + 12] = values[o + 12] = e[12]!;
+            buf[o + 13] = values[o + 13] = e[13]!;
+            buf[o + 14] = values[o + 14] = e[14]!;
+            buf[o + 15] = values[o + 15] = e[15]!;
+            group.addUniformUpdateRange!(uniforms[i]!);
+            changed = true;
+          }
+          break;
         }
       }
     }
