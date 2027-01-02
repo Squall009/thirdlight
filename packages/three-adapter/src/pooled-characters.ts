@@ -15,11 +15,13 @@ import { drawsOf } from './character-lod';
 import { noteGroupBind, SKIN_POOL_KEY, type SkinPalettes } from './skin-palettes';
 
 interface PooledCharacter {
+  readonly id: string;
   readonly skeleton: THREE.Skeleton;
   /** Its skinned meshes, every level of detail's. */
   readonly meshes: readonly THREE.SkinnedMesh[];
   /** Posed since its bones were last written: nothing drew it then. */
   owed: boolean;
+  index: number;
 }
 
 /** How the placed models with bones are drawn (before the view's frustum culling). */
@@ -40,8 +42,11 @@ export interface PooledCharacterCounts {
 
 export class PooledCharacters {
   private readonly characters = new Map<string, PooledCharacter>();
+  /** Flat mirror of {@link characters} for allocation-free iteration in {@link frame}. */
+  private readonly list: PooledCharacter[] = [];
   /** The skeletons a batch draws from this frame. */
   private readonly drawn = new Set<THREE.Skeleton>();
+  private readonly isDrawn = (s: THREE.Skeleton): boolean => this.drawn.has(s);
 
   /**
    * `drawOf`: the batch a mesh is drawn through now (null: by itself, or not at all); `draws`: whether one is in the
@@ -73,7 +78,11 @@ export class PooledCharacters {
     // A skeleton file nothing is worn on yet draws nothing.
     if (meshes.length === 0) return this.drop(id);
     this.pool.attach(skeleton, weights);
-    this.characters.set(id, { skeleton, meshes, owed: false });
+    const prev = this.characters.get(id);
+    const entry: PooledCharacter = { id, skeleton, meshes, owed: false, index: prev !== undefined ? prev.index : this.list.length };
+    if (prev !== undefined) this.list[prev.index] = entry;
+    else this.list.push(entry);
+    this.characters.set(id, entry);
   }
 
   /** Object `id` left the scene, or draws another model. */
@@ -81,6 +90,11 @@ export class PooledCharacters {
     const c = this.characters.get(id);
     if (c === undefined) return;
     this.characters.delete(id);
+    const last = this.list.pop()!;
+    if (c.index < this.list.length) {
+      last.index = c.index;
+      this.list[c.index] = last;
+    }
     this.pool.detach(c.skeleton);
   }
 
@@ -89,15 +103,26 @@ export class PooledCharacters {
    * the characters a batch draws, but those in `skip` (not posed this frame: nothing draws them, or as they were).
    */
   frame(skip?: Pick<ReadonlySet<string>, 'has'>): void {
-    const drawn = this.drawn;
+    const { list, drawn, drawOf } = this;
     drawn.clear();
-    for (const [id, c] of this.characters) {
-      if (skip?.has(id) !== true) c.owed = true;
-      if (!c.owed || !c.meshes.some((m) => this.drawOf(m) !== null)) continue;
+    const hasSkip = skip !== undefined;
+    for (let i = 0, len = list.length; i < len; i += 1) {
+      const c = list[i]!;
+      if (!hasSkip || !skip.has(c.id)) c.owed = true;
+      if (!c.owed) continue;
+      const meshes = c.meshes;
+      let anyDrawn = false;
+      for (let m = 0, mLen = meshes.length; m < mLen; m += 1) {
+        if (drawOf(meshes[m]!) !== null) {
+          anyDrawn = true;
+          break;
+        }
+      }
+      if (!anyDrawn) continue;
       c.owed = false;
       drawn.add(c.skeleton);
     }
-    this.pool.write((s) => drawn.has(s));
+    this.pool.write(this.isDrawn);
   }
 
   counts(): PooledCharacterCounts {
@@ -124,6 +149,6 @@ export class PooledCharacters {
   }
 
   dispose(): void {
-    for (const id of [...this.characters.keys()]) this.drop(id);
+    for (let i = this.list.length - 1; i >= 0; i -= 1) this.drop(this.list[i]!.id);
   }
 }
