@@ -203,7 +203,8 @@ describe('the palette pool', () => {
     pool.write((s) => wanted.has(s));
     expect(pool.counts()).toMatchObject({ written: 4, writtenBoth: 0 });
     const h3 = currentHalf(pool);
-    expect(upload()).toEqual([{ start: h3 * capacity * FLOATS + baseA * FLOATS, count: 13 * JOINTS * FLOATS }]);
+    // `late` already wrote both halves on frame 2 (`bothSame`), so its unchanged other half is skipped here.
+    expect(upload()).toEqual([{ start: h3 * capacity * FLOATS + baseA * FLOATS, count: 12 * JOINTS * FLOATS }]);
     const left = pool.baseOf(many[5]!.skeleton)!;
     for (let j = 0; j < JOINTS; j += 1) expect(maxDiff(poolMatrix(pool, h3, left, j), poolMatrix(pool, 1 - h3, left, j))).toBe(0);
     // Left out for longer: nothing more of them is written.

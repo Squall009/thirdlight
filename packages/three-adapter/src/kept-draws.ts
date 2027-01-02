@@ -482,8 +482,8 @@ export class KeptDraws {
 
   /** Whether everything `k`'s last answer hung on is as it was. */
   private holds(k: Kept, r: RendererParts, camera: THREE.Camera, context: RenderContext, clipping: Clipping | null): boolean {
-    const { object } = k;
-    if (k.receives !== object.receiveShadow || k.side !== k.material.side || object.onBeforeRender !== k.before || object.onAfterRender !== k.after || k.caster !== casterDrawn()) return false;
+    const { object, material, look, buffers, around, parts } = k;
+    if (k.receives !== object.receiveShadow || k.side !== material.side || object.onBeforeRender !== k.before || object.onAfterRender !== k.after || k.caster !== casterDrawn()) return false;
     if (k.clipping !== clipping || (clipping !== null && clipping.cacheKey !== k.clippingKey)) return false;
     if (k.width !== context.width || k.height !== context.height) return false;
     const target = targetOf(r);
@@ -497,14 +497,12 @@ export class KeptDraws {
     const nodes = r._nodes!;
     const { renderId } = nodes.nodeFrame;
     const at = pollMark(r, renderId);
-    if (k.look.renderId !== at) materialStampAt(k.look, at);
-    if (k.look.stamp !== k.lookStamp) return false;
-    if (k.buffers.renderId !== at) geometryStampAt(k.buffers, at);
-    if (k.buffers.buffers !== k.buffersStamp) return false;
-    const around = k.around;
+    if (look.renderId !== at) materialStampAt(look, at);
+    if (look.stamp !== k.lookStamp) return false;
+    if (buffers.renderId !== at) geometryStampAt(buffers, at);
+    if (buffers.buffers !== k.buffersStamp) return false;
     if (around.renderId !== renderId) this.aroundStamp(around, r, k.scene, k.over === null ? k.lightsNode : null, renderId);
     if (around.stamp !== k.aroundStamp) return false;
-    const { parts } = k;
     const gone = goneSoFar();
     if (k.gone !== gone && !this.hasAll(k)) {
       if (!this.madeAnew(k)) return false;
@@ -619,10 +617,11 @@ export class KeptDraws {
       // Another value of its own is written as its place is: nothing it is drawn with hangs on one, but for what its nodes bind.
       if (!k.skinned && inputs.ownNumbers.length > 0 && ownNumbersChanged(inputs, p.values, k.object)) k.moved = true;
       const own = inputs.own.length > 0 && (!k.skinned || p.binds.length > 0);
-      if (common !== null && common.isCurrent(renderId, at)) {
-        if (common.currentStamp !== p.commonStamp) return false;
-        if (common.valueStamp !== p.commonValues) {
-          p.commonValues = common.valueStamp;
+      const c = common !== null ? common.check(renderId, at, p.commonStamp, p.commonValues) : -1;
+      if (c >= 0) {
+        if (c === 0) {
+          if (common!.currentStamp !== p.commonStamp) return false;
+          p.commonValues = common!.valueStamp;
           k.moved = true;
           k.redrawn = 0;
         }

@@ -227,4 +227,37 @@ describe('where a geometry\'s morph targets move its vertices', () => {
     expect(morphTableOf(turned)).toMatchObject({ perVertex: 2 });
     turned.dispose();
   });
+
+  it('skips uploading unchanged other-half copies when both halves already match', () => {
+    const rand = mulberry32(19);
+    const mesh = headOf(headGeometry(rand, 4, false));
+    const pool = new SkinPalettes();
+    const { skeleton, morphTargetInfluences: face } = mesh;
+    pool.attach(skeleton, [face!]);
+    const write = (pose: boolean): number => {
+      pool.write(pose ? () => true : () => false);
+      pool.attribute.clearUpdateRanges();
+      return pool.counts().uploadedFloats;
+    };
+    // Frame 1: posed after not being posed on frame 0 -> writes both halves.
+    face![0] = 0.25;
+    expect(write(true)).toBeGreaterThan(0);
+    // Frame 2: unposed -> both halves already match, so 0 floats are uploaded.
+    expect(write(false)).toBe(0);
+    const floats = pool.attribute.array as Float32Array;
+    const halfFloats = pool.counts().capacity * MATRIX_FLOATS;
+    const base = pool.morphBaseOf(face!)! * MATRIX_FLOATS;
+    const n = morphMatrices(4) * MATRIX_FLOATS;
+    expect(floats.slice(base, base + n)).toEqual(floats.slice(halfFloats + base, halfFloats + base + n));
+
+    // Posed on frames 3 and 4 with different weights -> frame 5 unposed must copy frame 4 pose into the other half.
+    face![0] = 0.5;
+    expect(write(true)).toBeGreaterThan(0);
+    face![0] = 0.9;
+    expect(write(true)).toBeGreaterThan(0);
+    expect(write(false)).toBeGreaterThan(0);
+    const floatsAfter = pool.attribute.array as Float32Array;
+    expect(floatsAfter.slice(base, base + n)).toEqual(floatsAfter.slice(halfFloats + base, halfFloats + base + n));
+    pool.dispose();
+  });
 });

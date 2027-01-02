@@ -35,6 +35,8 @@ import { FOOTPRINT_PAD_M, FOOTPRINT_PAD_TEXELS, lookupAsideM, ViewFootprint } fr
 import { MERGE_QUIET_MS } from './static-merge';
 
 const WHOLE_STATIC_SLICES = 4;
+const WHOLE_STATIC_SLICES_FAST = 8;
+const STATIC_SLICE_HIGH_HZ_INTERVAL_MS = 10;
 const STATIC_SLICE_FAST_INTERVAL_MS = 20;
 const STATIC_SLICE_CONTINUE_MIN_MS = 8;
 const STATIC_SLICE_CONTINUE_MAX_STEPS = 2;
@@ -672,7 +674,8 @@ export class ShadowSquare {
     if (canSlice && (this.ahead !== null || interval <= STATIC_SLICE_FAST_INTERVAL_MS || this.whole.ms > STATIC_WHOLE_SLICE_COST_MS)) {
       const sc = this.staticLight.shadow.camera;
       s.resetSpareSlice();
-      const wholePlan = planWholeSlices(this.staticSize.mapSize, this.staticSize.halfExtent, sc.near, sc.far, sc.matrixWorldInverse, WHOLE_STATIC_SLICES);
+      const slices = interval !== null && interval <= STATIC_SLICE_HIGH_HZ_INTERVAL_MS ? WHOLE_STATIC_SLICES_FAST : WHOLE_STATIC_SLICES;
+      const wholePlan = planWholeSlices(this.staticSize.mapSize, this.staticSize.halfExtent, sc.near, sc.far, sc.matrixWorldInverse, slices);
       this.beginSlices(frame, s, { kind: 'whole', wholePlan, totalSlices: wholePlan.slices.length, prevDrawn: 0 });
       return;
     }
