@@ -14,6 +14,7 @@ import { frameArbiter } from '@thirdlight/shared';
 import { DrawSlices, type DrawingRenderer } from './draw-slices';
 import type { N } from './effects-tsl';
 import type { SkyLike } from './environment';
+import { NO_TURNS, type TurnsLike } from './light-abilities';
 import { skyStruct } from './sky-numbers';
 
 const TSL: N = TSLTyped;
@@ -45,6 +46,7 @@ export interface SkyImagesDeps {
   /** A picture came: a frame is to be drawn for it. */
   readonly arrived: () => void;
   readonly now?: () => number;
+  readonly turns?: TurnsLike;
 }
 
 /** `image` on a canvas: what WebGL 2 turns upside down as asked (an ImageBitmap it takes as it is). */
@@ -65,6 +67,7 @@ export class SkyImages {
   private readonly loads = new Map<string, Promise<THREE.Texture | null>>();
   private readonly slices: DrawSlices;
   private readonly now: () => number;
+  private readonly turns: TurnsLike;
   /** What turns a wide picture into a cube, as three does it. */
   private box: { readonly mesh: THREE.Mesh; readonly image: { value: THREE.Texture } } | null = null;
   /** The picture whose cube is being made. */
@@ -76,6 +79,7 @@ export class SkyImages {
   constructor(private readonly d: SkyImagesDeps) {
     this.slices = new DrawSlices(d.renderer, (target, level) => (target.width >> level) ** 2);
     this.now = d.now ?? (() => performance.now());
+    this.turns = d.turns ?? NO_TURNS;
   }
 
   /** What there is of `sky`'s picture; it is loaded from the first time on that it is asked for. */
@@ -133,8 +137,17 @@ export class SkyImages {
       this.making = null;
       this.slices.restart();
     }
-    k.cube?.dispose();
-    k.image?.dispose();
+    const { cube, image } = k;
+    if (cube === null && image === null) return;
+    if (this.gone) {
+      cube?.dispose();
+      image?.dispose();
+    } else {
+      this.turns.retire(() => {
+        cube?.dispose();
+        image?.dispose();
+      });
+    }
   }
 
   private texture(id: string): Promise<THREE.Texture | null> {

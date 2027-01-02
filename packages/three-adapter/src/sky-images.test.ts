@@ -109,6 +109,37 @@ describe("the pictures of skies", () => {
     p.images.dispose();
   });
 
+  it('defers disposal via turns on keep() and disposes immediately on dispose()', async () => {
+    const r = cubeRenderer();
+    const pending: (() => void)[] = [];
+    const images = new SkyImages({
+      renderer: r.renderer as never,
+      loadTexture: async () => new THREE.Texture({ width: 4096, height: 2048 } as never),
+      arrived: () => {},
+      now: () => 0,
+      turns: { stamp: 0, over: () => true, retire: (fn) => pending.push(fn) },
+    });
+    images.of(PANO);
+    images.of(OTHER);
+    await settled();
+    images.frame(false);
+    images.frame(false);
+    let gone = 0;
+    const first = r.draws[0]!.target;
+    first.addEventListener('dispose', () => (gone += 1));
+    images.of(PANO).image!.addEventListener('dispose', () => (gone += 1));
+    images.keep(new Set([skyStruct(OTHER)]));
+    expect(gone).toBe(0);
+    expect(pending).toHaveLength(1);
+    pending.splice(0).forEach((fn) => fn());
+    expect(gone).toBe(2);
+    let otherGone = 0;
+    images.of(OTHER).image!.addEventListener('dispose', () => (otherGone += 1));
+    images.dispose();
+    expect(otherGone).toBe(1);
+    expect(pending).toHaveLength(0);
+  });
+
   it('that come after everything is gone are not kept', async () => {
     const p = pictures();
     p.images.of(PANO);
