@@ -30,6 +30,7 @@ import { MAX_SOURCE_BYTES, MAX_TEXTURE_EDGE, MAX_TEXTURE_SOURCE_BYTES } from '@t
 import { pngBytes } from '@thirdlight/shared';
 
 import { zipDirectory } from './exports';
+import { describeRejectedFiles } from './folder-import';
 import { api, mkRequestId, startBackend, type TestBackend } from './test-helpers';
 
 const REPO = resolve(import.meta.dirname, '..', '..', '..');
@@ -132,6 +133,8 @@ describe('folder import and upload folders over HTTP (a project in the data root
     expect(body.change.type).toBe('importAssets');
     expect(body.folderImport.prepared).toBe(6);
     expect(body.folderImport.rejected).toEqual([]);
+    expect(body).not.toHaveProperty('rejected');
+    expect(body).not.toHaveProperty('rejectedSummary');
     expect(body.folderImport.unsupported.map((u) => u.path)).toEqual(['assets/audio/notes.txt']);
 
     const byPath = new Map(assets().map((a) => [a.versions[0]!.sourcePath, a]));
@@ -221,7 +224,18 @@ describe('folder import and upload folders over HTTP (a project in the data root
     expect(new Uint8Array(await back.arrayBuffer()).length).toBe(png.length);
     const refused = await command('importAssets', { folder: 'assets/big-refused' });
     // Refused by the texture's own bound: the stage takes larger files (models).
-    expect((refused.json as { folderImport: { rejected: unknown[] } }).folderImport.rejected).toEqual([{ path: 'assets/big-refused/noise.png', code: 'import_rejected', message: 'the texture file is too large' }]);
+    expect(refused.status).toBe(400);
+    const expectedRejected = [{ path: 'assets/big-refused/noise.png', code: 'import_rejected', message: 'the texture file is too large' }];
+    expect((refused.json as { folderImport: { rejected: unknown[] } }).folderImport.rejected).toEqual(expectedRejected);
+    expect(refused.json).toMatchObject({
+      ok: false,
+      error: {
+        code: 'no_change',
+        message: 'no files were imported; 1 file rejected: assets/big-refused/noise.png (import_rejected: the texture file is too large)',
+      },
+      rejected: expectedRejected,
+      rejectedSummary: '1 file rejected: assets/big-refused/noise.png (import_rejected: the texture file is too large)',
+    });
   }, 120_000);
 
   it('refuses folders outside the game folder, hidden or the project\'s own', async () => {
@@ -359,5 +373,47 @@ describe('folder import and upload folders over HTTP (a project in the data root
     expect(thirdReport.skipped).toHaveLength(3);
     expect(thirdReport.reimported).toBeUndefined();
   }, 60_000);
+
+  it('plainly reports rejected files on the main response when importing a mixed folder', async () => {
+    put('assets/mixed/good.wav', WAV);
+    put('assets/mixed/bad.png', new TextEncoder().encode('not a png'));
+    const r = await command('importAssets', { folder: 'assets/mixed' });
+    expect(r.status, JSON.stringify(r.json)).toBe(200);
+    const body = r.json as {
+      ok: boolean;
+      change: { type: string; added: Record_[] };
+      folderImport: { prepared: number; rejected: { path: string; code: string; message: string }[] };
+      rejected: { path: string; code: string; message: string }[];
+      rejectedSummary: string;
+    };
+    expect(body.ok).toBe(true);
+    expect(body.change.type).toBe('importAssets');
+    expect(body.change.added.map((a) => a.assetId)).toEqual(['good']);
+    expect(body.folderImport.prepared).toBe(1);
+    expect(body.folderImport.rejected).toHaveLength(1);
+    expect(body.rejected).toEqual(body.folderImport.rejected);
+    const rej = body.rejected[0]!;
+    expect(rej.path).toBe('assets/mixed/bad.png');
+    expect(body.rejectedSummary).toContain('1 file rejected: assets/mixed/bad.png');
+    expect(body.rejectedSummary).toContain(rej.code);
+    expect(body.rejectedSummary).toContain(rej.message);
+  }, 60_000);
+});
+
+describe('describeRejectedFiles', () => {
+  it('summarises single, duplicate code/message, and truncated lists clearly', () => {
+    expect(describeRejectedFiles([{ path: 'a/x.png', code: 'import_rejected', message: 'bad header' }])).toBe(
+      '1 file rejected: a/x.png (import_rejected: bad header)',
+    );
+    expect(describeRejectedFiles([{ path: 'a/x.glb', code: 'part_bones_missing', message: 'part_bones_missing' }])).toBe(
+      '1 file rejected: a/x.glb (part_bones_missing)',
+    );
+    const many = Array.from({ length: 10 }, (_, i) => ({ path: `a/f-${i}.png`, code: 'import_rejected', message: `why ${i}` }));
+    const summary = describeRejectedFiles(many);
+    expect(summary).toContain('10 files rejected: a/f-0.png (import_rejected: why 0)');
+    expect(summary).toContain('a/f-7.png (import_rejected: why 7)');
+    expect(summary).not.toContain('a/f-8.png');
+    expect(summary).toContain('; and 2 more (see folderImport.rejected)');
+  });
 });
 
