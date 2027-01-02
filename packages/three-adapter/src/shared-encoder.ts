@@ -42,7 +42,7 @@ const SMALL_BUFFER = FIRST_ROOM;
 /** How far apart WebGPU has the rows of a copy from a buffer into a texture begin: a multiple of this. */
 const ROW_BYTES = 256;
 /** Bytes a write to a texture has at most to go with an encoder, and what each in a shelf of narrow ones begins at a multiple of (a texel's or block's bytes divide it). */
-const SMALL_TEXELS = 1 << 16;
+const SMALL_TEXELS = 1 << 17;
 const TEXEL_STEP = 16;
 /** Formats whose rows are not rows of colour texels: their writes are the queue's. */
 const BLOCKS_OR_DEPTH = /^(bc|etc|eac|astc|depth|stencil)/;
@@ -727,12 +727,19 @@ class SharedEncoder {
     const { bytesPerRow: row, rowsPerImage, offset = 0 } = layout;
     const { format } = (to as { texture: { format?: string } }).texture;
     if (row === undefined || row > SMALL_TEXELS || format === undefined || BLOCKS_OR_DEPTH.test(format) || this.counts.failed !== null) return false;
-    const [height, depth] = 'width' in size ? [size.height ?? 1, size.depthOrArrayLayers ?? 1] : [size[1] ?? 1, size[2] ?? 1];
+    const namedSize = 'width' in size;
+    const height = (namedSize ? size.height : size[1]) ?? 1;
+    const depth = (namedSize ? size.depthOrArrayLayers : size[2]) ?? 1;
     const rows = (rowsPerImage ?? height) * (depth - 1) + height;
-    const from = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset + offset, data.byteLength - offset) : new Uint8Array(data, offset);
+    const from = data instanceof Uint8Array && offset === 0
+      ? data
+      : ArrayBuffer.isView(data)
+        ? new Uint8Array(data.buffer, data.byteOffset + offset, data.byteLength - offset)
+        : new Uint8Array(data, offset);
     const apart = Math.ceil(row / ROW_BYTES) * ROW_BYTES;
     // (Rows that are not all there: the browser says what is wrong with them, or that the last one may be short.)
-    if (rows <= 0 || apart * rows > SMALL_TEXELS || from.byteLength < row * rows) return false;
+    const totalBytes = row * rows;
+    if (rows <= 0 || apart * rows > SMALL_TEXELS || from.byteLength < totalBytes) return false;
     const { shelf } = this;
     if (shelf.rows !== rows || shelf.taken + row > ROW_BYTES || this.encoder === null) {
       const at = Math.ceil(this.used / ROW_BYTES) * ROW_BYTES;
@@ -744,14 +751,17 @@ class SharedEncoder {
         return this.carryTexels(to, data, layout, size);
       }
       this.used = at + apart * rows;
-      Object.assign(shelf, { at, taken: 0, rows });
+      shelf.at = at;
+      shelf.taken = 0;
+      shelf.rows = rows;
     }
     const at = shelf.at + shelf.taken;
-    for (let i = 0; i < rows; i += 1) this.bytes.set(from.subarray(i * row, (i + 1) * row), at + i * apart);
+    if (row === apart) this.bytes.set(from.byteLength === totalBytes ? from : from.subarray(0, totalBytes), at);
+    else for (let i = 0; i < rows; i += 1) this.bytes.set(from.subarray(i * row, (i + 1) * row), at + i * apart);
     shelf.taken = Math.ceil((shelf.taken + row) / TEXEL_STEP) * TEXEL_STEP;
     this.open().copyBufferToTexture({ buffer: this.carrier, offset: at, bytesPerRow: apart, rowsPerImage: rowsPerImage ?? height }, to, size);
     this.counts.texels += 1;
-    this.counts.bytes += row * rows;
+    this.counts.bytes += totalBytes;
     return true;
   }
 

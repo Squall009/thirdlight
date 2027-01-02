@@ -510,6 +510,22 @@ describe('passes that share encoders', () => {
     expect([t.value, t.texels.get('299,299,0'), c.counts()!.texels]).toEqual([4, 3, 0]);
   });
 
+  it('batches 256-byte-aligned texture writes between 64 KB and 128 KB into the shared encoder', async () => {
+    const c = card('');
+    const t = c.texture('light-index');
+    const row = 9216;
+    const rows = 10;
+    const data = new Uint8Array(row * rows);
+    for (let i = 0; i < data.length; i += 1) data[i] = (i * 31 + 7) & 0xff;
+    c.device.queue.writeTexture({ texture: t }, data, { bytesPerRow: row }, [row, rows, 1]);
+    expect(c.counts()!.why.writeTexture).toBeUndefined();
+    expect(c.counts()!.texels).toBe(1);
+    expect(c.counts()!.bytes).toBe(row * rows);
+    await c.nextTask();
+    expect(t.texels.get('0,0,0')).toBe(data[0]);
+    expect(t.texels.get(`${row - 1},${rows - 1},0`)).toBe(data[data.length - 1]);
+  });
+
   it('take on more writes than there is room for, and have room for them from then on', async () => {
     const c = card('');
     const t = c.texture('t');

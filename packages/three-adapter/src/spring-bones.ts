@@ -252,6 +252,10 @@ interface Bound {
   /** How fast each one goes back to its pose (rad/s), and how much of its way it takes from how it hangs (0-1). */
   readonly pull: Float64Array;
   readonly upright: Float64Array;
+  /** Cached per-substep spring pull coefficients and damping factor, keyed by `pullH`. */
+  readonly pullS: Float64Array;
+  pullH: number;
+  keep: number;
   /** The first point's index: point 0 is the first joint itself. */
   readonly at: number;
   /** The parent's rotation and the first joint's place: the last frame's, this frame's. */
@@ -391,6 +395,7 @@ export class SpringBones {
   /** Ring links: point, point, and their distance at rest (in the model's own units). */
   private links: { readonly a: number; readonly b: number; readonly rest: number }[] = [];
   private readonly rootAt = new THREE.Vector3();
+  private rootScale = 1;
   private last: number | null = null;
   private clock = 0;
   /** The length of the last step (s): what a point's two places make a speed with. */
@@ -434,6 +439,9 @@ export class SpringBones {
         clip: Float64Array.from(own.flatMap((b) => b.quaternion.toArray())),
         pull: Float64Array.from(own, (_, k) => 2 * Math.PI * along(chain.stiffness, k, own.length)),
         upright: Float64Array.from(own, (_, k) => along(chain.upright, k, own.length)),
+        pullS: new Float64Array(own.length),
+        pullH: -1,
+        keep: 1,
         at,
         q0: new THREE.Quaternion(),
         q1: new THREE.Quaternion(),
@@ -699,6 +707,7 @@ export class SpringBones {
   /** The places of the bones it reads, of the capsules and of the chains' starts, as posed now. */
   private place(): void {
     this.root.updateWorldMatrix(true, false);
+    this.rootScale = this.root.matrixWorld.getMaxScaleOnAxis();
     _qr.setFromRotationMatrix(_m.extractRotation(this.root.matrixWorld));
     for (const o of this.order) {
       // Placed already by what poses the model (model-pose.ts), which leaves the bones' own transforms at rest.
@@ -710,22 +719,42 @@ export class SpringBones {
     const colliders = this.set.colliders;
     for (let i = 0; i < colliders.length; i += 1) {
       const k = colliders[i]!;
-      const m = this.colliderBones[i]!.matrixWorld;
-      const scale = m.getMaxScaleOnAxis();
-      _v.set(k.a[0], k.a[1], k.a[2]).applyMatrix4(m).toArray(c, i * 8);
-      _v.set(k.b[0], k.b[1], k.b[2]).applyMatrix4(m).toArray(c, i * 8 + 3);
-      const there = this.colliderBones[i] !== this.root;
-      c[i * 8 + 6] = there ? k.ra * scale : 0;
-      c[i * 8 + 7] = there ? k.rb * scale : 0;
+      const bone = this.colliderBones[i]!;
+      const m = bone.matrixWorld;
+      const e = m.elements;
+      const base = i * 8;
+      const a0 = k.a[0], a1 = k.a[1], a2 = k.a[2];
+      c[base] = e[0]! * a0 + e[4]! * a1 + e[8]! * a2 + e[12]!;
+      c[base + 1] = e[1]! * a0 + e[5]! * a1 + e[9]! * a2 + e[13]!;
+      c[base + 2] = e[2]! * a0 + e[6]! * a1 + e[10]! * a2 + e[14]!;
+      const b0 = k.b[0], b1 = k.b[1], b2 = k.b[2];
+      c[base + 3] = e[0]! * b0 + e[4]! * b1 + e[8]! * b2 + e[12]!;
+      c[base + 4] = e[1]! * b0 + e[5]! * b1 + e[9]! * b2 + e[13]!;
+      c[base + 5] = e[2]! * b0 + e[6]! * b1 + e[10]! * b2 + e[14]!;
+      if (bone !== this.root) {
+        const scale = m.getMaxScaleOnAxis();
+        c[base + 6] = k.ra * scale;
+        c[base + 7] = k.rb * scale;
+      } else {
+        c[base + 6] = 0;
+        c[base + 7] = 0;
+      }
     }
     let above: Bound | null = null;
+    let aboveScale = 1;
     for (const b of this.bound) {
       // (The strips of a curtain all hang on one.)
-      if (above?.parent === b.parent) b.q1.copy(above.q1);
-      else b.parent.matrixWorld.decompose(_v, b.q1, _s);
+      let scale: number;
+      if (above?.parent === b.parent) {
+        b.q1.copy(above.q1);
+        scale = aboveScale;
+      } else {
+        b.parent.matrixWorld.decompose(_v, b.q1, _s);
+        scale = Math.max(_s.x, _s.y, _s.z);
+        aboveScale = scale;
+      }
       above = b;
       b.p1.copy(b.bones[0]!.position).applyMatrix4(b.parent.matrixWorld);
-      const scale = Math.max(_s.x, _s.y, _s.z);
       for (let k = 0; k < b.bones.length; k += 1) {
         b.length[k] = b.spans[k]! * scale;
         if (this.into === null) b.bones[k]!.quaternion.toArray(b.clip, k * 4);
@@ -739,8 +768,24 @@ export class SpringBones {
     aimAlong(b.ways, k * 3);
     const share = b.upright[k]!;
     if (share <= 0) return;
-    WAY.set(AIM);
-    _u.fromArray(AIM).lerp(_s.fromArray(b.hang, k * 3).applyQuaternion(_qr), share).normalize().toArray(AIM);
+    const ax = AIM[0]!, ay = AIM[1]!, az = AIM[2]!;
+    WAY[0] = ax; WAY[1] = ay; WAY[2] = az;
+    const hi = k * 3;
+    const vx = b.hang[hi]!, vy = b.hang[hi + 1]!, vz = b.hang[hi + 2]!;
+    const qx = _qr.x, qy = _qr.y, qz = _qr.z, qw = _qr.w;
+    const tx = 2 * (qy * vz - qz * vy), ty = 2 * (qz * vx - qx * vz), tz = 2 * (qx * vy - qy * vx);
+    const hx = vx + qw * tx + qy * tz - qz * ty;
+    const hy = vy + qw * ty + qz * tx - qx * tz;
+    const hz = vz + qw * tz + qx * ty - qy * tx;
+    const inv = 1 - share;
+    const nx = ax * inv + hx * share, ny = ay * inv + hy * share, nz = az * inv + hz * share;
+    const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (l > 0) {
+      const s = 1 / l;
+      AIM[0] = nx * s; AIM[1] = ny * s; AIM[2] = nz * s;
+    } else {
+      AIM[0] = 0; AIM[1] = 0; AIM[2] = 0;
+    }
     swingOver(WAY, AIM);
   }
 
@@ -768,7 +813,8 @@ export class SpringBones {
     for (let i = 0; i < cap.length; i += 1) cap[i] = cap0[i]! + (cap1[i]! - cap0[i]!) * t;
     const reach = amounts.wind ?? 1;
     const airHypot = Math.hypot(air.x, air.z);
-    const rootScale = this.root.matrixWorld.getMaxScaleOnAxis();
+    const { rootScale } = this;
+    const invT = 1 - t;
     const before = this.h;
     this.h = h;
     this.stepped = true;
@@ -777,19 +823,35 @@ export class SpringBones {
       if ((amounts[b.chain.kind] ?? 1) <= 0) continue;
       const c = b.chain;
       const n = b.bones.length;
-      // Gusts smaller than a character, each strip its own: slow and quick breaths that never line up.
-      const breath = air.turbulence * (0.6 * Math.sin(this.clock * 2.7 + b.phase) + 0.4 * Math.sin(this.clock * 6.1 + b.phase * 1.7));
-      const wx = (air.x * (1 + 0.6 * breath) - air.z * 0.45 * breath) * reach;
-      const wz = (air.z * (1 + 0.6 * breath) + air.x * 0.45 * breath) * reach;
-      const wy = 0.25 * breath * airHypot * reach;
-      const keep = Math.exp(-c.damping * h);
+      if (b.pullH !== h) {
+        b.pullH = h;
+        b.keep = Math.exp(-c.damping * h);
+        const pullS = b.pullS;
+        for (let k = 0; k < n; k += 1) pullS[k] = 2 - 2 * Math.cos(Math.min(Math.PI / 2, b.pull[k]! * h));
+      }
+      const keep = b.keep;
+      const pullS = b.pullS;
+      let wx = 0, wy = 0, wz = 0;
+      if (c.air > 0) {
+        // Gusts smaller than a character, each strip its own: slow and quick breaths that never line up.
+        const breath = air.turbulence * (0.6 * Math.sin(this.clock * 2.7 + b.phase) + 0.4 * Math.sin(this.clock * 6.1 + b.phase * 1.7));
+        wx = (air.x * (1 + 0.6 * breath) - air.z * 0.45 * breath) * reach;
+        wz = (air.z * (1 + 0.6 * breath) + air.x * 0.45 * breath) * reach;
+        wy = 0.25 * breath * airHypot * reach;
+      }
       let o = b.at * 3;
-      _v.lerpVectors(b.p0, b.p1, t);
+      const p0 = b.p0, p1 = b.p1;
       was[o] = x[o]!; was[o + 1] = x[o + 1]!; was[o + 2] = x[o + 2]!;
-      x[o] = _v.x; x[o + 1] = _v.y; x[o + 2] = _v.z;
+      x[o] = p0.x * invT + p1.x * t; x[o + 1] = p0.y * invT + p1.y * t; x[o + 2] = p0.z * invT + p1.z * t;
       // The body's own speed: what the material loses is what differs from it.
-      const bx = (b.p1.x - b.p0.x) / frame, by = (b.p1.y - b.p0.y) / frame, bz = (b.p1.z - b.p0.z) / frame;
-      _q.slerpQuaternions(b.q0, b.q1, t).toArray(TURN);
+      const bx = (p1.x - p0.x) / frame, by = (p1.y - p0.y) / frame, bz = (p1.z - p0.z) / frame;
+      if (t === 1) {
+        const q1 = b.q1;
+        TURN[0] = q1.x; TURN[1] = q1.y; TURN[2] = q1.z; TURN[3] = q1.w;
+      } else {
+        _q.slerpQuaternions(b.q0, b.q1, t);
+        TURN[0] = _q.x; TURN[1] = _q.y; TURN[2] = _q.z; TURN[3] = _q.w;
+      }
       for (let k = 0; k < n; k += 1) {
         const i = o + 3;
         // Where the pose wants this point, from where the point before it really is.
@@ -802,18 +864,21 @@ export class SpringBones {
         vx = bx + (vx - bx) * keep; vy = by + (vy - by) * keep; vz = bz + (vz - bz) * keep;
         if (c.air > 0) {
           let rx = wx - vx, ry = wy - vy, rz = wz - vz;
-          const r = Math.sqrt(rx * rx + ry * ry + rz * rz);
-          const felt = Math.min(r, SPRING_AIR_MAX);
-          const less = r > 1e-9 ? felt / r : 0;
-          rx *= less; ry *= less; rz *= less;
-          // The air's push grows with the square of its speed.
-          const take = 1 - Math.exp(-c.air * h * (0.2 + (0.8 * felt) / AIR_AT));
-          vx += rx * take; vy += ry * take; vz += rz * take;
+          const rSq = rx * rx + ry * ry + rz * rz;
+          if (rSq > 1e-18) {
+            const r = Math.sqrt(rSq);
+            const felt = Math.min(r, SPRING_AIR_MAX);
+            const less = felt / r;
+            rx *= less; ry *= less; rz *= less;
+            // The air's push grows with the square of its speed.
+            const take = 1 - Math.exp(-c.air * h * (0.2 + (0.8 * felt) / AIR_AT));
+            vx += rx * take; vy += ry * take; vz += rz * take;
+          }
         }
         vy -= c.gravity * h;
         // The exact step of a spring between three places in time (it swings alike whatever the step's length), pulled to
         // where the pose wanted the point before the body went on: else a steady walk would throw it forward.
-        const s = 2 - 2 * Math.cos(Math.min(Math.PI / 2, b.pull[k]! * h));
+        const s = pullS[k]!;
         let nx = px + vx * h + (gx - bx * h - px) * s, ny = py + vy * h + (gy - by * h - py) * s, nz = pz + vz * h + (gz - bz * h - pz) * s;
         was[i] = px; was[i + 1] = py; was[i + 2] = pz;
         // (What can be touched hangs together by pulls that go both ways: `giveWay`.)
@@ -850,20 +915,37 @@ export class SpringBones {
 
   /** A point put right: out of the body, not too far from its pose, at its length. */
   private right(b: Bound, k: number, i: number, o: number, folds = false): void {
-    const { x, aim } = this;
+    const { x, aim, cap } = this;
     const c = b.chain;
     const len = b.length[k]!;
+    const rad = c.radius;
+    const roomBase = k * c.colliders.length;
     for (let q = 0; q < c.colliders.length; q += 1) {
-      const room = b.room[k * c.colliders.length + q]!;
+      const e = c.colliders[q]! * 8;
+      const r0 = cap[e + 6]!, r1 = cap[e + 7]!;
+      if (r0 <= 0 && r1 <= 0) continue;
+      const room = b.room[roomBase + q]!;
+      const c0 = cap[e]!, c1 = cap[e + 1]!, c2 = cap[e + 2]!;
+      const cdx = cap[e + 3]! - c0, cdy = cap[e + 4]! - c1, cdz = cap[e + 5]! - c2;
+      const dd = cdx * cdx + cdy * cdy + cdz * cdz;
+      const invDd = dd > 1e-12 ? 1 / dd : 0;
+      const dr = r1 - r0;
       // The middle of the joint first (a knee between two joints), its end carried twice as far; then the end.
       for (let half = 1; half >= 0; half -= 1) {
-        const near = half === 1 ? this.apart(i, c.colliders[q]!, o) : this.apart(i, c.colliders[q]!);
-        const d = near[0];
-        const thick = near[1];
-        const r = (thick + c.radius) * room;
-        if (thick <= 0 || d >= r || d < 1e-6) continue;
+        const px = (half === 1 ? (x[i]! + x[o]!) * 0.5 : x[i]!) - c0;
+        const py = (half === 1 ? (x[i + 1]! + x[o + 1]!) * 0.5 : x[i + 1]!) - c1;
+        const pz = (half === 1 ? (x[i + 2]! + x[o + 2]!) * 0.5 : x[i + 2]!) - c2;
+        const rawT = invDd > 0 ? (px * cdx + py * cdy + pz * cdz) * invDd : 0;
+        const t = rawT < 0 ? 0 : rawT > 1 ? 1 : rawT;
+        const thick = r0 + dr * t;
+        if (thick <= 0) continue;
+        const vx = px - cdx * t, vy = py - cdy * t, vz = pz - cdz * t;
+        const r = (thick + rad) * room;
+        const dSq = vx * vx + vy * vy + vz * vz;
+        if (dSq >= r * r || dSq < 1e-12) continue;
+        const d = Math.sqrt(dSq);
         const push = (r / d - 1) * (1 + half);
-        x[i]! += _v.x * push; x[i + 1]! += _v.y * push; x[i + 2]! += _v.z * push;
+        x[i]! += vx * push; x[i + 1]! += vy * push; x[i + 2]! += vz * push;
       }
     }
     let dx = x[i]! - x[o]!, dy = x[i + 1]! - x[o + 1]!, dz = x[i + 2]! - x[o + 2]!;
