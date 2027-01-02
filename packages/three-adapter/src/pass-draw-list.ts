@@ -157,6 +157,13 @@ export class PassDrawList {
   private restFrom = 0;
   private readonly resting: THREE.Object3D[] = [];
   private readonly restingPlaces: number[] = [];
+  private readonly lods = new Set<THREE.Object3D>();
+  private testRegion: THREE.Sphere | null = null;
+  private readonly meetsTestRegion = (part: THREE.Sphere): boolean => part.intersectsSphere(this.testRegion!);
+  private overOtherwise: CastOtherwise | null = null;
+  private readonly pushOver = (o: THREE.Object3D): void => {
+    if (o.visible && this.overOtherwise?.take(o) !== true) this.handed.push(o);
+  };
   /** Which of those, and of the others, the sun's kept map holds. */
   private readonly restsHeld = new KnownHeld();
   private readonly held = new KnownHeld();
@@ -315,12 +322,14 @@ export class PassDrawList {
     if (!this.free()) return;
     const { handed, casters, restFrom } = this;
     this.handWholes();
-    const see = (o: THREE.Object3D): void => {
-      if (o.visible && otherwise?.take(o) !== true) handed.push(o);
-    };
-    this.held.look(over, casters, 0, restFrom, see);
-    this.restsHeld.look(over, casters, restFrom, casters.length, see);
-    this.membersNow()?.eachOver(over, see);
+    this.overOtherwise = otherwise;
+    try {
+      this.held.look(over, casters, 0, restFrom, this.pushOver);
+      this.restsHeld.look(over, casters, restFrom, casters.length, this.pushOver);
+      this.membersNow()?.eachOver(over, this.pushOver);
+    } finally {
+      this.overOtherwise = null;
+    }
     const also = otherwise?.listed() ?? null;
     if (also !== null) handed.push(also);
     this.hand();
@@ -387,7 +396,8 @@ export class PassDrawList {
     const near = this.nearTo(region);
     if (near.unmarked !== null) return near.unmarked;
     let sum = 0;
-    const lods = new Set<THREE.Object3D>();
+    const { lods } = this;
+    lods.clear();
     this.eachUnmarked(region, (thing, as, o) => {
       if (thing !== o) {
         if (lods.has(thing)) return;
@@ -395,6 +405,7 @@ export class PassDrawList {
       }
       sum = (sum + as) | 0;
     });
+    lods.clear();
     near.unmarked = sum;
     return sum;
   }
@@ -443,7 +454,18 @@ export class PassDrawList {
 
   private empty(): void {
     this.batches = this.members = this.rests = null;
-    for (const list of [this.inView, this.transparent, this.casters, this.whole, this.parents, this.parentsChildren, this.handed, this.places, this.sinces, this.looks, this.resting, this.restingPlaces]) list.length = 0;
+    this.inView.length = 0;
+    this.transparent.length = 0;
+    this.casters.length = 0;
+    this.whole.length = 0;
+    this.parents.length = 0;
+    this.parentsChildren.length = 0;
+    this.handed.length = 0;
+    this.places.length = 0;
+    this.sinces.length = 0;
+    this.looks.length = 0;
+    this.resting.length = 0;
+    this.restingPlaces.length = 0;
     for (let i = 0; i < this.regions; i += 1) this.near[i]!.standing.length = this.near[i]!.moving.length = this.near[i]!.mixed.length = 0;
     this.regions = 0;
   }
@@ -481,24 +503,28 @@ export class PassDrawList {
     near.unmarked = null;
     const { casters, places } = this;
     const { x, y, z } = region.center;
-    const meets = (part: THREE.Sphere): boolean => part.intersectsSphere(region);
+    this.testRegion = region;
     let steady = 0;
-    for (let i = 0; i < casters.length; i += 1) {
-      const p = i * 4;
-      const dx = places[p]! - x;
-      const dy = places[p + 1]! - y;
-      const dz = places[p + 2]! - z;
-      const r = places[p + 3]! + region.radius;
-      if (dx * dx + dy * dy + dz * dz > r * r) continue;
-      const o = casters[i]!;
-      if (!o.visible) continue;
-      if (casterMeetsRegion(o, meets, _sphere, region) === false) continue;
-      const since = this.lookAt(i, o);
-      if (since === MOVES) near.moving.push(o);
-      else {
-        near.standing.push(o);
-        steady = (steady + this.looks[i]!) | 0;
+    try {
+      for (let i = 0; i < casters.length; i += 1) {
+        const p = i * 4;
+        const dx = places[p]! - x;
+        const dy = places[p + 1]! - y;
+        const dz = places[p + 2]! - z;
+        const r = places[p + 3]! + region.radius;
+        if (dx * dx + dy * dy + dz * dz > r * r) continue;
+        const o = casters[i]!;
+        if (!o.visible) continue;
+        if (casterMeetsRegion(o, this.meetsTestRegion, _sphere, region) === false) continue;
+        const since = this.lookAt(i, o);
+        if (since === MOVES) near.moving.push(o);
+        else {
+          near.standing.push(o);
+          steady = (steady + this.looks[i]!) | 0;
+        }
       }
+    } finally {
+      this.testRegion = null;
     }
     near.single = near.standing.length;
     if (this.batches !== null) steady = (steady + this.batches.near(region, near.standing, near.moving, near.mixed)) | 0;
