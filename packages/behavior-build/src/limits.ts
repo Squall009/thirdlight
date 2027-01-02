@@ -51,7 +51,7 @@ export const COMPILER_LIMITS: Readonly<BehaviorCompilerLimits> = Object.freeze({
   fileBytes: MAX_BEHAVIOR_FILE_BYTES,
   graphBytes: MAX_BEHAVIOR_SOURCE_BYTES,
   importDepth: 8,
-  importsPerFile: 16,
+  importsPerFile: 32,
   ownedTransforms: MAX_OWNED_TRANSFORMS,
   diagnostics: MAX_BEHAVIOR_DIAGNOSTICS,
   timeoutMs: 2_000,

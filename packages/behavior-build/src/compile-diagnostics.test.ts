@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 
 import { canonicalContainerText } from './container';
 import { compileBehavior } from './compile';
-import { M2_PINNED_MODULES } from './limits';
+import { COMPILER_LIMITS, M2_PINNED_MODULES } from './limits';
+import { analyzeSourceGraph } from './scan';
 
 const DECLARATION = { properties: [{ key: 'speed', label: 'Speed', type: 'number' as const, default: 1 }] };
 
@@ -126,5 +127,61 @@ describe('an import-scan hit says where it is (line; comment, string or code)', 
     expect(f.code).toBe('behavior_dynamic_code');
     expect(f.d.line).toBe(3);
     expect(f.d.message).toBe('file "src/index.ts" line 3 contains a require construct (dynamic code is forbidden).');
+  });
+});
+
+describe('importsPerFile limit', () => {
+  const makeFiles = (count: number) => {
+    const utilLines = Array.from({ length: count }, (_, i) => `export const v${i} = ${i};`).join('\n');
+    const imports = Array.from({ length: count }, (_, i) => `import { v${i} } from './util';`).join('\n');
+    const sum = Array.from({ length: count }, (_, i) => `v${i}`).join(' + ');
+    return [
+      { path: 'src/index.ts', text: `${imports}\nexport default { step() { return ${sum}; } };\n` },
+      { path: 'src/util.ts', text: `${utilLines}\n` },
+    ];
+  };
+
+  it('defaults to 32 imports per file', () => {
+    expect(COMPILER_LIMITS.importsPerFile).toBe(32);
+  });
+
+  it('allows 17 and 32 imports in one file during source analysis', () => {
+    for (const count of [17, 32]) {
+      const r = analyzeSourceGraph(
+        { graphVersion: 1, entryPath: 'src/index.ts', requiredModules: [], ownedTransforms: [], files: makeFiles(count) },
+        M2_PINNED_MODULES,
+        COMPILER_LIMITS,
+      );
+      expect(r.ok, r.ok ? '' : JSON.stringify(r.failure)).toBe(true);
+    }
+  });
+
+  it('rejects 33 imports in one file with behavior_source_limits_exceeded', async () => {
+    const r = await compileBehavior({
+      behaviorId: 'b',
+      declaration: DECLARATION,
+      containerBytes: container(makeFiles(33)),
+      pinnedModules: M2_PINNED_MODULES,
+    });
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.code).toBe('behavior_source_limits_exceeded');
+    expect(r.reason).toBe('imports');
+    expect(r.limit).toBe('imports');
+    expect(r.current).toBe(33);
+    expect(r.max).toBe(32);
+    expect(r.diagnostics[0]).toMatchObject({ path: 'src/index.ts' });
+  });
+
+  it('compiles 17 and 32 imports in one file end-to-end', async () => {
+    for (const count of [17, 32]) {
+      const r = await compileBehavior({
+        behaviorId: 'b',
+        declaration: DECLARATION,
+        containerBytes: container(makeFiles(count)),
+        pinnedModules: M2_PINNED_MODULES,
+      });
+      expect(r.ok, r.ok ? '' : JSON.stringify(r.diagnostics)).toBe(true);
+    }
   });
 });
