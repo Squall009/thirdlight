@@ -296,6 +296,33 @@ describe('how near a material is, close by', () => {
     // What is there already says how near it is.
     expect(close([-20, -4, -4], [0, 0, 0], [node(0), chunk(0)])).toEqual([[EARTH, 12], [BRICK, 22], [STONE, 12.649], [5, 16]]);
   });
+
+  it('tracks overlapping surface boxes, moving eyes, and material ids past 1024 accurately', () => {
+    const FAR_ID = 2048;
+    const FAR_ID_2 = 4096;
+    const uses: ResidencyUse[] = [
+      {
+        x: 0, y: 0, z: 0, radius: 8 * Math.sqrt(3), materials: [FAR_ID, FAR_ID_2],
+        boxes: Uint8Array.of(
+          0, 0, 16, 0, 0, 32, 32, 32,
+          0, 0, 0, 0, 0, 16, 32, 32,
+          1, 0, 20, 0, 0, 24, 16, 16,
+          1, 0, 8, 0, 0, 12, 16, 16,
+        ),
+      },
+      {
+        x: 16, y: 0, z: 0, radius: 8 * Math.sqrt(3), materials: [FAR_ID, FAR_ID_2],
+        boxes: Uint8Array.of(
+          0, 0, 0, 0, 0, 8, 32, 32,
+          1, 0, 2, 0, 0, 6, 16, 16,
+        ),
+      },
+    ];
+    expect(close([-20, 0, 0], [10, 0, 0], uses, 60, 1)).toEqual([[FAR_ID, 2], [FAR_ID_2, 6]]);
+    expect(close([-20, 0, 0], [10, 0, 0], uses, 60, 2)).toEqual([[FAR_ID, 0], [FAR_ID_2, 0]]);
+    // Confirm the next call clears the previous pass's entries.
+    expect(close([-20, 0, 0], [0, 0, 0], uses.slice(1), 60, 0)).toEqual([[FAR_ID, 28], [FAR_ID_2, 29]]);
+  });
 });
 
 describe('the materials of everything drawn so far', () => {

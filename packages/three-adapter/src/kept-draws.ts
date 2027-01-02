@@ -49,7 +49,7 @@ import { buildWatchOf, hearRefreshes, type RefreshDraw, type RefreshWatch } from
 import { stirred } from './object-news';
 import { pageSearch } from './renderer-factory';
 import { runShared, sendOwnUniforms, sendSharedUniforms, uniformsOf, type DrawUniforms } from './draw-uniforms';
-import { eachWritten, environmentStamp, geometryLookOf, geometryStamp, lightsStamp, type GeometryLook } from './static-draws';
+import { eachWritten, environmentStamp, geometryLookOf, geometryStamp, geometryStampAt, lightsStamp, type GeometryLook } from './static-draws';
 
 /** The page flag that has three work every draw out anew (`?keptDraws=off`: a diagnostic comparison). */
 export const KEPT_DRAWS_URL_PARAM = 'keptDraws';
@@ -493,8 +493,9 @@ export class KeptDraws {
     const nodes = r._nodes!;
     const { renderId } = nodes.nodeFrame;
     const at = pollMark(r, renderId);
-    if (materialStampAt(k.look, at) !== k.lookStamp) return false;
-    geometryStamp(k.buffers, r, renderId);
+    if (k.look.renderId !== at) materialStampAt(k.look, at);
+    if (k.look.stamp !== k.lookStamp) return false;
+    if (k.buffers.renderId !== at) geometryStampAt(k.buffers, at);
     if (k.buffers.buffers !== k.buffersStamp) return false;
     if (this.aroundStamp(k.around, r, k.scene, k.over === null ? k.lightsNode : null, renderId) !== k.aroundStamp) return false;
     const { parts } = k;
@@ -595,7 +596,7 @@ export class KeptDraws {
       if (inputs === null) return false;
       // (A skinned draw's own values are written with its bones, for every draw of it: only what it binds is asked for.)
       // Another value of its own is written as its place is: nothing it is drawn with hangs on one, but for what its nodes bind.
-      if (!k.skinned && ownNumbersChanged(inputs, p.values, k.object)) k.moved = true;
+      if (!k.skinned && inputs.ownNumbers.length > 0 && ownNumbersChanged(inputs, p.values, k.object)) k.moved = true;
       const own = inputs.own.length > 0 && (!k.skinned || p.binds.length > 0);
       if (common !== null && common.isCurrent(renderId, at)) {
         if (common.currentStamp !== p.commonStamp) return false;

@@ -89,18 +89,19 @@ export function syncMaterialVariant(variant: THREE.Material, call: number): void
   const own = v._tlVariantOwn;
   const look = v._tlVariantLook;
   const copies = v[COPIES_KEY];
-  const stamp = call === -1 ? Number.NaN : materialStampAt(look, call);
+  const stamp = call === -1 ? Number.NaN : look.renderId === call ? look.stamp : materialStampAt(look, call);
   if (stamp === v._tlVariantStamp && ((call + of.id) & 31) !== 0 && drawnAlike(v, of)) {
     v._tlVariantCall = call;
     return;
   }
+  const trackedChanged = call === -1 || stamp !== v._tlVariantStamp;
   Object.assign(v, of, own);
   v._tlVariantOf = of;
   v._tlVariantCall = call;
   v._tlVariantOwn = own;
   v._tlVariantLook = look;
   v._tlVariantStamp = stamp;
-  v[COPIES_KEY] = copies + 1;
+  v[COPIES_KEY] = trackedChanged ? copies + 1 : copies;
 }
 
 /** The material a variant is drawn for (null: `material` is no variant). */

@@ -114,6 +114,7 @@ class EyePath {
   private readonly sy: number;
   private readonly sz: number;
   private readonly len2: number;
+  private readonly invLen2: number;
 
   constructor(eye: readonly number[], velocity: readonly number[], seconds: number) {
     this.ex = eye[0]!;
@@ -123,6 +124,7 @@ class EyePath {
     this.sy = (velocity[1] ?? 0) * seconds;
     this.sz = (velocity[2] ?? 0) * seconds;
     this.len2 = this.sx * this.sx + this.sy * this.sy + this.sz * this.sz;
+    this.invLen2 = this.len2 !== 0 ? 1 / this.len2 : 0;
   }
 
   /** Metres from it to a ball (0: it meets it). */
@@ -130,8 +132,8 @@ class EyePath {
     let dx = x - this.ex;
     let dy = y - this.ey;
     let dz = z - this.ez;
-    if (this.len2 !== 0) {
-      const t = Math.max(0, Math.min(1, (dx * this.sx + dy * this.sy + dz * this.sz) / this.len2));
+    if (this.invLen2 !== 0) {
+      const t = Math.max(0, Math.min(1, (dx * this.sx + dy * this.sy + dz * this.sz) * this.invLen2));
       dx -= this.sx * t;
       dy -= this.sy * t;
       dz -= this.sz * t;
@@ -144,8 +146,8 @@ class EyePath {
     let dx = x - this.ex;
     let dy = y - this.ey;
     let dz = z - this.ez;
-    if (this.len2 !== 0) {
-      const t = Math.max(0, Math.min(1, (dx * this.sx + dy * this.sy + dz * this.sz) / this.len2));
+    if (this.invLen2 !== 0) {
+      const t = Math.max(0, Math.min(1, (dx * this.sx + dy * this.sy + dz * this.sz) * this.invLen2));
       dx -= this.sx * t;
       dy -= this.sy * t;
       dz -= this.sz * t;
@@ -157,30 +159,37 @@ class EyePath {
     return Math.max(0, Math.sqrt(d2) - radius);
   }
 
-  /** Metres from it to an upright box (0: it meets it): its middle, and half of it along each axis. */
-  toBox(x: number, y: number, z: number, hx: number, hy: number, hz: number): number {
+  /** Metres from it to an upright box (0: it meets it): its middle, and half of it along each axis; returns `limit` when farther without a square root. */
+  toBox(x: number, y: number, z: number, hx: number, hy: number, hz: number, limit = Infinity): number {
     const rx = x - this.ex;
     const ry = y - this.ey;
     const rz = z - this.ez;
-    if (this.len2 === 0 || !this.nears(rx, ry, rz, hx, hy, hz, 0)) return this.awayAt(rx, ry, rz, hx, hy, hz, 0);
-    if (this.nears(rx, ry, rz, hx, hy, hz, 1)) return this.awayAt(rx, ry, rz, hx, hy, hz, 1);
-    // It comes nearer up to `from`, and at `to` no more.
-    let from = 0;
-    let to = 1;
-    for (let i = 0; i < HALVINGS; i++) {
-      const at = (from + to) / 2;
-      if (this.nears(rx, ry, rz, hx, hy, hz, at)) from = at;
-      else to = at;
+    let d2: number;
+    if (this.len2 === 0 || !this.nears(rx, ry, rz, hx, hy, hz, 0)) d2 = this.awaySqAt(rx, ry, rz, hx, hy, hz, 0);
+    else if (this.nears(rx, ry, rz, hx, hy, hz, 1)) d2 = this.awaySqAt(rx, ry, rz, hx, hy, hz, 1);
+    else {
+      // It comes nearer up to `from`, and at `to` no more.
+      let from = 0;
+      let to = 1;
+      for (let i = 0; i < HALVINGS; i++) {
+        const at = (from + to) / 2;
+        if (this.nears(rx, ry, rz, hx, hy, hz, at)) from = at;
+        else to = at;
+      }
+      const a = this.awaySqAt(rx, ry, rz, hx, hy, hz, from);
+      const b = this.awaySqAt(rx, ry, rz, hx, hy, hz, to);
+      d2 = a < b ? a : b;
     }
-    return Math.min(this.awayAt(rx, ry, rz, hx, hy, hz, from), this.awayAt(rx, ry, rz, hx, hy, hz, to));
+    if (limit < Infinity && d2 >= limit * limit) return limit;
+    return Math.sqrt(d2);
   }
 
-  /** Metres from the path at `t` of it to the box (its middle `rx`, `ry`, `rz` from the path's begin). */
-  private awayAt(rx: number, ry: number, rz: number, hx: number, hy: number, hz: number, t: number): number {
+  /** Squared metres from the path at `t` of it to the box (its middle `rx`, `ry`, `rz` from the path's begin). */
+  private awaySqAt(rx: number, ry: number, rz: number, hx: number, hy: number, hz: number, t: number): number {
     const dx = past(rx - this.sx * t, hx);
     const dy = past(ry - this.sy * t, hy);
     const dz = past(rz - this.sz * t, hz);
-    return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    return dx * dx + dy * dy + dz * dz;
   }
 
   /** Whether the path still comes nearer to the box at `t` of it. */
@@ -194,18 +203,13 @@ function past(d: number, half: number): number {
   return d > half ? d - half : d < -half ? d + half : 0;
 }
 
-function lower(to: Map<number, number>, material: number, metres: number): void {
-  const was = to.get(material);
-  if (was === undefined || metres < was) to.set(material, metres);
-}
-
 /** The materials of a use, `ball` metres from `path` at least, into `close`: each as near as the nearest of its surfaces. */
-function measureClose(path: EyePath, ball: number, u: ResidencyUse, close: Map<number, number>): void {
+function measureClose(path: EyePath, ball: number, u: ResidencyUse, close: CloseShortest): void {
   const { materials, boxes } = u;
   if (boxes === undefined) {
     // (All of its ball, for it may be turned.)
     const d = Math.max(ball, u.from ?? 0);
-    for (let i = 0; i < materials.length; i++) lower(close, materials[i]!, d);
+    for (let i = 0; i < materials.length; i++) close.lower(materials[i]!, d);
     return;
   }
   const half = u.radius * INV_SQRT3;
@@ -215,16 +219,17 @@ function measureClose(path: EyePath, ball: number, u: ResidencyUse, close: Map<n
   const step = VOXEL_SIZE_M / 2;
   for (let b = 0; b < boxes.length; b += SURFACE_BOX_BYTES) {
     const m = materials[boxes[b]! + (boxes[b + 1]! << 8)]!;
-    const was = close.get(m);
+    const was = close.at(m);
     // (Nothing in the ball is nearer than it.)
-    if (was !== undefined && was <= ball) continue;
+    if (was <= ball) continue;
     const x0 = boxes[b + 2]!;
     const y0 = boxes[b + 3]!;
     const z0 = boxes[b + 4]!;
     const x1 = boxes[b + 5]!;
     const y1 = boxes[b + 6]!;
     const z1 = boxes[b + 7]!;
-    lower(close, m, path.toBox(x + (x0 + x1) * step, y + (y0 + y1) * step, z + (z0 + z1) * step, (x1 - x0) * step, (y1 - y0) * step, (z1 - z0) * step));
+    const d = path.toBox(x + (x0 + x1) * step, y + (y0 + y1) * step, z + (z0 + z1) * step, (x1 - x0) * step, (y1 - y0) * step, (z1 - z0) * step, was);
+    if (d < was) close.lower(m, d);
   }
 }
 
@@ -238,9 +243,10 @@ export function materialDistances(eye: readonly number[], velocity: readonly num
   const ahead = closeBy === null ? null : closeBy.seconds === lookAheadSeconds ? path : new EyePath(eye, velocity, closeBy.seconds);
   const samePath = ahead === path;
   const closeLimit = closeBy === null ? 0 : closeBy.metres;
-  const close = new Map<number, number>();
   const near = shortest;
+  const close = closeShortest;
   near.begin();
+  if (ahead !== null) close.begin();
   // (An index over the drawn surfaces' list, thousands of them every time: no iterator or closure.)
   if (Array.isArray(uses)) {
     for (let j = 0; j < uses.length; j++) {
@@ -264,8 +270,59 @@ export function materialDistances(eye: readonly number[], velocity: readonly num
       }
     }
   }
-  return { ...near.end(), close };
+  return { ...near.end(), close: ahead !== null ? close.end() : new Map<number, number>() };
 }
+
+/**
+ * Each material's shortest close-surface distance while a list of uses is walked: flat arrays indexed by material id
+ * avoid per-box Map lookups and writes.
+ */
+class CloseShortest {
+  private metres = new Float64Array(1024);
+  private met = new Uint32Array(1024);
+  private readonly order: number[] = [];
+  private pass = 0;
+
+  begin(): void {
+    this.pass += 1;
+    this.order.length = 0;
+  }
+
+  at(material: number): number {
+    return material < this.met.length && this.met[material] === this.pass ? this.metres[material]! : Infinity;
+  }
+
+  lower(material: number, metres: number): void {
+    if (material >= this.met.length) this.grow(material);
+    if (this.met[material] !== this.pass) {
+      this.met[material] = this.pass;
+      this.order.push(material);
+    } else if (!(metres < this.metres[material]!)) return;
+    this.metres[material] = metres;
+  }
+
+  end(): Map<number, number> {
+    const out = new Map<number, number>();
+    const { order, metres } = this;
+    for (let i = 0; i < order.length; i++) {
+      const m = order[i]!;
+      out.set(m, metres[m]!);
+    }
+    return out;
+  }
+
+  private grow(material: number): void {
+    const size = Math.max(material + 1, this.met.length * 2);
+    const metres = new Float64Array(size);
+    metres.set(this.metres);
+    const met = new Uint32Array(size);
+    met.set(this.met);
+    this.metres = metres;
+    this.met = met;
+  }
+}
+
+const closeShortest = new CloseShortest();
 
 /**
  * Each material's shortest distance and the use it is of, while a list of them is gone through: by the material's own
@@ -300,10 +357,12 @@ class Shortest {
   end(): Pick<MaterialDistances, 'distances' | 'uses'> {
     const distances = new Map<number, number>();
     const uses = new Map<number, ResidencyUse>();
-    for (const m of this.order) {
-      distances.set(m, this.metres[m]!);
-      uses.set(m, this.of[m]!);
-      this.of[m] = undefined;
+    const { order, metres, of } = this;
+    for (let i = 0; i < order.length; i++) {
+      const m = order[i]!;
+      distances.set(m, metres[m]!);
+      uses.set(m, of[m]!);
+      of[m] = undefined;
     }
     return { distances, uses };
   }

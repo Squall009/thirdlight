@@ -176,8 +176,8 @@ interface Given {
   readonly records: TextureRecord[];
   /** Whether one of its textures may be another without a word ({@link settled}: it is not). */
   readonly loose: boolean[];
-  /** How the textures of plain data are read ({@link readAs}; '': another kind). */
-  readonly readAs: string[];
+  /** How the textures of plain data are read ({@link dataSamplerOf}; null: another kind). */
+  readonly readAs: (DataSampler | null)[];
   readonly versions: Float64Array;
   readonly buffers: (Buffered | null)[];
   disposed: number;
@@ -215,20 +215,47 @@ interface HeldTextures {
   updateTexture(t: THREE.Texture): number | undefined;
 }
 
-/** How a texture of plain data is read, its contents aside: its sampler and which way up it is ('': one of another kind). */
-function readAs(t: THREE.Texture): string {
+/** Sampler and upload flags of a plain-data texture (null: another kind of texture). */
+interface DataSampler {
+  readonly minFilter: number;
+  readonly magFilter: number;
+  readonly wrapS: number;
+  readonly wrapT: number;
+  readonly wrapR: number;
+  readonly anisotropy: number;
+  readonly flipY: boolean;
+  readonly colorSpace: string;
+}
+
+/** How a texture of plain data is read, its contents aside: its sampler and which way up it is (null: another kind). */
+function dataSamplerOf(t: THREE.Texture): DataSampler | null {
   const f = t as { isDataTexture?: boolean; isDataArrayTexture?: boolean; isData3DTexture?: boolean; isRenderTargetTexture?: boolean; wrapR?: number };
-  if ((f.isDataTexture !== true && f.isDataArrayTexture !== true && f.isData3DTexture !== true) || f.isRenderTargetTexture === true) return '';
-  return `${t.minFilter} ${t.magFilter} ${t.wrapS} ${t.wrapT} ${f.wrapR ?? 0} ${t.anisotropy} ${t.flipY} ${t.colorSpace}`;
+  if ((f.isDataTexture !== true && f.isDataArrayTexture !== true && f.isData3DTexture !== true) || f.isRenderTargetTexture === true) return null;
+  return { minFilter: t.minFilter, magFilter: t.magFilter, wrapS: t.wrapS, wrapT: t.wrapT, wrapR: f.wrapR ?? 0, anisotropy: t.anisotropy, flipY: t.flipY, colorSpace: t.colorSpace };
+}
+
+function sameDataSampler(t: THREE.Texture, was: DataSampler): boolean {
+  const f = t as { isDataTexture?: boolean; isDataArrayTexture?: boolean; isData3DTexture?: boolean; isRenderTargetTexture?: boolean; wrapR?: number };
+  if ((f.isDataTexture !== true && f.isDataArrayTexture !== true && f.isData3DTexture !== true) || f.isRenderTargetTexture === true) return false;
+  return (
+    t.minFilter === was.minFilter &&
+    t.magFilter === was.magFilter &&
+    t.wrapS === was.wrapS &&
+    t.wrapT === was.wrapT &&
+    (f.wrapR ?? 0) === was.wrapR &&
+    t.anisotropy === was.anisotropy &&
+    t.flipY === was.flipY &&
+    t.colorSpace === was.colorSpace
+  );
 }
 
 /**
  * New contents of a texture of plain data (the wind's map, baked again as it changes) are sent into the one there is:
  * whether that was all, and what binds it stands.
  */
-function sentInPlace(t: THREE.Texture, was: string, renderer: object): boolean {
+function sentInPlace(t: THREE.Texture, was: DataSampler | null, renderer: object): boolean {
   const textures = (renderer as { _textures?: HeldTextures | null })._textures;
-  if (was === '' || textures == null || readAs(t) !== was || !textures.has(t)) return false;
+  if (was === null || textures == null || !sameDataSampler(t, was) || !textures.has(t)) return false;
   const { initialized, generation } = textures.get(t);
   return initialized === true && generation !== undefined && textures.updateTexture(t) === generation;
 }
@@ -356,7 +383,7 @@ function newGiven(floats: number, { textures, buffers }: Binds): Given {
     textures: textures.map(() => null),
     records: textures.map(() => ({ count: 0, exchanges: 0, look: undefined })),
     loose: textures.map(() => false),
-    readAs: textures.map(() => ''),
+    readAs: textures.map(() => null),
     // The textures' versions, their disposals, then the buffers' versions.
     versions: new Float64Array(textures.length * 2 + buffers.length).fill(Number.NaN),
     buffers: buffers.map(() => null),
@@ -439,7 +466,7 @@ function changedBinds(p: Binds, g: Given, d: InputsDraw): boolean {
     if (gTextures[i] !== t) {
       gTextures[i] = t;
       gRecords[i] = textureRecord(t);
-      g.readAs[i] = readAs(t);
+      g.readAs[i] = dataSamplerOf(t);
       gLoose[i] = !settled(t);
       changed = true;
     }
@@ -453,7 +480,7 @@ function changedBinds(p: Binds, g: Given, d: InputsDraw): boolean {
       versions[vi] = version;
       gLoose[i] = !settled(t);
       if (!sentInPlace(t, g.readAs[i]!, d.renderer)) {
-        g.readAs[i] = readAs(t);
+        g.readAs[i] = dataSamplerOf(t);
         changed = true;
       }
     }
@@ -582,12 +609,15 @@ export class CommonInputs {
   stamp(d: InputsDraw, frame: AimedFrame | null, renderId: number, at: number): number {
     if (frame !== null && this.valuesAt !== at) {
       this.valuesAt = at;
-      run(this.inputs.common, frame);
-      if (takeAll(this.inputs.commonUniforms, this.given.values)) this.valueStamp += 1;
-    } else if (frame !== null && this.renderId !== renderId) run(this.inputs.commonTextures, frame);
+      const { common, commonUniforms } = this.inputs;
+      if (common.length > 0) run(common, frame);
+      if (commonUniforms.length > 0 && takeAll(commonUniforms, this.given.values)) this.valueStamp += 1;
+    } else if (frame !== null && this.renderId !== renderId && this.inputs.commonTextures.length > 0) {
+      run(this.inputs.commonTextures, frame);
+    }
     if (this.renderId !== renderId) {
       this.renderId = renderId;
-      if (changedBinds(this.binds, this.given, d)) this.changes += 1;
+      if ((this.binds.textures.length > 0 || this.binds.buffers.length > 0) && changedBinds(this.binds, this.given, d)) this.changes += 1;
     }
     return this.changes;
   }
