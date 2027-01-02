@@ -61,8 +61,8 @@ export class QuietChildren implements ObjectReader {
   /** By which bounds each is placed (null: no view culls it, and where it casts is asked each time). */
   private readonly bounds: (Bounds | null)[] = [];
   /** Its sphere is to be worked out. */
-  private readonly moved: boolean[] = [];
-  private readonly seen: boolean[] = [];
+  private moved = new Uint8Array(256);
+  private seen = new Uint8Array(256);
   /** Where each is that has bounds (x, y, z, r; r infinite: everywhere). */
   private spheres = new Float64Array(4 * 256);
   private readonly at = new Map<THREE.Object3D, number>();
@@ -85,16 +85,22 @@ export class QuietChildren implements ObjectReader {
     const m = o as Drawn;
     if (!canBeKept(m) || this.recorded(o) || !hearObject(o, this)) return false;
     const i = this.objects.length;
-    if (i * 4 === this.spheres.length) {
+    if (i === this.moved.length) {
       const wider = new Float64Array(this.spheres.length * 2);
       wider.set(this.spheres);
       this.spheres = wider;
+      const nextMoved = new Uint8Array(this.moved.length * 2);
+      nextMoved.set(this.moved);
+      this.moved = nextMoved;
+      const nextSeen = new Uint8Array(this.seen.length * 2);
+      nextSeen.set(this.seen);
+      this.seen = nextSeen;
     }
     this.at.set(o, i);
     this.objects.push(m);
     this.bounds.push(liesWithinBounds(m) ? this.boundsOf(m.geometry) : null);
-    this.moved.push(true);
-    this.seen.push(false);
+    this.moved[i] = 1;
+    this.seen[i] = 0;
     const child: RestingChild = { object: o, place, wake: () => this.leave(this.at.get(o)!) };
     this.among.push(child);
     this.children.add(child);
@@ -102,7 +108,7 @@ export class QuietChildren implements ObjectReader {
   }
 
   stirred(o: THREE.Object3D): void {
-    this.moved[this.at.get(o)!] = true;
+    this.moved[this.at.get(o)!] = 1;
   }
 
   /** (How many copies it draws is nothing that is kept.) */
@@ -130,42 +136,53 @@ export class QuietChildren implements ObjectReader {
     // (One that leaves has the last one put in its place: from the last on, none is passed over.)
     for (let i = objects.length - 1; i >= 0; i -= 1) {
       const o = objects[i]!;
-      const vis = o.visible;
-      const due = (i & (QUIET_TURNS - 1)) === turn;
-      if (!vis && !due) {
-        seen[i] = false;
+      if (!o.visible) {
+        if ((i & (QUIET_TURNS - 1)) === turn) {
+          const b = bounds[i]!;
+          if ((b === null ? o.frustumCulled : o.geometry !== b.geometry) || !stillKept(o) || (seen[i] !== 0 && this.recorded(o))) {
+            this.leave(i);
+            continue;
+          }
+        }
+        if (seen[i] !== 0) seen[i] = 0;
         continue;
       }
       const b = bounds[i]!;
-      let inView = false;
-      if (vis) {
-        if (!o.frustumCulled || b === null) {
-          inView = true;
-        } else {
-          if (moved[i]!) this.place(i, b);
-          const p = i * 4;
-          const x = spheres[p]!;
-          const y = spheres[p + 1]!;
-          const z = spheres[p + 2]!;
-          const r = -spheres[p + 3]!;
-          inView =
-            p0 * x + p1 * y + p2 * z + p3 >= r &&
-            p4 * x + p5 * y + p6 * z + p7 >= r &&
-            p8 * x + p9 * y + p10 * z + p11 >= r &&
-            p12 * x + p13 * y + p14 * z + p15 >= r &&
-            p16 * x + p17 * y + p18 * z + p19 >= r &&
-            p20 * x + p21 * y + p22 * z + p23 >= r;
-        }
-      }
       const other = b === null ? o.frustumCulled : o.geometry !== b.geometry;
-      // (A draw is recorded after it was seen.)
-      if (other || (due && !stillKept(o)) || ((inView || seen[i]!) && this.recorded(o))) {
+      if (other) {
         const { place } = among[i]!;
         this.leave(i);
-        if (vis) again(o, place);
+        again(o, place);
         continue;
       }
-      seen[i] = inView;
+      const due = (i & (QUIET_TURNS - 1)) === turn;
+      let inView: boolean;
+      if (!o.frustumCulled || b === null) {
+        inView = true;
+      } else {
+        if (moved[i] !== 0) this.place(i, b);
+        const p = i << 2;
+        const x = spheres[p]!;
+        const y = spheres[p + 1]!;
+        const z = spheres[p + 2]!;
+        const r = -spheres[p + 3]!;
+        inView =
+          p0 * x + p1 * y + p2 * z + p3 >= r &&
+          p4 * x + p5 * y + p6 * z + p7 >= r &&
+          p8 * x + p9 * y + p10 * z + p11 >= r &&
+          p12 * x + p13 * y + p14 * z + p15 >= r &&
+          p16 * x + p17 * y + p18 * z + p19 >= r &&
+          p20 * x + p21 * y + p22 * z + p23 >= r;
+      }
+      // (A draw is recorded after it was seen.)
+      if ((due && !stillKept(o)) || ((inView || seen[i] !== 0) && this.recorded(o))) {
+        const { place } = among[i]!;
+        this.leave(i);
+        again(o, place);
+        continue;
+      }
+      const nextSeen = inView ? 1 : 0;
+      if (seen[i] !== nextSeen) seen[i] = nextSeen;
       if (inView) see(o);
     }
   }
@@ -186,8 +203,8 @@ export class QuietChildren implements ObjectReader {
         else places.push(s.center.x, s.center.y, s.center.z, s.radius);
         continue;
       }
-      if (moved[i]!) this.place(i, b);
-      const p = i * 4;
+      if (moved[i] !== 0) this.place(i, b);
+      const p = i << 2;
       places.push(spheres[p]!, spheres[p + 1]!, spheres[p + 2]!, spheres[p + 3]!);
     }
   }
@@ -220,7 +237,7 @@ export class QuietChildren implements ObjectReader {
       spheres[p + 2] = 0;
       spheres[p + 3] = Number.POSITIVE_INFINITY;
     }
-    this.moved[i] = false;
+    this.moved[i] = 0;
   }
 
   private boundsOf(geometry: THREE.BufferGeometry): Bounds {
@@ -240,7 +257,7 @@ export class QuietChildren implements ObjectReader {
     for (let k = this.turn; k < known.length; k += QUIET_TURNS) {
       const b = known[k]!;
       if (!boundAgain(b)) continue;
-      for (let i = 0; i < bounds.length; i += 1) if (bounds[i] === b) moved[i] = true;
+      for (let i = 0; i < bounds.length; i += 1) if (bounds[i] === b) moved[i] = 1;
     }
   }
 
@@ -268,8 +285,6 @@ export class QuietChildren implements ObjectReader {
     objects.pop();
     among.pop();
     bounds.pop();
-    moved.pop();
-    seen.pop();
   }
 }
 

@@ -48,10 +48,10 @@ export class SetStaticCast {
   eligible: boolean;
   private seen = false;
   private stillSince = Number.NEGATIVE_INFINITY;
+  private quiet = true;
   /** Where its copies were when it became static (what a change reports). */
   private readonly at = new THREE.Sphere();
   private worn: unknown[] = [];
-  private readonly wornNow: unknown[] = [];
   private readonly drawCache: ({ material: THREE.Material; version: number; castsDraw: boolean } | undefined)[] = [];
   /** Its copies lie where the key light's maps take casters (the view's shadow cover; true without one). */
   private reached = true;
@@ -74,14 +74,15 @@ export class SetStaticCast {
     this.reached = reached;
     let casts = false;
     let drawMovesChanged = false;
-    const worn = this.wornNow;
+    const draws = this.draws;
+    const len = draws.length;
     const cache = this.drawCache;
-    worn.length = this.draws.length;
-    cache.length = this.draws.length;
-    for (let i = 0; i < this.draws.length; i += 1) {
-      const d = this.draws[i]!;
+    cache.length = len;
+    let swapped = len !== this.worn.length;
+    for (let i = 0; i < len; i += 1) {
+      const d = draws[i]!;
       const mat = d.mesh.material;
-      worn[i] = mat;
+      if (!swapped && this.worn[i] !== mat) swapped = true;
       if (d.near || !d.mesh.castShadow) continue;
       if (Array.isArray(mat)) {
         if (!shadowMovesByMaterial(d.mesh)) casts = true;
@@ -103,8 +104,13 @@ export class SetStaticCast {
       }
       if (castsDraw) casts = true;
     }
-    if (!this.update(moved, casts, placed, sphere, worn)) return drawMovesChanged;
-    for (const d of this.draws) {
+    if (swapped) {
+      this.worn.length = len;
+      for (let i = 0; i < len; i += 1) this.worn[i] = draws[i]!.mesh.material;
+    }
+    if (!this.applyUpdate(moved, casts, placed, sphere, swapped)) return drawMovesChanged;
+    for (let i = 0; i < len; i += 1) {
+      const d = draws[i]!;
       if (d.near) continue;
       if (this.static) d.mesh.userData[STATIC_CASTER_KEY] = true;
       else dropMark(d.mesh.userData, STATIC_CASTER_KEY);
@@ -155,14 +161,22 @@ export class SetStaticCast {
    * copies' world sphere now; `materials`, what its draws wear. True when `static` or `eligible` changed.
    */
   update(moved: boolean, casts: boolean, placed: boolean, sphere: (out: THREE.Sphere) => THREE.Sphere | null, materials: readonly unknown[]): boolean {
-    const now = this.revision.now();
-    if (moved && this.seen) this.stillSince = now;
-    this.seen = true;
-    const eligible = casts && !this.movesByItself && now - this.stillSince >= MERGE_QUIET_MS;
-    const want = eligible && placed;
     let swapped = materials.length !== this.worn.length;
     for (let i = 0; i < materials.length && !swapped; i += 1) swapped = materials[i] !== this.worn[i];
     if (swapped) this.worn = [...materials];
+    return this.applyUpdate(moved, casts, placed, sphere, swapped);
+  }
+
+  private applyUpdate(moved: boolean, casts: boolean, placed: boolean, sphere: (out: THREE.Sphere) => THREE.Sphere | null, swapped: boolean): boolean {
+    if (moved && this.seen) {
+      this.stillSince = this.revision.now();
+      this.quiet = MERGE_QUIET_MS <= 0;
+    } else if (!this.quiet && !this.movesByItself && this.revision.now() - this.stillSince >= MERGE_QUIET_MS) {
+      this.quiet = true;
+    }
+    this.seen = true;
+    const eligible = casts && !this.movesByItself && this.quiet;
+    const want = eligible && placed;
     const changed = want !== this.static || eligible !== this.eligible;
     this.eligible = eligible;
     if (want === this.static) {

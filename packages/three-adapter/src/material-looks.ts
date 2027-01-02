@@ -455,6 +455,20 @@ function pollStandardMaterial(m: StandardMaterialFields, s: StandardMaterialStat
   return changed;
 }
 
+interface DrawFields {
+  side: THREE.Side;
+  transparent: boolean;
+  visible: boolean;
+  blending: THREE.Blending;
+  depthTest: boolean;
+  depthWrite: boolean;
+  depthFunc: THREE.DepthModes;
+  colorWrite: boolean;
+  polygonOffset: boolean;
+  polygonOffsetFactor: number;
+  polygonOffsetUnits: number;
+}
+
 /** A material's values as they are looked at once a frame ({@link materialStamp}). */
 export interface MaterialLook extends Look {
   readonly material: THREE.Material;
@@ -467,6 +481,10 @@ export interface MaterialLook extends Look {
   readonly valCopies: ValueLike[];
   readonly texKeys: string[];
   readonly texSlots: TextureSlot[];
+  /** Draw-state fields shared across variants of this material (`materialDrawStampAt`). */
+  draw: DrawFields | null;
+  drawAt: number;
+  drawStamp: number;
   version: number;
   /** How often another's values had been copied onto it when it was looked at ({@link COPIES_KEY}; undefined: its own). */
   copies: number | undefined;
@@ -510,6 +528,9 @@ export function materialLookOf(m: THREE.Material): MaterialLook {
       valCopies: [],
       texKeys: [],
       texSlots: [],
+      draw: null,
+      drawAt: Number.NaN,
+      drawStamp: 0,
       version: m.version,
       renderId: Number.NaN,
       stamp: 0,
@@ -530,6 +551,9 @@ export function materialLookOf(m: THREE.Material): MaterialLook {
     valCopies: [],
     texKeys: [],
     texSlots: [],
+    draw: null,
+    drawAt: Number.NaN,
+    drawStamp: 0,
     version: m.version,
     renderId: Number.NaN,
     stamp: 0,
@@ -654,4 +678,56 @@ export function materialStampAt(look: MaterialLook, at: number): number {
     }
   }
   return look.stamp;
+}
+
+/** A number that moves whenever any of a material's draw-state fields changed, checked at most once per `at` (or always when `at === -1`). */
+export function materialDrawStampAt(look: MaterialLook, at: number): number {
+  const d = look.draw;
+  if (d !== null && at !== -1 && look.drawAt === at) return look.drawStamp;
+  const m = look.material;
+  if (d === null) {
+    look.draw = {
+      side: m.side,
+      transparent: m.transparent,
+      visible: m.visible,
+      blending: m.blending,
+      depthTest: m.depthTest,
+      depthWrite: m.depthWrite,
+      depthFunc: m.depthFunc,
+      colorWrite: m.colorWrite,
+      polygonOffset: m.polygonOffset,
+      polygonOffsetFactor: m.polygonOffsetFactor,
+      polygonOffsetUnits: m.polygonOffsetUnits,
+    };
+    if (at !== -1) look.drawAt = at;
+    return look.drawStamp;
+  }
+  if (
+    d.side !== m.side ||
+    d.transparent !== m.transparent ||
+    d.visible !== m.visible ||
+    d.blending !== m.blending ||
+    d.depthTest !== m.depthTest ||
+    d.depthWrite !== m.depthWrite ||
+    d.depthFunc !== m.depthFunc ||
+    d.colorWrite !== m.colorWrite ||
+    d.polygonOffset !== m.polygonOffset ||
+    d.polygonOffsetFactor !== m.polygonOffsetFactor ||
+    d.polygonOffsetUnits !== m.polygonOffsetUnits
+  ) {
+    d.side = m.side;
+    d.transparent = m.transparent;
+    d.visible = m.visible;
+    d.blending = m.blending;
+    d.depthTest = m.depthTest;
+    d.depthWrite = m.depthWrite;
+    d.depthFunc = m.depthFunc;
+    d.colorWrite = m.colorWrite;
+    d.polygonOffset = m.polygonOffset;
+    d.polygonOffsetFactor = m.polygonOffsetFactor;
+    d.polygonOffsetUnits = m.polygonOffsetUnits;
+    look.drawStamp += 1;
+  }
+  if (at !== -1) look.drawAt = at;
+  return look.drawStamp;
 }

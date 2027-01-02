@@ -501,14 +501,21 @@ export class KeptDraws {
     if (k.look.stamp !== k.lookStamp) return false;
     if (k.buffers.renderId !== at) geometryStampAt(k.buffers, at);
     if (k.buffers.buffers !== k.buffersStamp) return false;
-    if (this.aroundStamp(k.around, r, k.scene, k.over === null ? k.lightsNode : null, renderId) !== k.aroundStamp) return false;
+    const around = k.around;
+    if (around.renderId !== renderId) this.aroundStamp(around, r, k.scene, k.over === null ? k.lightsNode : null, renderId);
+    if (around.stamp !== k.aroundStamp) return false;
     const { parts } = k;
-    if (!this.hasAll(k)) {
+    const gone = goneSoFar();
+    if (k.gone !== gone && !this.hasAll(k)) {
       if (!this.madeAnew(k)) return false;
-      k.gone = goneSoFar();
+      k.gone = gone;
     }
     const other = this.drawsOther(k);
-    for (let i = 0; i < parts.length; i += 1) if (!this.partHolds(k, parts[i]!, other, nodes, camera, renderId, at)) return false;
+    if (parts.length === 1) {
+      if (!this.partHolds(k, parts[0]!, other, nodes, camera, renderId, at)) return false;
+    } else {
+      for (let i = 0; i < parts.length; i += 1) if (!this.partHolds(k, parts[i]!, other, nodes, camera, renderId, at)) return false;
+    }
     if (moved) this.follow(k);
     return true;
   }
@@ -594,7 +601,11 @@ export class KeptDraws {
       this.updateShared(nodes, p);
       p.first = true;
     }
-    if (p.rules !== null && rulesStamp(p.rules, renderId) !== p.rulesStamp) return false;
+    const rules = p.rules;
+    if (rules !== null) {
+      if (rules.renderId !== renderId) rulesStamp(rules, renderId);
+      if (rules.stamp !== p.rulesStamp) return false;
+    }
     const { common } = p;
     if (common !== null || other) {
       if (inputs === null) return false;

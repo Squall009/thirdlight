@@ -164,52 +164,105 @@ class EyePath {
     const rx = x - this.ex;
     const ry = y - this.ey;
     const rz = z - this.ez;
+    const sx = this.sx;
+    const sy = this.sy;
+    const sz = this.sz;
     let d2: number;
-    if (this.len2 === 0 || !this.nears(rx, ry, rz, hx, hy, hz, 0)) d2 = this.awaySqAt(rx, ry, rz, hx, hy, hz, 0);
-    else if (this.nears(rx, ry, rz, hx, hy, hz, 1)) d2 = this.awaySqAt(rx, ry, rz, hx, hy, hz, 1);
-    else {
-      // It comes nearer up to `from`, and at `to` no more.
-      let from = 0;
-      let to = 1;
-      for (let i = 0; i < HALVINGS; i++) {
-        const at = (from + to) / 2;
-        if (this.nears(rx, ry, rz, hx, hy, hz, at)) from = at;
-        else to = at;
+    if (this.len2 === 0) {
+      const dx = rx > hx ? rx - hx : rx < -hx ? rx + hx : 0;
+      const dy = ry > hy ? ry - hy : ry < -hy ? ry + hy : 0;
+      const dz = rz > hz ? rz - hz : rz < -hz ? rz + hz : 0;
+      d2 = dx * dx + dy * dy + dz * dz;
+    } else {
+      if (limit < Infinity) {
+        let tc = (rx * sx + ry * sy + rz * sz) * this.invLen2;
+        tc = tc <= 0 ? 0 : tc >= 1 ? 1 : tc;
+        const px = rx - sx * tc;
+        const py = ry - sy * tc;
+        const pz = rz - sz * tc;
+        if (px <= hx && px >= -hx && py <= hy && py >= -hy && pz <= hz && pz >= -hz) return 0;
+        const lim = limit + hx + hy + hz;
+        if (px * px + py * py + pz * pz >= lim * lim) return limit;
       }
-      const a = this.awaySqAt(rx, ry, rz, hx, hy, hz, from);
-      const b = this.awaySqAt(rx, ry, rz, hx, hy, hz, to);
-      d2 = a < b ? a : b;
+      const p0x = rx > hx ? rx - hx : rx < -hx ? rx + hx : 0;
+      const p0y = ry > hy ? ry - hy : ry < -hy ? ry + hy : 0;
+      const p0z = rz > hz ? rz - hz : rz < -hz ? rz + hz : 0;
+      if (p0x * sx + p0y * sy + p0z * sz <= 0) {
+        d2 = p0x * p0x + p0y * p0y + p0z * p0z;
+      } else {
+        const r1x = rx - sx;
+        const r1y = ry - sy;
+        const r1z = rz - sz;
+        const p1x = r1x > hx ? r1x - hx : r1x < -hx ? r1x + hx : 0;
+        const p1y = r1y > hy ? r1y - hy : r1y < -hy ? r1y + hy : 0;
+        const p1z = r1z > hz ? r1z - hz : r1z < -hz ? r1z + hz : 0;
+        if (p1x * sx + p1y * sy + p1z * sz > 0) {
+          d2 = p1x * p1x + p1y * p1y + p1z * p1z;
+        } else {
+          // It comes nearer up to `from`, and at `to` no more.
+          let from = 0;
+          let to = 1;
+          for (let i = 0; i < HALVINGS; i++) {
+            const at = (from + to) * 0.5;
+            const ax = rx - sx * at;
+            const ay = ry - sy * at;
+            const az = rz - sz * at;
+            const pax = ax > hx ? ax - hx : ax < -hx ? ax + hx : 0;
+            const pay = ay > hy ? ay - hy : ay < -hy ? ay + hy : 0;
+            const paz = az > hz ? az - hz : az < -hz ? az + hz : 0;
+            if (pax * sx + pay * sy + paz * sz > 0) from = at;
+            else to = at;
+          }
+          const afx = rx - sx * from;
+          const afy = ry - sy * from;
+          const afz = rz - sz * from;
+          const fx = afx > hx ? afx - hx : afx < -hx ? afx + hx : 0;
+          const fy = afy > hy ? afy - hy : afy < -hy ? afy + hy : 0;
+          const fz = afz > hz ? afz - hz : afz < -hz ? afz + hz : 0;
+          const a = fx * fx + fy * fy + fz * fz;
+          const atx = rx - sx * to;
+          const aty = ry - sy * to;
+          const atz = rz - sz * to;
+          const tx = atx > hx ? atx - hx : atx < -hx ? atx + hx : 0;
+          const ty = aty > hy ? aty - hy : aty < -hy ? aty + hy : 0;
+          const tz = atz > hz ? atz - hz : atz < -hz ? atz + hz : 0;
+          const b = tx * tx + ty * ty + tz * tz;
+          d2 = a < b ? a : b;
+        }
+      }
     }
     if (limit < Infinity && d2 >= limit * limit) return limit;
     return Math.sqrt(d2);
   }
-
-  /** Squared metres from the path at `t` of it to the box (its middle `rx`, `ry`, `rz` from the path's begin). */
-  private awaySqAt(rx: number, ry: number, rz: number, hx: number, hy: number, hz: number, t: number): number {
-    const dx = past(rx - this.sx * t, hx);
-    const dy = past(ry - this.sy * t, hy);
-    const dz = past(rz - this.sz * t, hz);
-    return dx * dx + dy * dy + dz * dz;
-  }
-
-  /** Whether the path still comes nearer to the box at `t` of it. */
-  private nears(rx: number, ry: number, rz: number, hx: number, hy: number, hz: number, t: number): boolean {
-    return past(rx - this.sx * t, hx) * this.sx + past(ry - this.sy * t, hy) * this.sy + past(rz - this.sz * t, hz) * this.sz > 0;
-  }
-}
-
-/** How far `d` lies past `half` on its side of 0 (0: within it). */
-function past(d: number, half: number): number {
-  return d > half ? d - half : d < -half ? d + half : 0;
 }
 
 /** The materials of a use, `ball` metres from `path` at least, into `close`: each as near as the nearest of its surfaces. */
 function measureClose(path: EyePath, ball: number, u: ResidencyUse, close: CloseShortest): void {
   const { materials, boxes } = u;
+  let met = close.met;
+  let metres = close.metres;
+  let metLen = met.length;
+  const order = close.order;
+  const pass = close.pass;
   if (boxes === undefined) {
     // (All of its ball, for it may be turned.)
     const d = Math.max(ball, u.from ?? 0);
-    for (let i = 0; i < materials.length; i++) close.lower(materials[i]!, d);
+    for (let i = 0; i < materials.length; i++) {
+      const m = materials[i]!;
+      if (m >= metLen) {
+        close.grow(m);
+        met = close.met;
+        metres = close.metres;
+        metLen = met.length;
+      }
+      if (met[m] !== pass) {
+        met[m] = pass;
+        order.push(m);
+        metres[m] = d;
+      } else if (d < metres[m]!) {
+        metres[m] = d;
+      }
+    }
     return;
   }
   const half = u.radius * INV_SQRT3;
@@ -219,7 +272,7 @@ function measureClose(path: EyePath, ball: number, u: ResidencyUse, close: Close
   const step = VOXEL_SIZE_M / 2;
   for (let b = 0; b < boxes.length; b += SURFACE_BOX_BYTES) {
     const m = materials[boxes[b]! + (boxes[b + 1]! << 8)]!;
-    const was = close.at(m);
+    const was = m < metLen && met[m] === pass ? metres[m]! : Infinity;
     // (Nothing in the ball is nearer than it.)
     if (was <= ball) continue;
     const x0 = boxes[b + 2]!;
@@ -229,7 +282,19 @@ function measureClose(path: EyePath, ball: number, u: ResidencyUse, close: Close
     const y1 = boxes[b + 6]!;
     const z1 = boxes[b + 7]!;
     const d = path.toBox(x + (x0 + x1) * step, y + (y0 + y1) * step, z + (z0 + z1) * step, (x1 - x0) * step, (y1 - y0) * step, (z1 - z0) * step, was);
-    if (d < was) close.lower(m, d);
+    if (d < was) {
+      if (m >= metLen) {
+        close.grow(m);
+        met = close.met;
+        metres = close.metres;
+        metLen = met.length;
+      }
+      if (met[m] !== pass) {
+        met[m] = pass;
+        order.push(m);
+      }
+      metres[m] = d;
+    }
   }
 }
 
@@ -243,19 +308,90 @@ export function materialDistances(eye: readonly number[], velocity: readonly num
   const ahead = closeBy === null ? null : closeBy.seconds === lookAheadSeconds ? path : new EyePath(eye, velocity, closeBy.seconds);
   const samePath = ahead === path;
   const closeLimit = closeBy === null ? 0 : closeBy.metres;
+  const ex = eye[0]!;
+  const ey = eye[1]!;
+  const ez = eye[2]!;
+  const vx = velocity[0] ?? 0;
+  const vy = velocity[1] ?? 0;
+  const vz = velocity[2] ?? 0;
+  const sx = vx * lookAheadSeconds;
+  const sy = vy * lookAheadSeconds;
+  const sz = vz * lookAheadSeconds;
+  const len2 = sx * sx + sy * sy + sz * sz;
+  const invLen2 = len2 !== 0 ? 1 / len2 : 0;
+  const s1 = lookAheadSeconds;
+  const s2 = closeBy === null ? 0 : closeBy.seconds;
+  const asx = vx * s2;
+  const asy = vy * s2;
+  const asz = vz * s2;
+  const aLen2 = asx * asx + asy * asy + asz * asz;
+  const aInvLen2 = aLen2 !== 0 ? 1 / aLen2 : 0;
   const near = shortest;
   const close = closeShortest;
   near.begin();
   if (ahead !== null) close.begin();
+  let met = near.met;
+  let metres = near.metres;
+  let metLen = met.length;
+  const of = near.of;
+  const order = near.order;
+  const pass = near.pass;
+  const needDot = invLen2 !== 0 || (ahead !== null && !samePath && aInvLen2 !== 0);
   // (An index over the drawn surfaces' list, thousands of them every time: no iterator or closure.)
   if (Array.isArray(uses)) {
     for (let j = 0; j < uses.length; j++) {
       const u = uses[j] as ResidencyUse;
       const { x, y, z, radius, materials: mats } = u;
-      const d = path.toBall(x, y, z, radius);
-      for (let i = 0; i < mats.length; i++) near.lower(mats[i]!, d, u);
-      if (ahead !== null) {
-        const ball = samePath ? d : ahead.toBallWithin(x, y, z, radius, closeLimit);
+      const dx0 = x - ex;
+      const dy0 = y - ey;
+      const dz0 = z - ez;
+      const dot0 = needDot ? dx0 * vx + dy0 * vy + dz0 * vz : 0;
+      let dx = dx0;
+      let dy = dy0;
+      let dz = dz0;
+      if (invLen2 !== 0) {
+        let t = dot0 * s1 * invLen2;
+        t = t <= 0 ? 0 : t >= 1 ? 1 : t;
+        dx -= sx * t;
+        dy -= sy * t;
+        dz -= sz * t;
+      }
+      const d2 = dx * dx + dy * dy + dz * dz;
+      const d = radius > 0 && d2 <= radius * radius ? 0 : Math.max(0, Math.sqrt(d2) - radius);
+      for (let i = 0; i < mats.length; i++) {
+        const m = mats[i]!;
+        if (m >= metLen) {
+          near.grow(m);
+          met = near.met;
+          metres = near.metres;
+          metLen = met.length;
+        }
+        if (met[m] !== pass) {
+          met[m] = pass;
+          order.push(m);
+        } else if (!(d < metres[m]!)) continue;
+        metres[m] = d;
+        of[m] = u;
+      }
+      if (ahead !== null && closeLimit > 0) {
+        let ball: number;
+        if (samePath) {
+          ball = d;
+        } else {
+          let ax = dx0;
+          let ay = dy0;
+          let az = dz0;
+          if (aInvLen2 !== 0) {
+            let t2 = dot0 * s2 * aInvLen2;
+            t2 = t2 <= 0 ? 0 : t2 >= 1 ? 1 : t2;
+            ax -= asx * t2;
+            ay -= asy * t2;
+            az -= asz * t2;
+          }
+          const maxD = closeLimit + radius;
+          const d2a = ax * ax + ay * ay + az * az;
+          ball = maxD <= 0 || d2a >= maxD * maxD ? closeLimit : Math.max(0, Math.sqrt(d2a) - radius);
+        }
         if (ball < closeLimit) measureClose(ahead, ball, u, close);
       }
     }
@@ -278,10 +414,10 @@ export function materialDistances(eye: readonly number[], velocity: readonly num
  * avoid per-box Map lookups and writes.
  */
 class CloseShortest {
-  private metres = new Float64Array(1024);
-  private met = new Uint32Array(1024);
-  private readonly order: number[] = [];
-  private pass = 0;
+  metres = new Float64Array(1024);
+  met = new Uint32Array(1024);
+  readonly order: number[] = [];
+  pass = 0;
 
   begin(): void {
     this.pass += 1;
@@ -311,7 +447,7 @@ class CloseShortest {
     return out;
   }
 
-  private grow(material: number): void {
+  grow(material: number): void {
     const size = Math.max(material + 1, this.met.length * 2);
     const metres = new Float64Array(size);
     metres.set(this.metres);
@@ -330,13 +466,13 @@ const closeShortest = new CloseShortest();
  * one they took a tenth of a frame.)
  */
 class Shortest {
-  private metres = new Float64Array(1024);
+  metres = new Float64Array(1024);
   /** The pass each was met in last. */
-  private met = new Uint32Array(1024);
-  private readonly of: (ResidencyUse | undefined)[] = [];
+  met = new Uint32Array(1024);
+  readonly of: (ResidencyUse | undefined)[] = [];
   /** Those of this pass, in the order they were met. */
-  private readonly order: number[] = [];
-  private pass = 0;
+  readonly order: number[] = [];
+  pass = 0;
 
   begin(): void {
     this.pass += 1;
@@ -367,7 +503,7 @@ class Shortest {
     return { distances, uses };
   }
 
-  private grow(material: number): void {
+  grow(material: number): void {
     const size = Math.max(material + 1, this.met.length * 2);
     const metres = new Float64Array(size);
     metres.set(this.metres);
