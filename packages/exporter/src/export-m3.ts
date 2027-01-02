@@ -26,7 +26,7 @@
  * temp directory is removed and the previous output tree is byte-untouched. Source-bearing behaviors ship as separate
  * `behaviors/<outputDigest>.js` modules the bootstrap imports.
  */
-import { canonicalJsonText, SHADER_LIST_FILE } from '@thirdlight/shared';
+import { canonicalJsonText, SHADER_LIST_FILE, TEXTURE_LEVELS_FILE } from '@thirdlight/shared';
 import { DECODER_LICENSES, decoderFiles, decodersNeeded } from './decoders';
 import { build, version as esbuildVersion } from 'esbuild';
 import {
@@ -54,7 +54,7 @@ import type { ContentClosureCompilerPort } from './content-closure';
 import { ASSET_CONTENT_TYPE, buildContentClosureM3, type ContentClosureM3 } from './content-closure';
 import { buildM3Bundle, buildSimWorkerBundle, EXPORT_BUILD_OPTIONS, THREE_WEBGPU_ONLY_PLUGIN, type M2BundleResult } from './export-bundle';
 import { assertRelativeClosure, scanAssetContainer, scanWasmContainer, socketNameProblem, textPatternCounts, type ScanPatterns } from './export-content-scan';
-import { shippedShaderList } from './shader-list-file';
+import { shippedShaderList, shippedTextureLevels } from './shader-list-file';
 import { openStaging, resolveExportTarget, type ExportStaging } from './export-io';
 import type { ExportContext } from './export-types';
 import { clip, type ExportError, type ExportResult } from './errors';
@@ -76,10 +76,10 @@ const MANIFEST_NAME = 'manifest.json';
 const META_NAME = 'meta.json';
 /**
  * The files of an export folder its `outputDigest` does not cover: the record itself, the network deploy file
- * a server's copy may edit, and the list of shaders, which is recorded from the finished export. A reader that checks
+ * a server's copy may edit, and the list of shaders and the textures' levels, which are recorded from the finished export. A reader that checks
  * a folder against its digest hashes every other file.
  */
-export const EXPORT_FILES_OUTSIDE_DIGEST: readonly string[] = [META_NAME, NET_DEPLOY_FILE, SHADER_LIST_FILE];
+export const EXPORT_FILES_OUTSIDE_DIGEST: readonly string[] = [META_NAME, NET_DEPLOY_FILE, SHADER_LIST_FILE, TEXTURE_LEVELS_FILE];
 
 /** One script of the export: its path, entry, the module ids its graph may name, and what its build gave. */
 interface ExportScript {
@@ -703,6 +703,7 @@ async function writeOutput(
   const recorded = link === undefined ? null : ctx.shaderList?.() ?? null;
   const shaders = recorded !== null ? { file: recorded, warnings: [] } : shippedShaderList(ctx, digestBytes(parts.scripts[0]!.built.bytes));
   if (shaders.file !== null) staging.write(SHADER_LIST_FILE, shaders.file);
+  staging.write(TEXTURE_LEVELS_FILE, shippedTextureLevels(ctx));
   return { ok: true, outputDigest, warnings: shaders.warnings };
 }
 

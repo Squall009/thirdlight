@@ -28,7 +28,7 @@
  * something reads it.
  */
 import { FRAME_BUDGET_BY_TIER, frameBudgetMs, type BehaviorStats, type FrameBudget } from '@thirdlight/runtime';
-import { frameArbiter, PROFILE_FRAMES, residentBytes, SPAN_CATEGORIES, SpanRecorder, threadProfiler, wallClock, type FrameSliceReading, type PackedProfile, type ProfileFrame, type ResidentReading, type SpanCategory } from '@thirdlight/shared';
+import { frameArbiter, PROFILE_FRAMES, packedFrames, residentBytes, SPAN_CATEGORIES, SpanRecorder, threadProfiler, wallClock, type FrameSliceReading, type PackedProfile, type ProfileFrame, type ResidentReading, type SpanCategory } from '@thirdlight/shared';
 import type { PoolQueues } from '@thirdlight/voxel';
 import { memoryReport, type ProfileMemory } from './page-memory';
 import { GpuMeasureRun, type GpuMeasureOptions, type GpuMeasureState, type GpuMeasureTarget } from './gpu-measure';
@@ -290,16 +290,39 @@ interface PendingSpike {
   until: number;
 }
 
-const overlaps = (f: ProfileFrame, from: number, to: number): boolean => f.start <= to && f.start + f.ms >= from;
+/** The frames of a recorder a spike was settled over, by their place in the order they closed: `first`, and those before `end`. */
+interface FrameRange {
+  readonly first: number;
+  readonly end: number;
+}
 
-/** A recorder's kept frames over [from, to] (and their job frames), counted back from the newest without making the others. */
-function framesOver(rec: SpanRecorder, from: number, to: number): { own: ProfileFrame[]; jobs: ProfileFrame[] } {
+/**
+ * A spike as it is kept: its frames stay in the recorders' rings, and become objects only when the profile is read or
+ * the rings are about to lose them. (Where every second picture is a long one a kept spike has gone for a newer one
+ * long before that, and the objects of one are hundreds of kB: made for nobody, they made the next picture long.)
+ */
+interface KeptSpike {
+  readonly told: Omit<ProfileSpike, 'threads'>;
+  readonly page: FrameRange;
+  readonly sim: FrameRange;
+  threads: ProfileSpike['threads'] | null;
+}
+
+/** A recorder's kept frames that ended at `from` or later. */
+function framesSince(rec: SpanRecorder, from: number): FrameRange {
   let back = 0;
   // Frames close in order, so the newest ending before `from` ends the walk (NaN: past the ring).
   while (rec.closedEnd(back) >= from) back++;
-  if (back === 0) return { own: [], jobs: [] };
-  const r = rec.read(back);
-  return { own: r.own.filter((f) => overlaps(f, from, to)), jobs: r.jobs.filter((f) => overlaps(f, from, to)) };
+  return { first: rec.frameCount - back, end: rec.frameCount };
+}
+
+const overlaps = (f: ProfileFrame, from: number, to: number): boolean => f.start <= to && f.start + f.ms >= from;
+
+/** Those of a range that lie over [from, to] (and their job frames), without making any other. */
+function framesOver(rec: SpanRecorder, r: FrameRange, from: number, to: number): { own: ProfileFrame[]; jobs: ProfileFrame[] } {
+  if (r.first >= r.end) return { own: [], jobs: [] };
+  const read = rec.read(rec.frameCount - r.first, rec.frameCount - r.end);
+  return { own: read.own.filter((f) => overlaps(f, from, to)), jobs: read.jobs.filter((f) => overlaps(f, from, to)) };
 }
 /** Frames from one look at the page's heap to the next: the browser gathers what it says each time it is asked. */
 const HEAP_EVERY = 8;
@@ -320,7 +343,7 @@ export class PageProfile {
   /** The simulation worker's last resident-bytes reading (none in single-thread mode: its systems register on the page). */
   private simResident: ResidentReading = {};
   private readonly pending: PendingSpike[] = [];
-  private readonly spikes: ProfileSpike[] = [];
+  private readonly spikes: KeptSpike[] = [];
   /** Spikes kept so far (the newest of them are in `spikes`). */
   private spikesKept = 0;
   private readonly pageCache = newCache();
@@ -363,13 +386,14 @@ export class PageProfile {
 
   /**
    * The frame rate and tier the page draws at: the interval frames are judged by (`pacedMs`: as they are paced on this
-   * display; absent or null: the cap's, else the tier's), and the slices the page's arbiter hands out.
+   * display; absent or null: the cap's, else the tier's), and the slices the page's arbiter hands out (`aimMs`: of what a
+   * frame is to take of that interval; absent or null: all of it).
    */
-  follow(frameRateCap: number | null, tier: FrameBudget['tier'], pacedMs: number | null = null): void {
+  follow(frameRateCap: number | null, tier: FrameBudget['tier'], pacedMs: number | null = null, aimMs: number | null = null): void {
     this.cap = frameRateCap;
     this.budget = FRAME_BUDGET_BY_TIER[tier];
     this.intervalMs = pacedMs ?? (frameRateCap !== null ? 1000 / frameRateCap : this.budget.intervalMs);
-    frameArbiter.setInterval(this.intervalMs);
+    frameArbiter.setInterval(this.intervalMs, aimMs);
     frameArbiter.install(this.budget.slices);
   }
 
@@ -395,6 +419,7 @@ export class PageProfile {
     else if (end - start > this.intervalMs) this.spike('page', end - start, this.intervalMs, start, end);
     this.lastStart = start;
     this.settle(false);
+    for (const s of this.spikes) if (this.page.frameCount - s.page.first >= this.page.frames) this.made(s);
   }
 
   /** A tick's frame from the simulation worker: its profiler frames and its pools' queues. */
@@ -403,6 +428,8 @@ export class PageProfile {
     if (resident !== undefined) this.simResident = resident;
     if (profile === undefined) return;
     const before = this.sim.frameCount;
+    const coming = packedFrames(profile);
+    for (const s of this.spikes) if (before + coming - s.sim.first > this.sim.frames) this.made(s);
     if (!this.sim.ingest(profile)) return;
     for (let back = 0; back < this.sim.frameCount - before; back++) {
       const start = this.sim.closedStart(back);
@@ -432,14 +459,22 @@ export class PageProfile {
         continue;
       }
       this.pending.splice(i, 1);
-      // Only the frames over the spike's window are made into objects: a spike settles inside a page frame.
-      const page = framesOver(this.page, p.from, p.to);
-      const sim = framesOver(this.sim, p.from, p.to);
-      const jobs = [...page.jobs, ...sim.jobs].sort((a, b) => a.start - b.start);
-      this.spikes.push({ at: p.at, reason: p.reason, ms: p.ms, thresholdMs: p.thresholdMs, from: p.from, to: p.to, threads: { page: page.own, sim: sim.own, jobs } });
+      const told = { at: p.at, reason: p.reason, ms: p.ms, thresholdMs: p.thresholdMs, from: p.from, to: p.to };
+      this.spikes.push({ told, page: framesSince(this.page, p.from), sim: framesSince(this.sim, p.from), threads: null });
       this.spikesKept += 1;
       if (this.spikes.length > PROFILE_SPIKES) this.spikes.splice(0, this.spikes.length - PROFILE_SPIKES);
     }
+  }
+
+  /** A kept spike with the frames over its window, made into objects now unless they were before. */
+  private made(s: KeptSpike): ProfileSpike {
+    const { from, to } = s.told;
+    if (s.threads === null) {
+      const page = framesOver(this.page, s.page, from, to);
+      const sim = framesOver(this.sim, s.sim, from, to);
+      s.threads = { page: page.own, sim: sim.own, jobs: [...page.jobs, ...sim.jobs].sort((a, b) => a.start - b.start) };
+    }
+    return { ...s.told, threads: s.threads };
   }
 
   /**
@@ -619,7 +654,7 @@ export class PageProfile {
       budget: { tier: this.budget.tier, hz: this.budget.hz, intervalMs: this.budget.intervalMs, rows: this.budgetRows(all), gpu: this.budget.gpu },
       slices: frameArbiter.read(),
       slicesSharedMs: frameArbiter.sharedMs,
-      spikes: this.spikes.slice(this.spikes.length - newSpikes),
+      spikes: this.spikes.slice(this.spikes.length - newSpikes).map((s) => this.made(s)),
       cost: { pageSpansPerFrame: all.page.length > 0 ? spans / all.page.length : 0, nsPerSpan: this.spanCost() },
       seq: { page: this.page.frameCount, sim: this.sim.frameCount, spikes: this.spikesKept },
     };

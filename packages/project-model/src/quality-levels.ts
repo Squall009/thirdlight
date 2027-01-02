@@ -919,6 +919,9 @@ export const REGION_STITCH_BUDGET_BYTES = 8 * MIB;
  */
 export const VOXEL_MATERIAL_POOL_BYTES_BY_TIER: Readonly<Record<LightingTier, number>> = Object.freeze({ low: 1024 * MIB, medium: 1024 * MIB, high: 2048 * MIB });
 
+/** Software renderers (SwiftShader) refuse texture arrays over ~512 MiB, so their voxel material pool stays below that limit. */
+export const SOFTWARE_VOXEL_MATERIAL_POOL_BYTES = 384 * MIB;
+
 /**
  * Memory voxel ground cover may take by tier (bytes): the chunk columns' point sets the page holds and their rows of
  * the culled-instance table, {@link VOXEL_COVER_POINT_BYTES} a point. Sized from the low tier's target of about
@@ -1249,6 +1252,7 @@ function usableBytes(level: Pick<QualityLevelConfig, 'lighting' | 'voxelTexelDen
 export function memoryBudgetBytes(level: Pick<QualityLevelConfig, 'lighting' | 'voxelTexelDensity'>, id: MemoryBudgetId, machine?: MachineMemory | null): number {
   const tier = level.lighting ?? DEFAULT_LIGHTING_TIER;
   const floor = floorOf(tier, id);
+  if (id === 'voxelMaterials' && machine?.gpuClass === 'software') return Math.min(floor, SOFTWARE_VOXEL_MATERIAL_POOL_BYTES);
   if (isSystemScaled(id)) return Math.floor(floor * systemMemoryScale(machine));
   if (!isScaled(id)) return floor;
   const scale = memoryScale(tier, machine);

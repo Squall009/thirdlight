@@ -40,7 +40,9 @@ function card(search: string) {
     gone = false;
     /** The task a canvas's texture is there for. */
     task: number | null = null;
-    constructor(readonly name: string) {}
+    /** Every byte written, by its place (bytes across, row, layer). */
+    readonly texels = new Map<string, number>();
+    constructor(readonly name: string, readonly format = 'r8unorm') {}
     createView() {
       return { texture: this };
     }
@@ -58,6 +60,20 @@ function card(search: string) {
       return t;
     }
   }
+  type To = { texture: GPUTexture; origin?: readonly number[] };
+  type Layout = { offset?: number; bytesPerRow: number; rowsPerImage?: number };
+  /** Rows of `width` bytes (a texel is one here) from `data` into a texture; its value is the first of them. */
+  const fill = ({ texture, origin = [0, 0, 0] }: To, data: Uint8Array, { offset = 0, bytesPerRow, rowsPerImage = 0 }: Layout, [width = 1, height = 1, depth = 1]: readonly number[]): void => {
+    use(texture);
+    for (let z = 0; z < depth; z += 1)
+      for (let y = 0; y < height; y += 1)
+        for (let x = 0; x < width; x += 1) {
+          const at = offset + (z * (rowsPerImage || height) + y) * bytesPerRow + x;
+          if (at >= data.length) throw new Error('beyond the data');
+          texture.texels.set([x + origin[0]!, y + origin[1]!, z + origin[2]!].join(), data[at]!);
+        }
+    texture.value = data[offset]!;
+  };
   type Read = { buffer: GPUBuffer; at: number } | GPUTexture;
   type View = { texture: GPUTexture };
   interface Group {
@@ -179,6 +195,14 @@ function card(search: string) {
         to.data.set(from.data.slice(a / 4, (a + n) / 4), b / 4);
       });
     }
+    copyBufferToTexture({ buffer, ...layout }: { buffer: GPUBuffer } & Layout, to: To, size: readonly number[]) {
+      if (layout.bytesPerRow % 256 !== 0) throw new Error('rows of a copy begin at multiples of 256');
+      const into = { ...to };
+      this.jobs.push(() => {
+        use(buffer);
+        fill(into, new Uint8Array(buffer.data.buffer), layout, size);
+      });
+    }
     copyTextureToTexture(from: { texture: GPUTexture; origin?: { x: number } }, to: { texture: GPUTexture }, size: { width: number }) {
       const [a, b, s] = [from.texture, to.texture, `copy ${from.origin?.x} ${size.width}`];
       this.jobs.push(() => {
@@ -206,10 +230,7 @@ function card(search: string) {
         const bytes = ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data);
         new Uint8Array(b.data.buffer).set(bytes.subarray(from * each, count === undefined ? undefined : (from + count) * each), at);
       },
-      writeTexture: (to: { texture: GPUTexture }, data: Uint8Array) => {
-        use(to.texture);
-        to.texture.value = data[0]!;
-      },
+      writeTexture: (to: To, data: Uint8Array, layout: Layout, size: readonly number[]) => fill(to, data, layout, size),
       onSubmittedWorkDone: () => Promise.resolve(log.length),
     },
     createCommandEncoder: (_?: { label?: string }): Encoder => new Encoder(),
@@ -222,7 +243,7 @@ function card(search: string) {
   return {
     log, clock, device, shared, renderer, canvas: new GPUCanvasContext(),
     buffer: (name: string) => new GPUBuffer(name),
-    texture: (name: string) => new GPUTexture(name),
+    texture: (name: string, format?: string) => new GPUTexture(name, format),
     counts: () => sharedEncoderCounts(renderer),
     made: () => ({ encoders, submits }),
     fail: () => errors.forEach((l) => l({ error: { message: 'bad' } })),
@@ -337,7 +358,7 @@ async function program(c: Card, seed: number): Promise<string[]> {
     const what = roll(24);
     if (what < 9) write();
     else if (what < 18) record(depth, roll(3) === 0);
-    else if (what === 18) c.device.queue.writeTexture({ texture: any(textures) }, new Uint8Array([roll(200)]));
+    else if (what === 18) c.device.queue.writeTexture({ texture: any(textures) }, new Uint8Array([roll(200)]), { bytesPerRow: 1 }, [1, 1, 1]);
     else if (what === 19) {
       const read = c.buffer('read');
       const e = c.device.createCommandEncoder({ label: 'read' });
@@ -411,13 +432,13 @@ describe('passes that share encoders', () => {
     expect(c.counts()!.why).toEqual({ canvas: 1, waited: 1 });
   });
 
-  it('go before a buffer is read or a texture written, and what is destroyed goes after them', async () => {
+  it('go before a buffer is read or a compressed texture written, and what is destroyed goes after them', async () => {
     const c = card('');
-    const [t, b] = [c.texture('t'), c.buffer('b')];
+    const [t, b] = [c.texture('t', 'bc7-rgba-unorm'), c.buffer('b')];
     pass(c, 'a', [b], t);
     b.destroy();
     expect(b.gone).toBe(false);
-    c.device.queue.writeTexture({ texture: t }, new Uint8Array([9]));
+    c.device.queue.writeTexture({ texture: t }, new Uint8Array([9]), { bytesPerRow: 1 }, [1, 1, 1]);
     expect([b.gone, c.log.length, t.value]).toEqual([true, 3, 9]);
     pass(c, 'b', [], t);
     void c.buffer('read').mapAsync();
@@ -456,6 +477,37 @@ describe('passes that share encoders', () => {
     for (let i = 0; i < 127; i += 1) await frame(1);
     expect(await frame(1)).toEqual([...order, '1 encoders']);
     expect(await frame(1)).toEqual([...order, '1 encoders']);
+  });
+
+  it('take small writes to textures along, each where it belongs and in its turn', async () => {
+    const roll = ((r) => (n: number) => Math.floor(r() * n))(mulberry32(11));
+    const [apart, together] = [card('?sharedEncoder=off'), card('')];
+    const written = [apart, together].map((c) => ({ c, t: c.texture('bricks'), to: { texture: null as unknown, origin: [0, 0, 0] } }));
+    for (let i = 0; i < 400; i += 1) {
+      const [width, height, depth] = [1 + roll(i % 7 === 0 ? 700 : 40), 1 + roll(9), 1 + roll(9)];
+      const [offset, more, below] = [roll(3) * 4, roll(3), roll(2)];
+      const layout = { offset, bytesPerRow: width + more, rowsPerImage: height + below };
+      const data = new Uint8Array(offset + layout.bytesPerRow * layout.rowsPerImage * depth).map(() => roll(256));
+      const origin = [roll(100), roll(20), roll(20)];
+      for (const { c, t, to } of written) {
+        // (The caller's own object, used again for the next.)
+        Object.assign(to, { texture: t, origin });
+        c.device.queue.writeTexture(to as never, data, layout, [width, height, depth]);
+        to.texture = null;
+      }
+    }
+    expect(together.made().submits).toBeLessThan(20);
+    await together.nextTask();
+    expect(new Map([...written[1]!.t.texels].sort())).toEqual(new Map([...written[0]!.t.texels].sort()));
+    expect(together.counts()!.texels).toBeGreaterThan(390);
+  });
+
+  it('leave a write to a texture that is large, or whose rows are not all there, to the queue', () => {
+    const c = card('');
+    const t = c.texture('t');
+    c.device.queue.writeTexture({ texture: t }, new Uint8Array(300 * 300).fill(3), { bytesPerRow: 300 }, [300, 300, 1]);
+    c.device.queue.writeTexture({ texture: t }, new Uint8Array(15).fill(4), { bytesPerRow: 10 }, [5, 2, 1]);
+    expect([t.value, t.texels.get('299,299,0'), c.counts()!.texels]).toEqual([4, 3, 0]);
   });
 
   it('take on more writes than there is room for, and have room for them from then on', async () => {

@@ -38,6 +38,11 @@
  * touched. The path writes the plants that came, went or fade into the sets it
  * draws: walking makes no set again.
  *
+ * **Every kind a world grows is made ready when its plants are read**, near or not: a copy of no size of each species
+ * is handed over in a cell of its own ({@link KINDS_CELL}) and stays, so the species' model, its set, its programs and
+ * its impostor are made while the world loads. Made as the first plant of a kind came near, a player who fell towards
+ * a forest had all of them made in the few seconds of the fall.
+ *
  * **A tile's rows are replaced when its list changes**: the Scene view reads
  * the tiles a change's feed names again and hands them here
  * ({@link VoxelPlants.setTiles}); Play reads a world's tiles within the reach
@@ -56,6 +61,9 @@ import { KeptEyes, nearestAcross, type EyeList } from './view-eyes';
 
 /** The prefix of the stored scatter's sources voxel worlds' plants are (no object id starts with it). */
 export const VOXEL_PLANTS_SOURCE = 'voxel-plants|';
+
+/** The cell the copies of no size are in that keep every kind of plant of a world ready. */
+export const KINDS_CELL = 'kinds';
 
 /** What the plants use of the stored copies' path (`StoredScatter`). */
 export interface PlantCellSink {
@@ -132,6 +140,20 @@ export interface VoxelPlantsCounts {
   readonly impostors?: unknown;
 }
 
+/** One copy of no size for each species of `tiles` the rules know, where the first plant of it stands. */
+function kindsOf(tiles: Iterable<PlantTile>, rules: ReadonlyMap<string, ScatterRule>): ScatterCell {
+  const cell: ScatterCell = new Map();
+  for (const t of tiles) {
+    for (const p of t.plants) {
+      const id = plantRuleId(p.dressing, p.species);
+      if (cell.has(id) || !rules.has(id)) continue;
+      const entry: BandCopies = { copies: Float32Array.of(p.at[0], p.at[1], p.at[2], 0, 0, 0, 1, 0, 0, 0), cells: Int32Array.of(0, 0), added: new Int32Array(0), erased: new Int32Array(0) };
+      cell.set(id, entry);
+    }
+  }
+  return cell;
+}
+
 interface PlantTile {
   readonly tile: readonly [number, number];
   plants: readonly ShippedPlant[];
@@ -156,6 +178,9 @@ interface PlantWorld {
   at: readonly [number, number, number] | null;
   /** Where the eyes were then. */
   readonly from: KeptEyes;
+  /** The kinds handed over to be kept ready, joined, and whether to look again (its tiles or the rules changed). */
+  kinds: string;
+  kindsStale: boolean;
   /** When the next fade is done (seconds): a plant on its way out leaves the copies then. */
   expires: number;
 }
@@ -225,6 +250,7 @@ export class VoxelPlants {
     // Every tile drawn is handed over again with the new rules.
     for (const w of this.worlds.values()) {
       w.at = null;
+      w.kindsStale = true;
       for (const t of w.tiles.values()) t.sent = null;
     }
   }
@@ -249,6 +275,7 @@ export class VoxelPlants {
       const k = plantTileKey(t.tile);
       const had = w.tiles.get(k);
       if (had !== undefined && JSON.stringify(had.plants) === JSON.stringify(t.plants)) continue;
+      w.kindsStale = true;
       if (had !== undefined) {
         had.plants = t.plants;
         had.sent = had.sent === null ? null : '\u0000';
@@ -283,7 +310,7 @@ export class VoxelPlants {
 
   private world(name: string): PlantWorld {
     let w = this.worlds.get(name);
-    if (w === undefined) this.worlds.set(name, (w = { tiles: new Map(), at: null, from: new KeptEyes(), expires: Infinity }));
+    if (w === undefined) this.worlds.set(name, (w = { tiles: new Map(), at: null, from: new KeptEyes(), kinds: '', kindsStale: true, expires: Infinity }));
     return w;
   }
 
@@ -325,16 +352,19 @@ export class VoxelPlants {
       this.watcher?.(name, Array.from({ length: eyes.count }, (_, i): [number, number] => [eyes.eyes[i * EYE]!, eyes.eyes[i * EYE + 2]!]), outer >= 0 ? outer : null);
       const changes: Array<readonly [string, ScatterCell | null]> = [];
       for (const [k, t] of w.tiles) {
-        const keep = new Set<number>();
         const inReach = outer >= 0 && tileWithin(t.tile, eyes, outer);
-        if (inReach) {
-          for (let i = 0; i < t.plants.length; i++) {
-            const p = t.plants[i]!.at;
-            const dist = nearestAcross(eyes, p[0], p[2]);
-            const model = draw === null ? dist <= reach : modelDrawnAt(mask!.levels.at(name, p[0], p[1], p[2]) ?? null, dist, draw.bandEndM, draw.propCellsLevel);
-            if (model) keep.add(i);
-          }
+        const asModel = (i: number): boolean => {
+          const p = t.plants[i]!.at;
+          const dist = nearestAcross(eyes, p[0], p[2]);
+          return draw === null ? dist <= reach : modelDrawnAt(mask!.levels.at(name, p[0], p[1], p[2]) ?? null, dist, draw.bandEndM, draw.propCellsLevel);
+        };
+        // Most of a world's tiles are out of reach with nothing of them drawn, and of those in reach most show what they showed.
+        if (this.stands(t, inReach, asModel)) {
+          drawn += t.drawn;
+          continue;
         }
+        const keep = new Set<number>();
+        if (inReach) for (let i = 0; i < t.plants.length; i++) if (asModel(i)) keep.add(i);
         // Without the mask (the cut by distance round the eyes) a plant comes and goes whole, as before it.
         const out = this.flip(t, inReach ? keep : null, nowS, draw?.fadeS ?? null);
         if (out.expires < w.expires) w.expires = out.expires;
@@ -351,8 +381,15 @@ export class VoxelPlants {
         changes.push([k, mark === null ? null : plantTileCopies(t.plants, all, this.rules, t.fades)]);
         if (t.plants.length === 0 && mark === null) w.tiles.delete(k);
       }
+      this.sent += changes.length;
+      if (w.kindsStale && outer >= 0) {
+        w.kindsStale = false;
+        const kinds = kindsOf(w.tiles.values(), this.rules);
+        const names = [...kinds.keys()].join();
+        if (names !== w.kinds) changes.push([KINDS_CELL, kinds.size === 0 ? null : kinds]);
+        w.kinds = names;
+      }
       if (changes.length > 0) {
-        this.sent += changes.length;
         const id = `${VOXEL_PLANTS_SOURCE}${name}`;
         // (Drawn round whoever walks: they come and go in their sets.)
         this.sink.setCells(id, this.ruleList, PLANT_TILE_M, changes, bandOf(draw), true);
@@ -361,6 +398,26 @@ export class VoxelPlants {
       }
     }
     this.counts = { worlds: this.worlds.size, plants, drawn, cut: plants - drawn, leaving, coming, tilesSent: this.sent };
+  }
+
+  /** Whether a tile shows just what it showed after the last update, with nothing on its way in or out (`asModel`: whether a plant of it is drawn as a model now). */
+  private stands(t: PlantTile, inReach: boolean, asModel: (i: number) => boolean): boolean {
+    if (t.fades.size > 0) return false;
+    if (!inReach) {
+      if (t.sent !== null) return false;
+      t.models = null;
+      t.drawn = t.leaving = t.coming = 0;
+      return true;
+    }
+    const was = t.models;
+    if (was === null || (t.sent === null) !== (was.size === 0)) return false;
+    let n = 0;
+    for (let i = 0; i < t.plants.length; i++) {
+      if (!asModel(i)) continue;
+      if (!was.has(i)) return false;
+      n += 1;
+    }
+    return n === was.size;
   }
 
   /**

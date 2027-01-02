@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { VolumeColourCache, volumeCellColour, type VolumeChunkGrid } from './voxel-light-volume-colours';
-import { VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_CHUNK_EDGE, VOLUME_GRID_SIDE, volumeStripBoxes } from './voxel-light-volume-layout';
+import { VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_CHUNK_EDGE, VOLUME_GRID_SIDE, volumeRowRuns, volumeStripBoxes } from './voxel-light-volume-layout';
 import { VolumeLookWatch, type VolumeLookBrick } from './voxel-light-volume-looks';
 import type { VoxelMaterialLook } from './voxel-surface';
 
@@ -96,5 +96,12 @@ describe('the boxes of a strip a slot', () => {
       });
       expect(slots).toEqual(Array.from({ length: count }, (_, i) => slot + i));
     }
+  });
+});
+
+describe('changed rows of the index', () => {
+  it('are runs of neighbours, whatever order they come in', () => {
+    expect(volumeRowRuns(new Set([7, 3, 4, 12, 5, 11]))).toEqual([[3, 3], [7, 1], [11, 2]]);
+    expect(volumeRowRuns([])).toEqual([]);
   });
 });

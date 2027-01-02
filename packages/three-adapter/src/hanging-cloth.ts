@@ -31,6 +31,7 @@ import type { HierarchyPoser, RenderGraph } from './render-graph';
 import { HANGING_CASTER_KEY } from './shadow-casters';
 import { heightAt, springAir, SpringBones, WIND_MS, type SpringAir, type SpringAmounts, type SpringView } from './spring-bones';
 import type { TouchBody } from './spring-touch';
+import { dropMark } from './user-marks';
 import { maxScaleOf } from './view-cull';
 
 /** The longest frame (s): below 15 a second the cloth moves slower rather than from its pose again. */
@@ -174,7 +175,7 @@ export class HangingCloth {
     springs.through(pose.turned(joints));
     pose.read(reads);
     const cloth: Cloth = {
-      id, root, springs, pose, poser: poserOf(pose), nested: reads.some((o) => joints.includes(o)), sphere, asleep: false, seconds: 0, behind: ((this.cloths.size * SPREAD) % 1) * SMALL_EVERY_S, shown: Number.NaN, frame: 0, calm: CALM_S, tried: false,
+      id, root, springs, pose, poser: new PoserOf(pose), nested: reads.some((o) => joints.includes(o)), sphere, asleep: false, seconds: 0, behind: ((this.cloths.size * SPREAD) % 1) * SMALL_EVERY_S, shown: Number.NaN, frame: 0, calm: CALM_S, tried: false,
       seenAt: -Infinity, touchedAt: -Infinity, moved: false, pace: 0, box: springs.bounds(new THREE.Box3()),
     };
     this.cloths.set(id, cloth);
@@ -422,7 +423,7 @@ function markHanging(root: THREE.Object3D, on: boolean): void {
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh !== true) return;
     if (on) o.userData[HANGING_CASTER_KEY] = true;
-    else delete o.userData[HANGING_CASTER_KEY];
+    else dropMark(o.userData, HANGING_CASTER_KEY);
   });
 }
 
@@ -437,15 +438,24 @@ function skeletonOf(root: THREE.Object3D): CharacterSkeleton | null {
 }
 
 /** `pose` as the render graph asks for it. */
-function poserOf(pose: ModelPose): HierarchyPoser {
-  return {
-    place: () => pose.place(),
-    places: (o) => pose.has(o),
-    read: (nodes) => pose.read(nodes),
-    get placed() {
-      return pose.count;
-    },
-  };
+class PoserOf implements HierarchyPoser {
+  constructor(private readonly pose: ModelPose) {}
+
+  place(): void {
+    this.pose.place();
+  }
+
+  places(o: THREE.Object3D): boolean {
+    return this.pose.has(o);
+  }
+
+  read(nodes: Iterable<THREE.Object3D>): void {
+    this.pose.read(nodes);
+  }
+
+  get placed(): number {
+    return this.pose.count;
+  }
 }
 
 /**

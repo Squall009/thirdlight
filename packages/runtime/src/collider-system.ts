@@ -26,13 +26,13 @@
  * goes with them and holds no player: `character-bodies.ts` works out who
  * gives way.
  */
-import { colliderCameraOf, colliderSeenThrough, physicsBodyOf, impactSoundOf, type ModelColliderTable, type ImpactSound } from '@thirdlight/project-model';
+import { colliderCameraOf, colliderSeenThrough, physicsBodyOf, impactSoundOf, type ColliderAcousticContext, type ModelColliderTable, type ImpactSound } from '@thirdlight/project-model';
 
 import { carrierKindOf, carrierOf, isSolid, partProblem, withParts, type CarrierKind } from './body-shapes';
 import { colliderSpecs3D, shapeAabb3, staticColliderOf3D, type ColliderContext } from './collider-specs';
-import type { ColliderShape3D, PhysicsPlane, PhysicsPort3D, PhysicsVec3, StaticColliderSpec3D } from './ports';
+import type { ColliderShape3D, KinematicPose3D, PhysicsPlane, PhysicsPort3D, PhysicsVec3, StaticColliderSpec3D } from './ports';
 import type { TransformState } from './types-simulation';
-import { worldTransformOf } from './world-transform';
+import { WorldPlace, worldTransformOf, type WorldTransform } from './world-transform';
 
 /** Parent chains deeper than this are not followed (a cycle cannot hang a step). */
 const MAX_CHAIN = 64;
@@ -61,14 +61,24 @@ export interface ColliderSystemHost {
 
 /** Where a moving collider is now (world), and the box around it (relative to that point). */
 export interface MovingColliderPose {
-  entityId: string;
-  position: [number, number, number];
-  rotation: readonly number[];
-  aabb: { min: [number, number, number]; max: [number, number, number] } | null;
+  readonly entityId: string;
+  readonly position: readonly [number, number, number];
+  readonly rotation: readonly number[];
+  readonly aabb: { min: [number, number, number]; max: [number, number, number] } | null;
+  /** The same pose as the physics port takes it. */
+  readonly port: KinematicPose3D;
 }
 
 /** Why a collider batch did not go in. */
 export type ColliderAddResult = { ok: true } | { ok: false; refused: string } | { ok: false; failed: string };
+
+/** A collider that follows its object's movement: its shape, and its pose as last given out (the same object while the object stands still). */
+interface Moving {
+  readonly shape: ColliderShape3D;
+  readonly place: WorldPlace;
+  at: WorldTransform | undefined;
+  pose: MovingColliderPose | null;
+}
 
 /** A collider spec's resolved shape (what its box is measured on). */
 type Shaped = { shape: unknown };
@@ -78,8 +88,10 @@ export class ColliderSystem {
   private readonly components = new Map<string, Readonly<Record<string, unknown>>>();
   /** Objects with a mover (their children's colliders follow them). */
   private readonly movers = new Set<string>();
-  /** Colliders posed every step from their world transform, and the shape each was built with. */
-  private readonly moving = new Map<string, ColliderShape3D>();
+  /** Colliders posed every step from their world transform. */
+  private readonly moving = new Map<string, Moving>();
+  /** Their ids in order (null: one came or went). */
+  private movingIds: readonly string[] | null = null;
   /** Objects with a networked transform (their server moves them). */
   private readonly netMoved = new Set<string>();
   /** Objects that can be bumped into, and the colliders on and under them. */
@@ -108,6 +120,8 @@ export class ColliderSystem {
   /** The moving set must be brought up to date before the next step. */
   private dirty = true;
   readonly ctx: ColliderContext;
+
+  private readonly parentOf = (id: string): string | null | undefined => this.host.parentOf(id);
 
   constructor(private readonly host: ColliderSystemHost, modelColliders?: ModelColliderTable) {
     this.ctx = {
@@ -206,7 +220,8 @@ export class ColliderSystem {
         if (!ids.has(body)) this.reshaped.add(body);
       }
       if (this.kinds.get(id) === 'body') this.looseNow = null;
-      for (const kept of [this.components, this.movers, this.netMoved, this.people, this.theirs, this.moving, this.timelineMoved, this.kinds, this.partsOf, this.reshaped, this.written, this.reaches, this.lying, this.laid]) kept.delete(id);
+      this.stands(id);
+      for (const kept of [this.components, this.movers, this.netMoved, this.people, this.theirs, this.timelineMoved, this.kinds, this.partsOf, this.reshaped, this.written, this.reaches, this.lying, this.laid]) kept.delete(id);
     }
   }
 
@@ -281,6 +296,29 @@ export class ColliderSystem {
     return this.components.get(id)?.['collider'];
   }
 
+  /** An object's collider together with how it moves and its world scale, for sound muffling and echo. */
+  soundColliderOf(id: string): { readonly collider: unknown; readonly context: ColliderAcousticContext } {
+    const collider = this.components.get(id)?.['collider'];
+    const moving = this.moving.has(id) || this.movers.has(id) || this.kinds.get(id) === 'body' || this.netMoved.has(id) || this.timelineMoved.has(id);
+    const character = this.theirs.has(id);
+    const world = worldTransformOf(id, this.host.curr(), this.parentOf);
+    const isModel = typeof collider === 'object' && collider !== null && (collider as { shape?: { type?: unknown } }).shape?.type === 'model';
+    let size: [number, number, number] | undefined;
+    if (isModel && world !== undefined) {
+      const box = this.boxOf(id, world.rotation);
+      if (box !== null) size = [box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]];
+    }
+    return {
+      collider,
+      context: {
+        moving,
+        character,
+        ...(world !== undefined ? { scale: world.scale } : {}),
+        ...(size !== undefined ? { size } : {}),
+      },
+    };
+  }
+
   /** Whether one sees through an object's collider: it says so (glass, a fence). */
   seenThrough(id: string): boolean {
     return colliderSeenThrough(this.components.get(id)?.['collider']);
@@ -336,7 +374,7 @@ export class ColliderSystem {
     const leaving = [...this.theirs].filter((id) => !this.laid.has(id) && !off.has(id) && stiff(id) && lies(id)).sort();
     const coming = [...this.laid].filter((id) => !lies(id)).sort();
     for (const id of leaving) {
-      this.moving.delete(id);
+      this.stands(id);
       this.laid.add(id);
     }
     for (const id of coming) this.laid.delete(id);
@@ -428,22 +466,40 @@ export class ColliderSystem {
       return `making the moving colliders kinematic failed: ${e instanceof Error ? e.message : String(e)}`;
     }
     for (const sp of add) {
-      if (sp.kinematic === true) this.moving.set(sp.entityId, (sp as Shaped).shape as ColliderShape3D);
+      if (sp.kinematic === true) this.moving.set(sp.entityId, { shape: (sp as Shaped).shape as ColliderShape3D, place: new WorldPlace(sp.entityId), at: undefined, pose: null });
       else this.moving.delete(sp.entityId);
+      this.movingIds = null;
       this.reaches.delete(sp.entityId);
     }
     return null;
   }
 
-  /** Where the moving colliders are now (their committed world transforms), in id order, with the box each pushes the player out of (null: it pushes nobody). */
+  /** A collider follows nothing any more. */
+  private stands(id: string): void {
+    if (this.moving.delete(id)) this.movingIds = null;
+  }
+
+  /**
+   * Where the moving colliders are now (their committed world transforms), in id order, with the box each pushes the
+   * player out of (null: it pushes nobody). One that stands where it stood is answered with the pose given before: of
+   * hundreds of doors a step finds one or two on the move.
+   */
   poses(): MovingColliderPose[] {
     if (this.moving.size === 0) return [];
     const curr = this.host.curr();
     const out: MovingColliderPose[] = [];
-    for (const id of [...this.moving.keys()].sort()) {
-      const w = worldTransformOf(id, curr, (x) => this.host.parentOf(x));
+    for (const id of (this.movingIds ??= [...this.moving.keys()].sort())) {
+      const m = this.moving.get(id)!;
+      const w = m.place.now(curr, this.parentOf);
       if (w === undefined) continue;
-      out.push({ entityId: id, position: [w.position[0], w.position[1], w.position[2]], rotation: w.rotation, aabb: this.givesWay(id) ? null : shapeAabb3(this.moving.get(id)!, w.rotation) });
+      const pushes = !this.givesWay(id);
+      if (m.pose === null || w !== m.at || pushes !== (m.pose.aabb !== null)) {
+        const [x, y, z] = w.position;
+        const [qx, qy, qz, qw] = w.rotation;
+        m.at = w;
+        m.pose = { entityId: id, position: w.position, rotation: w.rotation, aabb: pushes ? shapeAabb3(m.shape, w.rotation) : null, port: { entityId: id, position: { x, y, z }, rotation: { x: qx, y: qy, z: qz, w: qw } } };
+      }
+      out.push(m.pose);
     }
     return out;
   }
@@ -471,7 +527,7 @@ export class ColliderSystem {
     try {
       if (off.length > 0) {
         this.host.physics3d?.removeStaticColliders?.(off);
-        for (const id of off) this.moving.delete(id);
+        for (const id of off) this.stands(id);
       }
       if (on.length === 0) return null;
       const curr = this.host.curr();

@@ -25,7 +25,7 @@ import type { ColliderCameraMode, ColliderSightMode } from './types-v2';
 import { fieldValue, isPlainObject } from './validate';
 
 /** A collider's fields beside its shape, in canonical order (each can be edited alone, and `null` removes it). */
-export const COLLIDER_OPTIONAL_FIELDS = Object.freeze(['oneWay', 'layers', 'plane', 'depth', 'camera', 'sight', 'muffle'] as const);
+export const COLLIDER_OPTIONAL_FIELDS = Object.freeze(['oneWay', 'layers', 'plane', 'depth', 'camera', 'sight', 'muffle', 'echo'] as const);
 const OPTIONAL: readonly string[] = COLLIDER_OPTIONAL_FIELDS;
 
 export const isColliderOptionalField = (name: string): boolean => OPTIONAL.includes(name);

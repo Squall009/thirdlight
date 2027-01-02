@@ -22,7 +22,7 @@ import { InstanceOcclusion } from './occlusion-instances';
 import { hiddenWarmDraw, meshesBelow, oneByProgramKey, ProgramWarmer, programKeyOf, type WarmDraw } from './program-warmer';
 import { RenderGraph } from './render-graph';
 import { wgslRenderer } from './test-wgsl';
-import { VIEW_REST_TURNS, ViewCuller } from './view-cull';
+import { VIEW_CULL_KEY, VIEW_REST_TURNS, ViewCuller, type ViewCullable } from './view-cull';
 import type { ModelInstance } from './visual';
 import { WIND_REACH_KEY, WIND_STILL_ATTRIBUTE } from './wind-reach';
 import type { EyeNodes } from './view-eyes';
@@ -737,30 +737,31 @@ describe('a set\'s cull as the view moves (its share of the page\'s work)', () =
     const wide = s.add(10, scattered(-600, -100, 1200, 99));
     const cam = benchCamera();
     s.frame(cam);
-    const side = vi.spyOn(s.culler.view.guard!, 'side');
+    const sides = s.culler.view.parts.map((part) => vi.spyOn(part, 'side'));
+    const tests = (): number => sides.reduce((n, side) => n + side.mock.calls.length, 0);
     const counts: number[] = [];
     // Each step past the band the view is guarded by.
     for (let k = 0; k < 4; k += 1) {
       cam.position.x += 1;
-      side.mockClear();
+      for (const side of sides) side.mockClear();
       s.frame(cam);
-      counts.push(side.mock.calls.length);
+      counts.push(tests());
     }
     const blocks = wide.chunks;
     expect(blocks).toBeGreaterThan(1);
     // Each set one test of its sphere a frame; only the wide one tests its blocks.
     for (const n of counts) expect(n).toBe(11 + blocks);
     // Within the band nothing is tested again; the eye the copies' programs read still follows the camera.
-    side.mockClear();
-    cam.position.x += 0.5;
+    for (const side of sides) side.mockClear();
+    cam.position.x += 0.1;
     s.frame(cam);
-    expect(side).not.toHaveBeenCalled();
-    cam.position.x += 0.5;
+    expect(tests()).toBe(0);
+    cam.position.x += 0.9;
     s.frame(cam);
-    expect(side.mock.calls.length).toBe(11 + blocks);
+    expect(tests()).toBe(11 + blocks);
     // Every set in view is listed (two levels of two meshes: four rows each).
     expect(s.occ.diagnostics().copies.rows).toBe(4 * 11);
-    side.mockRestore();
+    for (const side of sides) side.mockRestore();
     s.occ.dispose();
   });
 
@@ -862,13 +863,11 @@ describe('sets of a share the table has not taken yet', () => {
     const sets = Array.from({ length: 6 }, (_, i) => s.add(i % 3, scattered(-30 + i * 10, -40, 8, i)));
     const cam = benchCamera();
     s.frame(cam);
-    const side = vi.spyOn(s.culler.view.guard!, 'side');
-    const exact = vi.spyOn(s.culler.view, 'side');
+    const sides = [...s.culler.view.parts, s.culler.view].map((view) => vi.spyOn(view, 'side'));
     const frame = (): number => {
-      side.mockClear();
-      exact.mockClear();
+      for (const side of sides) side.mockClear();
       s.frame(cam);
-      return side.mock.calls.length + exact.mock.calls.length;
+      return sides.reduce((n, side) => n + side.mock.calls.length, 0);
     };
     const wanted = (model: number): boolean => {
       const shares = [...(s.shares as unknown as { byKey: Map<string, { draws: { wants: number }[] }> }).byKey];
@@ -882,11 +881,11 @@ describe('sets of a share the table has not taken yet', () => {
     expect(frame()).toBe(0);
     let tested = 0;
     for (let k = 0; k < 7; k += 1) {
-      cam.position.x += 0.1;
+      cam.position.x += 0.05;
       tested += frame();
     }
     expect(tested).toBe(0);
-    cam.position.x += 0.2;
+    cam.position.x += 0.6;
     expect(frame()).toBe(6);
     expect(wanted(0)).toBe(true);
     // Far away (nothing of them in view) and back: decided in the frame it happens.
@@ -900,6 +899,26 @@ describe('sets of a share the table has not taken yet', () => {
     (cam as THREE.PerspectiveCamera).aspect *= 1.5;
     (cam as THREE.PerspectiveCamera).updateProjectionMatrix();
     expect(frame()).toBeGreaterThan(0);
+    s.occ.dispose();
+  });
+
+  it('are listed again a share at a time while the camera walks on, and hold all the while what it sees', () => {
+    const { s, sets, cam, frame, wanted } = waiting();
+    const partOf = (set: GpuCopySetHandle): number | undefined => (set.meshes[0]!.userData[VIEW_CULL_KEY] as ViewCullable).group!.rest!.part;
+    // The two sets of a model are culled in one picture: its draws know one view they were made for.
+    for (let i = 0; i < 3; i += 1) expect(partOf(sets[i]!)).toBe(partOf(sets[i + 3]!));
+    expect(new Set(sets.map(partOf)).size).toBeGreaterThan(1);
+    const pictures = [];
+    for (let k = 0; k < 90; k += 1) {
+      cam.position.x += 0.05;
+      pictures.push(frame());
+      expect([0, 1, 2].map(wanted)).toEqual([true, true, true]);
+    }
+    expect(Math.max(...pictures)).toBeLessThan(6);
+    // 4.5 m in bands of 0.75 m, one taken a little early here and there.
+    const all = pictures.reduce((a, b) => a + b, 0);
+    expect(all).toBeGreaterThanOrEqual(6 * 5);
+    expect(all).toBeLessThanOrEqual(6 * 8);
     s.occ.dispose();
   });
 

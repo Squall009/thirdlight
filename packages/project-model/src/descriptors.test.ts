@@ -541,7 +541,7 @@ const COMPONENT_BASES: Record<string, J[]> = {
   terrain: [{ tileSamples: 129, spacing: 2, heightRange: [-10, 90], tiles: [{ x: 0, z: 0 }, { x: 1, z: -1, data: 'b'.repeat(64) }], lodDistance: 300, collision: false, macroDistance: 400, streaming: { render: 1200, collision: 96, scatter: 800, hysteresis: 32 }, overview: 'c'.repeat(64), uvOrigin: [16, -8] , decalLayers: 1, seeThrough: false }],
   collider: [
     { shape: { type: 'box', hx: 0.5, hy: 0.25 }, oneWay: true, depth: 2 },
-    { shape: { type: 'box', hx: 0.5, hy: 0.25, hz: 1 }, layers: ['default', 'props'], camera: 'pass', sight: 'pass', muffle: 0.2 },
+    { shape: { type: 'box', hx: 0.5, hy: 0.25, hz: 1 }, layers: ['default', 'props'], camera: 'pass', sight: 'pass', muffle: 0.2, echo: 0.8 },
     { shape: { type: 'polygon', vertices: [[-1, -1], [1, -1], [1, 1], [-1, 1]] } },
     // The 3D shapes (their dimension rule is the project's, not the scene's).
     { shape: { type: 'sphere', radius: 0.5 } },

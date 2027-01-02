@@ -37,8 +37,8 @@ export const boxSpecOf = (c: { readonly id: string; readonly capsule: PlayerCaps
 /** What was posed in this step: where it is and was, its box about its place, and the farthest it pushes in a step. */
 export interface PosedBody {
   readonly id: string;
-  readonly pos: Vec3;
-  readonly before: Vec3;
+  readonly pos: Readonly<Vec3>;
+  readonly before: Readonly<Vec3>;
   readonly aabb: { readonly min: Vec3; readonly max: Vec3 } | null;
   readonly pushStep: number;
 }
@@ -69,7 +69,7 @@ export class MoverCarry {
   /** What moved in this step and how far. */
   private readonly motions = new Map<string, Readonly<Vec3>>();
   /** Where each collider that follows an object was posed last. */
-  private readonly followed = new Map<string, Vec3>();
+  private readonly followed = new Map<string, Readonly<Vec3>>();
   private carries: ReadonlyMap<string, Carried> = NO_CARRIES;
 
   constructor(private readonly host: CarryHost) {}
@@ -104,11 +104,12 @@ export class MoverCarry {
     return by === null ? (this.looseAt(id, at) ?? NO_CARRY) : this.motions.get(by)!;
   }
 
-  /** A collider that follows an object is posed at `pos`: where it was posed the step before (undefined: it is new). */
-  follow(id: string, pos: Vec3): Vec3 | undefined {
+  /** A collider that follows an object is posed at `pos` (kept, not to be written again): where it was posed the step before, if that was elsewhere (null: it is new, or stands where it stood). */
+  follow(id: string, pos: Readonly<Vec3>): Readonly<Vec3> | null {
     const was = this.followed.get(id);
+    if (was === pos) return null;
     this.followed.set(id, pos);
-    return was;
+    return was === undefined || (was[0] === pos[0] && was[1] === pos[1] && was[2] === pos[2]) ? null : was;
   }
 
   /** What moved in this step takes the characters along. */

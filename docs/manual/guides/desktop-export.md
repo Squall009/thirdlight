@@ -184,6 +184,13 @@ Beside the program on both platforms. One Chromium switch per line
 line naming a switch the game sets by default replaces that default. The
 file ships with comments only.
 
+What the program starts its script engine with is one of them, `--js-flags`:
+that places in the code read with several kinds of things stay fast, and, on
+a machine with 24 GB of memory or more, room for what every picture lets go
+(some hundred megabytes, for fewer and shorter clean-ups). A line
+`--js-flags=...` of your own is added behind it, and what you name there
+counts.
+
 These switches belong to the game itself:
 
 - `--tl-gpu-info` opens Chromium's GPU report (`chrome://gpu`) instead of
@@ -280,6 +287,14 @@ it has the shaders of, so only what is new is shown, in about a minute, and
 with nothing new the tool is done in a second. Another kind of lamp, sky, fog,
 water or block world changes every shader, and all of it is shown again. `--anew`
 makes the list afresh, without the shaders of what the game no longer has.
+
+Played on a large screen that nothing is drawn on, a game also tells how sharp
+each of its textures is needed: `node tools/shader-list.mjs EXPORT --play
+PLAY.mjs --keep PROJECT` writes `textures.json` next to the list. The exports
+ship it, and the page reads those textures in the menu and behind loading
+screens, as far as the texture budget has room, instead of when the player gets
+there. Without the file each machine finds out as the game is played, and has
+them early from its next start on.
 
 What no file of the game says, the tool cannot know: a material or a look that
 a script puts together while the game runs. Make it a material, a prefab or an

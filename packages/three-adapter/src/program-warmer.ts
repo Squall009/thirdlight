@@ -977,6 +977,20 @@ export function eachSceneDrawable(scene: THREE.Object3D, camera: THREE.Camera | 
   walk(scene);
 }
 
+/** One caster for each shadow program of `scene`'s drawables and `also` ({@link shadowKeyOf}). */
+export function dedupedSceneCasters(scene: THREE.Object3D, also: readonly THREE.Object3D[]): THREE.Object3D[] {
+  const out = new Map<string, THREE.Object3D>();
+  const take = (o: THREE.Object3D): void => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh !== true || !m.castShadow || Array.isArray(m.material)) return;
+    const key = shadowKeyOf(m);
+    if (!out.has(key)) out.set(key, m);
+  };
+  eachSceneDrawable(scene, undefined, take);
+  also.forEach(take);
+  return [...out.values()];
+}
+
 /** One drawable of `scene` for each colour program ({@link eachSceneDrawable}). */
 export function dedupedSceneDrawables(scene: THREE.Object3D, camera?: THREE.Camera): THREE.Object3D[] {
   const out: THREE.Object3D[] = [];

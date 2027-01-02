@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { GAME_URL, gameUrlFor } from './policy';
-import { defaultSwitches, graphicsLauncher, KEEP_GRAPHICS_MODE, parseFlags, planSwitches, SHADER_STORE_KIB } from './switches';
+import { defaultSwitches, graphicsLauncher, KEEP_GRAPHICS_MODE, parseFlags, planSwitches as planAll, SCRIPT_ENGINE, SCRIPT_ROOM_FROM_BYTES, scriptEngineFlags, SHADER_STORE_KIB } from './switches';
 
 const none = (): boolean => false;
 const line = (s: { name: string; value?: string }): string => (s.value === undefined ? `--${s.name}` : `--${s.name}=${s.value}`);
 const keep = `--${KEEP_GRAPHICS_MODE}`;
+/** The plan without what the script engine is started with, which every one has (its own test is below). */
+const planSwitches = (...a: Parameters<typeof planAll>): ReturnType<typeof planAll> => {
+  const plan = planAll(...a);
+  return { ...plan, append: plan.append.filter((s) => s.name !== SCRIPT_ENGINE) };
+};
 
 describe('switches: the Chromium switches a desktop build starts with', () => {
   it('lists none for Windows and the GPU defaults for Linux; both stay in their graphics mode', () => {
@@ -41,6 +46,19 @@ describe('switches: the Chromium switches a desktop build starts with', () => {
     expect(planSwitches('win32', '--tl-gpu-fallback', none, undefined, '.\\MyGame.exe')).toMatchObject({ shaderStore: false, append: [] });
     expect(planSwitches('win32', '', (n) => n === 'gpu-launcher', undefined, '.\\MyGame.exe')).toMatchObject({ shaderStore: false, append: [{ name: KEEP_GRAPHICS_MODE }] });
     expect(planSwitches('win32', '--gpu-launcher=debugger.exe', none, undefined, '.\\MyGame.exe').append.filter((s) => s.name === 'gpu-launcher')).toEqual([{ name: 'gpu-launcher', value: 'debugger.exe' }]);
+  });
+
+  it('starts the script engine with what a page that draws a large scene needs: room for what a frame lets go where the machine has it', () => {
+    const engine = (text: string, bytes: number | null, set: (name: string) => boolean = none): string | undefined => planAll('win32', text, set, undefined, null, bytes).append.find((s) => s.name === SCRIPT_ENGINE)?.value;
+    const small = engine('', null)!;
+    const large = engine('', SCRIPT_ROOM_FROM_BYTES)!;
+    expect(small).toBe(scriptEngineFlags(null));
+    expect(small).not.toContain('semi-space');
+    expect([engine('', SCRIPT_ROOM_FROM_BYTES - 1), engine('', 64 * 2 ** 30)]).toEqual([small, large]);
+    expect(large.split(' ')).toEqual(expect.arrayContaining([...small.split(' '), '--max-semi-space-size=64']));
+    // A player's own come after them: the engine takes the later of two.
+    expect(engine('--js-flags=--max-semi-space-size=16 --trace-gc\n', 64 * 2 ** 30)).toBe(`${large} --max-semi-space-size=16 --trace-gc`);
+    expect(engine('', null, (n) => n === SCRIPT_ENGINE)).toBeUndefined();
   });
 
   it('names the program from its own folder, and not at all where its name has what the command cannot hold', () => {

@@ -261,7 +261,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     }));
     opts.onChange?.();
   };
-  attachDecalPrograms(scene, new DecalPrograms(buildAwaited('decals')));
+  attachDecalPrograms(scene, new DecalPrograms(buildAwaited('decals'), undefined, () => !precompile.goesOn()));
   // What is drawn for the first time waits for its program, out of the picture (or its members drawn for it).
   attachFirstDraws(scene, new FirstDraws(buildAwaited('first-draw'), undefined, turns, colourWriteMissed));
   effects.connectInteractors(level.interactors);
@@ -354,7 +354,7 @@ export function createSceneAdapter(canvas: unknown, opts: SceneAdapterOptions): 
     }, vertexPaint: opts.vertexPaint !== false,
     ownScene: (opts.snapshot.scene as { sceneId?: string }).sceneId,
     // Instance sets' builds stay while their scenes are loaded: a walk back to props let go builds nothing again.
-    ...(warmSetShadowsFromUrl(pageSearch()) ? { pinBuilds: () => pinBuilds((o) => (o as THREE.Object3D | null)?.userData?.[INSTANCE_SET_KEY] === true) } : {}),
+    ...(warmSetShadowsFromUrl(pageSearch()) ? { pinBuilds: () => pinBuilds((o) => (o as THREE.Object3D | null)?.userData?.[INSTANCE_SET_KEY] === true, true) } : {}),
   });
   /** The loaded scenes' lights switched (the most recently loaded scene's directional, ambient and hemisphere light, local ones within the budget). */
   function selectLights(): void {

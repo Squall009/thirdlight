@@ -18,7 +18,8 @@
  *      chooses, a deploy file the server's copy of may be edited (only `wss://`
  *      addresses are taken, typed ones included);
  *      `./shaders.bin` is another file beside the manifest: the GPU programs to
- *      compile ahead, read when a script asks for them;
+ *      compile ahead, read when a script asks for them; `./textures.json` as
+ *      well: how sharp the textures were needed, read at the start;
  *   4. the game page: the start scenes' assets (each read once and re-hashed
  *      to its catalog row), the simulation, the renderer and the overlays; the
  *      rest of the catalog and the assets as the game asks for them.
@@ -31,7 +32,7 @@
  *
  * Browser-only: DOM + WebGPU (without it the page says so and starts nothing).
  */
-import { canQuitFromOrigin, classifySystem, JOIN_QUERY, SHADER_LIST_FILE, sha256HexAsync } from '@thirdlight/shared';
+import { canQuitFromOrigin, classifySystem, JOIN_QUERY, SHADER_LIST_FILE, sha256HexAsync, TEXTURE_LEVELS_FILE } from '@thirdlight/shared';
 import { NET_DEPLOY_FILE, parseNetDeployFile } from '@thirdlight/project-model';
 import { createStartTimings, openRuntimeContent, shippedVoxelLight, shippedVoxelPorts, type HostDom, type HostDomNode } from '@thirdlight/game-host';
 import { exportWebGpuCheck, showStartFailed, startGamePage, type GamePageManifest } from '@thirdlight/game-host/game-page';
@@ -131,6 +132,7 @@ async function main(): Promise<void> {
       snapshot,
       timings,
       shaderList: () => readArtifact(SHADER_LIST_FILE),
+      textureLevels: () => readArtifact(TEXTURE_LEVELS_FILE),
       read: readArtifact,
       scriptUrl: (path) => new URL(path, document.baseURI).href,
       // A streamed audio file plays from its path next to index.html.

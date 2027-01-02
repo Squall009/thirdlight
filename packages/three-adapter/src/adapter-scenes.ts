@@ -118,8 +118,8 @@ export class AdapterScenes {
   readonly frameRealized: string[] = [];
   /** The realized spawned entities: id → the runtime's (frozen) entity object. */
   private readonly spawned = new Map<string, unknown>();
-  /** Bumped when what was realized is to stand where the runtime has it now (its documents say where it began). */
-  placed = 0;
+  /** What was realized since it was last put where the runtime has it now (its documents say where it began). */
+  private fresh: string[] = [];
   /** The realized lights are others than when they were last picked. */
   private lightsStale = false;
   /** The scenes on their way in, and the ids of theirs that are not realized yet. */
@@ -149,6 +149,13 @@ export class AdapterScenes {
   /** The loaded scenes, those still on their way too. */
   get ids(): Iterable<string> {
     return this.realized.keys();
+  }
+
+  /** What was realized since the last call: it is to stand where the runtime has it now. */
+  takeRealized(): readonly string[] {
+    const { fresh } = this;
+    if (fresh.length > 0) this.fresh = [];
+    return fresh;
   }
 
   /** Whether every loaded scene is realized: nothing of one is still on its way. */
@@ -207,7 +214,6 @@ export class AdapterScenes {
     // Everything realized is made again (new bakes): as another scene in the picture's place.
     const again = this.realizedRevision < 0;
     this.realizedRevision = set.revision;
-    this.placed += 1;
     const removed = this.unloadGone(set);
     const edited = this.releaseEdited(set);
     // The lights follow the scene set; a scene on its way is lit by its own once it is there.
@@ -245,7 +251,6 @@ export class AdapterScenes {
     this.host.preparations.realized(c.sceneId);
     this.frameRealized.push(c.sceneId);
     this.lightsStale = true;
-    this.placed += 1;
   }
 
   /** Realize `entities` of a scene (of one on its way: the next ones of its list). */
@@ -253,6 +258,7 @@ export class AdapterScenes {
     for (const e of entities) {
       this.stay(e.id);
       this.host.entities.realize(e, of.sceneId);
+      this.fresh.push(e.id);
       of.rec.ids.add(e.id);
       this.comingIds.delete(e.id);
     }
@@ -421,6 +427,7 @@ export class AdapterScenes {
     for (const e of added) {
       this.stay(e.id);
       this.host.entities.realize(e);
+      this.fresh.push(e.id);
       this.spawned.set(e.id, e);
     }
     this.host.realization()?.addEntities(modelRefsOf(added));

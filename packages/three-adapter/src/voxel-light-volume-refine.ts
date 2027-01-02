@@ -120,13 +120,15 @@ export class VolumeRefiner<B extends RefineBrick> {
    * How many bricks refining adds to a frame's update of `listed` others (call once a frame), of which `live` is the
    * most it takes. `own`: what refining's own share of a frame holds; it is filled every frame, beside the others or
    * without any, so one frame takes as long as the next. Null: a dispatch's fixed time is a good part of that share,
-   * and refining goes with the live light instead: it fills the dispatch the others need anyway, and without any it
-   * takes one of that size on a share of the frames (`idleShare` of the live light's).
+   * and refining goes with the live light instead: it takes the dispatch the others need anyway, for as many as its
+   * share holds with that time paid by them (`beside`), and without any it takes one of the live light's size on a share
+   * of the frames (`idleShare` of the live light's). (Filling the others' dispatch, it took the live light's whole share
+   * in every frame of a walk: round a moving eye a few new bricks always wait.)
    */
-  room(listed: number, live: number, own: number | null, idleShare: number): number {
+  room(listed: number, live: number, own: number | null, beside: number, idleShare: number): number {
     if (this.refined) return 0;
     if (own !== null) return Math.max(0, Math.min(live, own) - listed);
-    if (listed > 0) return live - listed;
+    if (listed > 0) return Math.max(0, Math.min(live - listed, beside));
     return this.idleFrame(idleShare) ? live : 0;
   }
 

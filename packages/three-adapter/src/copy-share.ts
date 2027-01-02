@@ -16,11 +16,10 @@
  *   and the copy's index, so `copyOf` and the entity a hit belongs to are the set's.
  */
 import * as THREE from 'three';
-import { StorageBufferAttribute } from 'three/webgpu';
 
 import { CULLED_COPIES_KEY, INSTANCE_CULLER_KEY, showForStaticPass } from './attribute-instancing';
 import { isStaticCaster, reportsOwnCasts, setCasterBoundsTest, STATIC_CASTER_KEY, type StaticShadowRevision } from './shadow-casters';
-import { COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
+import { COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, rowsPlacement, TableRowDraw, type CopyRowDraw } from './copy-rows-draw';
 import type { CopyRowsMesh, CopyRowsShare, CopyRowsSource } from './copy-rows';
 import { COVER_DRAW_KEY } from './cover-gpu';
 import { disposeSharingGeometry } from './dispose';
@@ -29,10 +28,11 @@ import { INSTANCE_SET_KEY } from './instancing';
 import { MATERIAL_IDS_KEY } from './material-graph';
 import { SOURCE_MATERIAL_KEY } from './material-keys';
 import type { CopyCamera, CopyRowBinding, InstanceOcclusion } from './occlusion-instances';
-import { STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable } from './view-cull';
+import { CulledWithGroup, nextGuardPart, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable } from './view-cull';
 import { DRAWN_ELSEWHERE_KEY, oneByProgramKey, programKeyOf, type WarmDraw } from './program-warmer';
 import { markStaticDraw } from './static-draws';
 import { markOwnMatrices } from './scene-matrices';
+import { dropMark } from './user-marks';
 import { syncWindStill, WIND_STILL_ATTRIBUTE, windKeyOf } from './wind-reach';
 
 const NOOP_VIEW_CULL: ViewCullable = { cull: (): boolean => false };
@@ -112,14 +112,13 @@ export function ownDrawKeys(): ReadonlySet<string> {
   return ownDrawKeysCache;
 }
 
-/** A shared draw's pools before it has any (never read: it draws nothing then). */
-const NO_STORAGE = new StorageBufferAttribute(new Uint32Array(4), 1);
-
 /** The shared draws of one model (see the module's header). */
 export class ModelShare {
   /** The model's holder: its draws, at the origin (a loose object of the scene). */
   readonly group = new THREE.Group();
   readonly rows: CopyRowsShare;
+  /** The part of the view all its members are culled with: what the draws were last culled for is one view. */
+  readonly part = nextGuardPart();
   private readonly members = new Set<ShareMember>();
   /** Members the table has not taken yet (taken at the next shared draw). */
   private readonly pending = new Set<ShareMember>();
@@ -165,7 +164,6 @@ export class ModelShare {
     this.group.matrixAutoUpdate = false;
     markOwnMatrices(this.group);
     const meshes: CopyRowsMesh[] = [];
-    const share = this;
     const ownKeys = ownDrawKeys();
     for (const spec of first.shareDraws()) {
       const source = spec.mesh.geometry;
@@ -189,43 +187,16 @@ export class ModelShare {
       mesh.layers.mask = spec.mesh.layers.mask;
       mesh.renderOrder = spec.mesh.renderOrder;
       mesh.visible = false;
-      for (const [k, v] of Object.entries(spec.mesh.userData)) if (!ownKeys.has(k) && (typeof v !== 'object' || v === null)) mesh.userData[k] = v;
+      for (const [k, v] of Object.entries(spec.mesh.userData)) if (v !== undefined && !ownKeys.has(k) && (typeof v !== 'object' || v === null)) mesh.userData[k] = v;
       const binding: CopyRowBinding = { mode: 0, list: 0, row: null };
-      const pools = { matrices: NO_STORAGE, slots: NO_STORAGE, lists: NO_STORAGE, visible: NO_STORAGE, counts: NO_STORAGE, draws: NO_STORAGE, rangeToRow: NO_STORAGE };
-      const row: CopyRowDraw = {
-        binding,
-        local: spec.local.clone(),
-        bend: spec.bend,
-        get mergedPath() {
-          return share.table?.mergedPath;
-        },
-        pools: () => {
-          const t = this.table;
-          if (t === null || binding.row === null) return null;
-          pools.matrices = binding.row.matrices;
-          pools.slots = binding.row.slots;
-          pools.lists = binding.row.lists;
-          const extra = t.copyBuffers();
-          pools.visible = extra.state;
-          pools.counts = extra.counts;
-          pools.draws = extra.draws;
-          pools.rangeToRow = extra.rangeToRow;
-          return pools;
-        },
-      };
+      const row = new TableRowDraw(binding, spec.local.clone(), spec.bend, () => this.table);
       mesh.userData[COVER_DRAW_KEY] = rowsPlacement;
       mesh.userData[COPY_ROW_KEY] = row;
       mesh.userData[INSTANCE_SET_KEY] = true;
       mesh.userData[SHARED_ROWS_KEY] = true;
       const index = this.draws.length;
       // Culled through its members (their culls want it); the frame probe reads the copies the view sees once.
-      mesh.userData[VIEW_CULL_KEY] = {
-        cull: (): boolean => false,
-        group: NOOP_VIEW_CULL,
-        get inView(): number {
-          return index === 0 && share.table !== null ? share.table.copySets.inViewOfShare(share.rows) : 0;
-        },
-      };
+      mesh.userData[VIEW_CULL_KEY] = new CulledWithGroup(NOOP_VIEW_CULL, () => (index === 0 && this.table !== null ? this.table.copySets.inViewOfShare(this.rows) : 0));
       const entry: SharedDraw = { mesh, geometry, binding, row, near: spec.near, wants: 0, windKey: '' };
       mesh.onBeforeRender = choosesWhatIsDrawn((_r, scene, camera) => this.beforeDraw(entry, scene, camera));
       // The static map reaches it while its members' blocks meet the map; its members report what changes under it.
@@ -381,7 +352,7 @@ export class ModelShare {
     for (const d of this.draws) {
       if (d.near) continue;
       if (all) d.mesh.userData[STATIC_CASTER_KEY] = true;
-      else delete d.mesh.userData[STATIC_CASTER_KEY];
+      else dropMark(d.mesh.userData, STATIC_CASTER_KEY);
       this.showDraw(d);
     }
     const s = this.draws[0]?.geometry.boundingSphere ?? null;
@@ -519,7 +490,7 @@ export class ModelShare {
       showForStaticPass(d.mesh, false);
       reportsOwnCasts(d.mesh, null);
       setCasterBoundsTest(d.mesh, null);
-      delete d.mesh.userData[VIEW_CULL_KEY];
+      dropMark(d.mesh.userData, VIEW_CULL_KEY);
       d.mesh.removeFromParent();
       // The render objects go with the draw: its material may outlive it, and would keep them.
       d.mesh.dispose();

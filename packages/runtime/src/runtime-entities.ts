@@ -42,6 +42,7 @@ import type { BehaviorSpawnControl, SimEntityData, SimulationPhaseModule } from 
 import type { RuntimeViews } from './views';
 import type { RuntimeVoxels } from './voxel-worlds';
 import type { RuntimeSplines } from './splines';
+import { withoutLast } from './without-last';
 import type { SensesSystem } from './senses';
 import type { WalkerSystem } from './walkers';
 
@@ -218,11 +219,8 @@ export class RuntimeEntities {
       if (box) data.box = { size: [box.size[0], box.size[1], box.size[2]], material: { color: box.material.color } };
       if ((e.components as { collider?: unknown }).collider !== undefined) data.hasCollider = true;
       sim.entities.set(e.id, data);
-      sim.prev.set(e.id, cloneTransform(t));
-      sim.curr.set(e.id, cloneTransform(t));
-      sim.currShape += 1;
-      sim.committed?.set(e.id, cloneTransform(t));
     }
+    sim.transformsCome(frozen.map((e) => ({ id: e.id, transform: e.components.transform })));
     host.colliders.track(frozen);
     sim.order = [...sim.order, ...frozen.map((e) => e.id)];
     sim.entityCount = sim.order.length;
@@ -240,7 +238,7 @@ export class RuntimeEntities {
     host.sockets.add(frozen);
     this.voxels.add(frozen);
     // Children of a switched-off object arrive switched off.
-    host.entityAccess.added();
+    host.entityAccess.added(frozen);
   }
 
   /** The player controllers among attached entities (`playersArrive`). Returns false after a fail-stop. */
@@ -398,13 +396,10 @@ export class RuntimeEntities {
     const axes = host.intentAxes();
     for (const id of ids) {
       sim.entities.delete(id);
-      sim.prev.delete(id);
-      sim.curr.delete(id);
-      sim.currShape += 1;
-      sim.committed?.delete(id);
       axes.delete(id);
     }
-    sim.order = sim.order.filter((id) => !ids.has(id));
+    sim.transformsGo(ids);
+    sim.order = withoutLast(sim.order, ids);
     sim.entityCount = sim.order.length;
     host.liveTags?.remove(ids);
     host.animators.remove(ids);

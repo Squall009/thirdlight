@@ -232,6 +232,7 @@ export { CHARACTER_LOD_NAME } from './character-lod';
 // KTX2 texture assets (the page names where the Basis transcoder is served).
 export { setKtx2DecoderBase } from './ktx2';
 export { SAMPLED_TEXTURES_KEY } from './material-textures';
+export type { ReachedLevels } from './texture-reached';
 export { createTextureStreamer, isStreamedTexture, StreamedArrayTexture, StreamedDataTexture, StreamedTexture, wholeKtx2Source, type AnyStreamed, type MipPartRef, type StreamSource, type TextureStreamer, type TextureStreamerOptions, type TextureStreamingObservation } from './texture-streaming';
 export { WORLD_MAPPED_TEXTURES_KEY, type WorldMappedTextures } from './texture-needs';
 export { planMipLevels, residentBytes, type MipCandidate, type MipPlan } from './texture-budget';

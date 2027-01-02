@@ -153,25 +153,30 @@ export class ClusterLights {
     this.count += 1;
     const k = l.kind === 'point' ? CLUSTER_POINT : l.kind === 'spot' ? CLUSTER_SPOT : l.kind === 'rect' ? CLUSTER_RECT : CLUSTER_LINE;
     this.kind[i] = k | (k >= CLUSTER_RECT ? (l.twoSided === true ? CLUSTER_TWO_SIDED : 0) : l.unbounded === true ? CLUSTER_UNBOUNDED : 0) | (l.uncached === true ? CLUSTER_UNCACHED : 0);
+    // What a light of its kind has none of is always written the same: the caller's value is one object for every light and
+    // still holds the last spot's axis and cone and the last area light's sides, and a record is compared whole (a lamp
+    // that seems changed starts the light round it again).
+    const area = k >= CLUSTER_RECT;
+    const axis = k === CLUSTER_POINT ? undefined : l.direction;
     for (let a = 0; a < 3; a += 1) {
       this.position[i * 3 + a] = l.position[a] ?? 0;
       this.color[i * 3 + a] = l.color[a] ?? 0;
-      this.direction[i * 3 + a] = l.direction?.[a] ?? (a === 1 ? -1 : 0);
-      this.u[i * 3 + a] = l.u?.[a] ?? 0;
-      this.v[i * 3 + a] = l.v?.[a] ?? 0;
+      this.direction[i * 3 + a] = axis?.[a] ?? (a === 1 ? -1 : 0);
+      this.u[i * 3 + a] = area ? (l.u?.[a] ?? 0) : 0;
+      this.v[i * 3 + a] = area ? (l.v?.[a] ?? 0) : 0;
     }
     for (let a = 0; a < 4; a += 1) this.turn[i * 4 + a] = l.turn?.[a] ?? (a === 3 ? 1 : 0);
     this.reach[i] = Math.max(0, l.reach);
     this.decay[i] = l.decay ?? 2;
-    this.cone[i * 2] = l.cosOuter ?? -1;
-    this.cone[i * 2 + 1] = l.cosInner ?? -1;
+    this.cone[i * 2] = k === CLUSTER_SPOT ? (l.cosOuter ?? -1) : -1;
+    this.cone[i * 2 + 1] = k === CLUSTER_SPOT ? (l.cosInner ?? -1) : -1;
     this.mask[i] = l.mask ?? LIGHT_LAYERS_ALL;
     this.room[i] = l.room ?? -1;
     this.shadow[i] = l.shadow ?? -1;
     this.cookie[i] = l.cookie ?? -1;
     this.visible[i] = l.visible === false ? 0 : 1;
     this.saved[i] = l.saved === true ? 1 : 0;
-    if (k >= CLUSTER_RECT) this.orientArea(i, k === CLUSTER_LINE);
+    if (area) this.orientArea(i, k === CLUSTER_LINE);
     return i;
   }
 

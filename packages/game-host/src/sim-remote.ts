@@ -55,6 +55,7 @@ import type {
 import type { GameControlError } from './host';
 import { remotePlayers } from './host-players';
 import { answerHosting, remoteOnline } from './online-wire';
+import { NO_OBJECT } from './sim-rows';
 import { FrameMirror, takeAsked, takeList } from './sim-state';
 import { type FrameState, type MainToWorker, type SceneEntities, type SimCommand, type SimInitMessage, type SimQuery, type SimWorkerHandle, type WorkerToMain } from './sim-protocol';
 import type { RelayPage, SimAccess } from './sim-access';
@@ -168,8 +169,9 @@ function drawnRows(mirror: FrameMirror, gone: () => boolean): Pick<Runtime, 'get
       if (gone()) return { ok: false, error: rtError('runtime_disposed', 'runtime is disposed') };
       const transforms: InterpolatedTransform[] = [];
       for (let i = 0; i < mirror.rowCount(); i += 1) {
+        if (mirror.rows.ids[i] === NO_OBJECT) continue;
         readAt(i);
-        transforms.push({ id: mirror.ids[i]!, position: [position[0]!, position[1]!, position[2]!], rotation: [rotation[0]!, rotation[1]!, rotation[2]!, rotation[3]!], scale: [scale[0]!, scale[1]!, scale[2]!] });
+        transforms.push({ id: mirror.rows.ids[i]!, position: [position[0]!, position[1]!, position[2]!], rotation: [rotation[0]!, rotation[1]!, rotation[2]!, rotation[3]!], scale: [scale[0]!, scale[1]!, scale[2]!] });
       }
       return { ok: true, state: { stepIndex: mirror.stepIndex, simTime: mirror.simTime, alpha: mirror.alpha, transforms } };
     },
@@ -177,8 +179,9 @@ function drawnRows(mirror: FrameMirror, gone: () => boolean): Pick<Runtime, 'get
       if (gone()) return false;
       const n = mirror.rowCount();
       for (let i = 0; i < n; i += 1) {
+        if (mirror.rows.ids[i] === NO_OBJECT) continue;
         readAt(i);
-        visit(mirror.ids[i]!, position, rotation, scale);
+        visit(mirror.rows.ids[i]!, position, rotation, scale);
       }
       return true;
     },
@@ -187,8 +190,9 @@ function drawnRows(mirror: FrameMirror, gone: () => boolean): Pick<Runtime, 'get
       if (gone()) return false;
       const n = mirror.rowCount();
       for (let i = 0; i < n; i += 1) {
+        if (mirror.rows.ids[i] === NO_OBJECT) continue;
         mirror.readCommittedRow(i, position, rotation, scale);
-        visit(mirror.ids[i]!, position, rotation, scale);
+        visit(mirror.rows.ids[i]!, position, rotation, scale);
       }
       return true;
     },
@@ -196,13 +200,13 @@ function drawnRows(mirror: FrameMirror, gone: () => boolean): Pick<Runtime, 'get
       if (gone()) return false;
       mirror.takeMoved((i) => {
         readAt(i);
-        visit(mirror.ids[i]!, position, rotation, scale);
+        visit(mirror.rows.ids[i]!, position, rotation, scale);
       }, mirror.rowCount());
       return true;
     },
     readInterpolated: (id: string, p: number[], r: number[], s: number[]): boolean => {
       if (gone()) return false;
-      const i = mirror.index.get(id);
+      const i = mirror.rows.index.get(id);
       if (i === undefined || i >= mirror.rowCount()) return false;
       readAt(i);
       for (let k = 0; k < 3; k += 1) p[k] = position[k]!;
@@ -552,7 +556,7 @@ export function startRemoteSimulation(opts: RemoteSimulationOptions): Promise<Re
     const base = mirror.diag;
     const fields = { state: disposed ? ('disposed' as const) : ended ? ('failed' as const) : mirror.state, stepIndex: mirror.stepIndex, simTime: mirror.simTime, frameCount: mirror.frameCount };
     if (base !== null) return { ...base, ...fields, errors: [...base.errors, ...(failure !== null && !base.errors.some((e) => e.code === failure!.code) ? [{ code: failure.code as never, message: failure.message }] : [])] };
-    return { ...fields, snapshotId: '', revision: 0, fixedStepHz: fixedStepHzOf(opts.init.settings), droppedSteps: 0, entityCount: mirror.ids.length, modules: [], clock: 'injected', clockWarningCount: 0, errors: [], errorCount: 0 };
+    return { ...fields, snapshotId: '', revision: 0, fixedStepHz: fixedStepHzOf(opts.init.settings), droppedSteps: 0, entityCount: mirror.rows.index.size, modules: [], clock: 'injected', clockWarningCount: 0, errors: [], errorCount: 0 };
   };
 
   const mirrorRuntime: Runtime & { behaviorProperties?: (id: string) => unknown[]; animatorPoses(): ReadonlyMap<string, AnimatorPose> } = {

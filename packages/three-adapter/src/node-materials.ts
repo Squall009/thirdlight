@@ -23,6 +23,7 @@ import * as THREE from 'three';
 import { buildReadsCopyColumns, instanceMatrixFromColumns, instanceOriginFromColumns } from './attribute-instancing';
 import { installProjectedDecalSteps } from './projected-decals';
 import { SOURCE_MATERIAL_KEY } from './material-keys';
+import { dropMark } from './user-marks';
 import { buffer, float, Fn, instancedBufferAttribute, instanceIndex, mat4, OnBeforeFrameUpdate, vec3, vec4 } from 'three/tsl';
 import {
   MeshBasicNodeMaterial,
@@ -361,7 +362,7 @@ const wearsShared = (mesh: THREE.Mesh): boolean => mesh.userData[SOURCE_MATERIAL
 /** Take a mesh's own copy off: it wears the material the copy was taken from again. */
 function dropOwnCopy(mesh: THREE.Mesh, own: OwnCopy): void {
   ownCopies.delete(mesh);
-  delete mesh.userData[OWN_MATERIAL_KEY];
+  dropMark(mesh.userData, OWN_MATERIAL_KEY);
   if (mesh.material === own.copy) mesh.material = own.source;
   own.copy.dispose();
 }
@@ -372,7 +373,7 @@ function wearOwnCopy(mesh: THREE.Mesh): void {
   if (own !== undefined && own.copy === mesh.material) {
     if (own.version === own.source.version) return;
     renewMaterialCopy(own.copy, own.source);
-    delete own.copy.userData[SHARED_MATERIAL_KEY];
+    dropMark(own.copy.userData, SHARED_MATERIAL_KEY);
     own.copy.needsUpdate = true;
     own.version = own.source.version;
     return;
@@ -382,7 +383,7 @@ function wearOwnCopy(mesh: THREE.Mesh): void {
   if (!wearsShared(mesh)) return;
   const source = mesh.material as THREE.Material;
   const copy = cloneMaterial(source);
-  delete copy.userData[SHARED_MATERIAL_KEY];
+  dropMark(copy.userData, SHARED_MATERIAL_KEY);
   mesh.material = copy;
   mesh.userData[OWN_MATERIAL_KEY] = true;
   ownCopies.set(mesh, { copy, source, version: source.version });

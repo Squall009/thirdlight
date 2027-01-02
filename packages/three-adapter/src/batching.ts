@@ -107,6 +107,7 @@ import { isStaticCaster, STATIC_CASTER_KEY } from './shadow-casters';
 import { SPRITE_ROW_KEY } from './sprite-rows';
 import { createStaticMerger, MERGE_QUIET_MS, mergeRefusal, staticScopeOf, type StaticMergeDiagnostics, type StaticMerger } from './static-merge';
 import { takeOut } from './take-out';
+import { dropMark } from './user-marks';
 import { meshPaintOf, paintBaseOf, paintStream, PAINT_PREVIEW_KEY, PAINT_STREAM_KEY, type PaintStream } from './vertex-paint-draw';
 import { VIEW_CULL_KEY, type ViewCuller } from './view-cull';
 
@@ -190,7 +191,7 @@ const drawnForItself = (mesh: THREE.Mesh): boolean => mesh.userData[SUBJECT_DRAW
  */
 function markMembersDraw(inst: AttributeInstancedMesh, staticCaster: boolean, members: readonly { readonly mesh: THREE.Mesh; readonly slot: number }[]): void {
   if (staticCaster) inst.mesh.userData[STATIC_CASTER_KEY] = true;
-  else delete inst.mesh.userData[STATIC_CASTER_KEY];
+  else dropMark(inst.mesh.userData, STATIC_CASTER_KEY);
   membersAreOthers(inst.mesh);
   const slots = inst.surfaceSlots;
   if (slots !== null) for (const m of members) if (m.slot < slots.length) slots[m.slot] = surfaceSlotOf(m.mesh);
@@ -982,7 +983,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     const saved = m.mesh.userData[LAYERS_KEY] as number | undefined;
     if (saved !== undefined) {
       m.mesh.layers.mask = saved;
-      delete m.mesh.userData[LAYERS_KEY];
+      dropMark(m.mesh.userData, LAYERS_KEY);
     }
   };
   const batch = (m: Member): void => {
@@ -1045,7 +1046,7 @@ export function createAutoBatcher(scene: THREE.Scene, options: AutoBatcherOption
     slots.fill(0);
     g.stream?.dispose();
     g.stream = null;
-    delete inst.mesh.userData[PAINT_STREAM_KEY];
+    dropMark(inst.mesh.userData, PAINT_STREAM_KEY);
     const vertices = g.parts.geometry.getAttribute('position').count;
     const painted = g.members.filter((m) => m.paint !== null && m.paint.length >= vertices * 4 && m.slot < inst.capacity);
     const bytes = new Uint8Array(painted.length * vertices * 4);

@@ -117,7 +117,7 @@ export class RuntimeSim {
    */
   readonly stepMirrors: readonly [TransformMirror, TransformMirror] = [new TransformMirror(), new TransformMirror()];
   readonly committedMirror = new TransformMirror();
-  /** Bumped whenever transforms are added to or removed from `curr` (the mirrors' shape key). */
+  /** Another number whenever transforms are added to or removed from `curr` (the mirrors' shape key; {@link transformsCome}, {@link transformsGo}). */
   currShape = 0;
   stepIndex = 0;
   simTime = 0;
@@ -153,6 +153,35 @@ export class RuntimeSim {
     // committed initial state — never the abandoned step's transform.
     this.committedMirror.copyFrom(a.curr, this.currShape);
     this.committed = this.committedMirror.map;
+  }
+
+  /** Transforms come in, at the end of all (`curr`, and the steps before as if they had stood there). */
+  transformsCome(came: readonly { readonly id: string; readonly transform: TransformState }[]): void {
+    const before = this.currShape;
+    for (const { id, transform } of came) {
+      this.prev.set(id, cloneTransform(transform));
+      this.curr.set(id, cloneTransform(transform));
+      this.committed?.set(id, cloneTransform(transform));
+    }
+    this.currShape += came.length;
+    const ids = came.map((e) => e.id);
+    for (const m of this.mirrors()) m.came(this.curr, ids, before, this.currShape);
+  }
+
+  /** Transforms go. */
+  transformsGo(gone: ReadonlySet<string>): void {
+    const before = this.currShape;
+    for (const id of gone) {
+      this.prev.delete(id);
+      this.curr.delete(id);
+      this.committed?.delete(id);
+    }
+    this.currShape += gone.size;
+    for (const m of this.mirrors()) m.went(this.curr, gone, before, this.currShape);
+  }
+
+  private mirrors(): readonly TransformMirror[] {
+    return [...this.stepMirrors, this.committedMirror];
   }
 
   /** The reused step buffer `prev` does not hold (the pre-step copy goes into it). */

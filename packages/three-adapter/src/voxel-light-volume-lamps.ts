@@ -170,8 +170,13 @@ export class VolumeLampLists {
   private countBind: unknown = null;
   private readonly query: unknown;
   private readonly stamps: GpuBuffer | null;
+  private readStamps: GpuBuffer | null = null;
+  private readCounts: GpuBuffer | null = null;
+  private readonly paramWords = new Uint32Array(4);
+  private readonly zeroCounts = new Uint32Array(VOLUME_LAMP_LIST_STAT_WORDS);
   private timing = false;
   private counting = false;
+  private disposed = false;
   /** A build happened whose counts are not read yet. */
   private countsWanted = false;
   /** The counts as last read (null: none read yet). */
@@ -240,7 +245,11 @@ export class VolumeLampLists {
     });
     this.jobs = grownGpuBuffer(d, this.jobs, Math.max(words.byteLength, 256), GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST, 'voxel light volume lamp list jobs');
     d.queue.writeBuffer(this.jobs, 0, words);
-    d.queue.writeBuffer(this.params, 0, new Uint32Array([jobs.length, this.lampCount, this.capacity, 0]));
+    this.paramWords[0] = jobs.length;
+    this.paramWords[1] = this.lampCount;
+    this.paramWords[2] = this.capacity;
+    this.paramWords[3] = 0;
+    d.queue.writeBuffer(this.params, 0, this.paramWords);
     const key = [this.jobs, this.lampBuffer];
     if (this.buildBind === null || this.buildBind.key.some((k, i) => k !== key[i])) {
       this.buildBind = {
@@ -265,7 +274,7 @@ export class VolumeLampLists {
     pass.end();
     let read: GpuBuffer | null = null;
     if (time) {
-      read = d.createBuffer({ size: 16, usage: GPU_MAP_READ | GPU_BUFFER_USAGE.COPY_DST, label: 'voxel light volume lamp list timestamps read' });
+      read = this.readStamps ??= d.createBuffer({ size: 16, usage: GPU_MAP_READ | GPU_BUFFER_USAGE.COPY_DST, label: 'voxel light volume lamp list timestamps read' });
       enc.resolveQuerySet!(this.query, 0, 2, this.stamps!, 0);
       enc.copyBufferToBuffer(this.stamps!, 0, read, 0, 16);
     }
@@ -287,8 +296,11 @@ export class VolumeLampLists {
       () => {
         const t = new BigUint64Array(r.getMappedRange().slice(0));
         r.unmap();
-        r.destroy();
         this.timing = false;
+        if (this.disposed) {
+          r.destroy();
+          return;
+        }
         const ms = Number(t[1]! - t[0]!) / 1e6;
         if (!(ms > 0)) return;
         s.lastMs = ms;
@@ -297,6 +309,7 @@ export class VolumeLampLists {
       },
       () => {
         r.destroy();
+        if (this.readStamps === r) this.readStamps = null;
         this.timing = false;
       },
     );
@@ -309,8 +322,12 @@ export class VolumeLampLists {
     this.countsWanted = false;
     this.counting = true;
     const d = this.device;
-    d.queue.writeBuffer(this.counts, 0, new Uint32Array(VOLUME_LAMP_LIST_STAT_WORDS));
-    d.queue.writeBuffer(this.params, 0, new Uint32Array([0, this.lampCount, this.capacity, 0]));
+    d.queue.writeBuffer(this.counts, 0, this.zeroCounts);
+    this.paramWords[0] = 0;
+    this.paramWords[1] = this.lampCount;
+    this.paramWords[2] = this.capacity;
+    this.paramWords[3] = 0;
+    d.queue.writeBuffer(this.params, 0, this.paramWords);
     this.countBind ??= d.createBindGroup({
       layout: pipeline.getBindGroupLayout(0),
       entries: [
@@ -325,19 +342,23 @@ export class VolumeLampLists {
     pass.setBindGroup(0, this.countBind);
     pass.dispatchWorkgroups(Math.ceil(this.capacity / VOLUME_LAMP_LIST_WORKGROUP));
     pass.end();
-    const read = d.createBuffer({ size: VOLUME_LAMP_LIST_STAT_WORDS * 4, usage: GPU_MAP_READ | GPU_BUFFER_USAGE.COPY_DST, label: 'voxel light volume lamp list counts read' });
+    const read = (this.readCounts ??= d.createBuffer({ size: VOLUME_LAMP_LIST_STAT_WORDS * 4, usage: GPU_MAP_READ | GPU_BUFFER_USAGE.COPY_DST, label: 'voxel light volume lamp list counts read' }));
     enc.copyBufferToBuffer(this.counts, 0, read, 0, VOLUME_LAMP_LIST_STAT_WORDS * 4);
     d.queue.submit([enc.finish()]);
     read.mapAsync(GPU_MAP_READ).then(
       () => {
         const c = new Uint32Array(read.getMappedRange().slice(0));
         read.unmap();
-        read.destroy();
         this.counting = false;
+        if (this.disposed) {
+          read.destroy();
+          return;
+        }
         this.lastCounts = { bricksLit: c[0]!, listed: c[1]!, mostReaching: c[2]!, bricksOver: c[3]!, lampsDropped: c[4]!, lampsNegligible: c[5]! };
       },
       () => {
         read.destroy();
+        if (this.readCounts === read) this.readCounts = null;
         this.counting = false;
       },
     );
@@ -365,7 +386,11 @@ export class VolumeLampLists {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const b of [this.lampBuffer, this.lists, this.jobs, this.params, this.counts, this.stamps]) b?.destroy();
+    if (!this.timing) this.readStamps?.destroy();
+    if (!this.counting) this.readCounts?.destroy();
+    this.readStamps = this.readCounts = null;
     (this.query as { destroy?(): void } | null)?.destroy?.();
   }
 }

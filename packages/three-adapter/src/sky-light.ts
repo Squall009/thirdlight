@@ -30,6 +30,11 @@ import { countEnvironmentBake, lightByColour, skyLightDue } from './surface-prob
 
 /** The width of a light map's faces where its sky is no picture (a picture's: a quarter of its width). */
 const PLAIN_SIZE = 256;
+/**
+ * And the width of one a picture is still to come for: that of the common picture, 4,096 wide. A picture of another
+ * width replaces the map, and every lit program with it.
+ */
+const EXPECTED_PICTURE_SIZE = 1024;
 /** What one texel of three's light map reads: its sharpest level is the sky itself, its three roughest are summed over the whole sky. */
 const LEVEL_READS = { sharpest: 1, between: 256, roughest: 768, roughestLevels: 3 } as const;
 /** What one texel of the sky costs, in such reads: the physical sky's air and clouds, a picture's four. */
@@ -270,9 +275,13 @@ export class SkyLight {
     return { target: this.slices.dry(() => this.make(l, null)), size };
   }
 
-  /** A map nothing was drawn into: it gives no light. */
+  /** A map nothing was drawn into: it gives no light. As large as the one that is to be made in it, as far as that is known. */
   private black(): LightMap {
-    return { target: this.slices.dry(() => this.generator.fromScene(new THREE.Scene(), 0, 0.1, 100, {})), size: PLAIN_SIZE };
+    const { wanted } = this;
+    let size = PLAIN_SIZE;
+    if (wanted !== null) size = isThere(wanted) ? sizeOf(wanted.picture) : EXPECTED_PICTURE_SIZE;
+    else for (const l of this.d.toCome?.() ?? []) if (l.sky?.mode === 'texture') size = EXPECTED_PICTURE_SIZE;
+    return { target: this.slices.dry(() => this.generator.fromScene(new THREE.Scene(), 0, 0.1, 100, { size })), size };
   }
 
   private freshGenerator(): PmremLike {

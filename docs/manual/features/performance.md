@@ -212,9 +212,13 @@ on an export's URL they apply directly):
 - `?turns=off` — everything is looked at in every picture. Without it what is
   at rest is looked at in its turn on a fast display (whether a material, a
   mark on a wall or a texture's sharpness is another): in every second picture
-  from 75 a second on, in every third from 111. A change is seen 27 ms late at
-  most, and what goes on changing in every picture. `?turns=3` gives turns in
+  from 48 a second on, in every third from 72, in every fifth from 120. A
+  change is seen 42 ms late at most, and what goes on changing in every
+  picture. `?turns=3` gives turns in
   three pictures whatever the rate;
+- `?ownRecordings=off` — an object that is drawn by itself and stays as it is
+  is drawn by its own calls in every picture (a comparison; WebGPU's pictures
+  with the depth pyramid record it once);
 - `?transparentRuns=off` — every see-through object is a draw of its own
   (a comparison; WebGPU's pictures with the depth pyramid draw them in runs);
 - `?effectRuns=off` — every system of every playing effect is a draw of its
@@ -277,7 +281,9 @@ on an export's URL they apply directly):
   pipeline);
 - `?buildKeep=N` — holds a released node program or pipeline N ms (0 to the
   default 30,000) for a re-bake to reuse, then releases it (leak tests read
-  the renderer's counts back sooner);
+  the renderer's counts back sooner). At the default, the 512 node programs
+  and 256 pipelines let go last stay on: the programs until the second scene
+  let go since, so what a loading screen made is there when it is first seen;
 - `?workers=off` (editor only) — the editor's jobs inline.
 
 `node tools/perf/run.mjs village --switches 'batching=off,merging=off,shadowcache=off,threads=off'`

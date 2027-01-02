@@ -443,6 +443,8 @@ export function pacedFrameRateCap(stats: Pick<FramePacingStats, 'frameRateCap' |
 
 /** What the time a drawn frame has is worked out from. */
 type PacedStats = Pick<FramePacingStats, 'frameRateCap' | 'pinned' | 'levelCap' | 'displayMs' | 'variableRefresh' | 'steadyEvery' | 'free'>;
+/** Frames that tell how long the page waits for the GPU in one. */
+const AIM_WINDOW = 10;
 /** The longest a frame's time is taken to be (ms), however long the page takes: a slower one is late. */
 const LONGEST_PACED_MS = 1000 / HELD_FRAME_RATE;
 
@@ -454,6 +456,35 @@ export function pacedIntervalMs(stats: PacedStats): number | null {
   const cap = pacedFrameRateCap(stats);
   const ms = Math.max(cap === null ? 0 : 1000 / cap, stats.displayMs * (stats.steadyEvery ?? 1), Math.min(stats.free?.everyMs ?? 0, LONGEST_PACED_MS));
   return ms > 0 ? ms : null;
+}
+
+/** The least a drawn frame is aimed to take (ms), however fast the display: what a page brings in bit by bit needs some of each. */
+const LEAST_AIM_MS = 1000 / 120;
+
+/**
+ * What a drawn frame is to take ({@link pacedIntervalMs}, ms), where frames on a fast display are drawn as they come and
+ * the page itself makes them longer than the display's refresh: that refresh, and what the page waits for the GPU in a
+ * frame besides (`waits`), which it has for free. A page that shares out the longer time among the systems that spread
+ * their work over frames gives them more the later its frames are, and has later ones for it.
+ */
+export class PacedAim {
+  private waitedMs = 0;
+  private drawn = 0;
+  private waits = 0;
+
+  read(stats: PacedStats & Pick<FramePacingStats, 'ahead' | 'drawnFrames'>): number | null {
+    const paced = pacedIntervalMs(stats);
+    const { ahead } = stats;
+    // (Nothing tells what the page waited: its frames are as long as they are.)
+    if (paced === null || ahead === undefined) return paced;
+    const frames = stats.drawnFrames - this.drawn;
+    if (frames >= AIM_WINDOW || frames < 0) {
+      this.waits = frames > 0 ? Math.max(0, ahead.waitedMs - this.waitedMs) / frames : 0;
+      this.waitedMs = ahead.waitedMs;
+      this.drawn = stats.drawnFrames;
+    }
+    return stats.free === undefined ? paced : Math.min(paced, Math.max(pacedIntervalMs({ ...stats, free: undefined }) ?? 0, LEAST_AIM_MS) + this.waits);
+  }
 }
 
 /** The frame rate a frame's time is measured against when nothing caps it (and the display's rate is not known). */

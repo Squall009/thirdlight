@@ -241,7 +241,7 @@ export interface BlocksHost {
    * a mover's child), where they are now — posed as kinematic bodies with the
    * movers, pushing the player out of their box (relative to `position`) as a mover does.
    */
-  scriptColliders3D?(): readonly { entityId: string; position: Vec3; rotation: readonly number[]; aabb?: { min: Vec3; max: Vec3 } | null }[];
+  scriptColliders3D?(): readonly { readonly entityId: string; readonly position: Readonly<Vec3>; readonly aabb: { min: Vec3; max: Vec3 } | null; readonly port: KinematicPose3D }[];
   /** The character entered a trigger with a scene transition (the runtime loads, unloads and moves it). */
   sceneTransition?(triggerId: string, transition: SceneTransitionRequest): void;
   /** Whether a body is outside the loaded collision this step (it stands still; absent: none is). */
@@ -905,11 +905,9 @@ export class GameplayBlocks {
     // A collider that follows a moving object pushes the player as a mover at its default push speed does.
     const extraPush = D.maxPush / this.host.hz;
     for (const x of extras) {
-      const q = x.rotation;
-      poses.push({ entityId: x.entityId, position: { x: x.position[0], y: x.position[1], z: x.position[2] }, rotation: { x: q[0] ?? 0, y: q[1] ?? 0, z: q[2] ?? 0, w: q[3] ?? 1 } });
-      const pos: Vec3 = [x.position[0], x.position[1], x.position[2]];
-      const before = this.carry.follow(x.entityId, pos);
-      if (before !== undefined) posed.push({ pos, before, id: x.entityId, aabb: x.aabb ?? null, pushStep: extraPush });
+      poses.push(x.port);
+      const before = this.carry.follow(x.entityId, x.position);
+      if (before !== null) posed.push({ pos: x.position, before, id: x.entityId, aabb: x.aabb, pushStep: extraPush });
     }
     this.carry.step(this.chars, posed);
     if (poses.length > 0) port?.setKinematicPoses?.(poses);

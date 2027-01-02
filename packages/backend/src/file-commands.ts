@@ -21,7 +21,7 @@ import type { CommandError, MutationResult, WorkspaceService } from '@thirdlight
 
 import type { AssetFileCheck } from './asset-files';
 import { recordedFile } from './asset-update';
-import type { FolderImport } from './folder-import';
+import { describeRejectedFiles, type FolderImport, type FolderImportReport } from './folder-import';
 import { bindGraphMaterials } from './glb-graph-materials';
 import { commandsAfter, commandsBeside, makeFoliageMaterials } from './glb-import-settings';
 
@@ -40,6 +40,24 @@ export interface FileCommandAnswer {
 /** Told of each command that ran, in the order they ran. */
 type Applied = (result: Extract<MutationResult, { ok: true }>) => void;
 
+/** Folder-import report fields surfaced alongside the command result; rejected files are also promoted to the top level. */
+function folderReport(report: FolderImportReport): Record<string, unknown> {
+  if (report.rejected.length === 0) return { folderImport: report };
+  return {
+    folderImport: report,
+    rejected: report.rejected,
+    rejectedSummary: describeRejectedFiles(report.rejected),
+  };
+}
+
+/** On a `no_change` refusal with rejected files, keep `code: 'no_change'` but plainly say what was rejected and why. */
+function withRejectedMessage(result: MutationResult, report: FolderImportReport): MutationResult {
+  if (result.ok || result.error.code !== 'no_change' || report.rejected.length === 0) return result;
+  const reimported = report.reimported?.length ?? 0;
+  const lead = reimported > 0 ? `no new files were imported (${reimported} changed file${reimported === 1 ? '' : 's'} reimported)` : 'no files were imported';
+  return { ok: false, error: { ...result.error, message: `${lead}; ${describeRejectedFiles(report.rejected)}` } };
+}
+
 export function createFileCommands({ service, folderImport, assetFiles }: FileCommandDeps) {
   /** The requests worked on now, by project and request id. */
   const working = new Map<string, Promise<unknown>>();
@@ -57,7 +75,7 @@ export function createFileCommands({ service, folderImport, assetFiles }: FileCo
     if (!prep.ok) return { result: refuse(prep), report: {} };
     const { report, asks = [] } = prep;
     const refused = makeFoliageMaterials(service, projectId, asks.map((a) => a.settings), commandsBeside(service, env, applied));
-    if (refused !== null) return { result: refuse(refused), report: { folderImport: report } };
+    if (refused !== null) return { result: refuse(refused), report: folderReport(report) };
     const result = runNow(env, applied);
     if (result.ok && result.duplicated === false) {
       const bind = commandsAfter(service, projectId, commandsBeside(service, env, applied));
@@ -69,7 +87,7 @@ export function createFileCommands({ service, folderImport, assetFiles }: FileCo
     }
     // The folder's files already imported that changed come in again after it (also when nothing in it was new).
     if (result.ok ? result.duplicated === false : result.error.code === 'no_change') await folderImport.reimportKnown(projectId, report, env['args']);
-    return { result, report: { folderImport: report } };
+    return { result: withRejectedMessage(result, report), report: folderReport(report) };
   }
 
   async function updateAssets(projectId: string, env: Record<string, unknown>, applied: Applied): Promise<FileCommandAnswer> {

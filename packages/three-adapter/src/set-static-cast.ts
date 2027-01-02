@@ -18,6 +18,7 @@ import * as THREE from 'three';
 
 import { isStaticCaster, shadowMovesByMaterial, STATIC_CASTER_KEY, type StaticShadowRevision } from './shadow-casters';
 import { MERGE_QUIET_MS } from './static-merge';
+import { dropMark } from './user-marks';
 
 /** Why a set's casting draws cast into the dynamic map (or that they cast into the static one). */
 export interface SetCasterCounts {
@@ -106,7 +107,7 @@ export class SetStaticCast {
     for (const d of this.draws) {
       if (d.near) continue;
       if (this.static) d.mesh.userData[STATIC_CASTER_KEY] = true;
-      else delete d.mesh.userData[STATIC_CASTER_KEY];
+      else dropMark(d.mesh.userData, STATIC_CASTER_KEY);
     }
     return true;
   }

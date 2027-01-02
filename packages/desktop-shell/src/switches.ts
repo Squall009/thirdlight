@@ -4,15 +4,16 @@
  * Windows needs none (WebGPU runs on D3D12 by default). Linux and the Steam Deck get WebGPU on Vulkan without
  * waiting for Chromium's per-GPU rollout (Electron has no field trials), and X11, which gamescope's Game Mode is.
  * `flags.txt` lets a player change that without a rebuild: a line naming a default replaces it. Every
- * `enable-features` value becomes one comma list, because a second `appendSwitch` of a name replaces the first. A
- * switch the command line already sets is left to the command line.
+ * `enable-features` value becomes one comma list, because a second `appendSwitch` of a name replaces the first, and
+ * `js-flags` one string. A switch the command line already sets is left to the command line.
  *
  * On every platform Chromium is kept in its graphics mode ({@link KEEP_GRAPHICS_MODE}): by itself it goes on in a
  * lesser one after three crashes of its graphics process within minutes, and WebGPU may show nothing there, while the
  * game brings its picture back after each. `--tl-gpu-fallback` leaves the choice to Chromium: the shell starts itself
  * again with it where the first mode never worked (policy.ts `graphicsGoneAction`).
  *
- * And on every platform what the game's shaders were compiled to is kept for its next start ({@link SHADER_STORE_KIB}).
+ * On every platform what the game's shaders were compiled to is kept for its next start ({@link SHADER_STORE_KIB}), and
+ * the script engine is told what a game's page is like ({@link scriptEngineFlags}).
  */
 
 import { win32 } from 'node:path';
@@ -44,6 +45,28 @@ export const SHADER_STORE = 'gpu-disk-cache-size-kb';
  * program starts in the same sandbox, one switch longer ({@link graphicsLauncher}).
  */
 export const GRAPHICS_LAUNCHER = 'gpu-launcher';
+/** Chromium's switch for what its script engine is started with, one string of the engine's own switches. */
+export const SCRIPT_ENGINE = 'js-flags';
+/**
+ * A place in the code that meets objects of several kinds finds a property without looking it up by name, up to so many
+ * kinds (the engine's own end is at 4; a scene's draws are of five to nine), and an object with many properties of its
+ * own is kept as one with fixed places up to so many (12 where they were given to it one after the other).
+ */
+const SCRIPT_KINDS = ['--max-valid-polymorphic-map-count=10', '--fast-properties-soft-limit=64'];
+/**
+ * The room (MiB) for what a frame makes and lets go, for each half of it, and how far (percent) the rest may grow before
+ * it is cleaned up: a clean-up stops the page for some milliseconds, and a page that draws a large scene 120 times a
+ * second came to one every other second.
+ */
+const SCRIPT_ROOM = ['--min-semi-space-size=64', '--max-semi-space-size=64', '--heap-growing-percent=300'];
+/** The machine's memory (bytes) from which on a game has that room: each of its threads that runs scripts takes it. */
+export const SCRIPT_ROOM_FROM_BYTES = 24 * 2 ** 30;
+
+/** What the script engine is started with on a machine of so much memory (null: not known). */
+export function scriptEngineFlags(systemBytes: number | null): string {
+  return [...(systemBytes !== null && systemBytes >= SCRIPT_ROOM_FROM_BYTES ? SCRIPT_ROOM : []), ...SCRIPT_KINDS].join(' ');
+}
+
 /** Leaves Chromium its own little room for compiled shaders: the shell starts itself again with it where its graphics process does not start by the launcher (policy.ts `graphicsGoneAction`). */
 export const FLAG_SMALL_SHADER_STORE = 'tl-small-shader-store';
 /** Opens Chromium's GPU report instead of the game. */
@@ -121,10 +144,10 @@ export interface SwitchPlan {
 
 /**
  * The switches to append for `platform`, given `flags.txt`'s text and what the command line already holds
- * (`hasSwitch` and `switchValue`, Electron's `app.commandLine.hasSwitch` and `getSwitchValue`), and what the program is
- * launched by ({@link graphicsLauncher}).
+ * (`hasSwitch` and `switchValue`, Electron's `app.commandLine.hasSwitch` and `getSwitchValue`), what the program is
+ * launched by ({@link graphicsLauncher}) and the machine's memory (bytes; null: not known).
  */
-export function planSwitches(platform: string, flagsText: string, hasSwitch: (name: string) => boolean, switchValue: (name: string) => string = () => '', launcher: string | null = null): SwitchPlan {
+export function planSwitches(platform: string, flagsText: string, hasSwitch: (name: string) => boolean, switchValue: (name: string) => string = () => '', launcher: string | null = null, systemBytes: number | null = null): SwitchPlan {
   const flags = parseFlags(flagsText);
   const problems = [...flags.problems];
   const isShellFlag = (name: string): boolean => flags.switches.some((s) => s.name === name) || hasSwitch(name);
@@ -143,6 +166,7 @@ export function planSwitches(platform: string, flagsText: string, hasSwitch: (na
     ...(isShellFlag(FLAG_NO_DEFAULT_GPU) ? [] : defaultSwitches(platform)),
     ...(gpuFallback ? [] : [{ name: KEEP_GRAPHICS_MODE }]),
     ...(shaderStore ? [{ name: SHADER_STORE, value: String(SHADER_STORE_KIB) }] : []),
+    { name: SCRIPT_ENGINE, value: scriptEngineFlags(systemBytes) },
   ];
   for (const s of flags.switches) if (s.name.startsWith('tl-') && !SHELL_FLAGS.includes(s.name)) problems.push(`flags.txt: --${s.name} is not a shell flag, ignored`);
   const fromFile = flags.switches.filter((s) => !s.name.startsWith('tl-'));
@@ -158,8 +182,10 @@ export function planSwitches(platform: string, flagsText: string, hasSwitch: (na
       if (values.length > 0) merged.set(FEATURES, { name: FEATURES, value: [...new Set(values)].join(',') });
       continue;
     }
+    // (Of a switch of the script engine's given twice in its string, the later one counts.)
+    const before = s.name === SCRIPT_ENGINE ? merged.get(SCRIPT_ENGINE)?.value : undefined;
     merged.delete(s.name);
-    merged.set(s.name, s);
+    merged.set(s.name, before === undefined ? s : { name: s.name, value: `${before} ${s.value ?? ''}`.trim() });
   }
   if (shaderStore) {
     const room = hasSwitch(SHADER_STORE) ? switchValue(SHADER_STORE) : merged.get(SHADER_STORE)?.value ?? '';

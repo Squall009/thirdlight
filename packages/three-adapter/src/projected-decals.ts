@@ -65,6 +65,7 @@ import { decalDrawOf } from './mesh-decals';
 import { objectNumber } from './place-nodes';
 import { freshTexture as fresh } from './region-texture';
 import { pageSearch } from './renderer-factory';
+import { dropMark } from './user-marks';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
@@ -82,6 +83,12 @@ export const DRAWS_SURFACES_KEY = '__tlDrawsSurfaces';
  * draws several things as one asked for each). False: none does (what it draws lies elsewhere than where it is).
  */
 export const DECALS_REACH_KEY = '__tlDecalsReach';
+
+/** `mesh.userData[DECALS_LATER_KEY] = true`: a stand-in no decal reaches, of what decals may lie on (its program for them is made as well). */
+export const DECALS_LATER_KEY = '__tlDecalsLater';
+
+/** Whether a decal may come to lie on `o` some time, or on what it stands for. */
+const mayBeMarked = (o: THREE.Object3D): boolean => objectDecalLayers(o) !== 0 && (o.userData[DECALS_REACH_KEY] !== false || o.userData[DECALS_LATER_KEY] === true);
 
 /**
  * In a material's context (`contextNode`): the world place a pixel's marks are looked up at, and which way the surface
@@ -114,7 +121,7 @@ export function applyObjectDecalLayers(root: THREE.Object3D, mask: number | unde
     if ((o as THREE.Mesh).isMesh !== true) return;
     if (o.userData[DECAL_LAYERS_KEY] === mask) return;
     changed = true;
-    if (mask === undefined) delete o.userData[DECAL_LAYERS_KEY];
+    if (mask === undefined) dropMark(o.userData, DECAL_LAYERS_KEY);
     else o.userData[DECAL_LAYERS_KEY] = mask;
   });
   return changed;
@@ -987,6 +994,11 @@ export function registerProjectedDecals(renderer: { renderObject: RenderObjectFn
         d.drawnObjects.set(object, (d.drawnObjects.get(object) ?? 0) + 1);
         base.call(this, object, scene, camera, geometry, v, group, lightsNode, clippingContext, passId);
         return;
+      }
+      // Behind a loading screen what no decal reaches yet has both its programs made: the first mark on it, minutes
+      // later, is then no build in the picture that shows it.
+      if ((this as { _compilationPromises?: unknown })._compilationPromises instanceof Array && receivesDecals(material) && mayBeMarked(object) && decalProgramsOf(scene)?.ahead() === true) {
+        base.call(this, object, scene, camera, geometry, decalVariant(material, d, renderCallOf(this)), group, lightsNode, clippingContext, passId);
       }
     }
     base.call(this, object, scene, camera, geometry, material, group, lightsNode, clippingContext, passId);

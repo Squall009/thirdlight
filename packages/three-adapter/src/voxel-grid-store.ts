@@ -14,6 +14,7 @@
  */
 import * as THREE from 'three/webgpu';
 
+import { boxTexels, regionBoxes } from './region-boxes';
 import { copyTextureCubes, copyTextureInto, freshTexture as fresh, uploadTextureRegion, type RegionMove, type RegionTextureRenderer } from './region-texture';
 
 /** Largest edge of the grid texture (texels): WebGPU's default 3D texture limit, which WebGL 2 desktop GPUs meet too. */
@@ -394,6 +395,33 @@ export class VoxelShaderGrids {
       this.uploadedBytes += uploadTextureRegion(renderer, p.texture, bytes, box, t);
     }
     this.uploads++;
+  }
+
+  /** Uploads regions one after the other in `data` (each side³ texels) into theirs: those that lie side by side in one write (`region-boxes.ts`). */
+  uploadAll(renderer: VoxelGridRenderer, origins: readonly THREE.Vector3[], data: Uint8Array): void {
+    const s = this.layout.side;
+    const t = this.texels.bytes;
+    const box = this.uploadBox;
+    const write = (texture: THREE.Data3DTexture, at: readonly THREE.Vector3[], bytes: Uint8Array): void => {
+      for (const b of regionBoxes(at, s)) {
+        box.x = b.at.x;
+        box.y = b.at.y;
+        box.z = b.at.z;
+        box.width = b.across * s;
+        box.height = b.down * s;
+        box.depth = b.deep * s;
+        this.uploadedBytes += uploadTextureRegion(renderer, texture, boxTexels(b, bytes, s, t), box, t);
+      }
+    };
+    write(this.texture, origins, data);
+    this.uploads += origins.length;
+    const n = this.next;
+    if (n === null) return;
+    // Those the copy has passed are written into the texture filled beside it as well.
+    for (let i = 0; i < origins.length; i++) {
+      const also = this.placesOf(origins[i]!)[1];
+      if (also !== undefined) write(also.texture, [also.at], data.subarray(i * this.regionBytes, (i + 1) * this.regionBytes));
+    }
   }
 
   /** Call once a frame: textures replaced two frames ago are disposed (no frame binds them any more). */

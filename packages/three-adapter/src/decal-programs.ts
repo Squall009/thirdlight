@@ -11,6 +11,10 @@
  * and must hold the decal, and a precompile is what builds the program. An
  * object with no plain program built either has nothing to be drawn with
  * meanwhile, so it builds the variant's at once (one build, not two).
+ *
+ * Behind a loading screen both programs are made of everything a decal may
+ * come to lie on (`DecalPrograms.ahead`): the first shots of a fight mark a
+ * dozen materials at once, and each would be a build in play.
  */
 import type * as THREE from 'three';
 
@@ -36,6 +40,8 @@ export class DecalPrograms {
   constructor(
     private readonly request: DecalProgramRequest,
     private readonly now: () => number = () => performance.now(),
+    /** Whether nobody sees frames yet (a start, a level behind its loading screen): what is precompiled now has the program for its decals made with its own, reached by one or not. */
+    readonly ahead: () => boolean = () => false,
   ) {}
 
   /** The variant `object` draws its decals with (null: it has drawn none yet). */

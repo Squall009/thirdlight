@@ -167,6 +167,57 @@ export function volumeStaleOrder<B extends StaleBrick>(stale: Iterable<B>, eyes:
   }
 }
 
+/** Of how many dispatches the order is made at once ({@link StaleTurns}): going over thousands of bricks at each cost more than the rest of an update. */
+export const VOLUME_ORDER_AHEAD = 4;
+
+/**
+ * The bricks of each dispatch out of an order made {@link VOLUME_ORDER_AHEAD} dispatches ahead. A brick is updated
+ * several times before it has settled, so what is nearest at one dispatch is nearly always what is nearest at the next:
+ * those of the order still stale go again, and the ones behind them move up. A new order is made sooner when this one
+ * runs out or the eye comes into another brick.
+ */
+export class StaleTurns<B extends StaleBrick> {
+  private late: B[] = [];
+  private near: B[] = [];
+  private madeAt = -Infinity;
+  private eyes = '';
+
+  /** Up to `n` bricks for the dispatch at `clock`: {@link volumeStaleOrder}'s, of which `made` says how many orders were asked. */
+  take(stale: ReadonlySet<B>, eyes: readonly number[], clock: number, overdue: number, n: number, share = VOLUME_OVERDUE_SHARE): B[] {
+    if (n <= 0 || stale.size === 0) return [];
+    const at = eyeBricks(eyes).join();
+    let out = at === this.eyes && clock - this.madeAt < VOLUME_ORDER_AHEAD && clock >= this.madeAt ? this.next(stale, n, share) : [];
+    if (out.length >= Math.min(n, stale.size)) return out;
+    this.eyes = at;
+    this.madeAt = clock;
+    this.made += 1;
+    const order = volumeStaleOrder(stale, eyes, clock, overdue, n * 2, share);
+    // The ones waiting long come first in it, and only half as many may go before the nearest.
+    const cutoff = clock - overdue;
+    let late = 0;
+    while (late < order.length && late < Math.ceil(n * 2 * share) && order[late]!.staleAt <= cutoff) late += 1;
+    this.late = order.slice(0, late);
+    this.near = order.slice(late);
+    out = this.next(stale, n, share);
+    return out;
+  }
+
+  /** Orders made (diagnostics). */
+  made = 0;
+
+  /** What is still stale of the order, no more than `share` of `n` of those waiting long before the nearest; with room left, the rest of them. */
+  private next(stale: ReadonlySet<B>, n: number, share: number): B[] {
+    const out: B[] = [];
+    const first = Math.min(n, Math.ceil(n * share));
+    const open = (b: B): boolean => b.slot >= 0 && stale.has(b);
+    let i = 0;
+    for (; i < this.late.length && out.length < first; i++) if (open(this.late[i]!)) out.push(this.late[i]!);
+    for (let k = 0; k < this.near.length && out.length < n; k++) if (open(this.near[k]!)) out.push(this.near[k]!);
+    for (; i < this.late.length && out.length < n; i++) if (open(this.late[i]!)) out.push(this.late[i]!);
+    return out;
+  }
+}
+
 /** Whether brick b lies in the edge rows of its level's window (`box`), along x or z (the windows follow the eye across). */
 export function volumeAtWindowEdge(b: Pick<RefineBrick, 'bx' | 'bz'>, box: VolumeWindowBox): boolean {
   const ex = Math.max(1, Math.round(box.dims[0]! * VOLUME_FOLLOW_EDGE_SHARE));

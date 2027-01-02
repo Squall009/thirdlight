@@ -708,9 +708,19 @@ export class EntityAccess {
 
   // ---- lifecycle ------------------------------------------------------------------------------
 
-  /** Objects entered the game (a loaded scene, a spawned copy): children of switched-off objects are off too. */
-  added(): void {
-    if (this.selfInactive.size > 0) this.refreshInactive();
+  /**
+   * Objects entered the game (a loaded scene, a spawned copy; parents before children): children of switched-off
+   * objects are off too. Of the others none is on or off by it, so in a level of ten thousand only these are looked at.
+   */
+  added(came: readonly { readonly id: string; readonly parentId?: string | null | undefined }[]): void {
+    if (this.selfInactive.size === 0) return;
+    const off = new Set<string>();
+    const isOff = (id: string): boolean => this.selfInactive.has(id) || this.inactiveSet.has(id) || off.has(id);
+    for (const { id, parentId } of came) if (this.selfInactive.has(id) || (parentId !== undefined && parentId !== null && isOff(parentId))) off.add(id);
+    const news = [...off].filter((id) => !this.inactiveSet.has(id));
+    if (news.length === 0) return;
+    this.inactiveSet = new Set([...this.inactiveSet, ...news]);
+    this.host.inactiveChanged(news, []);
   }
 
   /** Objects left the game: their writes go with them (they are not in the physics world any more). */
@@ -724,7 +734,7 @@ export class EntityAccess {
       for (const k of PATCHED) this.patches[k].delete(id);
     }
     this.parts.removed(ids);
-    if (this.inactiveSet.size > 0) {
+    if ([...ids].some((id) => this.inactiveSet.has(id))) {
       const next = new Set([...this.inactiveSet].filter((id) => !ids.has(id)));
       this.inactiveSet = next.size === 0 ? NO_SET : next;
       // The leavers' colliders already left with them: only the remaining set is re-read.

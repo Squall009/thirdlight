@@ -228,7 +228,10 @@ export class StreamMips {
         tracker: host.tracker,
         maxLevel: this.maxLevel,
         nodeResult: (l, nx, ny, nz) => this.drawnResult(l, nx, ny, nz),
-        nodes: () => this.allNodes(),
+        eachNode: (tell) => {
+          for (let l = 1; l <= this.maxLevel; l++) this.levels[l]!.forEach(tell);
+        },
+        hasNode: (l, nx, ny, nz) => this.levels[l]?.has(chunkKeyOrNone(host.grid, nx, ny, nz)) === true,
         chunkSurfaces: (cx, cy, cz, axis, plane) => host.chunkSurfaces(cx, cy, cz, axis, plane),
         emit: (e) => host.emit(e),
         poke: () => host.poke(),
@@ -291,10 +294,6 @@ export class StreamMips {
     const n = this.levels[level]!.get(k);
     if (n === undefined) return undefined;
     return n.fresh ? n.derived : (n.derived ?? undefined);
-  }
-
-  private *allNodes(): IterableIterator<MipNode> {
-    for (let l = 1; l <= this.maxLevel; l++) yield* this.levels[l]!.values();
   }
 
   /** Every node with a current derived result (`result` null: derived, nothing to draw). */

@@ -104,17 +104,21 @@ describe('a scene that joins the loaded ones while frames present', () => {
   it('counts as drawn, and its probes are followed, once all of it is there', () => {
     const s = stage();
     const before = s.scenes.presentedRevision;
+    s.scenes.takeRealized();
     s.change(() => s.load('town', objects('town', 30)));
     s.scenes.sync();
     s.scenes.presented();
     expect([s.scenes.presentedRevision, s.scenes.frameRealized, s.probes()]).toEqual([before, [], ['home']]);
     expect([s.scenes.comes('town5'), s.scenes.comes('town25'), s.scenes.comes('home1'), s.scenes.whole]).toEqual([false, true, false, false]);
-    const placed = s.scenes.placed;
+    // (What is there goes where the runtime has it, whether the rest is there or not.)
+    const first = s.scenes.takeRealized();
+    expect(first.length).toBeGreaterThan(0);
     s.scenes.sync();
     s.scenes.presented();
     expect([s.scenes.presentedRevision, s.scenes.frameRealized, s.probes()]).toEqual([s.set.revision, ['town'], ['home', 'town']]);
-    // What moved meanwhile is put where it is now.
-    expect(s.scenes.placed).toBeGreaterThan(placed);
+    const second = s.scenes.takeRealized();
+    expect([...first, ...second]).toEqual(objects('town', 30).map((e) => e.id));
+    expect(s.scenes.takeRealized()).toEqual([]);
     expect([s.scenes.comes('town25'), s.scenes.whole]).toEqual([false, true]);
   });
 

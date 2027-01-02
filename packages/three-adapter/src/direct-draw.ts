@@ -9,14 +9,31 @@
  *
  * What the pass has set is noted where three notes it, so draws of either kind follow one another.
  *
+ * A draw that was made with the same things several times is recorded by itself ({@link OwnRecording}), and the pass is
+ * told to execute that: one call for some ten. Its numbers, its place among them, lie in buffers and may change all the
+ * while; that its things are still the same is looked at before each draw, and one of another makes it a draw of its
+ * own calls again. (Draws that rest are recorded together, `draw-packs.ts`. These are the others: what moves, what is
+ * seen through and has its place in the order, what bones bend.)
+ *
  * Not held (three draws them): what needs a stencil reference or a blend colour, and what three draws in several calls
  * of its own; and nothing is while an occlusion query runs.
  */
 import * as THREE from 'three';
+import { pageFlagOn } from '@thirdlight/shared';
+
+import { pageSearch } from './renderer-factory';
+import { cardsGroup } from './shared-bind-groups';
 
 type GpuObject = object;
 
-interface Pass {
+/** The page flag that has every held draw set what it is made with anew, for a comparison. */
+export const OWN_RECORDINGS_URL_PARAM = 'ownRecordings';
+
+/** Draws with the same things before one is recorded, at first; after a recording that did not last so long twice as many, at most so many. */
+const SAME_BEFORE = 8;
+const SAME_BEFORE_MOST = 1024;
+
+interface Recorder {
   setPipeline(p: GpuObject): void;
   setBindGroup(i: number, g: GpuObject): void;
   setIndexBuffer(b: GpuObject, format: string): void;
@@ -27,10 +44,14 @@ interface Pass {
   drawIndexedIndirect(b: GpuObject, offset: number): void;
 }
 
+interface Pass extends Recorder {
+  executeBundles(bundles: readonly GpuObject[]): void;
+}
+
 /** What three notes of a pass that is being recorded. */
 export interface PassData {
   readonly currentPass?: Pass | null;
-  readonly currentSets?: { pipeline: GpuObject | null; readonly bindingGroups: (GpuObject | undefined)[]; index: object | null; readonly attributes: (object | undefined)[] };
+  currentSets?: { pipeline: GpuObject | null; readonly bindingGroups: (GpuObject | undefined)[]; index: object | null; readonly attributes: (object | undefined)[] };
 }
 
 /** three's data of what a draw is made with. */
@@ -43,6 +64,13 @@ interface Data {
 
 interface Backend {
   get(o: object): object;
+  readonly pipelineUtils?: { createBundleEncoder(context: object, label: string): Recorder & { finish(): GpuObject } };
+}
+
+interface DrawParameters {
+  readonly vertexCount: number;
+  readonly firstVertex: number;
+  readonly instanceCount: number;
 }
 
 /** What is used of three's record of a draw. */
@@ -54,7 +82,7 @@ export interface DirectRecord {
   getIndex(): object | null;
   getVertexBuffers(): readonly object[];
   getBindings(): readonly object[];
-  getDrawParameters(): { readonly vertexCount: number; readonly firstVertex: number; readonly instanceCount: number } | null;
+  getDrawParameters(): DrawParameters | null;
 }
 
 export interface DirectDraw {
@@ -67,7 +95,111 @@ export interface DirectDraw {
   readonly indexFormat: string;
   readonly vertices: readonly object[];
   readonly vertexData: readonly Data[];
+  readonly own: OwnRecording;
 }
+
+/** Where a draw's numbers come from: the card counts them itself (`indirect`), or `params`. */
+interface Counts {
+  readonly params: DrawParameters;
+  readonly indirect: GpuObject | null;
+  readonly offset: number | readonly number[];
+}
+
+/** One draw's things, all set. */
+function setAll(e: Recorder, d: DirectDraw): void {
+  e.setPipeline(d.pipeline.pipeline!);
+  for (let i = 0; i < d.groups.length; i += 1) e.setBindGroup(i, d.groups[i]!.group!);
+  if (d.indexData !== null) e.setIndexBuffer(d.indexData.buffer!, d.indexFormat);
+  for (let i = 0; i < d.vertexData.length; i += 1) e.setVertexBuffer(i, d.vertexData[i]!.buffer!);
+}
+
+/** The draw itself, with all it needs set. */
+function count(e: Recorder, indexed: boolean, { params, indirect, offset }: Counts): void {
+  if (indirect === null) {
+    if (indexed) e.drawIndexed(params.vertexCount, params.instanceCount, params.firstVertex, 0, 0);
+    else e.draw(params.vertexCount, params.instanceCount, params.firstVertex, 0);
+    return;
+  }
+  for (let i = 0; i < (typeof offset === 'number' ? 1 : offset.length); i += 1) {
+    const at = typeof offset === 'number' ? offset : offset[i]!;
+    if (indexed) e.drawIndexedIndirect(indirect, at);
+    else e.drawIndirect(indirect, at);
+  }
+}
+
+/** A held draw recorded by itself, once what it is made with has been the same for a while. */
+class OwnRecording {
+  /** (One in a list, as a pass takes them; null: not recorded now.) */
+  private bundle: readonly GpuObject[] | null = null;
+  /** The draws the things below were the same for, and how many of them it takes. */
+  private times = 0;
+  private wait = SAME_BEFORE;
+  /** What it was made with last: the pipeline, the bind groups (three's and the card's own), the index buffer, the vertex buffers, one after another. */
+  private readonly things: (GpuObject | null)[] = [];
+  private indirect: GpuObject | null = null;
+  private offset: Counts['offset'] = 0;
+  private vertexCount = -1;
+  private firstVertex = -1;
+  private instanceCount = -1;
+
+  /** What the pass is to execute for `d`, a draw of `c` in the render of `context` (null: it is to be drawn by its own calls). */
+  of(d: DirectDraw, c: Counts, context: object | null, backend: Backend): readonly GpuObject[] | null {
+    if (!this.same(d, c)) {
+      if (this.bundle !== null) this.wait = this.times > 2 * this.wait ? SAME_BEFORE : Math.min(2 * this.wait, SAME_BEFORE_MOST);
+      this.bundle = null;
+      this.times = 0;
+      return null;
+    }
+    this.times += 1;
+    if (this.bundle === null && this.times >= this.wait && context !== null && backend.pipelineUtils !== undefined) {
+      const e = backend.pipelineUtils.createBundleEncoder(context, 'single draw');
+      setAll(e, d);
+      count(e, d.index !== null, c);
+      this.bundle = [e.finish()];
+      this.times = 0;
+    }
+    return this.bundle;
+  }
+
+  /** Whether `d` is made with what it was made with last; what is another now is noted. */
+  private same(d: DirectDraw, c: Counts): boolean {
+    const { groups, vertexData } = d;
+    let same = this.indirect === c.indirect && this.offset === c.offset;
+    this.indirect = c.indirect;
+    this.offset = c.offset;
+    if (c.indirect === null) {
+      const { vertexCount, firstVertex, instanceCount } = c.params;
+      if (this.vertexCount !== vertexCount || this.firstVertex !== firstVertex || this.instanceCount !== instanceCount) {
+        this.vertexCount = vertexCount;
+        this.firstVertex = firstVertex;
+        this.instanceCount = instanceCount;
+        same = false;
+      }
+    }
+    let n = 0;
+    if (this.other(n++, d.pipeline.pipeline!)) same = false;
+    for (let i = 0; i < groups.length; i += 1) {
+      const group = groups[i]!.group!;
+      // (Where it is shared, a texture that comes in another size is exchanged in it, and the one of before is destroyed.)
+      if (this.other(n++, group)) same = false;
+      if (this.other(n++, cardsGroup(group))) same = false;
+    }
+    if (this.other(n++, d.indexData === null ? null : d.indexData.buffer!)) same = false;
+    for (let i = 0; i < vertexData.length; i += 1) if (this.other(n++, vertexData[i]!.buffer!)) same = false;
+    return same;
+  }
+
+  /** Whether the thing at `n` is another now than it was. */
+  private other(n: number, thing: GpuObject | null): boolean {
+    if (this.things[n] === thing) return false;
+    this.things[n] = thing;
+    return true;
+  }
+}
+
+let recorded: boolean | undefined;
+/** Whether held draws are recorded by themselves ({@link OWN_RECORDINGS_URL_PARAM}). */
+const recordsOwn = (): boolean => (recorded ??= pageFlagOn(pageSearch(), OWN_RECORDINGS_URL_PARAM));
 
 /** `record`'s draw, held (null: three draws it). */
 export function directDrawOf(record: DirectRecord, backend: Backend): DirectDraw | null {
@@ -86,11 +218,12 @@ export function directDrawOf(record: DirectRecord, backend: Backend): DirectDraw
     indexFormat: index?.array instanceof Uint16Array ? 'uint16' : 'uint32',
     vertices,
     vertexData: vertices.map(data),
+    own: new OwnRecording(),
   };
 }
 
-/** Record `d` into the pass of `to`; false: nothing was recorded, three is to draw it. `info`: three's counts. */
-export function drawDirect(d: DirectDraw, to: PassData, backend: Backend, info: { update(object: object, count: number, copies: number): void }): boolean {
+/** Record `d` into the pass of `to`; false: nothing was recorded, three is to draw it. `info`: three's counts; `context`: the render it is in (null: it is made by its own calls always). */
+export function drawDirect(d: DirectDraw, to: PassData, backend: Backend, info: { update(object: object, count: number, copies: number): void }, context: object | null = null): boolean {
   const { record, pipeline, groups, index, vertices } = d;
   const pass = to.currentPass;
   const sets = to.currentSets;
@@ -98,6 +231,17 @@ export function drawDirect(d: DirectDraw, to: PassData, backend: Backend, info: 
   for (let i = 0; i < groups.length; i += 1) if (groups[i]!.group === undefined) return false;
   const params = record.getDrawParameters();
   if (params === null) return true;
+  const g = record.geometry as THREE.BufferGeometry & { indirect?: object | null; indirectOffset?: number | number[] };
+  // (Nobody is told when the buffer the card counts in is made anew.)
+  const counts: Counts = { params, indirect: (g.indirect ?? null) === null ? null : (backend.get(g.indirect!) as Data).buffer!, offset: g.indirectOffset ?? 0 };
+  if (counts.indirect === null) info.update(record.object, params.vertexCount, params.instanceCount);
+  const own = context !== null && recordsOwn() ? d.own.of(d, counts, context, backend) : null;
+  if (own !== null) {
+    pass.executeBundles(own);
+    // (A bundle leaves the pass with nothing set.)
+    if (sets.pipeline !== null) to.currentSets = { attributes: [], bindingGroups: [], pipeline: null, index: null };
+    return true;
+  }
   if (sets.pipeline !== pipeline.pipeline) pass.setPipeline((sets.pipeline = pipeline.pipeline));
   const bound = sets.bindingGroups;
   for (let i = 0; i < groups.length; i += 1) {
@@ -115,25 +259,6 @@ export function drawDirect(d: DirectDraw, to: PassData, backend: Backend, info: 
     pass.setVertexBuffer(i, d.vertexData[i]!.buffer!);
     at[i] = v;
   }
-  const g = record.geometry as THREE.BufferGeometry & { indirect?: object | null; indirectOffset?: number | number[] };
-  const indirect = g.indirect ?? null;
-  if (indirect === null) {
-    if (index !== null) pass.drawIndexed(params.vertexCount, params.instanceCount, params.firstVertex, 0, 0);
-    else pass.draw(params.vertexCount, params.instanceCount, params.firstVertex, 0);
-    info.update(record.object, params.vertexCount, params.instanceCount);
-    return true;
-  }
-  // (Nobody is told when it is made anew.)
-  const buffer = (backend.get(indirect) as Data).buffer!;
-  const offset = g.indirectOffset ?? 0;
-  if (typeof offset === 'number') {
-    if (index !== null) pass.drawIndexedIndirect(buffer, offset);
-    else pass.drawIndirect(buffer, offset);
-  } else {
-    for (let i = 0; i < offset.length; i += 1) {
-      if (index !== null) pass.drawIndexedIndirect(buffer, offset[i]!);
-      else pass.drawIndirect(buffer, offset[i]!);
-    }
-  }
+  count(pass, index !== null, counts);
   return true;
 }

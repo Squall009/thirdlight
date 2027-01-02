@@ -223,6 +223,18 @@ describe('the light volume update beside the drawing', () => {
     expect(pacing.worksEvenly(1)).toBe(false);
   });
 
+  it('counts what is refined beside others by its own cost, their dispatch has its fixed time anyway', () => {
+    const pacing = new VolumePacing(32);
+    // (Nothing known: as many as the frame takes.)
+    expect(pacing.beside(1)).toBe(Infinity);
+    for (let k = 0; k < 40; k++) pacing.read(k % 2 === 0 ? 450 : 750, 0.4 + (k % 2 === 0 ? 450 : 750) * 0.001);
+    const steps = [pacing.beside(0.4)];
+    pacing.read(450, 0.85);
+    steps.push(pacing.beside(0.4));
+    // 0.4 ms of bricks at 0.001 ms each, a quarter above and below in turn: the fit goes on.
+    expect(steps.sort((x, y) => x - y)).toEqual([300, 500]);
+  });
+
   it('says what a dispatch costs once two sizes were read, and nothing before', () => {
     const pacing = new VolumePacing(32);
     expect(pacing.ms(32)).toBe(0);

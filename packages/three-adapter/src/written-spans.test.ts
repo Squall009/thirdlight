@@ -49,4 +49,19 @@ describe('the spans written of a buffer', () => {
     const covered = rangesOf(a);
     for (const at of [0, 1000, 2000, 50_000, 60_000, 60_499]) expect(covered.some(([from, to]) => from! <= at && to! >= at + 4)).toBe(true);
   });
+
+  it('sorts and merges out-of-order and interleaved two-half writes before flushing', () => {
+    const a = attribute();
+    const s = new WrittenSpans(100);
+    // Simulate double-buffered palette writes interleaved across half 0 (0..) and half 1 (50000..).
+    for (let i = 0; i < 6; i += 1) {
+      s.mark(50_000 + i * 200, 150);
+      s.mark(i * 200, 150);
+    }
+    // Overlapping and reverse-order writes inside half 0.
+    s.mark(450, 80);
+    s.mark(100, 120);
+    expect(s.flush(a)).toBe(true);
+    expect(rangesOf(a)).toEqual([[0, 1150], [50_000, 51_150]]);
+  });
 });

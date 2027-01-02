@@ -65,6 +65,54 @@ function followed(usual: number, ms: number): number {
   return usual === 0 ? ms : usual + (Math.min(ms, usual * COUNTS_AS_MOST) - usual) * FOLLOW;
 }
 
+/** What a picture's way is written down as ({@link PictureLog}): a number each, and when. */
+export const PICTURE_LOG_MARKS = Object.freeze({
+  /** An animation frame ran, and one that shows a picture drawn before it. */
+  frame: 1,
+  frameShows: 2,
+  /** A picture was begun in it; behind it. */
+  begun: 3,
+  begunBehind: 4,
+  /** It has to wait for the card; for the answer it shows. */
+  waitsForCard: 5,
+  waitsForAnswer: 6,
+  /** It was handed over; the card is done with one. */
+  handed: 7,
+  done: 8,
+  /** What the next one shows was asked for; came. */
+  asked: 9,
+  answered: 10,
+});
+
+/** The page flag that has the way of every picture written down (`?pictureLog=on`): a diagnostic. */
+export const PICTURE_LOG_URL_PARAM = 'pictureLog';
+/** Where a page that writes it down has it. */
+export const PICTURE_LOG_HOOK = '__tlPictureLog';
+
+/** The newest marks of the pictures' ways: pairs of what and when (ms, the page's clock), the oldest first. */
+export class PictureLog {
+  private readonly ring = new Float64Array(2 * 65_536);
+  private n = 0;
+
+  add(what: number, at: number): void {
+    const o = (2 * this.n) % this.ring.length;
+    this.ring[o] = what;
+    this.ring[o + 1] = at;
+    this.n += 1;
+  }
+
+  /** The marks from `since` on. */
+  read(since = 0): number[] {
+    const out: number[] = [];
+    const size = this.ring.length / 2;
+    for (let i = Math.max(0, this.n - size); i < this.n; i += 1) {
+      const o = (2 * i) % this.ring.length;
+      if (this.ring[o + 1]! >= since) out.push(this.ring[o]!, this.ring[o + 1]!);
+    }
+    return out;
+  }
+}
+
 /** What became of the pictures (Play diagnostics). */
 export interface PictureLineStats {
   /** Pictures the card may still have to do when the next is begun (null: any number), and those it has now. */
@@ -146,6 +194,8 @@ export class PictureLine {
   private unheard = 0;
   private aheadOf = 0;
   private readonly answer = new Answer();
+  /** Where the pictures' ways are written down (null: nowhere). */
+  log: PictureLog | null = pictureLogFromUrl((globalThis as { location?: { search?: string } }).location?.search ?? '');
 
   /** `now`: the page's clock (ms); `soon`: runs what it is given in a task of its own, at once behind the running one; `later`: so many ms from now. */
   constructor(
@@ -158,6 +208,7 @@ export class PictureLine {
   handed(done: PromiseLike<unknown>): void {
     this.before += 1;
     this.handedAt = this.now();
+    this.log?.add(PICTURE_LOG_MARKS.handed, this.handedAt);
     this.page = followed(this.page, this.handedAt - this.begunAt);
     const over = (): void => {
       this.before -= 1;
@@ -170,6 +221,7 @@ export class PictureLine {
 
   /** The page is told at `at` that the card is done with another picture. */
   private done(at: number): void {
+    this.log?.add(PICTURE_LOG_MARKS.done, at);
     if (at - this.handedAt >= HEARD_BEHIND_MS) {
       this.doneAt = at;
       return;
@@ -180,12 +232,16 @@ export class PictureLine {
 
   /** What the next picture shows is asked for: `answered` tells that it is here. */
   asked(): void {
-    this.answer.asked(this.now());
+    const at = this.now();
+    this.log?.add(PICTURE_LOG_MARKS.asked, at);
+    this.answer.asked(at);
   }
 
   /** What was asked for is here: a picture that waits for it is drawn. */
   answered(): void {
-    this.answer.came(this.now());
+    const at = this.now();
+    this.log?.add(PICTURE_LOG_MARKS.answered, at);
+    this.answer.came(at);
     this.go();
   }
 
@@ -194,6 +250,7 @@ export class PictureLine {
     this.fast = variable || (displayMs > 0 && displayMs <= (this.fast ? FAST_DISPLAY_LEFT_MS : FAST_DISPLAY_MS));
     this.goesOut = this.toGoOut;
     this.toGoOut = false;
+    this.log?.add(this.goesOut ? PICTURE_LOG_MARKS.frameShows : PICTURE_LOG_MARKS.frame, this.now());
     if (this.wanted === null) return this.goesOut && !this.fast;
     if (nowMs - this.wantedAt >= LONGEST_WAIT_MS) {
       this.unheard += 1;
@@ -208,6 +265,7 @@ export class PictureLine {
     const at = this.now();
     const room = this.room();
     if (room && !this.goesOut) {
+      this.log?.add(PICTURE_LOG_MARKS.begun, at);
       this.begins(at);
       draw(null);
       return;
@@ -218,6 +276,7 @@ export class PictureLine {
     if (room || this.needed(at)) this.soon(this.go);
     else {
       this.waited += 1;
+      this.log?.add(PICTURE_LOG_MARKS.waitsForCard, at);
       this.lookAgain(at);
     }
   }
@@ -273,7 +332,11 @@ export class PictureLine {
       this.lookAgain(at);
       return;
     }
-    if (this.answer.awaited(at, this.later, this.go)) return;
+    if (this.answer.awaited(at, this.later, this.go)) {
+      this.log?.add(PICTURE_LOG_MARKS.waitsForAnswer, at);
+      return;
+    }
+    this.log?.add(PICTURE_LOG_MARKS.begunBehind, at);
     this.wanted = null;
     this.toGoOut = true;
     this.waitedMs += Math.max(0, at - this.wantedAt);
@@ -297,4 +360,12 @@ export function picturesAheadFromUrl(search: string): number | null | undefined 
   const asked = new URLSearchParams(search).get(PICTURES_AHEAD_URL_PARAM);
   if (asked === 'off') return null;
   return asked !== null && /^[0-9]$/.test(asked) ? Number(asked) : undefined;
+}
+
+/** The log a page's address asks for (null: none), where a reader finds it ({@link PICTURE_LOG_HOOK}). */
+export function pictureLogFromUrl(search: string, on: Record<string, unknown> = globalThis as unknown as Record<string, unknown>): PictureLog | null {
+  if (new URLSearchParams(search).get(PICTURE_LOG_URL_PARAM) !== 'on') return null;
+  const log = new PictureLog();
+  on[PICTURE_LOG_HOOK] = log;
+  return log;
 }

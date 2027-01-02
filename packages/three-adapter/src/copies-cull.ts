@@ -103,6 +103,13 @@ export class CopyBlocksCull {
     return out;
   }
 
+  /** Whether some copy has a size: a set kept ready for copies to come, or whose last one left, has none, and no pass draws it. */
+  sized(): boolean {
+    const bl = this.prepared.blocks;
+    for (let o = 5; o < bl.length; o += BLOCK_FLOATS) if (bl[o]! > 0) return true;
+    return false;
+  }
+
   /** Whether the key light's maps may take a cast of the set for `view`, wherever its copies stand (`w`: the world it stands at). */
   reached(view: CullView, bounds: THREE.Sphere, w: ArrayLike<number>): boolean {
     if (bounds.isEmpty()) return true;

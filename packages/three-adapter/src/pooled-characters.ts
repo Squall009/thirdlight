@@ -89,7 +89,8 @@ export class PooledCharacters {
    * the characters a batch draws, but those in `skip` (not posed this frame: nothing draws them, or as they were).
    */
   frame(skip?: Pick<ReadonlySet<string>, 'has'>): void {
-    const drawn = new Set<THREE.Skeleton>();
+    const drawn = this.drawn;
+    drawn.clear();
     for (const [id, c] of this.characters) {
       if (skip?.has(id) !== true) c.owed = true;
       if (!c.owed || !c.meshes.some((m) => this.drawOf(m) !== null)) continue;

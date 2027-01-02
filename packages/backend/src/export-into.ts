@@ -2,7 +2,7 @@
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { EXPORT_BOOTSTRAP, EXPORT_ENGINE_DIR, exportProject, type ClosureTextureSlots, type ExportFs, type ExportVoxelWorlds } from '@thirdlight/exporter';
-import { SHADER_LIST_FILE } from '@thirdlight/shared';
+import { SHADER_LIST_FILE, TEXTURE_LEVELS_FILE } from '@thirdlight/shared';
 import type { WorkspaceService } from '@thirdlight/workspace';
 
 import type { BackendConfig } from './config';
@@ -60,8 +60,13 @@ export type ExportInto = ReturnType<typeof makeExportInto>;
 
 /** What exports a project into a folder of `exportRoot`. `link`: as a draft whose files on disk are put there by it. */
 export function makeExportInto({ config, behaviorCompiler, service, textureSlots, voxelWorlds }: ExportIntoDeps) {
-  return (projectId: string, engineRoot: string, exportRoot: string, link?: (from: string, to: string) => void) =>
-    exportProject({
+  return (projectId: string, engineRoot: string, exportRoot: string, link?: (from: string, to: string) => void) => {
+    /** A file at the top of the project's folder (null: there is none). */
+    const recorded = (name: string): Uint8Array | null => {
+      const file = join(service.gameDir(projectId) ?? '', name);
+      return existsSync(file) ? readFileSync(file) : null;
+    };
+    return exportProject({
       projectId,
       title: projectNameOf(service, projectId),
       service,
@@ -80,13 +85,12 @@ export function makeExportInto({ config, behaviorCompiler, service, textureSlots
       // Block-layer cells ship as gzip-compressed chunk data.
       gzip: nodeGzip,
       ...(link !== undefined ? { link } : {}),
-      shaderList: () => {
-        const file = join(service.gameDir(projectId) ?? '', SHADER_LIST_FILE);
-        return existsSync(file) ? readFileSync(file) : null;
-      },
+      shaderList: () => recorded(SHADER_LIST_FILE),
+      textureLevels: () => recorded(TEXTURE_LEVELS_FILE),
       ...(voxelWorlds !== undefined ? { voxelWorlds } : {}),
       threePackageJson: join(engineRoot, 'node_modules/three/package.json'),
       typescriptPackageJson: join(engineRoot, 'node_modules/typescript/package.json'),
       lockfile: join(engineRoot, 'package-lock.json'),
     });
+  };
 }

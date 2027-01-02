@@ -41,7 +41,7 @@
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
 import { RenderObjectRefreshType } from 'three';
-import { NodeMaterial, StorageBufferAttribute, type NodeBuilder } from 'three/webgpu';
+import { NodeMaterial, type NodeBuilder } from 'three/webgpu';
 import { INTERACTOR_DEFAULTS, INSTANCE_FLOATS } from '@thirdlight/project-model';
 import { lodLevelOf, lodLevelStep } from '@thirdlight/shared';
 
@@ -49,7 +49,8 @@ import { CULLED_COPIES_KEY, INSTANCE_CULLER_KEY, PAINT_SLOT_ATTRIBUTE, setGpuCop
 import { reportsOwnCasts, setCasterBoundsTest, type StaticShadowRevision } from './shadow-casters';
 import { SetStaticCast, type SetCasterCounts } from './set-static-cast';
 import { addStaticDrawScope, markStaticDraw } from './static-draws';
-import { buildDrawsCopyRows, COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, rowsColumn, rowsIndex, rowsPlacement, type CopyRowDraw } from './copy-rows-draw';
+import { buildDrawsCopyRows, COPY_ROW_KEY, COPY_ROWS_ATTRIBUTE, installCopyRows, rowsColumn, rowsIndex, rowsPlacement, TableRowDraw, type CopyRowDraw } from './copy-rows-draw';
+import { LiveRowsSource, type RowsKept } from './copy-rows-source';
 import type { CopyRowsMesh, CopyRowsSource } from './copy-rows';
 import { type CopyCamera, type CopyRowBinding, type InstanceOcclusion } from './occlusion-instances';
 import { vertexReachOf } from './vertex-reach';
@@ -71,12 +72,13 @@ import { lodSwitchesOf, LodTuning, pickLodLevel, type LodSwitch } from './lod-sw
 import { KEEP_MATERIAL_KEY } from './material-keys';
 import { setCopyBend, setCopyRoot } from './node-materials';
 import { PAINT_COPIES_KEY, PAINT_MESH_KEY, PAINT_STREAM_KEY } from './vertex-paint-draw';
-import { maxScaleOf, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable, type ViewCullRest } from './view-cull';
+import { CulledWithGroup, maxScaleOf, nextGuardPart, SphereSide, STATIC_SHADOW_CAMERA_KEY, VIEW_CULL_KEY, type CullView, type ViewCullable, type ViewCullRest } from './view-cull';
 import { EyeNodes } from './view-eyes';
 import { addRefreshRule, watched, type NeedsRefresh } from './observer-refresh';
 import { texelTexture } from './texel-texture-node';
 import type { ModelInstance } from './visual';
 import { DRAWN_ELSEWHERE_KEY, programKeyOf, type WarmDraw } from './program-warmer';
+import { dropMark } from './user-marks';
 import { levelNearestMetres, syncWindStill, windKeyOf } from './wind-reach';
 
 const TSL: N = TSLTyped;
@@ -124,8 +126,6 @@ const floatTexture = (data: Float32Array, width: number, height: number): THREE.
  */
 const NO_COPIES = floatTexture(new Float32Array(4), 1, 1);
 const NO_LIST = floatTexture(new Float32Array(4), 1, 1);
-/** A row draw's pools before it has any (never read: it draws nothing then). */
-const NO_STORAGE = new StorageBufferAttribute(new Uint32Array(4), 1);
 
 /** One draw's per-object inputs (vec4s, so a draw updates a handful of uniforms). */
 interface CopyDraw {
@@ -360,6 +360,8 @@ interface SetDraw {
   wanted: boolean;
   /** Whether {@link setWanted} has applied {@link wanted} to the mesh/share at least once. */
   wantedSet: boolean;
+  /** Whether it cast into the frame's own shadow maps, not from the static one, when the set was last culled. */
+  live: boolean;
 }
 
 /** How a copies set is made: an instance set's options, its copies prepared ahead (a worker's), and a shadow-only draw near the eye. */
@@ -474,6 +476,8 @@ class SetRest implements ViewCullRest {
   still = false;
   visited = false;
   news = 0;
+  /** Its own part, or that of the share it draws through: a share's sets are culled again in one picture. */
+  part = nextGuardPart();
   private changed = true;
 
   /** Something of the set changed: its lists are made again at the next cull. */
@@ -561,9 +565,9 @@ export class GpuCopySet {
   /**
    * Culls that worked the lists out again (the diagnostics' counts follow them), whether none were needed, the last
    * static-map state seen, how many draws are currently wanted, and what the last cull found that another view may find
-   * again: whether a draw casts live, and what is needed of it.
+   * again: whether a draw casts live, and what is needed of it. `timed`: a draw is shown only for a while longer.
    */
-  private readonly culled = { count: 0, unneeded: false, rows: false, staticStamp: 0, shareStatic: false, castStatic: false, wantedCount: 0, casts: false, localShadows: false, needs: BY_LEVEL };
+  private readonly culled = { count: 0, unneeded: false, rows: false, staticStamp: 0, shareStatic: false, castStatic: false, wantedCount: 0, casts: false, localShadows: false, needs: BY_LEVEL, timed: false };
   /** Its blocks as the cull reads them between frames (copies-cull.ts). */
   private readonly blocksCull: CopyBlocksCull;
   /** What the view culler calls once a frame for all of the set's draws. */
@@ -577,12 +581,16 @@ export class GpuCopySet {
     // Most sets are out of view or past their end and stay it: that is read off their spheres alone.
     asBefore: (exact) => {
       const { culled, blocksCull: blocks } = this;
-      const view = exact.guard;
+      const view = exact.guardFor(this.rest.part);
       if (view === null || view !== this.view || culled.needs === BY_LEVEL || view.hasLocalShadows !== culled.localShadows) return false;
       if (this.cast !== null) {
         if ((this.share?.castsStaticNow() ?? false) !== culled.shareStatic) return false;
         // The static map was drawn again, and may hold more or less of the set: what it no longer holds casts live.
-        if (staticStampOf(this.share, this.cast) !== culled.staticStamp && (culled.needs !== 0 || this.castsLive(this.table !== null, view.hasLocalShadows) !== culled.casts)) return false;
+        const drawn = staticStampOf(this.share, this.cast);
+        if (drawn !== culled.staticStamp) {
+          if (!this.castsAsBefore(this.table !== null, view.hasLocalShadows)) return false;
+          culled.staticStamp = drawn;
+        }
       }
       const { end } = this.drawEnd;
       const side = blocks.wholeSide(view, this.bounds, this.world);
@@ -750,39 +758,10 @@ export class GpuCopySet {
       // Culled through the set (one listing a frame for all its draws); the frame probe reads the copies the view sees once per list.
       const firstOfList = !this.draws.some((x) => x.list === list);
       const firstOfSet = this.draws.length === 0;
-      const set = this;
-      mesh.userData[VIEW_CULL_KEY] = {
-        cull: (): boolean => false,
-        group: this.culler,
-        get inView(): number {
-          return set.table !== null ? (firstOfSet ? set.table.copySets.inViewOf(set.rowsSource) : 0) : firstOfList ? list.copiesInView : 0;
-        },
-      };
+      mesh.userData[VIEW_CULL_KEY] = new CulledWithGroup(this.culler, () => (this.table !== null ? (firstOfSet ? this.table.copySets.inViewOf(this.rowsSource) : 0) : firstOfList ? list.copiesInView : 0));
       mesh.userData[INSTANCE_SET_KEY] = true;
       const binding: CopyRowBinding = { mode: 0, list: 0, row: null };
-      const pools = { matrices: NO_STORAGE, slots: NO_STORAGE, lists: NO_STORAGE, visible: NO_STORAGE, counts: NO_STORAGE, draws: NO_STORAGE, rangeToRow: NO_STORAGE };
-      const row: CopyRowDraw = {
-        binding,
-        local: draw.local,
-        bend: options.bendAway ?? INTERACTOR_DEFAULTS.ruleBend,
-        get mergedPath() {
-          return set.table?.mergedPath;
-        },
-        pools: () => {
-          // One object, refreshed in place: asked for every draw every frame.
-          const t = this.table;
-          if (t === null || binding.row === null) return null;
-          pools.matrices = binding.row.matrices;
-          pools.slots = binding.row.slots;
-          pools.lists = binding.row.lists;
-          const extra = t.copyBuffers();
-          pools.visible = extra.state;
-          pools.counts = extra.counts;
-          pools.draws = extra.draws;
-          pools.rangeToRow = extra.rangeToRow;
-          return pools;
-        },
-      };
+      const row = new TableRowDraw(binding, draw.local, options.bendAway ?? INTERACTOR_DEFAULTS.ruleBend, () => this.table);
       // The marks on its geometry key its program (past the wind's reach; read from the table's pools), and three takes
       // the key when the program is first looked for: marked after that, no program built ahead would be its own.
       const beforeItsProgram: BeforeProgram = (scene) => {
@@ -810,7 +789,7 @@ export class GpuCopySet {
       mesh.raycast = near ? () => undefined : (raycaster, hits) => this.raycastFrom(mesh, raycaster, hits);
       this.group.add(mesh);
       const index = this.draws.length;
-      const entry: SetDraw = { index, mesh, list, part, near, geometry, binding, row, windKey: '', wanted: false, wantedSet: false };
+      const entry: SetDraw = { index, mesh, list, part, near, geometry, binding, row, windKey: '', wanted: false, wantedSet: false, live: false };
       this.draws.push(entry);
       if (list.firstDrawIndex < 0) list.firstDrawIndex = index;
       // Its set reports what changes under the static map; the map reaches it while any block sphere meets the map.
@@ -827,59 +806,38 @@ export class GpuCopySet {
 
   /** What the culled-instance table reads of this set (copy-rows.ts). */
   private makeRowsSource(): CopyRowsSource {
-    const set = this;
     const p = this.prepared;
     const groups = this.plan.groups.map((g) => ({ distances: g.distances, culls: g.culls }));
     const meshes: CopyRowsMesh[] = this.draws.map((d) => ({ mesh: d.mesh, group: d.part.lod, level: d.part.lod >= 0 ? d.part.level : 0, near: d.near, staticAll: d.list.staticAll, local: d.row.local, bend: d.row.bend }));
-    return {
+    const kept: RowsKept = {
       count: p.count,
       groups,
       meshes,
-      get copiesVersion() {
-        return set.revision + set.presence.written;
-      },
-      get share() {
-        return set.share?.rows ?? null;
-      },
       writeCopies: (target, at) => {
-        const presence = set.presence.words;
+        const presence = this.presence.words;
         for (let slot = 0; slot < p.count; slot += 1) {
           const t = slot * COPY_TEXEL_FLOATS;
           const o = (at + slot) * COPY_ROW_FLOATS;
           for (let k = 0; k < 12; k += 1) target[o + k] = p.texels[t + k]!;
           target[o + 12] = Math.max(Math.abs(p.texels[t + 8]!), Math.abs(p.texels[t + 9]!), Math.abs(p.texels[t + 10]!));
           // Its block's place among the blocks' levels (block-major, a level per group), where blocks pick for their copies.
-          target[o + 13] = set.blockOf[slot]! * Math.max(1, groups.length);
+          target[o + 13] = this.blockOf[slot]! * Math.max(1, groups.length);
           target[o + 14] = presence?.[p.order[slot]!] ?? 0;
           target[o + 15] = 1;
         }
         return null;
       },
-      get world() {
-        return set.draws[0]!.mesh.matrixWorld;
-      },
       modelReach: this.sphere.radius,
       modelCentre: this.sphere.centre,
-      get density() {
-        const d = set.density;
-        return d.w > 0.5 ? { from: d.x, to: d.y, min: d.z } : null;
-      },
       nearReach: this.options.shadowDistance ?? null,
-      get end() {
-        return set.drawEnd.end;
-      },
-      blockLevels: () => (set.perCopy ? null : set.blockLevels),
-      // Its levels are picked, and its end taken, by a cull that lists its blocks anew; its falloff never changes.
-      get changes() {
-        return set.culled.count;
-      },
+      blockLevels: () => (this.perCopy ? null : this.blockLevels),
       told: this.rest,
       tuning: this.tuning,
       vertexReach: () => {
         // The largest copy (its block's), for a draw whose vertices move by the copy's size (an impostor's quad).
         const largest = p.largestScale;
         let r = 0;
-        for (const d of set.draws) {
+        for (const d of this.draws) {
           const v = vertexReachOf(d.mesh, largest);
           if (v === null) return null;
           r = Math.max(r, v);
@@ -888,18 +846,30 @@ export class GpuCopySet {
       },
       // In the scene this frame: the view culler (which hears what the render graph attaches) culled it since asked.
       shown: () => {
-        const was = set.rest.visited;
-        set.rest.visited = false;
+        const was = this.rest.visited;
+        this.rest.visited = false;
         // Out of the scene: what it wanted of its share is withdrawn (its own meshes left with it).
-        if (!was && set.share !== null) for (const d of set.draws) set.setWanted(d, false);
-        return !set.disposed && was;
+        if (!was && this.share !== null) for (const d of this.draws) this.setWanted(d, false);
+        return !this.disposed && was;
       },
       // A set none of whose draws any pass needs now keeps its places but is not listed (its copies are not picked).
-      drawn: () => set.culled.wantedCount > 0,
+      drawn: () => this.culled.wantedCount > 0,
       // A static caster's copies stay placed for the static shadow map's pass, needed by the view or not.
-      castsStatic: () => set.cast?.wantsPlaces() === true,
-      released: () => set.unadopt(),
+      castsStatic: () => this.cast?.wantsPlaces() === true,
+      released: () => this.unadopt(),
     };
+    return new LiveRowsSource(kept, {
+      copiesVersion: () => this.revision + this.presence.written,
+      share: () => this.share?.rows ?? null,
+      world: () => this.draws[0]!.mesh.matrixWorld,
+      density: () => {
+        const d = this.density;
+        return d.w > 0.5 ? { from: d.x, to: d.y, min: d.z } : null;
+      },
+      end: () => this.drawEnd.end,
+      // Its levels are picked, and its end taken, by a cull that lists its blocks anew; its falloff never changes.
+      changes: () => this.culled.count,
+    });
   }
 
   /** The scene's culled-instance table takes the set's draws as its rows, if there is one that can (asked before their first program and their first draw). */
@@ -935,8 +905,8 @@ export class GpuCopySet {
       d.geometry.deleteAttribute(COPY_ROWS_ATTRIBUTE);
       d.geometry.indirect = null;
       d.mesh.userData[COVER_DRAW_KEY] = copiesPlacement;
-      delete d.mesh.userData[COPY_ROW_KEY];
-      delete d.mesh.userData[CULLED_COPIES_KEY];
+      dropMark(d.mesh.userData, COPY_ROW_KEY);
+      dropMark(d.mesh.userData, CULLED_COPIES_KEY);
       for (const m of Array.isArray(d.mesh.material) ? d.mesh.material : [d.mesh.material]) m.needsUpdate = true;
     }
     this.rest.dirty = true;
@@ -1038,6 +1008,8 @@ export class GpuCopySet {
       },
       release: () => {
         for (const m of held) built.add(keyOf(m));
+        // Shown for the precompile alone: as wanted again (the cull only touches what it wants otherwise than before).
+        for (const d of this.draws) if (d.wantedSet && held.includes(d.mesh)) this.setWanted(d, d.wanted, true);
         held = [];
         this.rest.dirty = true;
         if (this.exact !== null) this.cull(this.exact);
@@ -1060,7 +1032,7 @@ export class GpuCopySet {
    */
   cull(exact: CullView): boolean {
     if (this.disposed) return false;
-    const view = listsMayHoldTooMuch(this.table, this.share) ? (exact.guard ?? exact) : exact;
+    const view = listsMayHoldTooMuch(this.table, this.share) ? (exact.guardFor(this.rest.part) ?? exact) : exact;
     this.exact = exact;
     const grow = view.guardM;
     this.rest.visited = true;
@@ -1093,7 +1065,7 @@ export class GpuCopySet {
       // map's pass, and its share hears of it.
       const placed = this.table !== null ? this.table.copySets.placedOf(this.rowsSource) : this.adoptTried && this.share === null;
       // Placed for the static pass only where the key light's maps take casters (the static map lies within the cover).
-      const reached = this.blocksCull.reached(view, this.bounds, w);
+      const reached = this.blocksCull.sized() && this.blocksCull.reached(view, this.bounds, w);
       if (this.cast.sync(moved, placed, reached, this.member.worldSphere)) {
         this.rest.dirty = true;
         this.share?.memberCastChanged();
@@ -1120,10 +1092,14 @@ export class GpuCopySet {
       view.stamp === this.stamp &&
       this.tuning.revision === this.tuningRevision &&
       rows === this.culled.rows &&
-      staticStamp === this.culled.staticStamp &&
       shareStatic === this.culled.shareStatic &&
-      castStatic === this.culled.castStatic;
-    if (same) return false;
+      castStatic === this.culled.castStatic &&
+      // The static map is drawn again a piece at a time, many times a second: most of that is of others.
+      (staticStamp === this.culled.staticStamp || (!this.culled.timed && this.castsAsBefore(rows, view.hasLocalShadows)));
+    if (same) {
+      this.culled.staticStamp = staticStamp;
+      return false;
+    }
     const wasUnneeded = this.culled.unneeded;
     const wasDirty = this.rest.dirty;
     const staticStateChanged =
@@ -1150,10 +1126,15 @@ export class GpuCopySet {
     let changed = false;
     const side = this.blocksCull.wholeSide(view, this.bounds, w);
     const ws = this.blocksCull.wholeScale;
-    const casts = this.castsLive(rows, view.hasLocalShadows);
+    let casts = false;
+    for (const d of this.draws) {
+      d.live = this.castsLive(d, rows, view.hasLocalShadows);
+      casts ||= d.live;
+    }
     this.culled.casts = casts;
+    this.culled.timed = false;
     this.culled.localShadows = view.hasLocalShadows;
-    this.culled.unneeded = this.blocksCull.unneeded(view, side, this.drawEnd.end, casts);
+    this.culled.unneeded = !this.blocksCull.sized() || this.blocksCull.unneeded(view, side, this.drawEnd.end, casts);
     if (this.culled.unneeded) {
       this.culled.needs = 0;
       if (wasUnneeded && !moved && !wasDirty && !staticStateChanged) return false;
@@ -1203,7 +1184,7 @@ export class GpuCopySet {
       for (let li = 0; li < this.lists.length; li += 1) this.lists[li]!.needLit = false;
       for (let i = 0; i < this.draws.length; i += 1) {
         const d = this.draws[i]!;
-        if (d.mesh.castShadow && !this.drawInStaticMap(d, rows, view.hasLocalShadows)) {
+        if (d.live) {
           d.list.needLit = true;
           anyListNeedsLit = true;
         }
@@ -1289,6 +1270,7 @@ export class GpuCopySet {
           }
           list.nView = seenAny && (anySeen || counted || now < list.shownUntil) ? 1 : 0;
           list.nCand = litAny && (anyLit || counted || now < list.castUntil) ? 1 : 0;
+          this.culled.timed ||= (list.nView === 1 && !anySeen) || (list.nCand === 1 && !anyLit);
           list.nAll = list.staticAll ? nb : list.nCand;
           continue;
         }
@@ -1319,10 +1301,7 @@ export class GpuCopySet {
     // A draw no pass needs leaves three's walks: the view needs it while it sees one of its blocks; one that casts is
     // needed by the shadow cameras too (they draw casters off screen: as table rows, those where the key light's maps
     // take casters; drawn by the vertex stage, every candidate, and every block for a cached static map).
-    for (const d of this.draws) {
-      const needShadow = d.mesh.castShadow && !this.drawInStaticMap(d, rows, view.hasLocalShadows);
-      this.setWanted(d, d.list.nView > 0 || (needShadow && (d.list.nCand > 0 || (!rows && d.list.staticAll && d.list.nAll > 0))));
-    }
+    for (const d of this.draws) this.setWanted(d, d.list.nView > 0 || (d.live && (d.list.nCand > 0 || (!rows && d.list.staticAll && d.list.nAll > 0))));
     return changed;
   }
 
@@ -1391,6 +1370,7 @@ export class GpuCopySet {
       this.unadopt();
     }
     this.share = share;
+    this.rest.part = share.part;
     share.add(this.member);
     for (let i = 0; i < this.draws.length; i += 1) {
       const d = this.draws[i]!;
@@ -1407,9 +1387,10 @@ export class GpuCopySet {
     if (forget) this.table?.forgetCopies(this.rowsSource);
     this.table = null;
     this.share = null;
+    this.rest.part = nextGuardPart();
     this.adoptTried = false;
     for (const d of this.draws) {
-      delete d.mesh.userData[DRAWN_ELSEWHERE_KEY];
+      dropMark(d.mesh.userData, DRAWN_ELSEWHERE_KEY);
       d.mesh.visible = d.wanted;
       showForStaticPass(d.mesh, !d.wanted && this.cast?.castsNow(d) === true);
     }
@@ -1417,20 +1398,17 @@ export class GpuCopySet {
     s.remove(this.member);
   }
 
-  /** Whether draw `d` is currently held by the cached static shadow map (so dynamic passes can omit it when no local shadows exist). */
-  private drawInStaticMap(d: SetDraw, rows: boolean, hasLocalShadows: boolean): boolean {
-    if (!rows || hasLocalShadows || d.near || !d.mesh.castShadow) return false;
-    if (this.share !== null) return this.share.drawHeldInStatic(d.index);
-    return this.cast?.heldInStatic(d) === true;
+  /** Whether draw `d` casts into the frame's own shadow maps: the cached static one does not hold it, or local lights cast shadows. */
+  private castsLive(d: SetDraw, rows: boolean, hasLocalShadows: boolean): boolean {
+    if (!d.mesh.castShadow) return false;
+    if (!rows || hasLocalShadows || d.near) return true;
+    return !(this.share !== null ? this.share.drawHeldInStatic(d.index) : this.cast?.heldInStatic(d) === true);
   }
 
-  /** Whether one of its draws casts into the frame's own shadow maps, not from the static one. */
-  private castsLive(rows: boolean, hasLocalShadows: boolean): boolean {
-    for (let i = 0; i < this.draws.length; i += 1) {
-      const d = this.draws[i]!;
-      if (d.mesh.castShadow && !this.drawInStaticMap(d, rows, hasLocalShadows)) return true;
-    }
-    return false;
+  /** Whether each of its draws casts live as it did when the set was last culled. */
+  private castsAsBefore(rows: boolean, hasLocalShadows: boolean): boolean {
+    for (let i = 0; i < this.draws.length; i += 1) if (this.castsLive(this.draws[i]!, rows, hasLocalShadows) !== this.draws[i]!.live) return false;
+    return true;
   }
 
   /** Write a list's header (its draws' constants: `LIST_FIXED_HEADER`, then its group's switch distances). */
@@ -1775,7 +1753,7 @@ export class GpuCopySet {
       showForStaticPass(d.mesh, false);
       reportsOwnCasts(d.mesh, null);
       setCasterBoundsTest(d.mesh, null);
-      delete d.mesh.userData[VIEW_CULL_KEY];
+      dropMark(d.mesh.userData, VIEW_CULL_KEY);
       d.mesh.removeFromParent();
       // The render objects go with the draw: its material may outlive it, and would keep them.
       d.mesh.dispose();
@@ -1787,37 +1765,80 @@ export class GpuCopySet {
   }
 }
 
+/** A set as its owner holds it (of one class: there are hundreds, asked in every frame). */
+class SetHandle implements GpuCopySetHandle {
+  readonly group: THREE.Group;
+  readonly count: number;
+  readonly rowBytes: number;
+  readonly member: ShareMember;
+
+  constructor(private readonly set: GpuCopySet) {
+    this.group = set.group;
+    this.count = set.count;
+    this.rowBytes = set.texture.image.data?.byteLength ?? 0;
+    this.member = set.member;
+  }
+
+  get meshes(): THREE.Mesh[] {
+    return [...this.set.meshes, ...this.set.nearShadows];
+  }
+
+  get drawMeshes(): readonly THREE.Mesh[] {
+    return this.set.meshes;
+  }
+
+  get nearShadows(): readonly THREE.Mesh[] {
+    return this.set.nearShadows;
+  }
+
+  get chunks(): GpuCopySetHandle['chunks'] {
+    return this.set.chunks;
+  }
+
+  setCopy(index: number, transform: Parameters<GpuCopySetHandle['setCopy']>[1]): void {
+    this.set.setCopies([{ index, transform }]);
+  }
+
+  setCopies(writes: readonly CopyWrite[]): void {
+    this.set.setCopies(writes);
+  }
+
+  copyOf(mesh: THREE.Object3D, instanceId: number): ReturnType<GpuCopySetHandle['copyOf']> {
+    return this.set.copyOf(mesh, instanceId);
+  }
+
+  copyBox(index: number): ReturnType<GpuCopySetHandle['copyBox']> {
+    return this.set.copyBox(index);
+  }
+
+  stats(): ReturnType<GpuCopySetHandle['stats']> {
+    return this.set.stats();
+  }
+
+  warmDraw(built: Set<string>): WarmDraw {
+    return this.set.warmDraw(built);
+  }
+
+  shareKey(): string | null {
+    return this.set.shareKey();
+  }
+
+  joinShare(share: ModelShare): void {
+    this.set.joinShare(share);
+  }
+
+  casterCounts(out: SetCasterCounts): void {
+    this.set.cast?.counts(out);
+  }
+
+  dispose(): void {
+    this.set.dispose();
+  }
+}
+
 /** Build a copies set of `template` for the first `count` copies of `floats` (the CPU instance set's surface, drawn on the GPU). */
 export function buildGpuCopySet(template: ModelInstance, floats: Float32Array, count: number, name: string, options: GpuCopySetOptions = {}): GpuCopySetHandle {
-  const set = new GpuCopySet(template, count, floats, name, options);
-  return {
-    group: set.group,
-    get meshes() {
-      return [...set.meshes, ...set.nearShadows];
-    },
-    get drawMeshes() {
-      return set.meshes;
-    },
-    get nearShadows() {
-      return set.nearShadows;
-    },
-    count: set.count,
-    rowBytes: set.texture.image.data?.byteLength ?? 0,
-    get chunks() {
-      return set.chunks;
-    },
-    setCopy: (index, transform) => set.setCopies([{ index, transform }]),
-    setCopies: (writes) => set.setCopies(writes),
-    copyOf: (m, i) => set.copyOf(m, i),
-    copyBox: (i) => set.copyBox(i),
-    stats: () => set.stats(),
-    warmDraw: (built) => set.warmDraw(built),
-    shareKey: () => set.shareKey(),
-    joinShare: (share) => set.joinShare(share),
-    member: set.member,
-    casterCounts: (out) => set.cast?.counts(out),
-    dispose: () => set.dispose(),
-  };
+  return new SetHandle(new GpuCopySet(template, count, floats, name, options));
 }
 
 /** Whether one of a shared set's draws holds values of its own now (a script's run-time values, per-object parameters, another material than its share's). */
@@ -1847,6 +1868,7 @@ function shareKeyOf(draws: readonly SetDraw[], head: string[]): string | null {
     for (const k of Object.keys(m.userData).sort()) {
       if (ownKeys.has(k) || k === GPU_COPIES_KEY) continue;
       const v: unknown = m.userData[k];
+      if (v === undefined) continue;
       if ((typeof v === 'object' && v !== null) || typeof v === 'function') return null;
       out.push(`${k}=${String(v)}`);
     }

@@ -14,14 +14,17 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { VOLUME_FOLLOW_EDGE_SHARE, VOLUME_OVERDUE_SHARE, volumeAtWindowEdge, volumeFollowingOnly, volumeStaleOrder, type StaleBrick } from './voxel-light-volume-following';
+import { StaleTurns, VOLUME_FOLLOW_EDGE_SHARE, VOLUME_ORDER_AHEAD, VOLUME_OVERDUE_SHARE, volumeAtWindowEdge, volumeFollowingOnly, volumeStaleOrder, type StaleBrick } from './voxel-light-volume-following';
 import { VOLUME_WINDOW_BRICKS } from './voxel-light-volume-layout';
+import { brickM } from './voxel-light-volume-windows';
 
 type B = { level: number; bx: number; by: number; bz: number; slot: number; updates: number; staleAt: number };
 
 const BOUND = 64;
 const SETTLE = 8;
 const DIMS = [24, 6, 24];
+/** Metres a side of a level-0 brick. */
+const brickM0 = brickM(0);
 
 /** The orbit: a level-0 window following an eye round a circle, a brick a column at y 0, `n` bricks updated a dispatch. */
 function orbit(steps: number, n: number, rule: boolean): { settledSteps: number; emptySteps: number; staleMin: number } {
@@ -246,5 +249,56 @@ describe('the light volume under a moving eye', () => {
       .slice(0, 6)
       .map((x) => x.b);
     expect(got.slice(6)).toEqual(nearExpected);
+  });
+});
+
+describe('an order made several dispatches ahead', () => {
+  const row = (n: number, staleAt = 0): B[] => Array.from({ length: n }, (_, i) => ({ level: 0, bx: i, by: 0, bz: 0, slot: 1, updates: 0, staleAt }));
+
+  it('takes the same bricks again until they have settled, then the ones behind them, on one order', () => {
+    const bricks = row(40, 100);
+    const stale = new Set(bricks);
+    const turns = new StaleTurns<B>();
+    expect(turns.take(stale, [0, 0, 0], 100, 32, 10)).toEqual(bricks.slice(0, 10));
+    expect(turns.take(stale, [0, 0, 0], 101, 32, 10)).toEqual(bricks.slice(0, 10));
+    for (const b of bricks.slice(0, 4)) stale.delete(b);
+    expect(turns.take(stale, [0, 0, 0], 102, 32, 10)).toEqual(bricks.slice(4, 14));
+    expect(turns.made).toBe(1);
+    // What went stale since then nearest the eye has its place with the next order.
+    const near = { level: 1, bx: 0, by: 0, bz: 0, slot: 1, updates: 0, staleAt: 102 };
+    stale.add(near);
+    expect(turns.take(stale, [0, 0, 0], 100 + VOLUME_ORDER_AHEAD - 1, 32, 10)).not.toContain(near);
+    expect(turns.take(stale, [0, 0, 0], 100 + VOLUME_ORDER_AHEAD, 32, 10)).toContain(near);
+    expect(turns.made).toBe(2);
+  });
+
+  it('is made anew when it runs out and when the eye comes into another brick', () => {
+    const bricks = row(40, 100);
+    const stale = new Set(bricks);
+    const turns = new StaleTurns<B>();
+    turns.take(stale, [0, 0, 0], 100, 32, 10);
+    for (const b of bricks.slice(0, 15)) stale.delete(b);
+    expect(turns.take(stale, [0, 0, 0], 101, 32, 10)).toEqual(bricks.slice(15, 25));
+    expect(turns.made).toBe(2);
+    const far = brickM0 * 39;
+    expect(turns.take(stale, [far, 0, 0], 102, 32, 10)).toEqual([...bricks.slice(30, 40)].reverse());
+    expect(turns.made).toBe(3);
+  });
+
+  it('gives those waiting long their share of each dispatch and no more, and lists each brick once', () => {
+    const near = row(30, 100);
+    const far = row(30, 0).map((b) => ({ ...b, bx: b.bx + 100 }));
+    const stale = new Set([...near, ...far]);
+    const turns = new StaleTurns<B>();
+    for (let clock = 100; clock < 100 + VOLUME_ORDER_AHEAD; clock++) {
+      const list = turns.take(stale, [0, 0, 0], clock, 32, 10);
+      expect(new Set(list).size).toBe(10);
+      expect(list.filter((b) => b.staleAt === 0)).toHaveLength(Math.ceil(10 * VOLUME_OVERDUE_SHARE));
+      for (const b of list) stale.delete(b);
+    }
+    // Nothing near is left: the ones waiting long have all of it. A brick without a place is never listed.
+    for (const b of near) stale.delete(b);
+    expect(turns.take(stale, [0, 0, 0], 110, 32, 6)).toHaveLength(6);
+    expect(turns.take(new Set([{ ...near[0]!, slot: -1 }]), [0, 0, 0], 200, 32, 6)).toEqual([]);
   });
 });

@@ -44,6 +44,7 @@ import { SURFACE_TEXEL_LIT } from './surface-light-wgsl';
 import { TERRAIN_RINGS_MAX, TERRAIN_RING_TEXELS } from './surface-cache-atlas';
 import { addRefreshRule, refreshOnReplaced, watched, type NeedsRefresh } from './observer-refresh';
 import { growStorageByCopy, sendStorage } from './storage-growth';
+import { dropMark } from './user-marks';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
@@ -94,8 +95,8 @@ export function markSurfaceRead(root: THREE.Object3D, kind: SurfaceReadKind | un
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh !== true) return;
     if (kind === undefined) {
-      delete o.userData[SURFACE_READ_KEY];
-      delete o.userData[SURFACE_SLOT_KEY];
+      dropMark(o.userData, SURFACE_READ_KEY);
+      dropMark(o.userData, SURFACE_SLOT_KEY);
     } else {
       o.userData[SURFACE_READ_KEY] = kind;
       if (slot !== undefined) o.userData[SURFACE_SLOT_KEY] = slot;

@@ -367,12 +367,14 @@ export class GpuEffectBatch {
     this.stepped.add(slot);
     const { floats, layout } = this.table;
     const time = at(this.table, slot, SLOT_ROW.time);
-    const step = { dt: floats[time]!, clear: floats[time + 3] === SLOT_FLAG_RESET, held: floats[at(this.table, slot, SLOT_ROW.position) + 3]! > 0.5 };
-    this.systems.forEach((s, j) => {
+    const clear = floats[time + 3] === SLOT_FLAG_RESET;
+    const held = floats[at(this.table, slot, SLOT_ROW.position) + 3]! > 0.5;
+    for (let j = 0; j < this.systems.length; j++) {
+      const s = this.systems[j]!;
       const births = floats[at(this.table, slot, layout.spawn[j]!)]!;
-      s.plan(slot, { ...step, births });
+      s.plan(slot, floats[time]!, clear, held, births);
       if (births > 0) this.births.add(s);
-    });
+    }
   }
 
   /** What the passes all systems share do of the next dispatch. */
@@ -380,16 +382,21 @@ export class GpuEffectBatch {
     const { floats, bits, layout } = this.table;
     for (const slot of this.stepped) {
       const o = at(this.table, slot, 0);
-      const row = (r: number, rows = 1): Float32Array => floats.subarray(o + r * 4, o + (r + rows) * 4);
-      const play = { slot, dt: floats[o]!, time: floats[o + 1]!, worldTime: floats[o + 2]!, clear: floats[o + 3] === SLOT_FLAG_RESET, duration: this.effect.duration, position: row(SLOT_ROW.position), rotation: row(SLOT_ROW.rotation), scale: row(SLOT_ROW.scale), before: row(SLOT_ROW.previous), wind: row(SLOT_ROW.wind), gust: row(SLOT_ROW.gust) };
+      const clear = floats[o + 3] === SLOT_FLAG_RESET;
       const held = floats[o + SLOT_ROW.position * 4 + 3]! > 0.5;
-      this.systems.forEach((s, j) => {
-        if (s.joint === null) return;
-        const r = layout.spawn[j]!;
-        const births = floats[o + r * 4]!;
+      for (let j = 0; j < this.systems.length; j++) {
+        const s = this.systems[j]!;
+        if (s.joint === null) continue;
+        const r = o + layout.spawn[j]! * 4;
+        const births = floats[r]!;
         const moves = s.moves(slot);
-        if (moves || births > 0) joint.add({ ...play, system: s.joint, ages: !(held && s.program.held), moves, births, serialBase: bits[o + r * 4 + 1]!, runs: row(r + 1, MAX_RUNS) });
-      });
+        if (!moves && births <= 0) continue;
+        joint.add({
+          system: s.joint, slot, floats, time: o + SLOT_ROW.time * 4, position: o + SLOT_ROW.position * 4, rotation: o + SLOT_ROW.rotation * 4, scale: o + SLOT_ROW.scale * 4,
+          before: o + SLOT_ROW.previous * 4, wind: o + SLOT_ROW.wind * 4, gust: o + SLOT_ROW.gust * 4, runs: r + 4,
+          duration: this.effect.duration, ages: !(held && s.program.held), clear, moves, births, serialBase: bits[r + 1]!,
+        });
+      }
     }
   }
 

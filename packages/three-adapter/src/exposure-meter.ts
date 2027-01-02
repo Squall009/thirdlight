@@ -58,12 +58,38 @@ const BLOCK = 8;
 const TAPS = 4;
 /** Half-float's largest value: a hotter pixel (a sun disc, an overflow) meters as this. */
 const MAX_LUMINANCE = 65504;
+/** Minimum gap between meter reads (ms): 20 Hz max for an adaptation curve that spans ~0.5–2 s. */
+const MIN_MEASURE_INTERVAL_MS = 50;
+
+/** WebGPU buffer usage/map bits (`MAP_READ | COPY_DST`, `MAP_READ`). */
+const [GPU_MAP_READ, GPU_COPY_DST] = [0x1, 0x8];
 
 /** A picture that takes all of its texture. */
 const WHOLE = new PicturePart();
 
+interface GpuReadBuffer {
+  mapAsync(mode: number, offset?: number, size?: number): Promise<unknown>;
+  getMappedRange(offset?: number, size?: number): ArrayBuffer;
+  unmap(): void;
+  destroy(): void;
+}
+
+interface WebGpuBackendLike {
+  readonly isWebGPUBackend?: boolean;
+  readonly device?: {
+    createBuffer?(d: { label: string; size: number; usage: number }): GpuReadBuffer;
+    createCommandEncoder?(): {
+      copyTextureToBuffer(src: { texture: object; origin: { x: number; y: number; z: number } }, dst: { buffer: GpuReadBuffer; bytesPerRow: number }, size: { width: number; height: number }): void;
+      finish(): unknown;
+    };
+    readonly queue?: { submit?(work: unknown[]): void };
+  };
+  get?(o: object): { readonly texture?: object };
+}
+
 interface ReadingRenderer extends OwnTargetRenderer {
   readRenderTargetPixelsAsync(t: THREE.RenderTarget, x: number, y: number, w: number, h: number): Promise<ArrayBufferView>;
+  readonly backend?: WebGpuBackendLike;
 }
 
 /** The place of a picture under `on` (0 … 1 across and down) of a grid that lies between four corners: two above (x, y each), and two below. */
@@ -117,6 +143,10 @@ export class ExposureMeter {
   private readonly coarsePass = meanPass('exposure-reduce', BLOCK, (i, j) => texture(this.fine.texture).load(ivec2(screenCoordinate.xy).mul(BLOCK).add(ivec2(i, j))).r);
   private busy = false;
   private disposed = false;
+  private lastMeasureMs = Number.NEGATIVE_INFINITY;
+  private readBuf: GpuReadBuffer | null = null;
+  private readDevice: unknown = null;
+  private readonly pixels = new Float32Array(METER_WIDTH * METER_HEIGHT * 4);
   /** Its passes have their programs. */
   private made = false;
 
@@ -126,9 +156,13 @@ export class ExposureMeter {
    */
   measure(renderer: unknown, source: MeterSource): void {
     if (this.disposed || this.busy) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this.lastMeasureMs < MIN_MEASURE_INTERVAL_MS) return;
     const r = renderer as ReadingRenderer;
     this.draw(r, source);
+    this.lastMeasureMs = now;
     this.busy = true;
+    if (this.readGpu(r)) return;
     readbackOwner('exposure', () => r.readRenderTargetPixelsAsync(this.coarse, 0, 0, METER_WIDTH, METER_HEIGHT)).then(
       (px) => {
         this.busy = false;
@@ -140,6 +174,53 @@ export class ExposureMeter {
         this.busy = false;
       },
     );
+  }
+
+  /** Read the coarse target into a persistent WebGPU staging buffer (false: fall back to three's helper). */
+  private readGpu(r: ReadingRenderer): boolean {
+    const backend = r.backend;
+    const device = backend?.isWebGPUBackend === true ? backend.device : undefined;
+    const tex = device !== undefined && typeof backend?.get === 'function' ? backend.get(this.coarse.texture).texture : undefined;
+    if (device === undefined || tex === undefined || typeof device.createBuffer !== 'function' || typeof device.createCommandEncoder !== 'function' || typeof device.queue?.submit !== 'function') return false;
+    const rowBytes = METER_WIDTH * 16;
+    const bytesPerRow = Math.ceil(rowBytes / 256) * 256;
+    const size = bytesPerRow * METER_HEIGHT;
+    if (this.readDevice !== device) {
+      this.readBuf?.destroy();
+      this.readBuf = null;
+      this.readDevice = device;
+    }
+    const buf = (this.readBuf ??= device.createBuffer({ label: 'exposure-meter-read', size, usage: GPU_MAP_READ | GPU_COPY_DST }));
+    const enc = device.createCommandEncoder();
+    enc.copyTextureToBuffer({ texture: tex, origin: { x: 0, y: 0, z: 0 } }, { buffer: buf, bytesPerRow }, { width: METER_WIDTH, height: METER_HEIGHT });
+    device.queue.submit([enc.finish()]);
+    readbackOwner('exposure', () => buf.mapAsync(GPU_MAP_READ, 0, size)).then(
+      () => {
+        const mapped = new Float32Array(buf.getMappedRange(0, size));
+        if (bytesPerRow === rowBytes) this.pixels.set(mapped.subarray(0, this.pixels.length));
+        else {
+          const rowFloats = rowBytes / 4;
+          const strideFloats = bytesPerRow / 4;
+          for (let y = 0; y < METER_HEIGHT; y += 1) {
+            this.pixels.set(mapped.subarray(y * strideFloats, y * strideFloats + rowFloats), y * rowFloats);
+          }
+        }
+        buf.unmap();
+        this.busy = false;
+        if (this.disposed) {
+          buf.destroy();
+          return;
+        }
+        this.latest = this.pixels;
+        this.readings += 1;
+      },
+      () => {
+        this.busy = false;
+        buf.destroy();
+        if (this.readBuf === buf) this.readBuf = null;
+      },
+    );
+    return true;
   }
 
   /** Make what its passes draw with, before there is a picture to meter: what the driver has yet to make for it. */
@@ -172,6 +253,9 @@ export class ExposureMeter {
 
   dispose(): void {
     this.disposed = true;
+    if (!this.busy) this.readBuf?.destroy();
+    this.readBuf = null;
+    this.readDevice = null;
     this.fine.dispose();
     this.coarse.dispose();
     (this.finePass.material as THREE.Material).dispose();

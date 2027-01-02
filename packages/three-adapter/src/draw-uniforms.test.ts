@@ -87,4 +87,16 @@ describe('the uniforms of a kept draw', () => {
     expect(sent).toEqual([own, shared]);
     expect([shared.cleared, done.cleared]).toEqual([1, 0]);
   });
+
+  it('are compared by three itself where one of them is of a kind only it knows', () => {
+    const asked = { ...binding(true, true), uniforms: [{ isNumberUniform: true, offset: 0, nodeUniform: { node: { value: 1 } } }, { offset: 4, nodeUniform: { node: { value: {} } } }], values: [1] };
+    const sent: object[] = [];
+    sendSharedUniforms(uniformsOf([{ bindings: [asked] }]), { backend: { updateBinding: (b: object) => void sent.push(b) }, _nodes: { updateGroup: () => true } });
+    expect(sent).toEqual([asked]);
+  });
+
+  it('are held once for all draws of a program', () => {
+    const b = binding(true, false);
+    expect(uniformsOf([{ bindings: [b] }]).shared[0]).toBe(uniformsOf([{ bindings: [b] }]).shared[0]);
+  });
 });

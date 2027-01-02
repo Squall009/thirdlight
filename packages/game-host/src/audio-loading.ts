@@ -113,6 +113,13 @@ export interface AudioLoader {
   loadTypeOf(assetId: string): AudioLoadType | undefined;
   /** Load what `holder` keeps of the file ahead of its plays (a scene's preload, dialogue read ahead); `decode`: decode a file decoded while playing now too. */
   hold(assetId: string, holder: string, decode?: boolean): void;
+  /**
+   * Load what `holder` keeps of the file ahead of its plays and wait for it:
+   * decodes a `decode-on-load` file when the context is ready and unmuted,
+   * holds compressed bytes while locked/muted or for `decode-while-playing`,
+   * and reads nothing ahead for streams. Rejects if it cannot be read or decoded.
+   */
+  load(assetId: string, holder: string): Promise<void>;
   /** Let go of everything `holder` holds. */
   release(holder: string): void;
   /** Hand a play's stream over to another holder (a track that started from the one that waited for it). */
@@ -225,6 +232,18 @@ export function createAudioLoader(config: AudioLoaderConfig): AudioLoader {
     );
   };
 
+  const track = <T>(assetId: string, p: Promise<T>): Promise<T> =>
+    p.then(
+      (v) => {
+        if (!disposed) config.onReady();
+        return v;
+      },
+      (e: unknown) => {
+        fail(assetId, e);
+        throw e;
+      },
+    );
+
   /** A decode-on-load file held for `holder`: decoded now, or its bytes until there is a context. */
   const holdOnLoad = (assetId: string, holder: string): void => {
     if (ctx !== null && decoding) {
@@ -315,6 +334,36 @@ export function createAudioLoader(config: AudioLoaderConfig): AudioLoader {
       if (disposed) return;
       if (known.has(assetId)) holdKnown(assetId, holder, decode);
       else if (config.source !== undefined) void ask(assetId).then(() => holdKnown(assetId, holder, decode));
+    },
+    async load(assetId, holder) {
+      if (disposed) return;
+      if (!known.has(assetId)) {
+        if (config.source === undefined) throw new Error(`${assetId} is not an audio file of this build`);
+        await ask(assetId);
+      }
+      if (disposed) return;
+      if (failedIds.has(assetId)) throw new Error(`${assetId} could not be read or decoded`);
+      const k = known.get(assetId);
+      if (k === undefined || k === null) throw new Error(`${assetId} is not an audio file of this build`);
+      if (k.loadType === 'decode-on-load') {
+        if (ctx !== null && decoding) {
+          await track(assetId, holdDecoded(assetId, holder));
+          return;
+        }
+        let set = decodeLater.get(holder);
+        if (set === undefined) decodeLater.set(holder, (set = new Set()));
+        set.add(assetId);
+        try {
+          await track(assetId, holdBytes(assetId, holder));
+        } catch (e) {
+          decodeLater.get(holder)?.delete(assetId);
+          throw e;
+        }
+        return;
+      }
+      if (k.loadType === 'decode-while-playing' || k.url === undefined || config.createMediaElement === undefined) {
+        await track(assetId, holdBytes(assetId, holder));
+      }
     },
     release(holder) {
       decodeLater.delete(holder);

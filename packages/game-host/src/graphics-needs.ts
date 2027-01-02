@@ -10,6 +10,7 @@ import { materialFamilyOf, voxelCoverTable, type GraphicsNeed, type MaterialDef 
 import type { Runtime } from '@thirdlight/runtime';
 
 import type { GamePageManifest } from './game-content';
+import { readOnce } from './read-once';
 
 /** Part of a look: the project's, a scene's, a preset's or what a script laid over one. */
 interface LookLike {
@@ -52,6 +53,13 @@ function addLook(needs: Set<GraphicsNeed>, look: LookLike | null | undefined): v
   if (post['grading'] !== undefined || (post['antialias'] ?? 'none') !== 'none') needs.add('look');
 }
 
+/** What stands in a loaded scene. */
+const needsOfScene = readOnce((entities: readonly EntityLike[]): ReadonlySet<GraphicsNeed> => {
+  const needs = new Set<GraphicsNeed>();
+  addEntities(needs, entities);
+  return needs;
+});
+
 function addEntities(needs: Set<GraphicsNeed>, entities: readonly EntityLike[]): void {
   for (const { components } of entities) for (const [name, need] of COMPONENTS) if ((components as Readonly<Record<string, unknown>> | undefined)?.[name] !== undefined) needs.add(need);
 }
@@ -84,7 +92,7 @@ export function graphicsNeeds(o: GraphicsNeedsSources): () => ReadonlySet<Graphi
       read = now;
       for (const look of o.looks.values()) addLook(seen, look);
       for (const look of Object.values(over)) addLook(seen, look as LookLike);
-      for (const batch of scenes?.batches ?? []) addEntities(seen, batch.entities);
+      for (const batch of scenes?.batches ?? []) for (const need of needsOfScene(batch.entities)) seen.add(need);
       addEntities(seen, scenes?.spawned ?? []);
     }
     // What changes both ways: the machine's, and the player's own.

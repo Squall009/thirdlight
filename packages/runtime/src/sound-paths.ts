@@ -64,6 +64,8 @@ const MOST_OBJECTS = 4;
 const NEXT_TO = 0.35;
 /** m past a cell's far side. */
 const PAST = 0.01;
+/** m: two adjacent object hits within this distance along one ray (e.g. both leaves of a closed double door across a seam) count once. */
+const SAME_SURFACE = 0.02;
 /** Where openings are looked for: m from the straight line, near ones first. */
 const BENDS = [0.7, 1.2, 1.8, 2.5, 3.2, 4] as const;
 /** Turns from one place looked at to the next (the golden angle: no two in a line). */
@@ -204,7 +206,18 @@ export class SoundPaths {
       const u = LOOKS[r.next]!;
       this.rays += 2;
       const cell = this.world.cell(ear, u, ROOM_FAR);
-      const object = this.world.object(ear, u, cell?.distance ?? ROOM_FAR, new Set());
+      const past = new Set<string>();
+      const farCell = cell?.distance ?? ROOM_FAR;
+      let object: SoundHit | null = null;
+      for (let k = 0; k < MOST_OBJECTS; k += 1) {
+        if (k > 0) this.rays += 1;
+        const hit = this.world.object(ear, u, farCell, past);
+        if (hit === null) break;
+        if (hit.muffle > 0) {
+          object = hit;
+          break;
+        }
+      }
       r.hits[r.next] = object ?? cell;
       r.next = (r.next + 1) % ROOM_RAYS;
     }
@@ -240,10 +253,13 @@ export class SoundPaths {
       t = at + hit.depth + PAST;
     }
     const past = new Set<string>();
+    let prev = -Infinity;
     for (let k = 0; k < MOST_OBJECTS; k += 1) {
       this.rays += 1;
       const hit = this.world.object(a, u, length, past, of);
       if (hit === null) break;
+      if (hit.muffle <= 0 || hit.distance - prev < SAME_SURFACE) continue;
+      prev = hit.distance;
       first = Math.min(first, hit.distance);
       last = Math.max(last, hit.distance);
       left *= 1 - clamp(hit.muffle, 0, 1);

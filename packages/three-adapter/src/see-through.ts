@@ -103,6 +103,7 @@ export { circleRect, emptyPack, mayFade, packSubject, SEE_THROUGH_CELL_BIT, SEE_
 export type { SeeThroughScripted } from './see-through-picture';
 export { SEE_THROUGH_ROOM_DRAW_KEY, type SeeThroughRoom, type SeeThroughRooms } from './see-through-room-shell';
 export { seeThroughEntitiesOf, subjectExtent, type SeeThroughEntities, type SubjectExtent, type ViewTargets } from './see-through-subject';
+import { dropMark } from './user-marks';
 export { viewSubjects };
 
 /** TSL untyped: three's typings lag the node API used here. */
@@ -128,7 +129,7 @@ export function applyObjectSeeThrough(root: THREE.Object3D, on: boolean): boolea
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh !== true || objectSeeThrough(o) === on) return;
     changed = true;
-    if (on) delete o.userData[SEE_THROUGH_KEY];
+    if (on) dropMark(o.userData, SEE_THROUGH_KEY);
     else o.userData[SEE_THROUGH_KEY] = false;
   });
   return changed;
@@ -374,7 +375,7 @@ export class SeeThroughView implements SeeThroughControl {
       if ((o as THREE.Mesh).isMesh !== true || (o.userData[SUBJECT_DRAW_KEY] === true) === on) return;
       changed = true;
       if (on) o.userData[SUBJECT_DRAW_KEY] = true;
-      else delete o.userData[SUBJECT_DRAW_KEY];
+      else dropMark(o.userData, SUBJECT_DRAW_KEY);
     });
     if (changed) this.d.regroup?.(root);
   }

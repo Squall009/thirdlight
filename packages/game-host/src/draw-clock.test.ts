@@ -15,7 +15,7 @@ function answer(seq: number, steps: number): FrameState {
     xf.set([x, 0, 0, 0, 0, 0, 1, 1, 1, 1], i * TRANSFORM_STRIDE);
     pose.splice(i * CAMERA_POSE_FLOATS, 7, x, 0, 0, 0, 0, 0, 1);
   });
-  return { seq, stepIndex: step, simTime: step * STEP, alpha: steps - step, rate: 1, frameCount: seq, state: 'running', paused: false, debugHeld: false, ids: ['a'], xf, cam: { pose, view: {} } } as unknown as FrameState;
+  return { seq, stepIndex: step, simTime: step * STEP, alpha: steps - step, rate: 1, frameCount: seq, state: 'running', paused: false, debugHeld: false, rows: { gone: [], from: 0, ids: ['a'] }, xf, cam: { pose, view: {} } } as unknown as FrameState;
 }
 
 /**

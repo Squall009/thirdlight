@@ -46,6 +46,7 @@ import * as TSLTyped from 'three/tsl';
 import { LIGHT_LAYERS_ALL, lightLayerMaskOf } from '@thirdlight/project-model';
 
 import type { N } from './effects-tsl';
+import { dropMark } from './user-marks';
 
 /** TSL untyped: three's typings lag the node API used here. */
 const TSL: N = TSLTyped;
@@ -103,7 +104,7 @@ export function applyObjectLightLayers(root: THREE.Object3D, mask: number): bool
     if ((o as THREE.Mesh).isMesh !== true) return;
     if (objectLightLayers(o) === mask) return;
     changed = true;
-    if (mask === LIGHT_LAYERS_ALL) delete o.userData[LIGHT_LAYERS_KEY];
+    if (mask === LIGHT_LAYERS_ALL) dropMark(o.userData, LIGHT_LAYERS_KEY);
     else o.userData[LIGHT_LAYERS_KEY] = mask;
   });
   return changed;
@@ -193,7 +194,7 @@ export function lightCookieOf(light: THREE.Light): THREE.Texture | null {
 export function setLightCookie(light: THREE.Light, cookie: THREE.Texture | null): void {
   if ((light as THREE.SpotLight).isSpotLight === true) (light as THREE.SpotLight).map = cookie;
   else if (cookie !== null) light.userData[POINT_COOKIE_KEY] = cookie;
-  else delete light.userData[POINT_COOKIE_KEY];
+  else dropMark(light.userData, POINT_COOKIE_KEY);
 }
 
 /** Set a layered light's masks (a plain light has none to set). */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { displayControlOf, FramePacer, frameRateCapFromUrl, frameTargetMs, pacedFrameRateCap } from './frame-pacing';
+import { displayControlOf, FramePacer, frameRateCapFromUrl, frameTargetMs, PacedAim, pacedFrameRateCap, pacedIntervalMs, type FramePacingStats } from './frame-pacing';
 
 /** A seeded jitter in [-1, 1) (the same run every time). */
 function jitter(seed: number): () => number {
@@ -175,6 +175,31 @@ describe('frame pacing', () => {
     for (const hz of [50, 59.94, 75, 90]) expect(frameTargetMs({ frameRateCap: null, displayMs: 1000 / hz })).toBeCloseTo(1000 / hz);
     for (const hz of [100, 120, 144, 165, 240]) expect(frameTargetMs({ frameRateCap: null, displayMs: 1000 / hz })).toBeCloseTo(1000 / 60);
     expect(frameTargetMs({ frameRateCap: null, displayMs: 1000 / 90, steadyEvery: 3 })).toBeCloseTo(3000 / 90);
+  });
+
+  it('a frame is to take the display\'s refresh where the page itself makes it longer, and what the page waits for the GPU besides', () => {
+    const aim = new PacedAim();
+    const ahead = (waitedMs: number): FramePacingStats['ahead'] => ({ waitedMs }) as FramePacingStats['ahead'];
+    const base = { frameRateCap: null, displayMs: 1000 / 120 } as const;
+    const free = { everyMs: 14, workMs: 13 } as unknown as NonNullable<FramePacingStats['free']>;
+    // Frames that make the display's rate have all of it.
+    expect(aim.read({ ...base, drawnFrames: 100, ahead: ahead(0) })).toBeCloseTo(1000 / 120);
+    // Drawn as they come, one every 14 ms: they have no more, though that is how long they are.
+    const late = { ...base, free };
+    expect(pacedIntervalMs(late)).toBe(14);
+    expect(aim.read({ ...late, drawnFrames: 110, ahead: ahead(0) })).toBeCloseTo(1000 / 120);
+    // Of the next ten the page waited for the GPU 20 ms: 2 in each are free, and stay it until ten more are drawn.
+    expect(aim.read({ ...late, drawnFrames: 120, ahead: ahead(20) })).toBeCloseTo(1000 / 120 + 2);
+    expect(aim.read({ ...late, drawnFrames: 129, ahead: ahead(20) })).toBeCloseTo(1000 / 120 + 2);
+    expect(aim.read({ ...late, drawnFrames: 130, ahead: ahead(20) })).toBeCloseTo(1000 / 120);
+    // Never more than a frame is long, and on the fastest displays what 120 a second leave.
+    expect(aim.read({ ...late, drawnFrames: 140, ahead: ahead(1020) })).toBe(14);
+    expect(aim.read({ ...late, displayMs: 1000 / 240, drawnFrames: 150, ahead: ahead(1020) })).toBeCloseTo(1000 / 120);
+    // A game that asks for fewer frames has them longer.
+    expect(aim.read({ ...late, frameRateCap: 60, drawnFrames: 160, ahead: ahead(1020) })).toBeCloseTo(1000 / 60);
+    // Where nothing tells what the GPU is done with, or no rate is known yet, a frame has what it is long.
+    expect(new PacedAim().read({ ...late, drawnFrames: 10 })).toBe(14);
+    expect(new PacedAim().read({ frameRateCap: null, displayMs: 0, drawnFrames: 0, ahead: ahead(0) })).toBeNull();
   });
 
   it('a quality level\'s cap paces with the game\'s: the lower one holds, a pin wins over both, and the frame budget follows', () => {

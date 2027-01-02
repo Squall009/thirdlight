@@ -483,8 +483,8 @@ export { MATERIAL_WRITES_PER_STEP, RuntimeMaterials, materialCatalogOf, material
 // The project UI — ctx.ui, the UI events of an input frame, the view-model diff the host draws from.
 export type { AppRequest } from './app-control';
 export type { BehaviorUi, BehaviorUiEvent, BehaviorUiView, BehaviorStats, BehaviorStatsAudio, BehaviorStatsOcclusion, BehaviorStatsPrepared, BehaviorStatsShaders, BehaviorStatsTime, BehaviorStatsLighting, BehaviorLighting, BehaviorDisplay, AppQuitResult, BehaviorApp } from './types';
-export { FRAME_RATE_CAP_URL_PARAM, FramePacer, frameRateCapFromUrl, frameTargetMs, pacedFrameRateCap, pacedIntervalMs, pacingPinsFromUrl, UNCAPPED_TARGET_FPS, SIM_DELAY_URL_PARAM, simDelayFromUrl, type FramePacingStats } from './frame-pacing';
-export { PICTURES_AHEAD_URL_PARAM, PictureLine, picturesAheadFromUrl, type PictureLineStats } from './picture-line';
+export { FRAME_RATE_CAP_URL_PARAM, FramePacer, frameRateCapFromUrl, frameTargetMs, PacedAim, pacedFrameRateCap, pacedIntervalMs, pacingPinsFromUrl, UNCAPPED_TARGET_FPS, SIM_DELAY_URL_PARAM, simDelayFromUrl, type FramePacingStats } from './frame-pacing';
+export { PICTURE_LOG_HOOK, PICTURE_LOG_MARKS, PICTURE_LOG_URL_PARAM, PICTURES_AHEAD_URL_PARAM, PictureLine, PictureLog, pictureLogFromUrl, picturesAheadFromUrl, type PictureLineStats } from './picture-line';
 export type { GpuNeeds } from './steady-rate';
 // The frame-rate cap's values (project-model owns them), for the page's pacing and the shell.
 export { FRAME_RATE_CAPS, frameRateCapOf, projectFrameRateCap } from '@thirdlight/project-model';

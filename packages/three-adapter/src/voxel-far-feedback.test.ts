@@ -314,6 +314,32 @@ describe('the far field\'s visibility feedback', () => {
     expect(feedback.stats.rounds).toBe(2);
     feedback.dispose(Object.assign(computeTestRenderer(), { getArrayBufferAsync: renderer.getArrayBufferAsync }));
   });
+  it('paces rounds by minIntervalMs when provided', async () => {
+    let clock = 0;
+    const { reads, getArrayBufferAsync } = readBacks();
+    const r = { compute: () => undefined, getArrayBufferAsync } as unknown as VoxelGridRenderer & { compute: () => void; getArrayBufferAsync: typeof getArrayBufferAsync };
+    const feedback = new FarFeedback(() => undefined, () => ({ region: TSL.uvec3(0, 0, 0), held: TSL.bool(true) }), FAR_FEEDBACK_PIXEL_STEP, 125, () => clock);
+    const pass = (): N => ({ dispose: () => undefined });
+    Object.assign(feedback, { clearPass: pass(), reducePass: pass(), seen: {} });
+    const target = new THREE.RenderTarget(16, 8);
+    const atlas = { dims: [2, 1, 1] as const, version: 1, farSeq: 1, regionOf: () => null };
+    const step = (): void => {
+      for (let i = 0; i < FAR_FEEDBACK_EVERY_FRAMES; i += 1) feedback.frame(r as never, target, atlas);
+    };
+    step();
+    expect(feedback.stats.rounds).toBe(1);
+    reads.shift()!.ok(new ArrayBuffer(32));
+    await settled();
+    clock = 100;
+    step();
+    expect(feedback.stats.rounds).toBe(1);
+    clock = 125;
+    step();
+    expect(feedback.stats.rounds).toBe(2);
+    reads.shift()!.ok(new ArrayBuffer(32));
+    await settled();
+    feedback.dispose(r as never);
+  });
 });
 
 /** A renderer's reads: each lands in the buffer it was given once told to (`ok`), or never does (`fail`). */
@@ -336,7 +362,7 @@ function gpuRecorder(): VoxelGridRenderer {
 
 function view(renderer: VoxelGridRenderer, onSeen?: (s: FarSeenWire) => void): VoxelFarView {
   const surface = createVoxelSurface({ cellMetres: VOXEL_SIZE_M, side: shaderGridSide(grid.edge), border: SHADER_BORDER_CELLS, materialBits: MATERIAL_BITS, wetnessMax: WETNESS_MAX, readDepthCells: SHADER_READ_DEPTH_CELLS }, { look: voxelStandInLook, blendMetres: 0.25 });
-  return new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer, ...(onSeen !== undefined ? { onSeen } : {}) });
+  return new VoxelFarView({ grid, origin: new FloatingOrigin({ grid, rebaseDistanceM: 512, origin: { x: 0, y: 0, z: 0 } }), surface, renderer, feedbackMinMs: 0, ...(onSeen !== undefined ? { onSeen } : {}) });
 }
 
 /** A level-2 node of flat ground as the far field's bricks. */

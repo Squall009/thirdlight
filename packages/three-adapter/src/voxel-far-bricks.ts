@@ -124,8 +124,8 @@ export class FarBrickAtlas {
   /** A brick's three regions share an origin, and a node's three pages: each group hands out, grows and shrinks as one. */
   private readonly bricks = new StoresInStep([this.distance, this.colours, this.glows]);
   private readonly nodePages: StoresInStep;
-  private readonly scratch = new Uint8Array(DISTANCE_BRICK_SAMPLES * FAR_BRICK_BAKED_BYTES);
-  private readonly glowScratch = new Uint8Array(DISTANCE_BRICK_SAMPLES);
+  private scratch = new Uint8Array(DISTANCE_BRICK_SAMPLES * FAR_BRICK_BAKED_BYTES);
+  private glowScratch = new Uint8Array(DISTANCE_BRICK_SAMPLES);
   private boundsScratch: Uint8Array | null = null;
   private glowsDirty = false;
 
@@ -241,44 +241,46 @@ export class FarBrickAtlas {
 
   /**
    * Uploads a node's bricks, one region each (baked from `bake`; `'words'`: a fine node's, its samples' look words as
-   * the GPU build writes them); their regions (texel origins), in block order.
+   * the GPU build writes them), those that lie side by side together; their regions (texel origins), in block order.
    */
   add(renderer: VoxelGridRenderer, b: FarBricks, bake: FarBake | 'words'): THREE.Vector3[] {
-    const out: THREE.Vector3[] = [];
     const n = farBrickCount(b);
-    for (let i = 0; i < n; i++) {
-      const at = this.allocate(renderer);
-      this.distance.upload(renderer, at, b.samples.subarray(i * DISTANCE_BRICK_SAMPLES, (i + 1) * DISTANCE_BRICK_SAMPLES));
-      this.bake(renderer, b, i, at, bake);
-      out.push(at);
-    }
+    // Which brick lies in which region is all the same: in the store's order most lie side by side, however they were
+    // given back.
+    const out = Array.from({ length: n }, () => this.allocate(renderer)).sort((a, b) => a.z - b.z || a.y - b.y || a.x - b.x);
+    if (n === 0) return out;
+    this.distance.uploadAll(renderer, out, b.samples.subarray(0, n * DISTANCE_BRICK_SAMPLES));
+    this.bake(renderer, b, out, bake);
     return out;
   }
 
   /** A node's baked samples again from a new palette (its regions as {@link add} gave them). */
   recolour(renderer: VoxelGridRenderer, b: FarBricks, regions: readonly THREE.Vector3[], bake: FarBake): void {
-    for (let i = 0; i < regions.length; i++) this.bake(renderer, b, i, regions[i]!, bake);
+    this.bake(renderer, b, regions, bake);
   }
 
-  private bake(renderer: VoxelGridRenderer, b: FarBricks, i: number, at: THREE.Vector3, bake: FarBake | 'words'): void {
-    if (bake === 'words') {
-      // A fine brick's glow region is not read: only its colours are written.
-      this.colours.upload(renderer, at, bakeFineFarBrick(b, i, this.scratch));
-      return;
+  /** A node's first bricks' samples baked into their `regions`. */
+  private bake(renderer: VoxelGridRenderer, b: FarBricks, regions: readonly THREE.Vector3[], bake: FarBake | 'words'): void {
+    const n = regions.length;
+    if (n === 0) return;
+    const S = DISTANCE_BRICK_SAMPLES;
+    const C = S * FAR_BRICK_BAKED_BYTES;
+    if (this.scratch.length < n * C) this.scratch = new Uint8Array(n * C);
+    const colours = this.scratch.subarray(0, n * C);
+    for (let i = 0; i < n; i++) {
+      const to = colours.subarray(i * C, (i + 1) * C);
+      if (bake === 'words') bakeFineFarBrick(b, i, to);
+      else bakeFarBrick(b, i, bake.palette, to);
     }
-    bakeFarBrick(b, i, bake.palette, this.scratch);
-    this.colours.upload(renderer, at, this.scratch);
-    if (bake.glowing === false) {
-      // New GPU textures start zero-filled; skip glow uploads until any brick has written non-zero glow.
-      if (this.glowsDirty) {
-        this.glowScratch.fill(0);
-        this.glows.upload(renderer, at, this.glowScratch);
-      }
-      return;
-    }
-    const anyGlow = bakeFarBrickGlowInto(b, i, bake.palette, bake.glow, this.glowScratch);
-    if (anyGlow) this.glowsDirty = true;
-    if (this.glowsDirty) this.glows.upload(renderer, at, this.glowScratch);
+    this.colours.uploadAll(renderer, regions, colours);
+    // A fine brick's glow region is not read: only its colours are written.
+    if (bake === 'words') return;
+    if (this.glowScratch.length < n * S) this.glowScratch = new Uint8Array(n * S);
+    const glows = this.glowScratch.subarray(0, n * S);
+    if (bake.glowing === false) glows.fill(0);
+    else for (let i = 0; i < n; i++) if (bakeFarBrickGlowInto(b, i, bake.palette, bake.glow, glows.subarray(i * S, (i + 1) * S))) this.glowsDirty = true;
+    // New GPU textures start zero-filled: nothing is written until a brick has glowed.
+    if (this.glowsDirty) this.glows.uploadAll(renderer, regions, glows);
   }
 
   /** Gives a node's regions back. */

@@ -58,3 +58,57 @@ export function worldTransformOf(entityId: string, curr: ReadonlyMap<string, Tra
     scale: Object.freeze([s[0]!, s[1]!, s[2]!] as const),
   });
 }
+
+/** Numbers of a transform a {@link WorldPlace} keeps: position, rotation, scale. */
+const KEPT = 10;
+
+/**
+ * One object's world transform for who asks at every step. While nothing it
+ * hangs on has moved the answer is the very object given the last time: it
+ * makes nothing, and `===` tells who asks that it stands where it stood.
+ * (Hundreds of doors and props are asked at every step, and few of them move.)
+ */
+export class WorldPlace {
+  private at: WorldTransform | undefined;
+  /** The object and its parents, as far as they were loaded, and the {@link KEPT} numbers of each, when `at` was made. */
+  private readonly chain: string[] = [];
+  private readonly from: number[] = [];
+
+  constructor(private readonly entityId: string) {}
+
+  /** {@link worldTransformOf} now. */
+  now(curr: ReadonlyMap<string, TransformState>, parentOf: (id: string) => string | null | undefined): WorldTransform | undefined {
+    if (this.at !== undefined && this.stands(curr, parentOf)) return this.at;
+    this.at = worldTransformOf(this.entityId, curr, parentOf);
+    this.chain.length = 0;
+    this.from.length = 0;
+    let id: string | null | undefined = this.entityId;
+    while (id !== null && id !== undefined) {
+      const t = curr.get(id);
+      if (t === undefined) break;
+      this.chain.push(id);
+      this.from.push(...t.position, ...t.rotation, ...t.scale);
+      id = parentOf(id);
+    }
+    return this.at;
+  }
+
+  private stands(curr: ReadonlyMap<string, TransformState>, parentOf: (id: string) => string | null | undefined): boolean {
+    let id: string | null | undefined = this.entityId;
+    for (let i = 0; i < this.chain.length; i += 1) {
+      if (id !== this.chain[i]) return false;
+      const t = curr.get(id!);
+      if (t === undefined || !this.holds(i * KEPT, t)) return false;
+      id = parentOf(id!);
+    }
+    return id === null || id === undefined || !curr.has(id);
+  }
+
+  private holds(o: number, t: TransformState): boolean {
+    const f = this.from;
+    const { position: p, rotation: r, scale: s } = t;
+    for (let i = 0; i < 3; i += 1) if (f[o + i] !== p[i] || f[o + 7 + i] !== s[i]) return false;
+    for (let i = 0; i < 4; i += 1) if (f[o + 3 + i] !== r[i]) return false;
+    return true;
+  }
+}

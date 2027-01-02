@@ -70,9 +70,9 @@ describe('the refining', () => {
   });
 
   /** The bricks of refining in each of some frames that have `listed` others and take at most 100. */
-  const rooms = (listed: readonly number[], own: number | null): number[] => {
+  const rooms = (listed: readonly number[], own: number | null, beside = Infinity): number[] => {
     const r = new VolumeRefiner<B>();
-    return listed.map((n) => r.room(n, 100, own, 0.5));
+    return listed.map((n) => r.room(n, 100, own, beside, 0.5));
   };
 
   it('fills a share of its own in every frame, whatever else the frame updates', () => {
@@ -84,6 +84,8 @@ describe('the refining', () => {
 
   it('goes with what a dispatch is made for anyway where a small one is hardly worth its fixed time', () => {
     expect(rooms([10, 70, 100], null)).toEqual([90, 30, 0]);
+    // As many as its own share holds once the others pay that time: a few new bricks a frame never bring it the live light's.
+    expect(rooms([1, 10, 70, 100], null, 35)).toEqual([35, 35, 30, 0]);
     // Alone: a full one on the half of the frames its share comes to.
     expect(rooms([0, 0, 0, 0, 0, 0], null)).toEqual([0, 100, 0, 100, 0, 100]);
   });
@@ -191,8 +193,8 @@ describe('the refining', () => {
     const r = new VolumeRefiner<B>();
     r.take(() => [], () => true, [0.5, 0.5, 0.5], [0, 0, -1], 4, [], VOLUME_HISTORY_UPDATES);
     expect(r.refined).toBe(true);
-    expect([r.room(0, 100, 40, 0.5), r.room(10, 100, null, 0.5)]).toEqual([0, 0]);
+    expect([r.room(0, 100, 40, 35, 0.5), r.room(10, 100, null, 35, 0.5)]).toEqual([0, 0]);
     r.changed();
-    expect(r.room(0, 100, 40, 0.5)).toBe(40);
+    expect(r.room(0, 100, 40, 35, 0.5)).toBe(40);
   });
 });

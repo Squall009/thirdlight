@@ -51,6 +51,17 @@ export interface FolderImportReport {
   extracted?: { path: string; images: TextureExtractionReport['images']; lods?: TextureExtractionReport['lods'] }[];
 }
 
+/** How many rejected files a plain summary names before counting the rest. */
+const MAX_REPORTED_REJECTED = 8;
+
+/** Plain summary of files a folder import rejected, naming what was rejected and why. */
+export function describeRejectedFiles(rejected: readonly FolderImportReport['rejected'][number][]): string {
+  const n = rejected.length;
+  const shown = rejected.slice(0, MAX_REPORTED_REJECTED).map((r) => (r.message === r.code ? `${r.path} (${r.code})` : `${r.path} (${r.code}: ${r.message})`));
+  const rest = n - shown.length;
+  return `${n} file${n === 1 ? '' : 's'} rejected: ${shown.join('; ')}${rest > 0 ? `; and ${rest} more (see folderImport.rejected)` : ''}`;
+}
+
 export interface FolderImportDeps {
   service: WorkspaceService;
   imports: AssetImport;

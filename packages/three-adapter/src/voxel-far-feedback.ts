@@ -50,6 +50,9 @@ const TSL: N = TSLTyped;
 /** Frames between two rounds at most (at 30 Hz about 7 rounds a second, each a frame or two late). */
 export const FAR_FEEDBACK_EVERY_FRAMES = 4;
 
+/** Minimum milliseconds between two rounds (~8 Hz at high frame rates). */
+export const FAR_FEEDBACK_MIN_MS = 125;
+
 /**
  * Pixels a side one reduction thread stands for: a node that shows over a few pixels is met, and a quarter of
  * the threads and atomics of reading every pixel are spent.
@@ -229,6 +232,7 @@ export class FarFeedback {
   private open: OpenRound | null = null;
   private frames = 0;
   private round = 0;
+  private lastRoundAt = Number.NEGATIVE_INFINITY;
   /** Ask for the target's own pixels beside the next round (an e2e compares the GPU's reduction with the CPU's). */
   checkNext = false;
   readonly stats = { rounds: 0, readBack: 0, failed: 0, lastFrames: 0, lastMs: 0 };
@@ -241,6 +245,8 @@ export class FarFeedback {
     private readonly onResult: (r: FarFeedbackResult) => void,
     private readonly hitRegion: (brick: N) => { region: N; held: N },
     readonly step = FAR_FEEDBACK_PIXEL_STEP,
+    private readonly minIntervalMs = 0,
+    private readonly now: () => number = () => performance.now(),
   ) {}
 
   /** GPU bytes of the buffer. */
@@ -264,11 +270,14 @@ export class FarFeedback {
   /** A round for the frame that begins now, when one is due and may be made. */
   private begin(renderer: FarFeedbackRenderer, target: THREE.RenderTarget, atlas: FarFeedbackAtlas): void {
     if (this.out || this.frames % FAR_FEEDBACK_EVERY_FRAMES !== 0) return;
+    const t = this.now();
+    if (this.minIntervalMs > 0 && t - this.lastRoundAt < this.minIntervalMs) return;
     const regions = atlas.dims[0] * atlas.dims[1] * atlas.dims[2];
     if (regions === 0) return;
     if (regions * 2 > this.words) this.allocate(renderer, regions * 2);
     if (this.reducePass === null) this.makePasses(target.texture);
     if (!passesReady(renderer, [this.clearPass, this.reducePass])) return;
+    this.lastRoundAt = t;
     this.size.dimX.value = atlas.dims[0];
     this.size.dimY.value = atlas.dims[1];
     this.size.regions.value = regions;

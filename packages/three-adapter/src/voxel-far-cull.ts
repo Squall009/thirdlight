@@ -30,6 +30,7 @@ import { CULLABLE_COPIES_KEY, CULLED_COPIES_ATTRIBUTE, INSTANCE_CULLER_KEY, type
 import { BEFORE_PROGRAM_KEY } from './draw-hooks';
 import { COPY_BOX_FLOAT, COPY_FLOATS, COPY_LEFT_OUT_FLOAT } from './occlusion-instances-rule';
 import { AFTER_PYRAMID_KEY, wantPyramidPath } from './occlusion-passes';
+import { dropMark } from './user-marks';
 import { EVERY_VIEW } from './view-hidden';
 import type { FarCover } from './voxel-far-common';
 
@@ -157,8 +158,8 @@ export class FarNodeCopies implements CullableCopies {
   dispose(): void {
     this.indirect?.release();
     this.indirect = null;
-    if (this.mesh.userData[CULLABLE_COPIES_KEY] === this) delete this.mesh.userData[CULLABLE_COPIES_KEY];
-    delete this.mesh.userData[BEFORE_PROGRAM_KEY];
+    if (this.mesh.userData[CULLABLE_COPIES_KEY] === this) dropMark(this.mesh.userData, CULLABLE_COPIES_KEY);
+    dropMark(this.mesh.userData, BEFORE_PROGRAM_KEY);
   }
 
   /**

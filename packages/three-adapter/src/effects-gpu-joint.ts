@@ -238,20 +238,21 @@ const ROWS = ROW.runs + RUNS;
 export interface JointStep {
   readonly system: JointSystem;
   readonly slot: number;
-  readonly dt: number;
+  /** The plays' numbers; what this one is lies in them, each part from its own place on (every play is asked at every step: no part of an array is made for one). */
+  readonly floats: Float32Array;
+  /** The step's seconds, the effect's time and the world's. */
   readonly time: number;
-  readonly worldTime: number;
   readonly duration: number;
   /** Its particles grow older. */
   readonly ages: boolean;
   /** Position (3), rotation (4) and scale (3) of the play, and where it was. */
-  readonly position: ArrayLike<number>;
-  readonly rotation: ArrayLike<number>;
-  readonly scale: ArrayLike<number>;
-  readonly before: ArrayLike<number>;
+  readonly position: number;
+  readonly rotation: number;
+  readonly scale: number;
+  readonly before: number;
   /** Direction (3) and strength; gust, its frequency, turbulence. */
-  readonly wind: ArrayLike<number>;
-  readonly gust: ArrayLike<number>;
+  readonly wind: number;
+  readonly gust: number;
   /** Clear its particles first. */
   readonly clear: boolean;
   /** Its particles are moved on or cleared (else it only has births). */
@@ -259,7 +260,30 @@ export interface JointStep {
   readonly births: number;
   readonly serialBase: number;
   /** `RUNS` rows: start, count, distance. */
-  readonly runs: ArrayLike<number>;
+  readonly runs: number;
+}
+
+/** Writes row `r` of the job that begins at `o`. */
+function put(f: Float32Array, o: number, r: number, a: number, b: number, c: number, d: number): void {
+  const i = o + r * 4;
+  f[i] = a;
+  f[i + 1] = b;
+  f[i + 2] = c;
+  f[i + 3] = d;
+}
+
+/** Writes the play's place into three rows from row `r` on (null: the origin, upright, of size 1), with `a` behind the position and `b` behind the scale. */
+function putPlace(f: Float32Array, o: number, r: number, s: JointStep | null, a: number, b: number): void {
+  if (s === null) {
+    put(f, o, r, 0, 0, 0, a);
+    put(f, o, r + 1, 0, 0, 0, 1);
+    put(f, o, r + 2, 1, 1, 1, b);
+    return;
+  }
+  const { floats: t, position: p, rotation: q, scale: k } = s;
+  put(f, o, r, t[p]!, t[p + 1]!, t[p + 2]!, a);
+  put(f, o, r + 1, t[q]!, t[q + 1]!, t[q + 2]!, t[q + 3]!);
+  put(f, o, r + 2, t[k]!, t[k + 1]!, t[k + 2]!, b);
 }
 
 /** Where a system's particles lie: its first in each buffer (the serial numbers behind the free lists). */
@@ -438,39 +462,26 @@ export class EffectsJoint {
       larger.set(this.jobRows);
       this.jobRows = larger;
     }
-    const { system: sys, slot } = s;
+    const { system: sys, slot, floats: t } = s;
     const { program, place } = sys;
     const C = program.capacity;
     const f = this.jobRows;
     const o = job * ROWS * 4;
-    const row = (r: number, a: number, b: number, c: number, d: number): void => {
-      const i = o + r * 4;
-      f[i] = a;
-      f[i + 1] = b;
-      f[i + 2] = c;
-      f[i + 3] = d;
-    };
     const world = program.space === 'world';
-    const [p, q, k] = [s.position, s.rotation, s.scale];
     const stateAt = place.state.at + slot * C;
     const deadAt = place.lists.at + slot * C;
-    row(ROW.time, s.dt, s.time, s.worldTime, s.ages ? 1 : 0);
-    for (const [r, here, a, b] of [
-      [ROW.effect, world, s.duration, C],
-      [ROW.inWorld, !world, stateAt, deadAt],
-    ] as const) {
-      row(r, here ? p[0]! : 0, here ? p[1]! : 0, here ? p[2]! : 0, a);
-      row(r + 1, here ? q[0]! : 0, here ? q[1]! : 0, here ? q[2]! : 0, here ? q[3]! : 1);
-      row(r + 2, here ? k[0]! : 1, here ? k[1]! : 1, here ? k[2]! : 1, b);
-    }
-    row(ROW.before, world ? s.before[0]! : 0, world ? s.before[1]! : 0, world ? s.before[2]! : 0, place.counts.at + slot);
-    row(ROW.wind, s.wind[0]!, s.wind[1]!, s.wind[2]!, s.wind[3]!);
-    row(ROW.gust, s.gust[0]!, s.gust[1]!, s.gust[2]!, s.clear ? 1 : 0);
-    row(ROW.system, ...sys.numbersOf(slot), program.index);
-    row(ROW.seeds, high(sys.seed), low(sys.seed), high(s.serialBase), low(s.serialBase));
+    put(f, o, ROW.time, t[s.time]!, t[s.time + 1]!, t[s.time + 2]!, s.ages ? 1 : 0);
+    putPlace(f, o, ROW.effect, world ? s : null, s.duration, C);
+    putPlace(f, o, ROW.inWorld, world ? null : s, stateAt, deadAt);
+    put(f, o, ROW.before, world ? t[s.before]! : 0, world ? t[s.before + 1]! : 0, world ? t[s.before + 2]! : 0, place.counts.at + slot);
+    put(f, o, ROW.wind, t[s.wind]!, t[s.wind + 1]!, t[s.wind + 2]!, t[s.wind + 3]!);
+    put(f, o, ROW.gust, t[s.gust]!, t[s.gust + 1]!, t[s.gust + 2]!, s.clear ? 1 : 0);
+    const numbers = sys.numbersOf(slot);
+    put(f, o, ROW.system, numbers[0], numbers[1], numbers[2], program.index);
+    put(f, o, ROW.seeds, high(sys.seed), low(sys.seed), high(s.serialBase), low(s.serialBase));
     // (The serial numbers of all its slots lie behind their free lists.)
-    row(ROW.births, s.births, deadAt + sys.slots * C, 0, 0);
-    for (let r = 0; r < RUNS; r++) row(ROW.runs + r, s.runs[r * 4]!, s.runs[r * 4 + 1]!, s.runs[r * 4 + 2]!, 0);
+    put(f, o, ROW.births, s.births, deadAt + sys.slots * C, 0, 0);
+    for (let r = 0; r < RUNS; r++) put(f, o, ROW.runs + r, t[s.runs + r * 4]!, t[s.runs + r * 4 + 1]!, t[s.runs + r * 4 + 2]!, 0);
     if (s.moves) for (let i = 0; i < C; i += GROUP) this.moving.push(job, i);
     for (let i = 0; i < s.births; i += GROUP) this.bearing.push(job, i);
   }

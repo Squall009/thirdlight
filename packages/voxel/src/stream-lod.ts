@@ -13,7 +13,12 @@
  *   there is nothing to keep drawing, and what stands in comes with the next
  *   swap.
  * - **When to choose.** Again after a focus moved a cell or more, a node
- *   became ready or left, or the rings changed; otherwise the drawn choice
+ *   became ready or left, or the rings changed, but no more often than
+ *   every {@link CHOICE_REST_MS}: among two dozen foci one crosses a cell at
+ *   nearly every step, and a level a few steps late is not seen. What comes
+ *   in fast is not kept waiting ({@link READY_AT_ONCE}, {@link RUN_CELLS}):
+ *   a swap is drawn as a whole, so a large one makes one long picture. A
+ *   view that came or went is followed at once. Otherwise the drawn choice
  *   stands (it is cheap when nothing changed).
  * - **Several views.** A split screen's stream has a view a picture: the
  *   levels are chosen by the distance from the nearest of them, over what is
@@ -75,10 +80,14 @@ export interface LodHost {
 const REFOCUS_CELLS = 1;
 
 /**
- * ms from one choice of the levels to the next for no more than chunks and nodes that became ready since: a choice asks
- * for every chunk in reach, and while a world comes in some become ready in every update.
+ * ms from one choice of the levels to the next for a few chunks and nodes that became ready since, or foci that went on
+ * a little: a choice asks for every chunk in reach, and with many characters about one of them has gone a cell in
+ * nearly every update.
  */
-const READY_REST_MS = 100;
+const CHOICE_REST_MS = 100;
+/** So many chunks and nodes that became ready since the last choice are drawn at once, and so are what a view that went so many cells sees: more of them would come into the picture in one step. */
+const READY_AT_ONCE = 8;
+const RUN_CELLS = 2;
 
 export class StreamLod {
   readonly counters = { choices: 0, swaps: 0, levelChanges: 0, lost: 0, unbalanced: 0 };
@@ -90,8 +99,8 @@ export class StreamLod {
   private chosen: DrawnLevels | null = null;
   private building: DrawnLevels | null = null;
   private dirty = true;
-  /** Something became ready since the last choice, and when that was made. */
-  private readied = false;
+  /** How many chunks and nodes became ready since the last choice, and when that was made. */
+  private readied = 0;
   private chosenAt = -Infinity;
   private extra: readonly Focus[] = [];
   /** Whether level 0 is drawn round each view (false: held back at its speed, the choice made without its ring there; none for a view: drawn). */
@@ -99,6 +108,8 @@ export class StreamLod {
   /** Only the level-0 ring drawn ({@link setNearOnly}). */
   private nearOnly = false;
   private used: readonly Focus[] = [];
+  /** How many of them are the stream's views (the first ones). */
+  private usedViews = 0;
 
   constructor(
     private readonly host: LodHost,
@@ -221,9 +232,9 @@ export class StreamLod {
     return drawn;
   }
 
-  /** Something a choice reads changed (a node or chunk became ready): the levels are chosen again within {@link READY_REST_MS}. */
+  /** Something a choice reads changed (a node or chunk became ready): the levels are chosen again within {@link CHOICE_REST_MS}, sooner with several of them. */
   changed(): void {
-    this.readied = true;
+    this.readied += 1;
   }
 
   /** A node can no longer be drawn: it leaves now, if drawn. */
@@ -233,24 +244,26 @@ export class StreamLod {
     if (!this.current.drawn(level, nx, ny, nz) || !this.current.remove(n)) return;
     this.counters.lost++;
     if (level === 0) this.host.seams.nodeChanged(0, nx, ny, nz);
+    else this.host.seams.nodeLost(level, nx, ny, nz);
     this.host.emit({ type: 'levels', reason: 'lost', added: [], removed: [n] });
   }
 
   /** Whether a choice is to be made or a swap is being built (for the streamer's idle check). */
   pending(out = true): boolean {
-    return (out && this.building !== null) || this.dirty || this.readied || this.moved();
+    return (out && this.building !== null) || this.dirty || this.readied > 0 || this.moved(REFOCUS_CELLS);
   }
 
   /** Chooses the levels when something changed, and starts the swap to the choice when it differs from what is drawn. */
   update(): void {
     if (this.building !== null) return;
     const now = performance.now();
-    if (!this.dirty && !(this.readied && now - this.chosenAt >= READY_REST_MS) && !this.moved()) return;
+    if (!this.dirty && this.readied < READY_AT_ONCE && !this.moved(RUN_CELLS, true) && (now - this.chosenAt < CHOICE_REST_MS || !this.pending())) return;
     this.dirty = false;
-    this.readied = false;
+    this.readied = 0;
     this.chosenAt = now;
     const foci = this.foci();
     this.used = foci;
+    this.usedViews = this.host.views().length;
     const host = this.host;
     // Near only, no coarser node is drawn and nothing stands in for one: level 0 is drawn over every level-1 node its
     // ring splits, exactly where it is drawn with every ring (a stand-in would reach a level-1 node farther). Held back
@@ -299,14 +312,13 @@ export class StreamLod {
     return [...this.host.views().map(({ at }, i) => ({ x: at.x, y: at.y, z: at.z, held: this.detail[i] === false })), ...(held ? this.extra.map((f) => ({ ...f, held })) : this.extra)];
   }
 
-  /** Whether a focus moved a cell or more since the last choice (or foci came or went). */
-  private moved(): boolean {
-    const now = this.foci();
-    if (now.length !== this.used.length) return true;
-    return now.some((f, i) => {
-      const u = this.used[i]!;
-      return Math.abs(f.x - u.x) >= REFOCUS_CELLS || Math.abs(f.y - u.y) >= REFOCUS_CELLS || Math.abs(f.z - u.z) >= REFOCUS_CELLS;
-    });
+  /** Whether a focus (`viewsOnly`: a view) moved `cells` or more since the last choice, or any came or went. */
+  private moved(cells: number, viewsOnly = false): boolean {
+    const views = this.host.views();
+    if (views.length !== this.usedViews || (!viewsOnly && views.length + this.extra.length !== this.used.length)) return true;
+    for (let i = 0; i < views.length; i++) if (went(views[i]!.at, this.used[i]!, cells)) return true;
+    if (!viewsOnly) for (let i = 0; i < this.extra.length; i++) if (went(this.extra[i]!, this.used[views.length + i]!, cells)) return true;
+    return false;
   }
 
   /**
@@ -329,6 +341,9 @@ export class StreamLod {
     }
   }
 }
+
+/** Whether a point lies `cells` or more from where it was along an axis. */
+const went = (f: Focus, was: Focus, cells: number): boolean => Math.abs(f.x - was.x) >= cells || Math.abs(f.y - was.y) >= cells || Math.abs(f.z - was.z) >= cells;
 
 /** Whether two nodes (any levels) share space. */
 function overlaps(a: LevelNode, b: LevelNode): boolean {

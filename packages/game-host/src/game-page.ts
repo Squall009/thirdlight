@@ -34,7 +34,7 @@ import { frameTurns, pageFlagOn, sha256HexAsync, turnsFromUrl, type DesktopWindo
 import { audioSpatialOf, resolvePlayerScreen, dependencyTables, isStampedModelRow, isStoredVertexColors, depthBufferOf, instanceChunkSizeOf, lodTuningOf, type ModelLodSettings, materialTextureRefs, scanDependencies, textureBudgetBoundOf, textureBudgetBytesOf, voxelPieceSeedOf, graphicsBaseOf, type MaterialDef, type PadStyle, type GraphDocument, type QualityLevelConfig, type VoxelMaterialMapRow, type VoxelTextureMap, voxelMaterialMapIndex, voxelMaterialMapKey } from '@thirdlight/project-model';
 import { assetVersionKey, createResourceManager, fixedStepHzOf, type VoxelCoverTable, EMBEDDED_TEXTURES_LISTED, embeddedTextureBytes, qualityLevelsOf, seeThroughSettingsOfProject, type ResourceManager, type ResourceObservation, type NetLinkConditions } from '@thirdlight/runtime';
 import { attachBrowserInput, focusGameSurface, type InputConfigLike } from '@thirdlight/input';
-import { pageShaderLists } from './shader-lists';
+import { holdReachedTextures, pageShaderLists, pageTextureLevels } from './shader-lists';
 import { BATCHING_URL_PARAM, DECALS_URL_PARAM, seeThroughCutFromUrl, seeThroughFromUrl, occlusionFromUrl, occlusionPyramidFromUrl, lateCopiesFromUrl, rowMergeFromUrl, poseSkipFromUrl, PAINT_URL_PARAM, createBrowserMeshWorker, createModelFileReader, type ModelFileReader, SCATTER_URL_PARAM, SPLINES_URL_PARAM, SPRINGS_URL_PARAM, createSceneAdapter, createTextureStreamer, decodeTexture, effectsOptionFrom, environmentHasLook, MERGING_URL_PARAM, pageSearch, qualityFromUrl, resolveRendererPreference, setKtx2DecoderBase, renderSettingsFromUrl, SHADOW_CACHE_URL_PARAM, staticShiftFromUrl, SKIN_BATCHING_URL_PARAM, SHARE_ROWS_URL_PARAM, SET_SHADOWS_URL_PARAM, slowFramesFromUrl, upscaleFilterFromUrl, wholeFileSource, type StreamSource, MAP_FILE_UNLISTED, type VoxelMapFile } from '@thirdlight/three-adapter';
 import { createGltfLoaderPort } from '@thirdlight/three-adapter/gltf-loader';
 import { coverTintOffFromUrl, CoverTintsHeld, type CoverTint, type CoverTintHost, drawnLevelsOf, farSolidAt, fineBricksFromUrl, propCellsFromUrl, textureUnitGuardOf, VOXEL_LIGHT_STORES, VoxelFocusRooms, VoxelKitMeshes, voxelKitImageRefs, voxelKitMeshRefs, VoxelWorldDraws, walkBenchRays, type GlbLoaderPort, type WalkBenchKind, type WalkGpuRay, type VoxelKitTextures, type VoxelGridRenderer, type VoxelKitMaterialLike, type VoxelKitRecordLike, type VoxelLightStore, type VoxelLookRecord } from '@thirdlight/three-adapter';
@@ -75,6 +75,7 @@ import {
   createGameAudioOwner,
   createGameHost,
   type AudioReport,
+  type GameAudioOwner,
   createLocalSimAccess,
   gridPlacementsFromUrl,
   gridStampFromUrl,
@@ -233,6 +234,8 @@ export interface GamePageOptions {
   readonly voxels?: PageVoxels;
   /** Reads the export's list of the game's GPU programs (absent, as in Play: a script that asks for all is told at once that there are none). */
   readonly shaderList?: () => Promise<ArrayBuffer>;
+  /** Reads how sharp the export's textures were needed (absent, as in Play: nothing is read ahead or remembered). */
+  readonly textureLevels?: () => Promise<ArrayBuffer>;
 }
 
 export interface GamePageHandle {
@@ -382,16 +385,17 @@ function buildModelsBlock(manifest: GamePageManifest, snapshot: RuntimeSnapshot,
  * The page's side of `ctx.assets.load(key)`: the key resolved
  * (`loadableNamesOf`), what those name found (a resource's models, materials and textures by
  * the same scan as the build's dependency lists), models parsed and textures
- * decoded by the adapter, any other file's verified bytes read, and all of it
- * held for `holder` in the page's resource manager until the handle is
- * released. Rejects (holding nothing) when the key names nothing in this
- * build or a file could not be loaded.
+ * decoded by the adapter, audio files decoded or held by the audio owner, any
+ * other file's verified bytes read, and all of it held for `holder` in the
+ * page's resource manager until the handle is released. Rejects (holding
+ * nothing) when the key names nothing in this build or a file could not be loaded.
  */
-function pageAssetLoader(o: {
+export function pageAssetLoader(o: {
   readonly manifest: GamePageManifest;
   readonly catalog: RuntimeCatalog;
   readonly reader: VerifiedAssetReader;
   readonly resources: ResourceManager;
+  readonly audio?: Partial<Pick<GameAudioOwner, 'loadAudio' | 'releaseAudio'>>;
   readonly adapter: () => SceneAdapter | null;
 }): (key: string, holder: string) => Promise<readonly string[]> {
   const m = o.manifest;
@@ -409,12 +413,13 @@ function pageAssetLoader(o: {
     const canDecode = adapter?.holdAssets !== undefined;
     const models = canDecode ? rows.filter((r) => r.kind === 'model') : [];
     const textures = canDecode ? rows.filter((r) => r.kind === 'texture') : [];
-    const decoded = new Set([...models, ...textures]);
+    const audio = o.audio?.loadAudio !== undefined ? rows.filter((r) => r.kind === 'audio') : [];
+    const decoded = new Set([...models, ...textures, ...audio]);
     const files = rows.filter((r) => !decoded.has(r));
     const reading = `${holder}/read`;
     const hold = adapter?.holdAssets?.(models.map((r) => r.assetId), textures.map((r) => r.assetId)) ?? null;
     try {
-      await Promise.all([o.reader.preload(files, undefined, reading), hold?.ready]);
+      await Promise.all([o.reader.preload(files, undefined, reading), hold?.ready, ...audio.map((r) => o.audio!.loadAudio!(r.assetId, holder))]);
       // The handle takes its own holds, then the loads' holds go: the handle is what keeps them.
       const missing: string[] = [];
       for (const r of models) {
@@ -429,6 +434,7 @@ function pageAssetLoader(o: {
       return ids;
     } catch (e) {
       o.resources.releaseHolder(holder);
+      o.audio?.releaseAudio?.(holder);
       throw e;
     } finally {
       hold?.release();
@@ -436,6 +442,9 @@ function pageAssetLoader(o: {
     }
   };
 }
+
+/** Bytes of every texture held, those inside model files too. */
+const textureBytesOf = (o: ResourceObservation): number => (o.resident.texture?.bytes ?? 0) + embeddedTextureBytes(o);
 
 /**
  * A texture asset, decoded from the verified bytes: read (once, checked) when
@@ -787,12 +796,10 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
   // Streamed textures load the mips their size on screen needs, inside the project's texture budget
   // (the manager's texture entries follow their resident size). The images model files carry inside
   // them are textures on the GPU like any other: the budget counts them, so they press on the streamed ones.
+  const reached = o.textureLevels !== undefined ? pageTextureLevels(o.saveNamespace, o.textureLevels) : null;
   const textureStreamer = createTextureStreamer({
-    fill: new URLSearchParams(pageSearch()).get('textures') === 'all', budgetBytes: textureBudget, boundBytes: textureBudgetBoundOf(settings as unknown as Readonly<Record<string, unknown>>),
-    textureBytes: () => {
-      const o = resources.observe();
-      return (o.resident.texture?.bytes ?? 0) + embeddedTextureBytes(o);
-    },
+    fill: new URLSearchParams(pageSearch()).get('textures') === 'all', ...(reached !== null ? { reached } : {}), budgetBytes: textureBudget, boundBytes: textureBudgetBoundOf(settings as unknown as Readonly<Record<string, unknown>>),
+    textureBytes: () => textureBytesOf(resources.observe()),
     onResize: (id, texture, bytes) => resources.resize('texture', id, texture, bytes),
   });
   const moduleIds = moduleIdsOf(manifest);
@@ -1026,7 +1033,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
       resources,
       // Scripts' loads by id, address or label (`ctx.assets`).
       textureStreaming: () => ({ ...textureStreamer.observe(), embedded: resources.embeddedTextures(EMBEDDED_TEXTURES_LISTED) }),
-      loadAssets: pageAssetLoader({ manifest, catalog: content.catalog, reader: assetReader, resources, adapter: () => adapterRef.current }),
+      loadAssets: pageAssetLoader({ manifest, catalog: content.catalog, reader: assetReader, resources, audio, adapter: () => adapterRef.current }),
       assetPaths: assetPathsById,
       ...(manifest.shell !== undefined ? { shell: manifest.shell } : {}),
       inputConfig: structuredClone(manifest.input ?? defaultInputOf(startPlaneOf(manifest.scenes))) as unknown as NonNullable<GameHostConfig['inputConfig']>,
@@ -1089,6 +1096,7 @@ export async function startGamePage(o: GamePageOptions): Promise<GamePageHandle>
     // The start's bytes are let go once the renderer draws and the models settled: what the
     // start scenes use has taken its own holds by then (a decoder that did not is read again).
     releaseStartWhenDrawn(adapterNow, models !== null, assetReader);
+    if (reached !== null && adapterNow !== null) releases.push(holdReachedTextures(reached, adapterNow));
     const identity = identityOf(snapshot, manifest, host);
     const stepHz = fixedStepHzOf(settings);
     let access: SimAccess | null = null;

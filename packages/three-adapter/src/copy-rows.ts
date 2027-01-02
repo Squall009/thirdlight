@@ -242,35 +242,42 @@ interface ShareEntry {
   listedIn: number;
 }
 
-/** One row of the table that draws a set's list (a mesh). */
-export interface CopyRow extends CulledCopies {
-  readonly copy: true;
-  readonly whole?: undefined;
+/** What a row is made with. */
+type CopyRowParts = Pick<CopyRow, 'mesh' | 'output' | 'otherOnly' | 'staticAll' | 'level' | 'triangles' | 'tableIndex' | 'mergedPath' | 'local' | 'bend' | 'shrinkReach' | 'firstIndex' | 'indexCount' | 'indexed' | 'poolLease' | 'leaseHasWindStill' | 'world' | 'sharedWorld'>;
+
+/**
+ * One row of the table that draws a set's list (a mesh). There are hundreds, read in every picture, so each is of one
+ * class with all it will ever hold: an object written out with getters of its own shares its shape with no other, and
+ * the script engine looks up every read of one by name.
+ */
+export class CopyRow implements CulledCopies {
+  readonly copy = true as const;
+  readonly whole: undefined = undefined;
   readonly mesh: THREE.Mesh;
   readonly output: Output;
   /** The list's first row compacts it and writes the arguments of the others (its sharers). */
-  owner: boolean;
-  sharers: number;
+  owner = false;
+  sharers = 0;
   /** Drawn by shadow cameras only (a near-shadow draw). */
   readonly otherOnly: boolean;
   readonly staticAll: boolean;
   /** The set's copies' first place (its spheres, its floats). */
-  copies: number;
+  copies = -1;
   /** Its state's first place (the group's). */
-  stateAt: number;
+  stateAt = -1;
   /** The level it draws (-1: no fade: ungrouped or near). */
   readonly level: number;
-  row: number;
+  row = -1;
   /** The place it keeps in the culler's table (-1: none); its `row` while a frame lists it. */
-  place: number;
+  place = -1;
   /** Its set is in the scene and no pass wants it now: a frame's lists may name it, and it draws nothing. */
-  rests: boolean;
+  rests = false;
   /** Where its merged group's list for the first pass has it (the offset; -1: it does not). */
-  namedAt: number;
-  firstPass: boolean;
-  fresh: boolean;
-  list: number;
-  depth: CulledDepth | null;
+  namedAt = -1;
+  firstPass = false;
+  fresh = true;
+  list = 0;
+  depth: CulledDepth | null = null;
   /** Triangles one copy draws (diagnostics). */
   readonly triangles: number;
   /** Stable slot index inside {@link CopyRowsTable.drawTable} (-1 once freed). */
@@ -278,14 +285,14 @@ export interface CopyRow extends CulledCopies {
   /** Lookup path used by this row's table. */
   readonly mergedPath: CopyMergedPath;
   /** Start of this row's range of `cap` places in the shared range space. */
-  rangeStart: number;
+  rangeStart = 0;
   /** Per-row placement and visual parameters mirrored into the per-draw table. */
   local: THREE.Matrix4;
   bend: number;
   shrinkReach: number;
-  colorR: number;
-  colorG: number;
-  colorB: number;
+  colorR = 1;
+  colorG = 1;
+  colorB = 1;
   /** What a copy draws of its own geometry: its first index (or, without an index, vertex) and how many. */
   firstIndex: number;
   indexCount: number;
@@ -301,13 +308,57 @@ export interface CopyRow extends CulledCopies {
   /** True for model shares (origin shares merge across models); false for own sets. */
   readonly sharedWorld: boolean;
   /** Dirty-tracking for {@link syncDrawRow} so steady frames skip redundant table writes. */
-  tableDirty?: boolean;
-  syncedPlaced?: boolean;
-  syncedBase?: number;
-  syncedOutputIndex?: number;
-  syncedCap?: number;
-  syncedCopies?: number;
-  syncedStateAt?: number;
+  tableDirty = true;
+  syncedPlaced = false;
+  syncedBase = Number.NaN;
+  syncedOutputIndex = Number.NaN;
+  syncedCap = Number.NaN;
+  syncedCopies = Number.NaN;
+  syncedStateAt = Number.NaN;
+
+  constructor(
+    private readonly host: Pick<CopyRowsHost, 'matrices' | 'slots' | 'lists'>,
+    of: CopyRowParts,
+  ) {
+    this.mesh = of.mesh;
+    this.output = of.output;
+    this.otherOnly = of.otherOnly;
+    this.staticAll = of.staticAll;
+    this.level = of.level;
+    this.triangles = of.triangles;
+    this.tableIndex = of.tableIndex;
+    this.mergedPath = of.mergedPath;
+    this.local = of.local;
+    this.bend = of.bend;
+    this.shrinkReach = of.shrinkReach;
+    this.firstIndex = of.firstIndex;
+    this.indexCount = of.indexCount;
+    this.indexed = of.indexed;
+    this.poolLease = of.poolLease;
+    this.leaseHasWindStill = of.leaseHasWindStill;
+    this.world = of.world;
+    this.sharedWorld = of.sharedWorld;
+  }
+
+  get base(): number {
+    return this.output.base;
+  }
+
+  get cap(): number {
+    return this.output.cap;
+  }
+
+  get matrices(): StorageBufferAttribute {
+    return this.host.matrices;
+  }
+
+  get slots(): StorageBufferAttribute {
+    return this.host.slots;
+  }
+
+  get lists(): StorageBufferAttribute {
+    return this.host.lists;
+  }
 }
 
 /** One read-back of the lists' counts, summed ({@link CopyRowsDiagnostics} says what each is). */
@@ -546,7 +597,6 @@ export class CopyRowsTable {
       return o;
     };
     for (let g = 0; g < groups; g += 1) selections.push({ group: g, levels: Array.from({ length: Math.min(COPY_STATE_LEVELS, srcGroups[g]?.distances.length ?? 1) }, () => null), ungrouped: null, near: null });
-    const self = this;
     for (const m of meshes) {
       // A model without levels draws its meshes as the one level of a group of one.
       const group = srcGroups.length === 0 ? 0 : m.group;
@@ -560,35 +610,18 @@ export class CopyRowsTable {
       const drawn = drawnRangeOf(m.mesh.geometry);
       const poolLease = this.mergedPath === 'first-instance' ? acquireRowPoolLease(this.geometryPools, m.mesh) : null;
       const tableIndex = this.drawTable.allocRow();
-      const row: CopyRow = {
-        copy: true,
+      const row = new CopyRow(this.host, {
         mesh: m.mesh,
         output: out,
-        owner: false,
-        sharers: 0,
         otherOnly: m.near,
         staticAll: m.staticAll,
-        copies: -1,
-        stateAt: -1,
         level: m.near || group < 0 ? -1 : m.level,
-        row: -1,
-        place: -1,
-        rests: false,
-        namedAt: -1,
-        firstPass: false,
-        fresh: true,
-        list: 0,
-        depth: null,
         triangles: Math.floor(drawn.total / 3),
         tableIndex,
-        mergedPath: self.mergedPath,
-        rangeStart: 0,
+        mergedPath: this.mergedPath,
         local: m.local !== undefined ? m.local.clone() : new THREE.Matrix4(),
         bend: m.bend ?? 1,
         shrinkReach: m.shrinkReach ?? 0,
-        colorR: 1,
-        colorG: 1,
-        colorB: 1,
         firstIndex: drawn.first,
         indexCount: drawn.count,
         indexed: drawn.indexed,
@@ -596,22 +629,7 @@ export class CopyRowsTable {
         leaseHasWindStill: poolLease !== null && poolLease.chunk.layout.attributeNames.has(WIND_STILL_ATTRIBUTE),
         world,
         sharedWorld,
-        get base() {
-          return out.base;
-        },
-        get cap() {
-          return out.cap;
-        },
-        get matrices() {
-          return self.host.matrices;
-        },
-        get slots() {
-          return self.host.slots;
-        },
-        get lists() {
-          return self.host.lists;
-        },
-      };
+      });
       syncDrawRow(this.drawTable, row);
       out.rows.push(row);
     }

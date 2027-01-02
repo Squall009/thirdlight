@@ -97,11 +97,11 @@ import { GPU_BUFFER_USAGE, GPU_MAP_READ, grownGpuBuffer, type GpuBuffer, type Gp
 import type { ClusterLights } from './cluster-build';
 import { VOLUME_SUN_RECORD_WORDS, VOLUME_SUN_RECORDS } from './voxel-light-volume-sun';
 import { NO_VOLUME_LAMPS, VolumeLampLists, volumeLampSet, volumeLampSetWithGlow, type VolumeBox, type VolumeLampListCounts, type VolumeLampListJob, type VolumeLampSet } from './voxel-light-volume-lamps';
-import { VOLUME_ALBEDO_WIDTH, VOLUME_BRICK_M, VOLUME_BLOCK_BRICKS, VOLUME_BLOCK_BRICKS_SHIFT, VOLUME_BRICK_CELLS, VOLUME_CHUNK_EDGE, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBesideKeys, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumePoolTexel, volumeMarkBoxes, volumeStripBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
+import { VOLUME_ALBEDO_WIDTH, VOLUME_BRICK_M, VOLUME_BLOCK_BRICKS, VOLUME_BLOCK_BRICKS_SHIFT, VOLUME_BRICK_CELLS, VOLUME_CHUNK_EDGE, VOLUME_BRICK_TEXELS, VOLUME_BRICK_VOLUME, VOLUME_BRICKS_PER_ROW, VOLUME_FACES, VOLUME_GLOW_EMITTER, volumeBlendWeight, VOLUME_INDEX_ROWS, VOLUME_INDEX_WIDTH, VOLUME_LAMP_FLOATS, VOLUME_LEVEL_WINDOWS, VOLUME_LEVELS, VOLUME_POOL_WIDTH, VOLUME_WINDOW_BRICKS, volumeBesideKeys, volumeBlockBricks, volumeBrickKey, volumeBrickLamps, volumeCellM, volumeDecode, volumeLevelBrickKept, volumeLevelCellHolds, volumePoolTexel, volumeMarkBoxes, volumeRowRuns, volumeStripBoxes, type VolumeBlockBricks, type VolumeReadFlag } from './voxel-light-volume-layout';
 import { VOLUME_UNSEEN_ROUNDS, VolumePacing, VolumeTurns } from './voxel-light-volume-pacing';
 import { VolumeRefiner } from './voxel-light-volume-refine';
 import { volumeEyeRound, volumeNearSettled } from './voxel-light-volume-eye-round';
-import { volumeFollowingOnly, volumeStaleOrder, volumeStaleWaits } from './voxel-light-volume-following';
+import { StaleTurns, volumeFollowingOnly, volumeStaleWaits } from './voxel-light-volume-following';
 import { VolumeBaked } from './voxel-light-volume-baked';
 import { VolumePendingChanges, volumeWalkChange } from './voxel-light-volume-changes';
 import { VolumeMarks } from './voxel-light-volume-marks';
@@ -308,6 +308,7 @@ export class VoxelLightVolume {
   private readonly windows: VolumeWindowSets<Brick>;
   private readonly bricks = new Map<number, Brick>();
   private readonly stale = new Set<Brick>();
+  private readonly staleTurns = new StaleTurns<Brick>();
   private readonly blocks = new Map<number, VolumeBlockBricks | null>();
   /** Level-0 blocks (bx, by, bz) whose bricks are to be looked at again, by numeric key. */
   private readonly toLook = new Map<number, readonly [number, number, number]>();
@@ -988,14 +989,14 @@ export class VoxelLightVolume {
     const n = this.pacing.bricks(planned * held, used.length);
     const settings = this.tuning.at(this.deps.level());
     // Nearest first, those waiting half the settle round a moving eye's bound or more before them (never starved).
-    const list: Brick[] = this.stale.size > 0 ? volumeStaleOrder(this.stale, eyes, this.stats.updates, settings.historyUpdates / 2, n, this.tuning.overdueShare) : [];
+    const list: Brick[] = this.staleTurns.take(this.stale, eyes, this.stats.updates, settings.historyUpdates / 2, n, this.tuning.overdueShare);
     const stale = list.length;
     // A moving light: the live share's room after the stale bricks refreshes kept ones in turn (the light follows).
     if (!unseen && this.lightFollow.following && list.length < n) this.lightFollow.take(() => this.bricks.values(), (b) => b.slot >= 0 && !this.stale.has(b), eyes, forwards, this.frames, n - list.length, list);
     const followed = list.length - stale;
     const still = this.refiner.worth * this.tuning.share('idleMs', gpuPassIdleBudgetMs(fb, 'lighting'));
     const own = this.pacing.worksEvenly(still * held) ? this.pacing.bricks(still * held, used.length) : null;
-    const idle = unseen ? 0 : this.refiner.room(list.length, n, own, still / planned);
+    const idle = unseen ? 0 : this.refiner.room(list.length, n, own, this.pacing.beside(still * held), still / planned);
     const cap = this.marks.refinedTo;
     if (idle > 0 && !this.lightFollow.following) this.refiner.take(() => this.bricks.values(), (b) => b.slot >= 0 && b.updates < cap && !this.stale.has(b), eyes, forwards, idle, list, cap);
     if (list.length === 0) return;
@@ -1453,12 +1454,12 @@ class VolumeGpu {
 
   writeIndex(to: VolumeIndexes, words: Uint32Array, rows: Iterable<number>): void {
     const w = VOLUME_INDEX_WIDTH;
-    for (const y of rows) uploadTextureRegion(this.renderer, to.indexTex, words.subarray(y * w, (y + 1) * w), { x: 0, y, z: 0, width: w, height: 1, depth: 1 }, 4);
+    for (const [y, height] of volumeRowRuns(rows)) uploadTextureRegion(this.renderer, to.indexTex, words.subarray(y * w, (y + height) * w), { x: 0, y, z: 0, width: w, height, depth: 1 }, 4);
   }
 
   writeLampIndex(to: VolumeIndexes, words: Uint32Array, rows: Iterable<number>): void {
     const w = VOLUME_INDEX_WIDTH;
-    for (const y of rows) this.device.queue.writeBuffer(to.lampIndex, y * w * 4, words.subarray(y * w, (y + 1) * w));
+    for (const [y, height] of volumeRowRuns(rows)) this.device.queue.writeBuffer(to.lampIndex, y * w * 4, words.subarray(y * w, (y + height) * w));
   }
 
   /** The update of `count` listed bricks dispatched in the windows of `set` (its GPU ms given to `timed` once read, at most one reading in flight). */
