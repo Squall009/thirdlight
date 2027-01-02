@@ -162,6 +162,41 @@ describe('the places of the static map to draw again', () => {
     expect([next(from, busy), asked]).toEqual([null, 3]);
   });
 
+  it('erases near standing shadows immediately on busy frames but defers distant ones', () => {
+    const { at, patcher, revision, wait } = patching();
+    const eye = new THREE.Vector3(0, 0, 0);
+    const from = new Set<StaticChangeSource>();
+    const busy = (): boolean => true;
+    const makeStanding = (x: number, z: number): THREE.Mesh => {
+      const m = staticBox('crate', x, z, 0);
+      m.position.set(x, 0, z);
+      m.updateMatrixWorld(true);
+      return m;
+    };
+    const nearBox = makeStanding(5, 0);
+    const farBox = makeStanding(28, 0);
+    const held = new Set<THREE.Object3D>([nearBox, farBox]);
+    revision.setDrawnCheck((o) => held.has(o), EVERYWHERE, {
+      stands: (o) => held.has(o),
+      leaves: (o, out) => {
+        if (!held.delete(o)) return false;
+        out.set(o.position.clone(), 0.5);
+        return true;
+      },
+    });
+    // Distant standing caster defers while busy.
+    revision.strayed(farBox);
+    expect(patcher.next(at, EVERYWHERE, eye, from, busy)).toBeNull();
+    // Near standing caster runs immediately even while busy.
+    revision.strayed(nearBox);
+    const nearPlan = patcher.next(at, EVERYWHERE, eye, from, busy);
+    expect(nearPlan !== null && nearPlan !== 'whole').toBe(true);
+    // Distant standing caster runs once the frame is no longer busy.
+    wait(40);
+    const farPlan = patcher.next(at, EVERYWHERE, eye, from, NEVER);
+    expect(farPlan !== null && farPlan !== 'whole').toBe(true);
+  });
+
   it('take another level of detail along with a change over it, and by itself only near the eye, a good while later and one place at a time', () => {
     const { change, level, next, revision, texel, wait } = patching();
     level(-9, 0);
