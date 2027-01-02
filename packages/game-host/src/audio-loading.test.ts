@@ -315,3 +315,64 @@ describe('a sound played before it is ready', () => {
     expect(s.owner.observeAudio!()!.late.recent).toEqual([{ handle: 1, assetId: 'a', outcome: 'dropped', lateMs: 300, maxLateMs: 200, waitedFor: 'unlock' }]);
   });
 });
+
+describe('loadAudio (awaitable asset handle loads)', () => {
+  it('unlocked decode-on-load: awaits decode so immediate play starts with no lateness; release frees it', async () => {
+    const s = setup({ hit: { loadType: 'decode-on-load' } });
+    await s.owner.unlock();
+    await s.owner.loadAudio!('hit', 'handle:1');
+    s.resources.settle();
+    expect(s.reads).toEqual(['hit']);
+    expect(s.f.decodes).toEqual([100]);
+    expect(resident(s.resources, 'audio')).toBe(1);
+    expect(resident(s.resources, 'audio-bytes')).toBe(0);
+    s.owner.command!(play(1, 'hit', { bus: 'sfx' }));
+    const obs = s.owner.observeAudio!()!;
+    expect(obs.voices).toMatchObject([{ handle: 1, state: 'playing' }]);
+    expect(obs.voices[0]!.lateMs).toBeUndefined();
+    expect(obs.late.started).toBe(0);
+    s.f.sources.at(-1).onended();
+    s.owner.releaseAudio!('handle:1');
+    s.resources.settle();
+    expect(s.resources.observe().resident).toEqual({});
+  });
+
+  it('locked decode-on-load: resolves with bytes held and decodes on unlock unless released first', async () => {
+    const s = setup({ hit: { loadType: 'decode-on-load' }, drop: { loadType: 'decode-on-load' } });
+    await s.owner.loadAudio!('hit', 'handle:1');
+    await s.owner.loadAudio!('drop', 'handle:2');
+    expect(resident(s.resources, 'audio-bytes')).toBe(2);
+    expect(s.f.decodes).toEqual([]);
+    s.owner.releaseAudio!('handle:2');
+    s.resources.settle();
+    expect(resident(s.resources, 'audio-bytes')).toBe(1);
+    await s.owner.unlock();
+    await flush();
+    s.resources.settle();
+    expect(s.f.decodes).toEqual([100]);
+    expect(resident(s.resources, 'audio')).toBe(1);
+    expect(resident(s.resources, 'audio-bytes')).toBe(0);
+  });
+
+  it('decode-while-playing: awaits compressed bytes without decoding', async () => {
+    const s = setup({ line: { loadType: 'decode-while-playing' } });
+    await s.owner.unlock();
+    await s.owner.loadAudio!('line', 'handle:1');
+    expect(resident(s.resources, 'audio-bytes')).toBe(1);
+    expect(s.f.decodes).toEqual([]);
+    s.owner.releaseAudio!('handle:1');
+    s.resources.settle();
+    expect(s.resources.observe().resident).toEqual({});
+  });
+
+  it('rejects cleanly when a file cannot be read or decoded', async () => {
+    const s = setup({ bad: { loadType: 'decode-on-load' } });
+    s.f.ctx.decodeAudioData = async () => {
+      throw new Error('corrupt audio');
+    };
+    await s.owner.unlock();
+    await expect(s.owner.loadAudio!('bad', 'handle:1')).rejects.toThrow('corrupt audio');
+    s.resources.settle();
+    expect(s.resources.observe().resident).toEqual({});
+  });
+});

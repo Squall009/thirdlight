@@ -485,6 +485,8 @@ export interface GameAudioOwner {
    * while playing is decoded now too (a play that is about to come).
    */
   holdAudio?(assetId: string, holder: string, decode?: boolean): void;
+  /** Load what `holder` keeps of a file ahead of its plays and wait until it is ready (decoded when unlocked and unmuted, bytes while locked/muted or decoded while playing). */
+  loadAudio?(assetId: string, holder: string): Promise<void>;
   /** Let go of what `holder` holds (a scene unloaded, lines no longer ahead). */
   releaseAudio?(holder: string): void;
   /** The holders a sound's first play keeps its file for (the scenes loaded now; empty: the whole play). */
@@ -1527,12 +1529,12 @@ export function createGameAudioOwner(config: GameAudioOwnerConfig = {}): GameAud
       if (!disposed) loader.hold(assetId, holder, decode === true && !muted);
     },
 
-    releaseAudio(holder) {
-      letGo(holder);
+    loadAudio(assetId, holder) {
+      return disposed ? Promise.resolve() : loader.load(assetId, holder);
     },
 
-    setAudioScope(holders) {
-      loader.setScope(holders);
-    },
+    releaseAudio(holder) { letGo(holder); },
+
+    setAudioScope(holders) { loader.setScope(holders); },
   };
 }
