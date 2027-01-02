@@ -150,6 +150,9 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
   private scene: THREE.Scene | null = null;
   private width = 0;
   private height = 0;
+  private readonly lateScratch: KnownCaster[] = [];
+  private readonly activePacks: P[] = [];
+  private readonly leftPacks: P[] = [];
 
   /** Whether the copies of a caster whose program counts them begin at number 0 in what this draws. */
   protected readonly beginsAtNone: boolean = false;
@@ -181,7 +184,11 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
     this.frame += 1;
     this.next = this.lacked = 0;
     this.takes = false;
-    Object.assign(this, { camera, casters, meets, under, holds });
+    this.camera = camera;
+    this.casters = casters;
+    this.meets = meets;
+    this.under = under;
+    this.holds = holds;
     this.planes.set(planesOf(camera));
     this.renew();
     return true;
@@ -263,59 +270,90 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
    */
   draw(scene: THREE.Scene, camera: THREE.Camera, one: (o: THREE.Object3D) => void): number {
     const context = this.r._currentRenderContext ?? null;
-    const late: KnownCaster[] = [];
-    if (context !== this.context || scene !== this.scene || context?.width !== this.width || context.height !== this.height) {
-      for (const p of [...this.packs]) {
-        if (p.wanted === this.frame) late.push(...p.want);
-        this.dissolve(p);
+    const late = this.lateScratch;
+    late.length = 0;
+    try {
+      if (context !== this.context || scene !== this.scene || context?.width !== this.width || context.height !== this.height) {
+        for (const p of this.packs) {
+          if (p.wanted === this.frame) {
+            const want = p.want;
+            for (let i = 0; i < want.length; i += 1) late.push(want[i]!);
+          }
+          this.dissolve(p);
+        }
+        this.context = context;
+        this.scene = scene;
+        this.width = context?.width ?? 0;
+        this.height = context?.height ?? 0;
       }
-      Object.assign(this, { context, scene, width: context?.width ?? 0, height: context?.height ?? 0 });
+      const drawn = context === null ? 0 : this.execute(context, camera, late);
+      for (let i = 0; i < late.length; i += 1) one(late[i]!.object);
+      return drawn;
+    } finally {
+      late.length = 0;
     }
-    const drawn = context === null ? 0 : this.execute(context, camera, late);
-    for (const m of late) one(m.object);
-    return drawn;
   }
 
   private execute(context: RenderContext, camera: THREE.Camera, late: KnownCaster[]): number {
     const { r, frame } = this;
     const { renderId } = r._nodes!.nodeFrame;
     const mark = pollMark(r, renderId);
-    const packs: P[] = [];
-    for (const pack of [...this.packs]) {
-      if (pack.wanted !== frame) continue;
-      if ((context.clippingContext ?? null)?.cacheKey === pack.k.clippingKey && this.sharedHolds(pack, camera, renderId)) {
-        for (const m of pack.want) {
-          if (this.isReady(m, camera, renderId, mark)) continue;
-          late.push(m);
-          this.leave(m);
+    const packs = this.activePacks;
+    const left = this.leftPacks;
+    packs.length = 0;
+    left.length = 0;
+    try {
+      const clippingKey = (context.clippingContext ?? null)?.cacheKey;
+      for (const pack of this.packs) {
+        if (pack.wanted !== frame) continue;
+        const want = pack.want;
+        if (clippingKey === pack.k.clippingKey && this.sharedHolds(pack, camera, renderId)) {
+          for (let i = 0; i < want.length; i += 1) {
+            const m = want[i]!;
+            if (this.isReady(m, camera, renderId, mark)) continue;
+            late.push(m);
+            this.leave(m);
+          }
+          packs.push(pack);
+        } else {
+          for (let i = 0; i < want.length; i += 1) late.push(want[i]!);
+          this.dissolve(pack);
         }
-        packs.push(pack);
-      } else {
-        late.push(...pack.want);
+      }
+      for (let i = 0; i < packs.length; i += 1) {
+        const pack = packs[i]!;
+        if (this.stands(pack)) {
+          left.push(pack);
+          continue;
+        }
+        const want = pack.want;
+        for (let j = 0; j < want.length; j += 1) {
+          const m = want[j]!;
+          if (m.among === pack) late.push(m);
+        }
         this.dissolve(pack);
       }
-    }
-    const left = packs.filter((pack) => {
-      if (this.stands(pack)) return true;
-      late.push(...pack.want.filter((m) => m.among === pack));
-      this.dissolve(pack);
-      return false;
-    });
-    if (left.length === 0) return 0;
-    if (this.next > 0) this.backend.device.queue.writeBuffer(this.copiesBuffer, 0, this.copies, 0, this.next * INSTANCE_MATRIX_FLOATS);
-    const { render } = r.info as { render: { drawCalls: number; triangles: number } };
-    let drawn = 0;
-    for (const pack of left) {
-      for (const m of pack.want) {
-        if (m.among !== pack) continue;
-        drawn += 1;
-        render.triangles += (m.length / 3) * m.n;
+      if (left.length === 0) return 0;
+      if (this.next > 0) this.backend.device.queue.writeBuffer(this.copiesBuffer, 0, this.copies, 0, this.next * INSTANCE_MATRIX_FLOATS);
+      const { render } = r.info as { render: { drawCalls: number; triangles: number } };
+      let drawn = 0;
+      for (let i = 0; i < left.length; i += 1) {
+        const want = left[i]!.want;
+        for (let j = 0; j < want.length; j += 1) {
+          const m = want[j]!;
+          if (m.among !== left[i]) continue;
+          drawn += 1;
+          render.triangles += (m.length / 3) * m.n;
+        }
       }
+      render.drawCalls += drawn;
+      this.counts.drawn += drawn;
+      this.play(left, context);
+      return drawn;
+    } finally {
+      packs.length = 0;
+      left.length = 0;
     }
-    render.drawCalls += drawn;
-    this.counts.drawn += drawn;
-    this.play(left, context);
-    return drawn;
   }
 
   /** What the casters of `pack` share is as it was, and sent for this render. */

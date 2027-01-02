@@ -77,9 +77,17 @@ export class HeldListing<S extends AskedSet> {
     const every = passes === this.passes ? turns : 1;
     this.passes = passes;
     this.turn = (this.turn + 1) % turns;
-    for (let k = 0; k < 2 && still; k += 1) {
-      const list = k === 0 ? this.rows : this.statics;
-      for (let i = this.turn % every; i < list.length && still; i += every) still = firstPass(list[i]!.mesh) === list[i]!.firstPass && !moved(list[i]!);
+    const start = this.turn % every;
+    if (still) {
+      const { rows, statics } = this;
+      for (let i = start; i < rows.length && still; i += every) {
+        const r = rows[i]!;
+        still = firstPass(r.mesh) === r.firstPass && !moved(r);
+      }
+      for (let i = start; i < statics.length && still; i += every) {
+        const r = statics[i]!;
+        still = firstPass(r.mesh) === r.firstPass && !moved(r);
+      }
     }
     return (this.still = still);
   }
@@ -117,7 +125,14 @@ export class HeldListing<S extends AskedSet> {
 
   /** The last listing's rows again. */
   repeat(rows: unknown[], extraStaticRows: CopyRow[] | undefined): void {
-    for (let i = 0; i < this.rows.length; i += 1) rows.push(this.rows[i]!);
-    if (extraStaticRows !== undefined) for (const r of this.statics) if (r.staticAll) extraStaticRows.push(r);
+    const own = this.rows;
+    for (let i = 0; i < own.length; i += 1) rows.push(own[i]!);
+    if (extraStaticRows !== undefined) {
+      const statics = this.statics;
+      for (let i = 0; i < statics.length; i += 1) {
+        const r = statics[i]!;
+        if (r.staticAll) extraStaticRows.push(r);
+      }
+    }
   }
 }
