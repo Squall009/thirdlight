@@ -413,7 +413,7 @@ describe('passes that share encoders', () => {
     await c.nextTask();
     expect(c.log.filter((l) => l.includes('draw')).map((l) => l.replace(/[\d]{3,}/g, '#'))).toEqual(['lamp: p draw 3,1,0,0 [1]', 'sun: p draw 3,1,0,0 [7]', 'scene: p draw 3,1,0,0 [2,8,#]', 'half: p draw 3,1,0,0 [#]']);
     expect(c.made()).toEqual({ encoders: 1, submits: 1 });
-    expect(c.counts()).toMatchObject({ asked: 4, encoders: 1, sent: 1, copies: 3, bytes: 12, why: { done: 1 } });
+    expect(c.counts()).toMatchObject({ asked: 4, encoders: 1, sent: 1, copies: 4, bytes: 16, why: { done: 1 } });
   });
 
   it('go to the card at once with what draws on a canvas, and with the first that comes after they waited', () => {
@@ -536,6 +536,67 @@ describe('passes that share encoders', () => {
     pass(c, 'c', [], t);
     expect(c.made()).toEqual({ encoders: 3, submits: 3 });
     expect(c.counts()).toMatchObject({ failed: 'bad', why: { failed: 3 } });
+  });
+
+  it('coalesces pre-pass small buffer writes into the first encoder upload', async () => {
+    const c = card('');
+    const [a, b] = [c.buffer('a'), c.buffer('b')];
+    const t = c.texture('t');
+    c.device.queue.writeBuffer(a, 0, words(11, 22));
+    c.device.queue.writeBuffer(b, 4, words(33, 44, 55), 1, 2);
+    c.device.queue.writeBuffer(a, 8, new Uint8Array(new Uint32Array([0, 66, 77, 0]).buffer), 4, 8);
+    expect([...a.data.slice(0, 4), ...b.data.slice(0, 4)]).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    pass(c, 'p0', [a, b], t);
+    await c.nextTask();
+    expect([...a.data.slice(0, 4), ...b.data.slice(0, 3)]).toEqual([11, 22, 66, 77, 0, 44, 55]);
+    expect(c.made()).toEqual({ encoders: 1, submits: 1 });
+    expect(c.counts()).toMatchObject({ copies: 3, bytes: 24, why: { done: 1 } });
+  });
+
+  it('flushes write-only microtasks directly without creating an encoder or submit', async () => {
+    const c = card('');
+    const a = c.buffer('a');
+    c.device.queue.writeBuffer(a, 0, words(5, 6));
+    c.device.queue.writeBuffer(a, 8, words(7, 8));
+    expect([...a.data.slice(0, 4)]).toEqual([0, 0, 0, 0]);
+    await c.nextTask();
+    expect([...a.data.slice(0, 4)]).toEqual([5, 6, 7, 8]);
+    expect(c.made()).toEqual({ encoders: 0, submits: 0 });
+    expect(c.counts()).toMatchObject({ copies: 0, bytes: 0, sent: 0 });
+  });
+
+  it('preserves FIFO order across staged writes and large direct writes, destroy, or mapAsync', async () => {
+    const c = card('');
+    const big = c.device.createBuffer({ label: 'big', size: 1 << 19 });
+    c.device.queue.writeBuffer(big, 0, words(1, 2));
+    const large = new Uint32Array((1 << 16) + 1).fill(9);
+    large[0] = 3;
+    c.device.queue.writeBuffer(big, 0, large);
+    expect([big.data[0], big.data[1]]).toEqual([3, 9]);
+
+    const dying = c.buffer('dying');
+    c.device.queue.writeBuffer(dying, 0, words(42));
+    dying.destroy();
+    expect(dying.gone).toBe(false);
+    await c.nextTask();
+    expect([dying.gone, dying.data[0]]).toEqual([true, 42]);
+
+    const read = c.buffer('read');
+    c.device.queue.writeBuffer(read, 0, words(99));
+    const seen = await read.mapAsync();
+    expect(seen.startsWith('99,')).toBe(true);
+    expect(c.made()).toEqual({ encoders: 0, submits: 0 });
+  });
+
+  it('counts pending buffer bytes accurately when a texture write opens the encoder', async () => {
+    const c = card('');
+    const a = c.buffer('a');
+    const t = c.texture('t');
+    c.device.queue.writeBuffer(a, 0, words(1, 2));
+    c.device.queue.writeTexture({ texture: t }, new Uint8Array([7, 8, 9]), { bytesPerRow: 3 }, [3, 1, 1]);
+    await c.nextTask();
+    expect([a.data[0], a.data[1], t.value]).toEqual([1, 2, 7]);
+    expect(c.counts()).toMatchObject({ copies: 1, texels: 1, bytes: 11, why: { done: 1 } });
   });
 
   it('are left alone where the page says so, and where the browser has no such classes', () => {

@@ -37,6 +37,8 @@ const LARGE_FOR = 128;
 /** Bytes there is room for among the writes that go with an encoder: at first, and at most. */
 const FIRST_ROOM = 1 << 18;
 const MOST_ROOM = 1 << 23;
+/** Bytes a write to a buffer has at most to wait before an encoder opens. */
+const SMALL_BUFFER = FIRST_ROOM;
 /** How far apart WebGPU has the rows of a copy from a buffer into a texture begin: a multiple of this. */
 const ROW_BYTES = 256;
 /** Bytes a write to a texture has at most to go with an encoder, and what each in a shelf of narrow ones begins at a multiple of (a texel's or block's bytes divide it). */
@@ -517,8 +519,15 @@ class SharedEncoder {
   /** The data of the writes that go with the encoder, what is used of it, what there was no room for, and the buffer it goes up in. */
   private bytes = new Uint8Array(FIRST_ROOM);
   private floats = new Float32Array(this.bytes.buffer);
+  private uints = new Uint32Array(this.bytes.buffer);
   private used = 0;
   private lacked = 0;
+  /** Small buffer writes staged in `carrier` while no encoder is open yet. */
+  private pendingDest: object[] = [];
+  private pendingAt: number[] = [];
+  private pendingSrc: number[] = [];
+  private pendingLen: number[] = [];
+  private pendingCount = 0;
   /** Where the narrow texture writes lie side by side: its first byte, how far it is taken, its rows (0: there is none). */
   private readonly shelf = { at: 0, taken: 0, rows: 0 };
   private carrier: GpuBuffer;
@@ -596,17 +605,73 @@ class SharedEncoder {
       this.since = this.now();
       waiting.add(this);
       atTaskEnd();
+      if (this.pendingCount > 0) {
+        let total = 0;
+        for (let i = 0; i < this.pendingCount; i += 1) {
+          const len = this.pendingLen[i]!;
+          this.encoder.copyBufferToBuffer(this.carrier, this.pendingSrc[i]!, this.pendingDest[i]!, this.pendingAt[i]!, len);
+          total += len;
+        }
+        this.counts.copies += this.pendingCount;
+        this.counts.bytes += total;
+        this.pendingCount = 0;
+        this.pendingDest.length = 0;
+      }
     }
     return this.encoder;
   }
 
-  /** A write to a buffer: with nothing waiting it is the queue's, else it goes with what waits, after it. */
+  private copyIntoCarrier(data: Data, from: number, each: number, bytes: number, used: number): void {
+    if (data instanceof Float32Array) this.floats.set(bytes === data.byteLength ? data : data.subarray(from, from + bytes / 4), used / 4);
+    else if (data instanceof Uint32Array) this.uints.set(bytes === data.byteLength ? data : data.subarray(from, from + bytes / 4), used / 4);
+    else if (data instanceof Uint8Array) this.bytes.set(bytes === data.byteLength ? data : data.subarray(from, from + bytes), used);
+    else this.bytes.set(ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset + from * each, bytes) : new Uint8Array(data, from, bytes), used);
+  }
+
+  private flushPendingDirect(): void {
+    const n = this.pendingCount;
+    if (n === 0) return;
+    for (let i = 0; i < n; i += 1) this.write(this.pendingDest[i]!, this.pendingAt[i]!, this.bytes, this.pendingSrc[i]!, this.pendingLen[i]!);
+    this.pendingCount = 0;
+    this.pendingDest.length = 0;
+    this.used = 0;
+    this.shelf.rows = 0;
+    waiting.delete(this);
+    if (this.lacked > 0) this.grow();
+    if (waiting.size > 0) return;
+    for (const f of after.splice(0)) f();
+  }
+
+  /** A write to a buffer: small ones wait to go with what follows, else they go straight to the queue in order. */
   private carry(b: object, at: number, data: Data, from = 0, count?: number): void {
     const each = (data as { BYTES_PER_ELEMENT?: number }).BYTES_PER_ELEMENT ?? 1;
     const bytes = count === undefined ? data.byteLength - from * each : count * each;
     // (One that no copy can do is given to the queue: the browser says what is wrong with it.)
     const fits = bytes > 0 && bytes % 4 === 0 && at % 4 === 0;
-    if (this.encoder !== null && fits && this.used + bytes > this.bytes.byteLength) {
+    if (this.encoder === null) {
+      if (!fits || bytes > SMALL_BUFFER || this.counts.failed !== null) {
+        this.flushPendingDirect();
+        if (count === undefined) this.write(b, at, data, from);
+        else this.write(b, at, data, from, count);
+        return;
+      }
+      if (this.used + bytes > this.bytes.byteLength) {
+        this.lacked = this.used + bytes;
+        this.flushPendingDirect();
+      }
+      const { used, pendingCount } = this;
+      this.copyIntoCarrier(data, from, each, bytes, used);
+      this.pendingDest[pendingCount] = b;
+      this.pendingAt[pendingCount] = at;
+      this.pendingSrc[pendingCount] = used;
+      this.pendingLen[pendingCount] = bytes;
+      this.pendingCount = pendingCount + 1;
+      this.used = used + bytes;
+      waiting.add(this);
+      atTaskEnd();
+      return;
+    }
+    if (fits && this.used + bytes > this.bytes.byteLength) {
       this.lacked = this.used + bytes;
       this.send('room');
     }
@@ -616,10 +681,9 @@ class SharedEncoder {
       return;
     }
     const { used } = this;
-    if (data instanceof Float32Array) this.floats.set(bytes === data.byteLength ? data : data.subarray(from, from + bytes / 4), used / 4);
-    else this.bytes.set(ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset + from * each, bytes) : new Uint8Array(data, from, bytes), used);
+    this.copyIntoCarrier(data, from, each, bytes, used);
     this.encoder.copyBufferToBuffer(this.carrier, used, b, at, bytes);
-    this.used += bytes;
+    this.used = used + bytes;
     this.counts.copies += 1;
     this.counts.bytes += bytes;
   }
@@ -661,6 +725,13 @@ class SharedEncoder {
   send(why: string, then?: object): void {
     const { encoder, counts } = this;
     if (encoder === null) {
+      if (this.pendingCount > 0) {
+        if (then !== undefined && this.pendingCount > 1 && this.counts.failed === null) {
+          this.open();
+          return this.send(why, then);
+        }
+        this.flushPendingDirect();
+      }
       if (then === undefined) return;
       counts.sent += 1;
       this.submit([then]);
@@ -688,6 +759,7 @@ class SharedEncoder {
     this.carrier.destroy();
     this.bytes = new Uint8Array(room);
     this.floats = new Float32Array(this.bytes.buffer);
+    this.uints = new Uint32Array(this.bytes.buffer);
     this.carrier = this.carrierFor(room);
   }
 }
