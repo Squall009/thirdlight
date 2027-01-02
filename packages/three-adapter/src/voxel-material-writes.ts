@@ -71,9 +71,15 @@ export class MaterialWrites {
   private readonly readers = new Map<ArrayBufferLike, number>();
   /** Bands written since the queue was made (a whole level in one frame is one band). */
   bands = 0;
+  private queuedBytes = 0;
 
   constructor() {
     this.queue.setFocus([0, 0, 0, 0]);
+  }
+
+  /** Total bytes of decoded level data currently waiting in the queue (including any in-progress level). */
+  get bytes(): number {
+    return this.queuedBytes;
   }
 
   /** Writes waiting, every map (a level begun counted). */
@@ -88,12 +94,14 @@ export class MaterialWrites {
 
   push(w: MaterialWrite): void {
     this.queue.add(w);
+    this.queuedBytes += w.data.byteLength;
     const { buffer } = w.data;
     this.readers.set(buffer, (this.readers.get(buffer) ?? 0) + 1);
   }
 
   /** `w` waits no more. */
   private ended(w: MaterialWrite): void {
+    this.queuedBytes -= w.data.byteLength;
     const { buffer } = w.data;
     const left = (this.readers.get(buffer) ?? 0) - 1;
     if (left > 0) {
