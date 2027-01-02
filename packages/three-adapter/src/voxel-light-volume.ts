@@ -1361,6 +1361,7 @@ class VolumeGpu {
   private readonly query: unknown;
   private readonly stamps: GpuBuffer | null;
   private timing = false;
+  private timingRuns = 0;
 
   constructor(
     private readonly device: VolumeDevice,
@@ -1522,7 +1523,8 @@ class VolumeGpu {
     const group = this.bindings(set, pipeline, wb, this.list);
     if (group === null) return false;
     const enc = d.createCommandEncoder();
-    const time = this.query !== null && this.stamps !== null && !this.timing;
+    const run = this.timingRuns++;
+    const time = this.query !== null && this.stamps !== null && !this.timing && (run < 4 || (run & 7) === 0);
     const pass = enc.beginComputePass(time ? { label: 'voxel light volume', timestampWrites: { querySet: this.query, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } } : { label: 'voxel light volume' });
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, group);

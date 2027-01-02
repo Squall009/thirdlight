@@ -857,9 +857,9 @@ class PassPacks {
     const { common } = part;
     // (Each of them has its own copy of the values as well: one that changes is written draw by draw.)
     if (common !== null) {
-      if (common.isCurrent(renderId, mark)) {
-        if (common.currentStamp !== part.commonStamp || common.valueStamp !== part.commonValues) return false;
-      } else if (common.stamp(record, common.due(renderId, mark) ? kept.aim(nodes, record, k.material) : null, renderId, mark) !== part.commonStamp || common.valueStamp !== part.commonValues) {
+      const c = common.check(renderId, mark, part.commonStamp, part.commonValues);
+      if (c === 0) return false;
+      if (c < 0 && (common.stamp(record, common.due(renderId, mark) ? kept.aim(nodes, record, k.material) : null, renderId, mark) !== part.commonStamp || common.valueStamp !== part.commonValues)) {
         return false;
       }
     }
@@ -911,14 +911,14 @@ class PassPacks {
     }
     const { object } = m;
     m.setUp?.();
-    const { geometry } = k;
+    const { geometry, buffers } = k;
     const hooked = k.before !== NO_BEFORE_RENDER;
     if (hooked) object.onBeforeRender(r as never, scene, camera, geometry, m.worn, null as never);
-    if (k.buffers.renderId !== mark) geometryStampAt(k.buffers, mark);
+    if (buffers.renderId !== mark) geometryStampAt(buffers, mark);
     const indirect = indirectOf(geometry);
-    if (k.buffers.buffers !== k.buffersStamp || indirect !== (m.args?.of ?? null)) return false;
+    if (buffers.buffers !== k.buffersStamp || indirect !== (m.args?.of ?? null)) return false;
     const { inputs } = part;
-    const written = k.writes !== k.buffers.writes || (indirect !== null && k.indirectVersion !== indirect.version) || (k.columns !== null && k.columnsVersion !== k.columns.version);
+    const written = k.writes !== buffers.writes || (indirect !== null && k.indirectVersion !== indirect.version) || (k.columns !== null && k.columnsVersion !== k.columns.version);
     if (written) kept.send(k);
     if (inputs !== null && (part.common !== null || written)) {
       if (inputs.ownNumbers.length > 0 && ownNumbersChanged(inputs, part.values, object)) k.moved = true;
@@ -938,7 +938,8 @@ class PassPacks {
     const args = m.args;
     if (args !== null) {
       if (args.data['buffer'] !== args.buffer) return false;
-      if (!readsFrom(geometry, args.offsets)) {
+      const at = (geometry as OwnCounted).indirectOffset;
+      if (!(typeof at === 'number' ? args.offsets.length === 1 && args.offsets[0] === at : readsFrom(geometry, args.offsets))) {
         args.offsets = offsetsOf(geometry);
         m.bundle = this.alone(m, m.pack!);
       }

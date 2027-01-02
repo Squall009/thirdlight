@@ -82,6 +82,8 @@ interface QueryDevice extends TracerDevice {
   createQuerySet?(desc: { type: 'timestamp'; count: number }): unknown;
 }
 
+const TIMING_STRIDE = 8;
+
 export class SurfaceReflectionPass {
   private readonly params: GpuBuffer;
   private readonly noRecords: GpuBuffer;
@@ -90,6 +92,7 @@ export class SurfaceReflectionPass {
   private readonly resolveTs: GpuBuffer | null;
   private readTs: GpuBuffer | null = null;
   private timing = false;
+  private timingRuns = 0;
   private disposed = false;
   private atlasView: { tex: GpuTexture; view: unknown } | null = null;
   private ringsView: { tex: GpuTexture; view: unknown } | null = null;
@@ -121,8 +124,9 @@ export class SurfaceReflectionPass {
     const packed = packProbeWords({ probes: input.probes, slots: new Uint32Array(0), sky: input.sky, sun: input.sun, rooms: input.rooms });
     const words = this.words.write(packed);
     d.queue.writeBuffer(this.params, 0, probeParams(input.probes, packed, 0, n, 0, input.albedoRingsAt, input.records !== null));
-    // One frame timed at a time: the next waits for the read-back.
-    const timed = this.query !== null && !this.timing;
+    // One frame timed at a time: the next waits for the read-back, sampled periodically after the initial runs.
+    const run = this.timingRuns++;
+    const timed = this.query !== null && !this.timing && (run < 2 || (run & (TIMING_STRIDE - 1)) === 0);
     const enc = d.createCommandEncoder();
     this.tracer.encodeBuffer(enc, input.rays, n, timed ? { timestampWrites: { querySet: this.query, beginningOfPassWriteIndex: 0 } } : {}, EXACT_TRACE, null);
     input.resolve.encode(enc, this.tracer.hitsBuffer!, n);
