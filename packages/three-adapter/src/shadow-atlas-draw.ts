@@ -141,7 +141,7 @@ export interface AtlasRenderer extends OwnTargetRenderer {
   shadowMap: { type: number };
 }
 
-type RenderObjectFn = (object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, group: unknown, ...rest: unknown[]) => void;
+type RenderObjectFn = (object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, group: unknown, lightsNode?: unknown, clippingContext?: unknown, passId?: unknown) => void;
 
 type DepthTarget = THREE.RenderTarget & { depthTexture: THREE.DepthTexture };
 
@@ -264,15 +264,15 @@ class AtlasTarget {
     const state = RendererUtils.resetRendererAndSceneState(renderer, scene, {});
     const base = this.casters(renderer);
     if (this.filtered === null) {
-      this.filtered = (object, s, camera, geometry, material, group, ...rest) => {
+      this.filtered = (object, s, camera, geometry, material, group, lightsNode, clippingContext, passId) => {
         this.list.end();
         // What the tile held goes first (the render-object calls come in draw order).
         const quad = this.quad.mesh;
         const { atOnce } = this;
         if (!this.laid) {
           this.laid = true;
-          base(quad, s, camera, quad.geometry, quad.material as THREE.Material, null, ...rest);
-          atOnce?.draw(s, camera, (o) => this.filtered!(o, s, camera, (o as THREE.Mesh).geometry, (o as THREE.Mesh).material as THREE.Material, null, ...rest));
+          base(quad, s, camera, quad.geometry, quad.material as THREE.Material, null, lightsNode, clippingContext, passId);
+          atOnce?.draw(s, camera, (o) => this.filtered!(o, s, camera, (o as THREE.Mesh).geometry, (o as THREE.Mesh).material as THREE.Material, null, lightsNode, clippingContext, passId));
         }
         if (object === quad || !this.taken.allows!(object)) return;
         // A batch draws those of its members this face sees.
@@ -284,12 +284,12 @@ class AtlasTarget {
           const taken = merged.takeForPass(object, 'other');
           if (taken === 'suppress') return;
           if (taken !== 'none') {
-            base(taken.mesh, s, camera, taken.geometry, taken.material, group, ...rest);
+            base(taken.mesh, s, camera, taken.geometry, taken.material, group, lightsNode, clippingContext, passId);
             return;
           }
         }
         atOnce?.drawing();
-        base(object, s, camera, geometry, material, group, ...rest);
+        base(object, s, camera, geometry, material, group, lightsNode, clippingContext, passId);
         atOnce?.drew(object);
       };
     }

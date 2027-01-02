@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest';
 
 import { planKtx2Parts, readKtx2Layout } from '@thirdlight/project-model';
 
-import { STAGE_WRITE_BYTES_A_FRAME } from './texture-stages';
+import { frameTextureBudget, noteFrameTextureUpload } from './region-texture';
+import { STAGE_EXCHANGES_A_FRAME, STAGE_WRITE_BYTES_A_FRAME } from './texture-stages';
 import { createTextureStreamer, type AnyStreamed, type StreamSource } from './texture-streaming';
 import type { ReachedLevels } from './texture-reached';
 
@@ -717,6 +718,85 @@ describe('levels reached when the game was played before', () => {
         expect(p.state().resident).toBe(budgetBytes === 1 << 30 ? 0 : 1);
         p.streamer.dispose();
       }
+    } finally {
+      frameArbiter.cover(false);
+    }
+  });
+
+  it('caps live exchanges per frame for multiple small arrays and does not cap behind a loading screen', async () => {
+    const SMALL_ARRAY = new Shape(256, 4, BC7);
+    const run = async (covered: boolean): Promise<{ maxSent: number; maxDelta: number; residents: number[] }> => {
+      frameArbiter.cover(covered);
+      try {
+        const fake = fakeRenderer(SMALL_ARRAY);
+        const file = SMALL_ARRAY.source();
+        let clock = 0;
+        const streamer = createTextureStreamer({ budgetBytes: 1 << 30, inFlight: 6, now: () => clock, decode: SMALL_ARRAY.decode });
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 5000);
+        const drawnMaps: AnyStreamed[] = [];
+        for (let i = 0; i < 4; i++) {
+          const root = await streamer.open(`small-array-${i}`, file);
+          const map = root.clone() as AnyStreamed;
+          const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map }));
+          mesh.position.z = -0.2;
+          scene.add(mesh);
+          drawnMaps.push(map);
+        }
+        let maxSent = 0;
+        let maxDelta = 0;
+        let prev = streamer.observe().textures.map((t) => t.resident);
+        for (let f = 0; f < 80; f++) {
+          Object.assign(fake.frame, { sent: 0, whole: 0 });
+          clock += 200;
+          streamer.update(scene, [{ camera, lines: 720 }], false, undefined, fake.renderer);
+          for (const t of drawnMaps) fake.renderer.initTexture(t);
+          for (let i = 0; i < 12; i++) await Promise.resolve();
+          const cur = streamer.observe().textures.map((t) => t.resident);
+          const delta = cur.reduce((n, r, i) => n + (r < prev[i]! ? 1 : 0), 0);
+          maxSent = Math.max(maxSent, fake.frame.sent);
+          maxDelta = Math.max(maxDelta, delta);
+          prev = cur;
+        }
+        for (const t of drawnMaps) expectWhole(SMALL_ARRAY, fake.drawn(t), 0);
+        streamer.dispose();
+        return { maxSent, maxDelta, residents: prev };
+      } finally {
+        frameArbiter.cover(false);
+      }
+    };
+    const live = await run(false);
+    expect(live.residents).toEqual([0, 0, 0, 0]);
+    expect(live.maxSent).toBeLessThanOrEqual(STAGE_WRITE_BYTES_A_FRAME);
+    expect(live.maxDelta).toBe(STAGE_EXCHANGES_A_FRAME);
+    const unseen = await run(true);
+    expect(unseen.residents).toEqual([0, 0, 0, 0]);
+    expect(unseen.maxDelta).toBeGreaterThan(STAGE_EXCHANGES_A_FRAME);
+  });
+
+  it('coordinates per-frame GPU texture upload budgets between voxel pool and staged textures', () => {
+    const renderer = {};
+    const MB = 1024 * 1024;
+    frameArbiter.cover(false);
+    try {
+      frameArbiter.beginFrame(100, 16);
+      expect(frameTextureBudget(renderer, 'voxel', 4 * MB, 4 * MB)).toBe(4 * MB);
+      noteFrameTextureUpload(renderer, 'voxel', 3 * MB);
+      expect(frameTextureBudget(renderer, 'stages', 4 * MB, 4 * MB)).toBe(1 * MB);
+      noteFrameTextureUpload(renderer, 'stages', 1 * MB);
+      frameArbiter.beginFrame(116, 16);
+      expect(frameTextureBudget(renderer, 'voxel', 4 * MB, 4 * MB)).toBe(2 * MB);
+      noteFrameTextureUpload(renderer, 'voxel', 2 * MB);
+      expect(frameTextureBudget(renderer, 'stages', 4 * MB, 4 * MB)).toBe(2 * MB);
+      noteFrameTextureUpload(renderer, 'stages', 2 * MB);
+      frameArbiter.cover(true);
+      expect(frameTextureBudget(renderer, 'voxel', 4 * MB, 4 * MB)).toBe(4 * MB);
+      expect(frameTextureBudget(renderer, 'stages', 4 * MB, 4 * MB)).toBe(4 * MB);
+      frameArbiter.cover(false);
+      frameArbiter.beginFrame(132, 16);
+      expect(frameTextureBudget(renderer, 'stages', 4 * MB, 4 * MB)).toBe(2 * MB);
+      frameArbiter.beginFrame(148, 16);
+      expect(frameTextureBudget(renderer, 'stages', 4 * MB, 4 * MB)).toBe(4 * MB);
     } finally {
       frameArbiter.cover(false);
     }

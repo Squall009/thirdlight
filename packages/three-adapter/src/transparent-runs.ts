@@ -463,22 +463,54 @@ function coverBox(t: Turn, b: THREE.Box3, clip: THREE.Matrix4, gx: number, gy: n
   const w = e[3]! * cx + e[7]! * cy + e[11]! * cz + e[15]!, wx = e[3]! * hx, wy = e[7]! * hy, wz = e[11]! * hz;
   // A corner beside or behind the eye: there is no telling where the rest of it is.
   if (!(w - Math.abs(wx) - Math.abs(wy) - Math.abs(wz) > 1e-4)) return everywhere(t);
-  t.x0 = t.y0 = Infinity;
-  t.x1 = t.y1 = -Infinity;
-  for (let k = 0; k < 8; k += 1) {
-    const i = (k & 1) * 2 - 1, j = (k & 2) - 1, l = (k & 4) / 2 - 1;
-    const d = 1 / (w + i * wx + j * wy + l * wz);
-    const sx = (x + i * xx + j * xy + l * xz) * d;
-    const sy = (y + i * yx + j * yy + l * yz) * d;
-    if (sx < t.x0) t.x0 = sx;
-    if (sx > t.x1) t.x1 = sx;
-    if (sy < t.y0) t.y0 = sy;
-    if (sy > t.y1) t.y1 = sy;
-  }
-  t.x0 -= EDGE;
-  t.y0 -= EDGE;
-  t.x1 += EDGE;
-  t.y1 += EDGE;
+  const xp = x + xx, xm = x - xx;
+  const yp = y + yx, ym = y - yx;
+  const wp = w + wx, wm = w - wx;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  let d = 1 / (wm - wy - wz), sx = (xm - xy - xz) * d, sy = (ym - yy - yz) * d;
+  if (sx < x0) x0 = sx;
+  if (sx > x1) x1 = sx;
+  if (sy < y0) y0 = sy;
+  if (sy > y1) y1 = sy;
+  d = 1 / (wp - wy - wz); sx = (xp - xy - xz) * d; sy = (yp - yy - yz) * d;
+  if (sx < x0) x0 = sx;
+  if (sx > x1) x1 = sx;
+  if (sy < y0) y0 = sy;
+  if (sy > y1) y1 = sy;
+  d = 1 / (wm + wy - wz); sx = (xm + xy - xz) * d; sy = (ym + yy - yz) * d;
+  if (sx < x0) x0 = sx;
+  if (sx > x1) x1 = sx;
+  if (sy < y0) y0 = sy;
+  if (sy > y1) y1 = sy;
+  d = 1 / (wp + wy - wz); sx = (xp + xy - xz) * d; sy = (yp + yy - yz) * d;
+  if (sx < x0) x0 = sx;
+  if (sx > x1) x1 = sx;
+  if (sy < y0) y0 = sy;
+  if (sy > y1) y1 = sy;
+  d = 1 / (wm - wy + wz); sx = (xm - xy + xz) * d; sy = (ym - yy + yz) * d;
+  if (sx < x0) x0 = sx;
+  if (sx > x1) x1 = sx;
+  if (sy < y0) y0 = sy;
+  if (sy > y1) y1 = sy;
+  d = 1 / (wp - wy + wz); sx = (xp - xy + xz) * d; sy = (yp - yy + yz) * d;
+  if (sx < x0) x0 = sx;
+  if (sx > x1) x1 = sx;
+  if (sy < y0) y0 = sy;
+  if (sy > y1) y1 = sy;
+  d = 1 / (wm + wy + wz); sx = (xm + xy + xz) * d; sy = (ym + yy + yz) * d;
+  if (sx < x0) x0 = sx;
+  if (sx > x1) x1 = sx;
+  if (sy < y0) y0 = sy;
+  if (sy > y1) y1 = sy;
+  d = 1 / (wp + wy + wz); sx = (xp + xy + xz) * d; sy = (yp + yy + yz) * d;
+  if (sx < x0) x0 = sx;
+  if (sx > x1) x1 = sx;
+  if (sy < y0) y0 = sy;
+  if (sy > y1) y1 = sy;
+  t.x0 = x0 - EDGE;
+  t.y0 = y0 - EDGE;
+  t.x1 = x1 + EDGE;
+  t.y1 = y1 + EDGE;
 }
 
 /** Put `t` where its object is on the screen. */
@@ -501,9 +533,12 @@ function look(t: Turn, reversed: boolean): void {
   if (reach === null || t.pane === null && readsBehind(o)) return everywhere(t);
   if (geometry.boundingBox === null) geometry.computeBoundingBox();
   _clip.multiplyMatrices(_seen, world);
+  if (reach === 0) return coverBox(t, geometry.boundingBox!, _clip, 0, 0, 0);
   const e = world.elements;
-  const g = (k: number): number => (reach === 0 ? 0 : reach / Math.hypot(e[k]!, e[k + 1]!, e[k + 2]!));
-  coverBox(t, geometry.boundingBox!, _clip, g(0), g(4), g(8));
+  const gx = reach / Math.sqrt(e[0]! * e[0]! + e[1]! * e[1]! + e[2]! * e[2]!);
+  const gy = reach / Math.sqrt(e[4]! * e[4]! + e[5]! * e[5]! + e[6]! * e[6]!);
+  const gz = reach / Math.sqrt(e[8]! * e[8]! + e[9]! * e[9]! + e[10]! * e[10]!);
+  coverBox(t, geometry.boundingBox!, _clip, gx, gy, gz);
 }
 
 /** Whether what `o` shows is taken from round where it is drawn too (what it bends lies elsewhere on the screen). */
@@ -720,9 +755,13 @@ export class TransparentRuns implements BatchFollower {
 
   private lookAtOwn(): void {
     const own = this.own?.any() === true ? this.own : null;
-    const before = this.asking.stamp;
+    const a = this.asking;
+    const before = a.stamp;
     const stamp = own?.stamp() ?? null;
-    this.asking = { own, stamp, before, near: own !== null && stamp !== null && before !== null && stamp !== before ? own.changedSince(before) : null };
+    a.own = own;
+    a.stamp = stamp;
+    a.before = before;
+    a.near = own !== null && stamp !== null && before !== null && stamp !== before ? own.changedSince(before) : null;
   }
 
   /** What {@link OwnDraws} says of `p` where it was copied: as in the picture before, unless something changed near it. (Decals move in most pictures, and most panes lie nowhere near them.) */

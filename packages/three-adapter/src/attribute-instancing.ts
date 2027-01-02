@@ -744,7 +744,7 @@ export function orderByDepth(order: Uint32Array, k: number, depths: Float32Array
     scratch[bucketCounts[b]!] = i;
     bucketCounts[b]! += 1;
   }
-  order.set(scratch.subarray(0, k));
+  for (let j = 0; j < k; j += 1) order[j] = scratch[j]!;
 }
 
 const tmpMatrix = new THREE.Matrix4();
@@ -894,27 +894,58 @@ function makeRiders(capacity: number, o: AttributeInstancingOptions): Riders {
   return { paintSlots: slots(o.painted), surfaceSlots: slots(o.surfaceSlots), paletteBases: slots(o.paletteBases), morphBases: slots(o.morphBases), rowNumbers: slots(o.rowNumbers), lastPlaces: slots(o.lastPlaces) };
 }
 
-/** The spare float each rider is written into. */
-const RIDER_FLOATS: readonly (readonly [keyof Riders, number])[] = [['paintSlots', PAINT_SLOT_FLOAT], ['surfaceSlots', SURFACE_SLOT_FLOAT], ['paletteBases', PALETTE_BASE_FLOAT], ['morphBases', MORPH_BASE_FLOAT], ['rowNumbers', ROW_NUMBER_FLOAT], ['lastPlaces', LAST_PLACE_FLOAT]];
+/** Write one rider's values into `target` for `n` copies starting at `at`. */
+function writeRider(target: Float32Array, at: number, n: number, slots: Float32Array, float: number, order?: Uint32Array): void {
+  let dst = at * INSTANCE_MATRIX_FLOATS + float;
+  if (order === undefined) {
+    for (let i = 0; i < n; i += 1) {
+      target[dst] = slots[i]!;
+      dst += INSTANCE_MATRIX_FLOATS;
+    }
+  } else {
+    for (let i = 0; i < n; i += 1) {
+      target[dst] = slots[order[i]!]!;
+      dst += INSTANCE_MATRIX_FLOATS;
+    }
+  }
+}
 
 /** The riders in their copies' spare floats, copied with them (`order`: the slot each place draws). */
 export function writeRiders(target: Float32Array, at: number, n: number, riders: Riders, order?: Uint32Array): void {
-  for (const [rider, float] of RIDER_FLOATS) {
-    const slots = riders[rider];
-    if (slots === null) continue;
-    for (let i = 0; i < n; i += 1) target[(at + i) * INSTANCE_MATRIX_FLOATS + float] = slots[order === undefined ? i : order[i]!]!;
-  }
+  if (riders.paintSlots !== null) writeRider(target, at, n, riders.paintSlots, PAINT_SLOT_FLOAT, order);
+  if (riders.surfaceSlots !== null) writeRider(target, at, n, riders.surfaceSlots, SURFACE_SLOT_FLOAT, order);
+  if (riders.paletteBases !== null) writeRider(target, at, n, riders.paletteBases, PALETTE_BASE_FLOAT, order);
+  if (riders.morphBases !== null) writeRider(target, at, n, riders.morphBases, MORPH_BASE_FLOAT, order);
+  if (riders.rowNumbers !== null) writeRider(target, at, n, riders.rowNumbers, ROW_NUMBER_FLOAT, order);
+  if (riders.lastPlaces !== null) writeRider(target, at, n, riders.lastPlaces, LAST_PLACE_FLOAT, order);
 }
 
 /** Slot `slot`'s matrix and riders, as copy `at` of `target`. */
 function writeCopy(target: Float32Array, at: number, array: Float32Array, slot: number, riders: Riders): void {
   const from = slot * INSTANCE_MATRIX_FLOATS;
   const to = at * INSTANCE_MATRIX_FLOATS;
-  for (let k = 0; k < INSTANCE_MATRIX_FLOATS; k += 1) target[to + k] = array[from + k]!;
-  for (const [rider, float] of RIDER_FLOATS) {
-    const slots = riders[rider];
-    if (slots !== null) target[to + float] = slots[slot]!;
-  }
+  target[to] = array[from]!;
+  target[to + 1] = array[from + 1]!;
+  target[to + 2] = array[from + 2]!;
+  target[to + 3] = array[from + 3]!;
+  target[to + 4] = array[from + 4]!;
+  target[to + 5] = array[from + 5]!;
+  target[to + 6] = array[from + 6]!;
+  target[to + 7] = array[from + 7]!;
+  target[to + 8] = array[from + 8]!;
+  target[to + 9] = array[from + 9]!;
+  target[to + 10] = array[from + 10]!;
+  target[to + 11] = array[from + 11]!;
+  target[to + 12] = array[from + 12]!;
+  target[to + 13] = array[from + 13]!;
+  target[to + 14] = array[from + 14]!;
+  target[to + 15] = array[from + 15]!;
+  if (riders.paintSlots !== null) target[to + PAINT_SLOT_FLOAT] = riders.paintSlots[slot]!;
+  if (riders.surfaceSlots !== null) target[to + SURFACE_SLOT_FLOAT] = riders.surfaceSlots[slot]!;
+  if (riders.paletteBases !== null) target[to + PALETTE_BASE_FLOAT] = riders.paletteBases[slot]!;
+  if (riders.morphBases !== null) target[to + MORPH_BASE_FLOAT] = riders.morphBases[slot]!;
+  if (riders.rowNumbers !== null) target[to + ROW_NUMBER_FLOAT] = riders.rowNumbers[slot]!;
+  if (riders.lastPlaces !== null) target[to + LAST_PLACE_FLOAT] = riders.lastPlaces[slot]!;
 }
 
 /** The markers of the riders a draw's programs tell apart (paint, palette and morph bases, last places), views of their floats (never read). */
@@ -1007,7 +1038,10 @@ function placeSpheres(array: Float32Array, n: number, src: THREE.Sphere, w: Arra
     blocks[b * 4] = (x0 + x1) / 2;
     blocks[b * 4 + 1] = (y0 + y1) / 2;
     blocks[b * 4 + 2] = (z0 + z1) / 2;
-    blocks[b * 4 + 3] = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + r;
+    const dx = x1 - x0;
+    const dy = y1 - y0;
+    const dz = z1 - z0;
+    blocks[b * 4 + 3] = Math.sqrt(dx * dx + dy * dy + dz * dz) / 2 + r;
   }
 }
 
@@ -1034,11 +1068,25 @@ function orderSeen(order: Uint32Array, seen: Uint8Array, slots: ArrayLike<number
 
 /** The first `len` slots of `order` as a drawn buffer holds them: their matrices, and each one's paint and surface slots with it. */
 function writeInOrder(drawn: Float32Array, array: Float32Array, order: Uint32Array, len: number, riders: Riders): void {
-  // Sixteen floats a copy by hand: a view of each slot would be an allocation per copy per cull.
   for (let at = 0; at < len; at += 1) {
     const from = order[at]! * INSTANCE_MATRIX_FLOATS;
     const to = at * INSTANCE_MATRIX_FLOATS;
-    for (let k = 0; k < INSTANCE_MATRIX_FLOATS; k += 1) drawn[to + k] = array[from + k]!;
+    drawn[to] = array[from]!;
+    drawn[to + 1] = array[from + 1]!;
+    drawn[to + 2] = array[from + 2]!;
+    drawn[to + 3] = array[from + 3]!;
+    drawn[to + 4] = array[from + 4]!;
+    drawn[to + 5] = array[from + 5]!;
+    drawn[to + 6] = array[from + 6]!;
+    drawn[to + 7] = array[from + 7]!;
+    drawn[to + 8] = array[from + 8]!;
+    drawn[to + 9] = array[from + 9]!;
+    drawn[to + 10] = array[from + 10]!;
+    drawn[to + 11] = array[from + 11]!;
+    drawn[to + 12] = array[from + 12]!;
+    drawn[to + 13] = array[from + 13]!;
+    drawn[to + 14] = array[from + 14]!;
+    drawn[to + 15] = array[from + 15]!;
   }
   writeRiders(drawn, 0, len, riders, order);
 }
@@ -1184,9 +1232,13 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
   const fitBounds = (known?: ArrayLike<number>): void => boundCopies(array, drawnCount, instanceSphere(), known, bounds, geometry.boundingBox!);
   /** The sphere of `slot` is another: its block's holds it too. */
   const withinBlock = (slot: number): void => {
-    const b = Math.floor(slot / CULL_BLOCK) * 4;
+    const b = (slot >> 6) * 4;
     const p = slot * 4;
-    blocks[b + 3] = Math.max(blocks[b + 3]!, Math.hypot(spheres[p]! - blocks[b]!, spheres[p + 1]! - blocks[b + 1]!, spheres[p + 2]! - blocks[b + 2]!) + spheres[p + 3]!);
+    const dx = spheres[p]! - blocks[b]!;
+    const dy = spheres[p + 1]! - blocks[b + 1]!;
+    const dz = spheres[p + 2]! - blocks[b + 2]!;
+    const need = Math.sqrt(dx * dx + dy * dy + dz * dz) + spheres[p + 3]!;
+    if (need > blocks[b + 3]!) blocks[b + 3] = need;
   };
   /**
    * Whether the drawn buffer holds every instance, those the filter leaves out
@@ -1317,7 +1369,7 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       const picksChanged = fv !== filterVersion;
       filterVersion = fv;
       if (!sameWorld) spheresStale = true;
-      world.set(w);
+      for (let k = 0; k < 16; k += 1) world[k] = w[k]!;
       const wasFor = culledFor;
       culledFor = view;
       culledStamp = view.stamp;
@@ -1351,15 +1403,14 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
         changed = true;
       }
       if (slots !== null) while (m > 0 && slots[m - 1]! >= n) m -= 1;
-      const blockSide = (i: number): number => {
-        const b = Math.floor(i / CULL_BLOCK);
-        let s = blockSides[b]!;
-        if (s < 0) blockSides[b] = s = slack.side(view, blocks[b * 4]!, blocks[b * 4 + 1]!, blocks[b * 4 + 2]!, blocks[b * 4 + 3]!);
-        return s;
-      };
       for (let j = 0; j < m; j += 1) {
         const i = slots !== null ? slots[j]! : j;
-        const bs = side === SphereSide.Crossing ? blockSide(i) : side;
+        let bs: number = side;
+        if (side === SphereSide.Crossing) {
+          const b = i >> 6;
+          bs = blockSides[b]!;
+          if (bs < 0) blockSides[b] = bs = slack.side(view, blocks[b * 4]!, blocks[b * 4 + 1]!, blocks[b * 4 + 2]!, blocks[b * 4 + 3]!);
+        }
         const v = bs === SphereSide.Outside ? 2 : bs === SphereSide.Inside || slack.sees(view, spheres[i * 4]!, spheres[i * 4 + 1]!, spheres[i * 4 + 2]!, spheres[i * 4 + 3]!) ? 1 : 2;
         if (seen[i] !== v) {
           seen[i] = v;
@@ -1418,7 +1469,11 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
     shift(slot) {
       // (Where what is drawn is about to be written anew, or the card picks the copies, one of them is no news of its own.)
       if (!byList || culledFor === null || unwritten || spheresStale || handle.indirect !== null || handle.count !== drawnCount || slot >= drawnCount) return false;
-      const at = bySlots ? slot : order.indexOf(slot);
+      let at = slot;
+      if (!bySlots) {
+        at = -1;
+        for (let k = 0; k < drawnCount; k += 1) if (order[k] === slot) { at = k; break; }
+      }
       writeCopy(drawn, at, array, slot, riders);
       shiftedFrom = Math.min(shiftedFrom, at);
       shiftedTo = Math.max(shiftedTo, at + 1);
@@ -1433,7 +1488,10 @@ export function createAttributeInstancedMesh(source: THREE.BufferGeometry, mater
       withinBlock(slot);
       // The bounds of all stand while it stays within them.
       tmpCenter.copy(bounds.center).applyMatrix4(mesh.matrixWorld);
-      if (Math.hypot(spheres[p]! - tmpCenter.x, spheres[p + 1]! - tmpCenter.y, spheres[p + 2]! - tmpCenter.z) + spheres[p + 3]! <= bounds.radius * ws) return true;
+      const bx = spheres[p]! - tmpCenter.x;
+      const by = spheres[p + 1]! - tmpCenter.y;
+      const bz = spheres[p + 2]! - tmpCenter.z;
+      if (Math.sqrt(bx * bx + by * by + bz * bz) + spheres[p + 3]! <= bounds.radius * ws) return true;
       fitBounds();
       sortAt(inView > 0 && !bySlots ? order[0]! : -1);
       shifted(mesh);

@@ -707,7 +707,9 @@ export class SpringBones {
       o.matrixWorld.multiplyMatrices(o.parent!.matrixWorld, o.matrix);
     }
     const c = this.cap1;
-    this.set.colliders.forEach((k, i) => {
+    const colliders = this.set.colliders;
+    for (let i = 0; i < colliders.length; i += 1) {
+      const k = colliders[i]!;
       const m = this.colliderBones[i]!.matrixWorld;
       const scale = m.getMaxScaleOnAxis();
       _v.set(k.a[0], k.a[1], k.a[2]).applyMatrix4(m).toArray(c, i * 8);
@@ -715,7 +717,7 @@ export class SpringBones {
       const there = this.colliderBones[i] !== this.root;
       c[i * 8 + 6] = there ? k.ra * scale : 0;
       c[i * 8 + 7] = there ? k.rb * scale : 0;
-    });
+    }
     let above: Bound | null = null;
     for (const b of this.bound) {
       // (The strips of a curtain all hang on one.)
@@ -765,6 +767,8 @@ export class SpringBones {
     const { x, was, aim, cap, cap0, cap1 } = this;
     for (let i = 0; i < cap.length; i += 1) cap[i] = cap0[i]! + (cap1[i]! - cap0[i]!) * t;
     const reach = amounts.wind ?? 1;
+    const airHypot = Math.hypot(air.x, air.z);
+    const rootScale = this.root.matrixWorld.getMaxScaleOnAxis();
     const before = this.h;
     this.h = h;
     this.stepped = true;
@@ -777,7 +781,7 @@ export class SpringBones {
       const breath = air.turbulence * (0.6 * Math.sin(this.clock * 2.7 + b.phase) + 0.4 * Math.sin(this.clock * 6.1 + b.phase * 1.7));
       const wx = (air.x * (1 + 0.6 * breath) - air.z * 0.45 * breath) * reach;
       const wz = (air.z * (1 + 0.6 * breath) + air.x * 0.45 * breath) * reach;
-      const wy = 0.25 * breath * Math.hypot(air.x, air.z) * reach;
+      const wy = 0.25 * breath * airHypot * reach;
       const keep = Math.exp(-c.damping * h);
       let o = b.at * 3;
       _v.lerpVectors(b.p0, b.p1, t);
@@ -826,18 +830,20 @@ export class SpringBones {
         o = i;
       }
     }
-    if (this.links.length > 0) this.hold();
+    if (this.links.length > 0) this.hold(rootScale);
     if (this.touched !== null) {
       const { by, before: free } = this.touched;
       free.set(x);
-      this.giveWay(t - h / frame, t, bodies, amounts, h * TOUCH_PACE + (TOUCH_LEVER * SpringTouch.furthest(bodies) * h) / frame);
+      this.giveWay(t - h / frame, t, bodies, amounts, h * TOUCH_PACE + (TOUCH_LEVER * SpringTouch.furthest(bodies) * h) / frame, rootScale);
       by.carry(was, free, h);
     }
+    _up.set(0, 1, 0).applyQuaternion(_qr);
+    _m0.setFromMatrixPosition(this.root.matrixWorld);
     for (const b of this.bound) {
       if (b.chain.out.length === 0 || (amounts[b.chain.kind] ?? 1) <= 0) continue;
       for (let k = 0; k < b.bones.length; k += 1) {
         this.right(b, k, (b.at + k + 1) * 3, (b.at + k) * 3);
-        for (let w = 0; w < b.chain.out.length; w += 1) this.around(b, k, (b.at + k + 1) * 3, (b.at + k) * 3, w, h);
+        for (let w = 0; w < b.chain.out.length; w += 1) this.around(b, k, (b.at + k + 1) * 3, (b.at + k) * 3, w, h, rootScale);
       }
     }
   }
@@ -851,7 +857,9 @@ export class SpringBones {
       const room = b.room[k * c.colliders.length + q]!;
       // The middle of the joint first (a knee between two joints), its end carried twice as far; then the end.
       for (let half = 1; half >= 0; half -= 1) {
-        const [d, thick] = half === 1 ? this.apart(i, c.colliders[q]!, o) : this.apart(i, c.colliders[q]!);
+        const near = half === 1 ? this.apart(i, c.colliders[q]!, o) : this.apart(i, c.colliders[q]!);
+        const d = near[0];
+        const thick = near[1];
         const r = (thick + c.radius) * room;
         if (thick <= 0 || d >= r || d < 1e-6) continue;
         const push = (r / d - 1) * (1 + half);
@@ -881,14 +889,15 @@ export class SpringBones {
    * joint from its fixed end: at its length, within its largest angle, past a body rather than into it, and no further
    * from how it lay before the step than `most` (m) or than it went by itself.
    */
-  private giveWay(from: number, to: number, bodies: readonly TouchBody[], amounts: SpringAmounts, most: number): void {
+  private giveWay(from: number, to: number, bodies: readonly TouchBody[], amounts: SpringAmounts, most: number, scale = this.root.matrixWorld.getMaxScaleOnAxis()): void {
     const { x, was, aim } = this;
     const { by, chains, before } = this.touched!;
-    by.give(bodies, from, to, this.root.matrixWorld.getMaxScaleOnAxis());
+    by.give(bodies, from, to, scale);
     // Over somebody it bends as sharply as it must, else it would hang into them.
     const folds = bodies.length > 0;
-    chains.forEach((b, s) => {
-      if ((amounts[b.chain.kind] ?? 1) <= 0) return;
+    for (let s = 0; s < chains.length; s += 1) {
+      const b = chains[s]!;
+      if ((amounts[b.chain.kind] ?? 1) <= 0) continue;
       _q.slerpQuaternions(b.q0, b.q1, to).toArray(TURN);
       for (let k = 0; k < b.bones.length; k += 1) {
         const o = (b.at + k) * 3, i = o + 3;
@@ -904,7 +913,7 @@ export class SpringBones {
         if (turned < OWN[0]! * WAY[0]! + OWN[1]! * WAY[1]! + OWN[2]! * WAY[2]! && turned < Math.cos(Math.min(Math.PI, most / b.length[k]!))) this.turnBack(b, k, i, o, most);
         swingOver(AIM, LIES);
       }
-    });
+    }
   }
 
   /** A joint that turned further in this step than it may (see {@link giveWay}) is turned back to where it may be: from how it lay (WAY), as it goes by itself (OWN). */
@@ -921,13 +930,11 @@ export class SpringBones {
   }
 
   /** A joint swung outwards, in the upright plane through its outward way, until none of its colliders lies outside it. */
-  private around(b: Bound, k: number, i: number, o: number, w: number, h: number): void {
+  private around(b: Bound, k: number, i: number, o: number, w: number, h: number, scale: number): void {
     const { x, cap } = this;
     const c = b.chain;
     const way = c.out[w]!;
     const len = b.length[k]!;
-    const scale = this.root.matrixWorld.getMaxScaleOnAxis();
-    _up.set(0, 1, 0).applyQuaternion(_qr);
     _out.set(way[0], way[1], way[2]).applyQuaternion(b.q1);
     _out.addScaledVector(_up, -_out.dot(_up));
     if (_out.lengthSq() < 1e-9) return;
@@ -938,7 +945,6 @@ export class SpringBones {
     const down = -(dx * _up.x + dy * _up.y + dz * _up.z);
     const angle = Math.atan2(outward, down);
     const beside = AROUND_BESIDE * scale;
-    _m0.setFromMatrixPosition(this.root.matrixWorld);
     let more = 0;
     for (const j of c.colliders) {
       const e = j * 8;
@@ -972,9 +978,8 @@ export class SpringBones {
   }
 
   /** Neighbours of a ring at about their distance, then every point put right once more. */
-  private hold(): void {
+  private hold(scale: number): void {
     const { x } = this;
-    const scale = this.root.matrixWorld.getMaxScaleOnAxis();
     for (const l of this.links) {
       const a = l.a * 3, b = l.b * 3;
       const dx = x[b]! - x[a]!, dy = x[b + 1]! - x[a + 1]!, dz = x[b + 2]! - x[a + 2]!;

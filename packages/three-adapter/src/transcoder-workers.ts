@@ -17,7 +17,7 @@
  */
 
 /** A transcoder worker with nothing to do for this long (ms) is ended. */
-export const TRANSCODER_REST_MS = 10_000;
+export const TRANSCODER_REST_MS = 30_000;
 /** Textures a worker has at a time, the one it is at among them. */
 export const TEXTURES_AHEAD = 4;
 /** A larger one (bytes) is handed to a worker that has none: ahead it would be copied, and the page has the copying to do. */

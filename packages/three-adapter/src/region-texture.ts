@@ -12,6 +12,7 @@
  * the old one's texels in there (`renderer.copyTextureToTexture`), so nothing
  * is sent from the CPU again.
  */
+import { frameArbiter } from '@thirdlight/shared';
 import * as THREE from 'three/webgpu';
 
 /** What a region upload calls on three's renderer (either backend). */
@@ -314,4 +315,61 @@ export function takeGpuTexture(renderer: TakeTextureRenderer, texture: THREE.Tex
   // Taken out of its record, the texture outlives `next`.
   made.texture = undefined;
   next.dispose();
+}
+
+interface FrameUploadState {
+  frame: number;
+  voxel: number;
+  stages: number;
+  first: number;
+  voxelPending: boolean;
+  stagesPending: boolean;
+  prevVoxelPending: boolean;
+  prevStagesPending: boolean;
+}
+
+const frameUploads = new WeakMap<object, FrameUploadState>();
+
+function frameUploadState(renderer: object): FrameUploadState | null {
+  const frame = frameArbiter.frames;
+  if (frame <= 0) return null;
+  let rec = frameUploads.get(renderer);
+  if (rec === undefined) {
+    rec = { frame, voxel: 0, stages: 0, first: 0, voxelPending: false, stagesPending: false, prevVoxelPending: false, prevStagesPending: false };
+    frameUploads.set(renderer, rec);
+    return rec;
+  }
+  if (rec.frame !== frame) {
+    rec.prevVoxelPending = rec.voxelPending;
+    rec.prevStagesPending = rec.stagesPending;
+    rec.voxelPending = false;
+    rec.stagesPending = false;
+    rec.voxel = 0;
+    rec.stages = 0;
+    rec.first = 0;
+    rec.frame = frame;
+  }
+  return rec;
+}
+
+/** Shared live-frame GPU texture upload budget across voxel pool and staged texture upgrades. */
+export function frameTextureBudget(renderer: object, who: 'voxel' | 'stages', ownBudget: number, ceiling: number): number {
+  if (ownBudget <= 0 || frameArbiter.unseen) return ownBudget;
+  const rec = frameUploadState(renderer);
+  if (rec === null) return ownBudget;
+  if (who === 'voxel') rec.voxelPending = true;
+  else rec.stagesPending = true;
+  const otherWritten = who === 'voxel' ? rec.stages + rec.first : rec.voxel + rec.first;
+  const otherActive = who === 'voxel' ? rec.prevStagesPending || rec.stages > 0 : rec.prevVoxelPending || rec.voxel > 0;
+  if (otherWritten > 0) return Math.max(0, Math.min(ownBudget, ceiling - otherWritten));
+  if (otherActive) return Math.min(ownBudget, Math.floor(ceiling / 2));
+  return ownBudget;
+}
+
+/** Record GPU texture upload bytes written on the current live frame by `who`. */
+export function noteFrameTextureUpload(renderer: object, who: 'voxel' | 'stages' | 'first', bytes: number): void {
+  if (bytes <= 0) return;
+  const rec = frameUploadState(renderer);
+  if (rec === null) return;
+  rec[who] += bytes;
 }

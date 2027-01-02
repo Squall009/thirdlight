@@ -322,7 +322,12 @@ export class ModelPose implements PosedPlaces {
       weights[slot[i]!] = before + w;
       if (before === 0) {
         if (on > 0) arc(now, o, v[k]!, v[k + 1]!, v[k + 2]!, v[k + 3]!, v[k + 4]!, v[k + 5]!, v[k + 6]!, v[k + 7]!, on);
-        else for (let c = 0; c < 4; c += 1) now[o + c] = v[k + c]!;
+        else {
+          now[o] = v[k]!;
+          now[o + 1] = v[k + 1]!;
+          now[o + 2] = v[k + 2]!;
+          now[o + 3] = v[k + 3]!;
+        }
         continue;
       }
       if (on > 0) {
@@ -527,9 +532,21 @@ export class ModelPose implements PosedPlaces {
       if (isOwn[i] === 0) placeInto(places, placeAt(i), placeAt(parents[i]!), now, i * NODE_FLOATS);
       else {
         const o = nodes[i]!;
-        o.position.toArray(OWN, 0);
-        o.quaternion.toArray(OWN, PART_AT[ROTATION]);
-        o.scale.toArray(OWN, PART_AT[2]);
+        const p = o.position;
+        const q = o.quaternion;
+        const s = o.scale;
+        OWN[0] = p.x;
+        OWN[1] = p.y;
+        OWN[2] = p.z;
+        const qr = PART_AT[ROTATION];
+        OWN[qr] = q.x;
+        OWN[qr + 1] = q.y;
+        OWN[qr + 2] = q.z;
+        OWN[qr + 3] = q.w;
+        const qs = PART_AT[2];
+        OWN[qs] = s.x;
+        OWN[qs + 1] = s.y;
+        OWN[qs + 2] = s.z;
         placeInto(places, placeAt(i), placeAt(parents[i]!), OWN, 0);
       }
     }
