@@ -131,10 +131,11 @@ export function sendWritten(attributes: HeldBuffers, b: Buffered): void {
 }
 
 /** The floats of each kind of uniform. */
-const FLOATS = { number: 1, xy: 2, xyz: 3, xyzw: 4, rgb: 3, m3: 9, m4: 16 } as const;
-type Kind = keyof typeof FLOATS;
+const [K_NUMBER, K_XY, K_XYZ, K_XYZW, K_RGB, K_M3, K_M4] = [0, 1, 2, 3, 4, 5, 6] as const;
+const KIND_FLOATS = [1, 2, 3, 4, 3, 9, 16] as const;
+type Kind = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
-type InputUniform = { readonly node: InputNode; readonly kind: Kind };
+type InputUniform = { readonly node: InputNode; readonly kind: Kind; readonly floats: number };
 
 /** What a program's draws are given of their own. */
 export interface Inputs {
@@ -188,13 +189,13 @@ interface Given {
 }
 
 function kindOf(u: ProgramUniform): Kind | null {
-  if (u.isNumberUniform === true) return 'number';
-  if (u.isVector2Uniform === true) return 'xy';
-  if (u.isVector3Uniform === true) return 'xyz';
-  if (u.isVector4Uniform === true) return 'xyzw';
-  if (u.isColorUniform === true) return 'rgb';
-  if (u.isMatrix3Uniform === true) return 'm3';
-  if (u.isMatrix4Uniform === true) return 'm4';
+  if (u.isNumberUniform === true) return K_NUMBER;
+  if (u.isVector2Uniform === true) return K_XY;
+  if (u.isVector3Uniform === true) return K_XYZ;
+  if (u.isVector4Uniform === true) return K_XYZW;
+  if (u.isColorUniform === true) return K_RGB;
+  if (u.isMatrix3Uniform === true) return K_M3;
+  if (u.isMatrix4Uniform === true) return K_M4;
   return null;
 }
 
@@ -279,7 +280,7 @@ function readsOf(n: InputNode, ofTextures: ReadonlySet<unknown>): 'place' | 'com
 /** The uniform a node's update gives its value to (undefined: not known). */
 const givesTo = (n: InputNode): InputNode | undefined => (n.isUniformNode === true ? n : (n.uniformNode ?? n.node));
 
-const floatsOf = (uniforms: readonly InputUniform[]): number => uniforms.reduce((n, u) => n + FLOATS[u.kind], 0);
+const floatsOf = (uniforms: readonly InputUniform[]): number => uniforms.reduce((n, u) => n + u.floats, 0);
 
 /** What the draws of a built program are given of their own (null: it reads what cannot be compared). */
 export function programInputs(state: ProgramState): Inputs | null {
@@ -320,7 +321,7 @@ export function programInputs(state: ProgramState): Inputs | null {
     return writes === undefined || own.has(writes) || !shared.has(writes);
   });
   const forObjects = new Set(runs);
-  const uniforms = [...own].map(([node, kind]) => ({ node, kind }));
+  const uniforms = [...own].map(([node, kind]) => ({ node, kind, floats: KIND_FLOATS[kind]! }));
   const ofTextures = new Set([...textures].flatMap((t) => [(t as TextureUniforms)._matrixUniform, (t as TextureUniforms)._flipYUniform]));
   const reading = (what: ReturnType<typeof readsOf>): InputNode[] => runs.filter((n) => readsOf(n, ofTextures) === what);
   const byPlace = new Set(reading('place').map(givesTo));
@@ -350,18 +351,34 @@ function take(values: Float64Array, at: number, kind: Kind, v: Value | null | un
     values[at] = n;
     return true;
   }
-  if (kind === 'm3' || kind === 'm4') {
+  if (kind === K_M3) {
     const e = v.elements;
-    let changed = false;
-    for (let i = 0; i < FLOATS[kind]; i += 1) {
-      if (values[at + i] === e[i]) continue;
-      values[at + i] = e[i]!;
-      changed = true;
-    }
-    return changed;
+    if (
+      values[at] === e[0] && values[at + 1] === e[1] && values[at + 2] === e[2] &&
+      values[at + 3] === e[3] && values[at + 4] === e[4] && values[at + 5] === e[5] &&
+      values[at + 6] === e[6] && values[at + 7] === e[7] && values[at + 8] === e[8]
+    ) return false;
+    values[at] = e[0]!; values[at + 1] = e[1]!; values[at + 2] = e[2]!;
+    values[at + 3] = e[3]!; values[at + 4] = e[4]!; values[at + 5] = e[5]!;
+    values[at + 6] = e[6]!; values[at + 7] = e[7]!; values[at + 8] = e[8]!;
+    return true;
   }
-  const rgb = kind === 'rgb';
-  const n = FLOATS[kind];
+  if (kind === K_M4) {
+    const e = v.elements;
+    if (
+      values[at] === e[0] && values[at + 1] === e[1] && values[at + 2] === e[2] && values[at + 3] === e[3] &&
+      values[at + 4] === e[4] && values[at + 5] === e[5] && values[at + 6] === e[6] && values[at + 7] === e[7] &&
+      values[at + 8] === e[8] && values[at + 9] === e[9] && values[at + 10] === e[10] && values[at + 11] === e[11] &&
+      values[at + 12] === e[12] && values[at + 13] === e[13] && values[at + 14] === e[14] && values[at + 15] === e[15]
+    ) return false;
+    values[at] = e[0]!; values[at + 1] = e[1]!; values[at + 2] = e[2]!; values[at + 3] = e[3]!;
+    values[at + 4] = e[4]!; values[at + 5] = e[5]!; values[at + 6] = e[6]!; values[at + 7] = e[7]!;
+    values[at + 8] = e[8]!; values[at + 9] = e[9]!; values[at + 10] = e[10]!; values[at + 11] = e[11]!;
+    values[at + 12] = e[12]!; values[at + 13] = e[13]!; values[at + 14] = e[14]!; values[at + 15] = e[15]!;
+    return true;
+  }
+  const rgb = kind === K_RGB;
+  const n = KIND_FLOATS[kind];
   const a = rgb ? v.r : v.x;
   const b = rgb ? v.g : v.y;
   const c = n < 3 ? 0 : rgb ? v.b : v.z;
@@ -421,7 +438,7 @@ function takeAll(uniforms: readonly InputUniform[], values: Float64Array): boole
   let at = 0;
   for (let i = 0; i < uniforms.length; i += 1) {
     const u = uniforms[i]!;
-    if (u.kind === 'number') {
+    if (u.kind === K_NUMBER) {
       const n = Number(u.node.value);
       if (values[at] !== n) {
         values[at] = n;
@@ -431,7 +448,7 @@ function takeAll(uniforms: readonly InputUniform[], values: Float64Array): boole
       continue;
     }
     if (take(values, at, u.kind, u.node.value as Value)) changed = true;
-    at += FLOATS[u.kind];
+    at += u.floats;
   }
   return changed;
 }

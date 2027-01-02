@@ -154,6 +154,7 @@ interface Member {
 /** The places of a draw's numbers in a buffer the card writes. */
 interface OwnArgs {
   readonly of: object;
+  readonly data: Record<string, unknown>;
   readonly buffer: GpuBuffer;
   offsets: readonly number[];
 }
@@ -164,7 +165,9 @@ type OwnCounted = THREE.BufferGeometry & { indirectOffset: number | readonly num
 function readsFrom(g: THREE.BufferGeometry, offsets: readonly number[]): boolean {
   const at = (g as OwnCounted).indirectOffset;
   if (typeof at === 'number') return offsets.length === 1 && offsets[0] === at;
-  return at.length === offsets.length && at.every((v, i) => v === offsets[i]);
+  if (at.length !== offsets.length) return false;
+  for (let i = 0; i < at.length; i += 1) if (at[i] !== offsets[i]) return false;
+  return true;
 }
 
 const offsetsOf = (g: THREE.BufferGeometry): readonly number[] => {
@@ -674,7 +677,7 @@ class PassPacks {
           continue;
         }
         if (!any) continue;
-        this.settleShown(pack, frame);
+        if (!pack.own) this.settleShown(pack, frame);
         const storage = pack.storage;
         if (storage.length > 0) {
           const attrs = pack.part.record._geometries.attributes;
@@ -697,7 +700,13 @@ class PassPacks {
           late.push(...p.want.filter((m) => m.pack === p));
           this.dissolve(p);
         } else if (!p.own) bundles.push(p.enough ? p.brief! : p.bundle!);
-        else for (const m of p.want) if (m.pack === p && m.shown && m.bundle !== null) this.apart.push(m);
+        else {
+          const want = p.want;
+          for (let j = 0; j < want.length; j += 1) {
+            const m = want[j]!;
+            if (m.pack === p && m.shown && m.bundle !== null) this.apart.push(m);
+          }
+        }
         // Those with a bundle each go near first, whichever pack they are of, after the others of their order.
         if (this.apart.length > 0 && drawnPacks[i + 1]?.order !== p.order) this.nearApart(bundles);
       }
@@ -724,20 +733,20 @@ class PassPacks {
 
   /** Those of `pack` nobody asked for in this frame are given no copies; then it is known which of its recordings does. */
   private settleShown(pack: Pack, frame: number): void {
-    const { members, brief } = pack;
+    const { members, brief, recorded } = pack;
     let shown = 0;
     let missed = 0;
-    for (let i = 0; i < pack.recorded; i += 1) {
+    for (let i = 0; i < recorded; i += 1) {
       const m = members[i];
       if (m === null || m === undefined || !m.shown) continue;
       if (m.wanted !== frame && m.rest < 0) this.write(pack, m, false);
       else {
         shown += 1;
-        if (!m.brief) missed += 1;
+        if (brief !== null && !m.brief) missed += 1;
       }
     }
     pack.enough = brief !== null && missed === 0;
-    const played = pack.enough ? pack.briefly : pack.recorded;
+    const played = pack.enough ? pack.briefly : recorded;
     const idle = played - shown;
     pack.idle = !pack.own && idle >= IDLE_DRAWS && idle >= IDLE_SHARE * played ? pack.idle + 1 : 0;
   }
@@ -759,13 +768,14 @@ class PassPacks {
   /** The bundles of the draws in {@link apart} go to `bundles`, near ones first. */
   private nearApart(bundles: GpuObject[]): void {
     const { apart, eye } = this;
-    for (const m of apart) {
+    for (let i = 0; i < apart.length; i += 1) {
+      const m = apart[i]!;
       const c = m.k.geometry.boundingSphere?.center;
       m.away = c === undefined ? Number.POSITIVE_INFINITY : _center.copy(c).applyMatrix4(m.matrix).distanceToSquared(eye);
     }
     // (Infinity less itself is no number.)
     apart.sort((a, b) => (a.away === b.away ? 0 : a.away < b.away ? -1 : 1));
-    for (const m of apart) bundles.push(m.bundle!);
+    for (let i = 0; i < apart.length; i += 1) bundles.push(apart[i]!.bundle!);
     apart.length = 0;
   }
 
@@ -827,7 +837,8 @@ class PassPacks {
   private ready(m: Member, scene: THREE.Scene, camera: THREE.Camera, renderId: number, mark: number): boolean {
     const { k, part, object } = m;
     const { r, kept } = this;
-    if (k.stale || part.life.gone || (m.groups.length > 0 && !groupsHold(m.groups))) return false;
+    const g = m.groups;
+    if (k.stale || part.life.gone || (g.length > 0 && (g.length === 1 ? g[0]!.data.group !== g[0]!.group : !groupsHold(g)))) return false;
     m.setUp?.();
     const { geometry } = k;
     const hooked = k.before !== NO_BEFORE_RENDER;
@@ -845,15 +856,17 @@ class PassPacks {
       if (ownInputsChanged(inputs, part.values, frame)) k.moved = true;
       if (ownBindsChanged(part.binds)) return false;
     }
-    for (let i = 0; i < part.own.length; i += 1) if (!part.own[i]!()) return false;
+    const partOwn = part.own;
+    if (partOwn.length > 0) for (let i = 0; i < partOwn.length; i += 1) if (!partOwn[i]!()) return false;
     if (kept.placeDue(k)) {
       kept.place(k, r, camera);
       m.quiet = 0;
     } else if (m.mayRest) m.quiet += 1;
-    if (m.args !== null) {
-      if (this.backend.get(m.args.of)['buffer'] !== m.args.buffer) return false;
-      if (!readsFrom(geometry, m.args.offsets)) {
-        m.args.offsets = offsetsOf(geometry);
+    const args = m.args;
+    if (args !== null) {
+      if (args.data['buffer'] !== args.buffer) return false;
+      if (!readsFrom(geometry, args.offsets)) {
+        args.offsets = offsetsOf(geometry);
         m.bundle = this.alone(m, m.pack!);
       }
       m.shown = true;
@@ -937,7 +950,8 @@ class PassPacks {
     const { index } = k.geometry;
     const vertices = index === null ? (k.geometry.getAttribute('position')?.count ?? 0) : index.count;
     const indirect = indirectOf(k.geometry);
-    const args = indirect === null ? null : { of: indirect, buffer: this.backend.get(indirect)['buffer'] as GpuBuffer, offsets: offsetsOf(k.geometry) };
+    const indirectData = indirect === null ? null : this.backend.get(indirect);
+    const args = indirect === null ? null : { of: indirect, data: indirectData!, buffer: indirectData!['buffer'] as GpuBuffer, offsets: offsetsOf(k.geometry) };
     const set = drawnWith(this.backend, part.record);
     const names = namesOf(this.backend, part.record, set);
     // (three takes a texture that is disposed out of what a draw is bound to: its bind groups still hold it.)
