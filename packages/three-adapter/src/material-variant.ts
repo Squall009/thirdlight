@@ -121,21 +121,52 @@ export function renderCallOf(renderer: unknown): number {
  * generation). A kept variant with another stamp is disposed, so three lets
  * go of its draws, and made again; a material's dispose disposes its variants.
  */
+interface VariantEntry {
+  stamp: unknown;
+  variant: THREE.Material;
+}
+
+interface VariantSlot {
+  code: number;
+  stamp: unknown;
+  variant: THREE.Material;
+  more: Map<number, VariantEntry> | null;
+}
+
 export class MaterialVariants {
-  private readonly byMaterial = new WeakMap<THREE.Material, Map<number, { stamp: unknown; variant: THREE.Material }>>();
+  private readonly byMaterial = new WeakMap<THREE.Material, VariantSlot>();
   /** Variants made so far (diagnostics). */
   made = 0;
 
   /** The kept variant of `material` under `code` made for `stamp`, its values copied for render call `call` (null: none kept for it). */
   find(material: THREE.Material, code: number, stamp: unknown, call: number): THREE.Material | null {
-    const byCode = this.byMaterial.get(material);
-    const kept = byCode?.get(code);
+    const slot = this.byMaterial.get(material);
+    if (slot === undefined) return null;
+    if (slot.code === code) {
+      if (slot.stamp === stamp) {
+        syncMaterialVariant(slot.variant, call);
+        return slot.variant;
+      }
+      const old = slot.variant;
+      if (slot.more !== null && slot.more.size > 0) {
+        const first = slot.more.entries().next().value!;
+        slot.code = first[0];
+        slot.stamp = first[1].stamp;
+        slot.variant = first[1].variant;
+        slot.more.delete(first[0]);
+      } else {
+        this.byMaterial.delete(material);
+      }
+      old.dispatchEvent({ type: 'dispose' });
+      return null;
+    }
+    const kept = slot.more?.get(code);
     if (kept === undefined) return null;
     if (kept.stamp === stamp) {
       syncMaterialVariant(kept.variant, call);
       return kept.variant;
     }
-    byCode!.delete(code);
+    slot.more!.delete(code);
     kept.variant.dispatchEvent({ type: 'dispose' });
     return null;
   }
@@ -144,17 +175,23 @@ export class MaterialVariants {
   make(material: THREE.Material, code: number, stamp: unknown, marks: Readonly<Record<string, unknown>>, tag: string, call: number): THREE.Material {
     const v = makeMaterialVariant(material, marks, tag);
     if (call !== -1) syncMaterialVariant(v, call);
-    let byCode = this.byMaterial.get(material);
-    if (byCode === undefined) {
-      byCode = new Map();
-      this.byMaterial.set(material, byCode);
+    const slot = this.byMaterial.get(material);
+    if (slot === undefined) {
+      this.byMaterial.set(material, { code, stamp, variant: v, more: null });
       material.addEventListener('dispose', () => {
-        const made = this.byMaterial.get(material);
+        const held = this.byMaterial.get(material);
+        if (held === undefined) return;
         this.byMaterial.delete(material);
-        for (const m of made?.values() ?? []) m.variant.dispatchEvent({ type: 'dispose' });
+        held.variant.dispatchEvent({ type: 'dispose' });
+        if (held.more !== null) for (const m of held.more.values()) m.variant.dispatchEvent({ type: 'dispose' });
       });
+    } else if (slot.code === code) {
+      slot.stamp = stamp;
+      slot.variant = v;
+    } else {
+      if (slot.more === null) slot.more = new Map();
+      slot.more.set(code, { stamp, variant: v });
     }
-    byCode.set(code, { stamp, variant: v });
     this.made += 1;
     return v;
   }

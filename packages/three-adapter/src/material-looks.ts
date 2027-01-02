@@ -22,6 +22,8 @@ export interface Look {
 /** Drawn frames per renderer (or global fallback when called without a renderer). */
 const rendererFrames = new WeakMap<object, number>();
 let globalFrames = 0;
+let lastRenderer: object | null = null;
+let lastFrame = 0;
 
 /**
  * A frame is drawn (the adapter's frame driver, before its passes): the materials and geometries static draws wear are
@@ -31,7 +33,10 @@ let globalFrames = 0;
 export function staticDrawsFrame(renderer?: object): void {
   if (renderer !== undefined) {
     // (From the second on: -1 is nobody's mark.)
-    rendererFrames.set(renderer, (rendererFrames.get(renderer) ?? 1) + 1);
+    const next = (rendererFrames.get(renderer) ?? 1) + 1;
+    rendererFrames.set(renderer, next);
+    lastRenderer = renderer;
+    lastFrame = next;
   } else {
     globalFrames += 1;
   }
@@ -39,7 +44,7 @@ export function staticDrawsFrame(renderer?: object): void {
 
 /** When a material's or geometry's look is due again: the frame, or the render without a frame driver. */
 export const pollMark = (renderer: object, renderId: number): number => {
-  const f = rendererFrames.get(renderer) ?? globalFrames;
+  const f = renderer === lastRenderer ? lastFrame : (rendererFrames.get(renderer) ?? globalFrames);
   return f > 0 ? -f : renderId;
 };
 

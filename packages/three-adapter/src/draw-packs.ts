@@ -48,7 +48,7 @@ import { heldSightOf } from './held-sight';
 import { comesLate, distanceTo, nearFirst, REORDER_FRAMES, REORDER_MOVED_M } from './late-near';
 import { indirectOf, keptDrawsOf, isMirrored, rulesStamp, type DrawRecord, type Kept, type KeptDraws, type LightsNode, type Part, type RenderContext, type RendererParts, type Storage } from './kept-draws';
 import { materialStamp, pollMark } from './material-looks';
-import { renderCallOf } from './material-variant';
+import { renderCallOf, syncMaterialVariant } from './material-variant';
 import { ownBindsChanged, ownInputsChanged, ownNumbersChanged } from './node-inputs';
 import { collectsDraws } from './node-builds';
 import { TELLS_KEY } from './object-news';
@@ -218,6 +218,9 @@ interface Pack extends Recording {
   /** Those of them that said others of their copies are drawn, until how many is written. */
   readonly others: Member[];
   dissolved: boolean;
+  /** Last decal variant key checked against this pack's active `k.material` (`-1`: uncached). */
+  decalId: number;
+  decalUses: number;
   /** Where the eye was when its draws were last put in order, near ones first. */
   readonly orderedFrom: THREE.Vector3;
 }
@@ -367,9 +370,11 @@ class PassPacks {
   private readonly eye = new THREE.Vector3();
   /** Draws with a bundle of their own, while a frame puts them in order. */
   private readonly apart: Member[] = [];
-  private readonly lateScratch: Member[] = [];
-  private readonly drawnPacksScratch: Pack[] = [];
-  private readonly bundlesScratch: GpuObject[] = [];
+  private readonly wantedPacks: Pack[] = [];
+  private readonly late: Member[] = [];
+  private readonly drawnPacks: Pack[] = [];
+  private readonly bundles: GpuObject[] = [];
+
   private reordered = 0;
 
   constructor(
@@ -400,6 +405,7 @@ class PassPacks {
 
   begin(frame: number): void {
     this.frame = frame;
+    this.wantedPacks.length = 0;
     // (What is woken from here on was not seen yet in this frame.)
     this.rests.nextFrame();
     // What ended since the last frame takes those that read it out of their recordings: the others stay, and rest.
@@ -423,6 +429,7 @@ class PassPacks {
     if (pack.wanted !== this.frame) {
       pack.wanted = this.frame;
       pack.want.length = 0;
+      this.wantedPacks.push(pack);
     }
     return pack.want;
   }
@@ -548,6 +555,10 @@ class PassPacks {
     this.rests.dispose();
     for (const p of this.pages) p.buffer.destroy();
     this.pages.length = 0;
+    this.wantedPacks.length = 0;
+    this.late.length = 0;
+    this.drawnPacks.length = 0;
+    this.bundles.length = 0;
   }
 
   /** The numbers of `m` in the page: its part of the geometry (`shown`), or no copies. */
@@ -580,15 +591,14 @@ class PassPacks {
       Object.assign(this, { scene, lightsNode, target, width: this.context.width, height: this.context.height });
     }
     this.eye.setFromMatrixPosition(camera.matrixWorld);
-    const late = this.lateScratch;
-    const drawnPacks = this.drawnPacksScratch;
-    const bundles = this.bundlesScratch;
+    const { wantedPacks, late, drawnPacks, bundles } = this;
     late.length = 0;
     drawnPacks.length = 0;
     bundles.length = 0;
     try {
       const decals = projectedDecalsOf(scene);
       const mark = pollMark(r, renderId);
+      const call = renderCallOf(r);
       let drawn = 0;
       /** Of those, the ones the card counts (three's own numbers leave them out). */
       let counted = 0;
@@ -596,8 +606,9 @@ class PassPacks {
       let needsSort = false;
       let prevOrder = Number.NEGATIVE_INFINITY;
       this.rests.lookAtGeometries((look) => geometryStamp(look, r, renderId));
-      for (const pack of this.packs) {
-        if (pack.wanted !== frame) continue;
+      for (let pi = 0; pi < wantedPacks.length; pi += 1) {
+        const pack = wantedPacks[pi]!;
+        if (pack.wanted !== frame || pack.dissolved) continue;
         if (pack.resting > 0 && (pack.ended.size > 0 || !here || pack.dissolved || !groupsHold(pack.shared))) this.rests.wakeOf(pack);
         if (pack.ended.size > 0 && here) {
           const taken = [...pack.want];
@@ -606,7 +617,7 @@ class PassPacks {
           pack.want.splice(0, pack.want.length, ...taken.filter((m) => m.pack === pack));
           if (pack.dissolved) continue;
         }
-        if (!here || pack.dissolved || (!pack.own && pack.bundle === null) || (clipping !== null && clipping.cacheKey !== pack.k.clippingKey) || !this.holds(pack, camera, renderId, mark, decals)) {
+        if (!here || pack.dissolved || (!pack.own && pack.bundle === null) || (clipping !== null && clipping.cacheKey !== pack.k.clippingKey) || !this.holds(pack, camera, renderId, mark, call, decals)) {
           this.rests.wakeOf(pack);
           late.push(...pack.want);
           this.dissolve(pack);
@@ -672,11 +683,13 @@ class PassPacks {
         this.counts.drawn += drawn;
         this.counts.packs += bundles.length;
       }
-      for (const m of late) {
+      for (let i = 0; i < late.length; i += 1) {
+        const m = late[i]!;
         m.setUp?.();
         one(m.object, scene, camera, m.object.geometry, m.object.material as THREE.Material, null, lightsNode, clipping, m.k.passId ?? undefined);
       }
     } finally {
+      wantedPacks.length = 0;
       late.length = 0;
       drawnPacks.length = 0;
       bundles.length = 0;
@@ -731,13 +744,14 @@ class PassPacks {
   }
 
   /** What the draws of `pack` share is as it was, and sent for this render. */
-  private holds(pack: Pack, camera: THREE.Camera, renderId: number, mark: number, decals: ProjectedDecals | null): boolean {
+  private holds(pack: Pack, camera: THREE.Camera, renderId: number, mark: number, call: number, decals: ProjectedDecals | null): boolean {
     const { r, kept } = this;
     if (pack.part.life.gone) {
       const other = pack.members.find((m) => m !== null && !m.part.life.gone && !m.k.stale);
       if (other === undefined || other === null) return false;
       pack.part = other.part;
       pack.k = other.k;
+      pack.decalId = -1;
     }
     const { k, part } = pack;
     const { record } = part;
@@ -750,13 +764,29 @@ class PassPacks {
       kept.updateShared(nodes as never, part);
     }
     // (The variant is given its material's values.)
-    if (k.material !== pack.worn && (decals === null || decalVariant(pack.worn, decals, renderCallOf(r)) !== k.material)) return false;
+    if (k.material !== pack.worn) {
+      if (decals === null) return false;
+      if (pack.decalId === decals.id && pack.decalUses === decals.uses) {
+        syncMaterialVariant(k.material, call);
+      } else if (decalVariant(pack.worn, decals, call) === k.material) {
+        pack.decalId = decals.id;
+        pack.decalUses = decals.uses;
+      } else {
+        return false;
+      }
+    }
     if (materialStamp(k.look, r, renderId) !== k.lookStamp) return false;
     if (kept.aroundStamp(k.around, r, k.scene, k.lightsNode, renderId) !== k.aroundStamp) return false;
     if (part.rules !== null && rulesStamp(part.rules, renderId) !== part.rulesStamp) return false;
     const { common } = part;
     // (Each of them has its own copy of the values as well: one that changes is written draw by draw.)
-    if (common !== null && (common.stamp(record, common.due(renderId, mark) ? kept.aim(nodes, record, k.material) : null, renderId, mark) !== part.commonStamp || common.valueStamp !== part.commonValues)) return false;
+    if (common !== null) {
+      if (common.isCurrent(renderId, mark)) {
+        if (common.currentStamp !== part.commonStamp || common.valueStamp !== part.commonValues) return false;
+      } else if (common.stamp(record, common.due(renderId, mark) ? kept.aim(nodes, record, k.material) : null, renderId, mark) !== part.commonStamp || common.valueStamp !== part.commonValues) {
+        return false;
+      }
+    }
     // What it did may have ended something the bundle names.
     if (pack.dissolved || pack.ended.size > 0) return false;
     if (first) {
@@ -908,7 +938,7 @@ class PassPacks {
       page = { buffer: this.backend.device.createBuffer({ label: 'draw packs', size: bytes, usage: 0x8 | 0x100 }), numbers: new Uint32Array(bytes / 4), free: Array.from({ length: PACKS_A_PAGE }, (_, i) => i * PACK_DRAWS), from: Number.POSITIVE_INFINITY, to: 0 };
       this.pages.push(page);
     }
-    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, own: m.args !== null, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, brief: null, briefly: 0, enough: false, idle: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], resting: 0, restingIndices: 0, others: [], dissolved: false, orderedFrom: new THREE.Vector3(), names: new Set(), ended: new Set(), renewed: false };
+    const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, own: m.args !== null, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, brief: null, briefly: 0, enough: false, idle: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], resting: 0, restingIndices: 0, others: [], dissolved: false, decalId: -1, decalUses: -1, orderedFrom: new THREE.Vector3(), names: new Set(), ended: new Set(), renewed: false };
     alike.push(pack);
     this.packs.add(pack);
     return pack;
@@ -1102,6 +1132,7 @@ export class DrawPacks {
       dstPlanes[k + 1] = normal.y;
       dstPlanes[k + 2] = normal.z;
       dstPlanes[k + 3] = constant;
+
     }
   }
 
