@@ -106,27 +106,104 @@ export function reduceFarVisibility(texels: Float32Array, width: number, height:
   return out;
 }
 
+const _depthBits = new Uint32Array(1);
+const _depthFloat = new Float32Array(_depthBits.buffer);
+
+interface RegionOwner {
+  readonly node: MipNode;
+  readonly nodeId: number;
+  readonly since: number;
+  readonly bx: number;
+  readonly by: number;
+  readonly bz: number;
+}
+
 /**
  * Who holds each brick region of the atlas, and since which version of the far view: a round reduced at version
  * `v` speaks only for regions given at or before `v` and still held.
  */
 export class FarRegionOwners {
-  private readonly owners = new Map<number, { readonly node: MipNode; readonly since: number }>();
+  private readonly owners = new Map<number, RegionOwner>();
+  private readonly nodeIds = new Map<string, number>();
+  private readonly nodeRefs: MipNode[] = [];
+  private flat: (RegionOwner | undefined)[] = [];
+  private flatDx = 0;
+  private flatDy = 0;
+  private flatDz = 0;
+  private accPass = new Uint32Array(64);
+  private accPixels = new Uint32Array(64);
+  private accNearest = new Float32Array(64);
+  private readonly accOrder: number[] = [];
+  private passId = 0;
   /** Bumped by the far view once a change of its nodes is applied. */
   version = 0;
 
   /** A node's regions (texel origins) are its from this version on. */
   give(node: MipNode, regions: readonly THREE.Vector3[]): void {
-    for (const r of regions) this.owners.set(packRegion(r), { node, since: this.version });
+    const key = mipNodeKey(node);
+    let nodeId = this.nodeIds.get(key);
+    if (nodeId === undefined) {
+      nodeId = this.nodeRefs.length;
+      this.nodeIds.set(key, nodeId);
+      this.nodeRefs.push(node);
+    }
+    const S = DISTANCE_BRICK_SIDE;
+    const { owners, flat, flatDx, flatDy, flatDz, version } = this;
+    for (let i = 0; i < regions.length; i++) {
+      const r = regions[i]!;
+      const bx = r.x / S;
+      const by = r.y / S;
+      const bz = r.z / S;
+      const entry: RegionOwner = { node, nodeId, since: version, bx, by, bz };
+      owners.set(bx + 256 * by + 65536 * bz, entry);
+      if (bx >= 0 && bx < flatDx && by >= 0 && by < flatDy && bz >= 0 && bz < flatDz) {
+        flat[bx + flatDx * (by + flatDy * bz)] = entry;
+      }
+    }
   }
 
   /** The regions are given back. */
   take(regions: readonly THREE.Vector3[]): void {
-    for (const r of regions) this.owners.delete(packRegion(r));
+    const S = DISTANCE_BRICK_SIDE;
+    const { owners, flat, flatDx, flatDy, flatDz } = this;
+    for (let i = 0; i < regions.length; i++) {
+      const r = regions[i]!;
+      const bx = r.x / S;
+      const by = r.y / S;
+      const bz = r.z / S;
+      owners.delete(bx + 256 * by + 65536 * bz);
+      if (bx >= 0 && bx < flatDx && by >= 0 && by < flatDy && bz >= 0 && bz < flatDz) {
+        flat[bx + flatDx * (by + flatDy * bz)] = undefined;
+      }
+    }
   }
 
   get size(): number {
     return this.owners.size;
+  }
+
+  private syncFlat(dx: number, dy: number, dz: number): void {
+    if (dx === this.flatDx && dy === this.flatDy && dz === this.flatDz) return;
+    const flat = new Array<RegionOwner | undefined>(dx * dy * dz);
+    for (const o of this.owners.values()) {
+      if (o.bx >= 0 && o.bx < dx && o.by >= 0 && o.by < dy && o.bz >= 0 && o.bz < dz) {
+        flat[o.bx + dx * (o.by + dy * o.bz)] = o;
+      }
+    }
+    this.flat = flat;
+    this.flatDx = dx;
+    this.flatDy = dy;
+    this.flatDz = dz;
+  }
+
+  private ensureAcc(count: number): void {
+    if (this.accPass.length >= count) return;
+    let size = this.accPass.length;
+    while (size < count) size *= 2;
+    this.accPass = new Uint32Array(size);
+    this.accPixels = new Uint32Array(size);
+    this.accNearest = new Float32Array(size);
+    this.passId = 0;
   }
 
   /**
@@ -135,45 +212,62 @@ export class FarRegionOwners {
    * `version` or no longer held are left out (`stale` counts them).
    */
   round(data: Uint32Array, dims: readonly [number, number, number], version: number, step: number, round: number, farSeq: number): { wire: FarSeenWire; stale: number; bricks: number } {
-    const nodes = new Map<string, { node: MipNode; pixels: number; nearest: number }>();
-    const bits = new Uint32Array(1);
-    const depth = new Float32Array(bits.buffer);
-    const cap = Math.min(data.length / 2, dims[0] * dims[1] * dims[2]);
+    const dx = dims[0];
+    const dy = dims[1];
+    const dz = dims[2];
+    const cap = Math.min(Math.floor(data.length / 2), dx * dy * dz);
+    this.syncFlat(dx, dy, dz);
+    this.ensureAcc(this.nodeRefs.length);
+    if (this.passId === 0xffffffff) {
+      this.accPass.fill(0);
+      this.passId = 0;
+    }
+    const pass = ++this.passId;
+    const { flat, accPass, accPixels, accNearest, accOrder } = this;
+    accOrder.length = 0;
+    const step2 = step * step;
     let stale = 0;
     let bricks = 0;
-    for (let k = 0; k < cap; k++) {
-      const n = data[k * 2]!;
+    for (let k = 0, i = 0; k < cap; k++, i += 2) {
+      const n = data[i]!;
       if (n === 0) continue;
-      const x = k % dims[0];
-      const y = Math.floor(k / dims[0]) % dims[1];
-      const z = Math.floor(k / (dims[0] * dims[1]));
-      const o = this.owners.get(x + 256 * y + 65536 * z);
+      const o = flat[k];
       if (o === undefined || o.since > version) {
         stale++;
         continue;
       }
       bricks++;
-      bits[0] = data[k * 2 + 1]!;
-      const key = mipNodeKey(o.node);
-      const e = nodes.get(key);
-      if (e === undefined) nodes.set(key, { node: o.node, pixels: n * step * step, nearest: depth[0]! });
-      else {
-        e.pixels += n * step * step;
-        e.nearest = Math.min(e.nearest, depth[0]!);
+      _depthBits[0] = data[i + 1]!;
+      const d = _depthFloat[0]!;
+      const id = o.nodeId;
+      const px = n * step2;
+      if (accPass[id] !== pass) {
+        accPass[id] = pass;
+        accPixels[id] = px;
+        accNearest[id] = d;
+        accOrder.push(id);
+      } else {
+        accPixels[id] = accPixels[id]! + px;
+        if (d < accNearest[id]!) accNearest[id] = d;
       }
     }
-    const flat: number[] = [];
-    for (const e of nodes.values()) flat.push(e.node.level, e.node.nx, e.node.ny, e.node.nz, e.pixels, e.nearest / VOXEL_SIZE_M);
-    if (flat.length !== nodes.size * FAR_SEEN_STRIDE) throw new Error('far feedback: a node took the wrong number of words');
-    return { wire: { round, farSeq, nodes: flat }, stale, bricks };
+    const flatOut = new Array<number>(accOrder.length * FAR_SEEN_STRIDE);
+    for (let j = 0, w = 0; j < accOrder.length; j++, w += FAR_SEEN_STRIDE) {
+      const id = accOrder[j]!;
+      const node = this.nodeRefs[id]!;
+      flatOut[w] = node.level;
+      flatOut[w + 1] = node.nx;
+      flatOut[w + 2] = node.ny;
+      flatOut[w + 3] = node.nz;
+      flatOut[w + 4] = accPixels[id]!;
+      flatOut[w + 5] = accNearest[id]! / VOXEL_SIZE_M;
+    }
+    if (flatOut.length !== accOrder.length * FAR_SEEN_STRIDE) throw new Error('far feedback: a node took the wrong number of words');
+    return { wire: { round, farSeq, nodes: flatOut }, stale, bricks };
   }
 }
 
 /** A region's origin (texels) as the texel's packed brick. */
-function packRegion(r: THREE.Vector3): number {
-  const S = DISTANCE_BRICK_SIDE;
-  return r.x / S + 256 * (r.y / S) + 65536 * (r.z / S);
-}
 
 /** What the feedback dispatches and reads back with (three's WebGPU renderer). */
 export interface FarFeedbackRenderer {

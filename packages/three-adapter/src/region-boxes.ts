@@ -67,11 +67,20 @@ export function boxTexels(box: RegionBox, data: Uint8Array, side: number, bytes:
   // Regions one on the other lie as they are.
   if (across === 1 && down === 1) return data.subarray(from * region, (from + n) * region);
   const out = room(n * region);
-  // Whole texels where they are words: a quarter of the steps.
-  const words = bytes === 4 && data.byteOffset % 4 === 0;
-  const src = words ? new Uint32Array(data.buffer, data.byteOffset, data.byteLength >> 2) : data;
-  const dst = words ? new Uint32Array(out.buffer, 0, out.byteLength >> 2) : out;
-  const row = words ? side : side * bytes;
+  const rowBytes = side * bytes;
+  const words = rowBytes % 4 === 0 && data.byteOffset % 4 === 0;
+  const halves = !words && rowBytes % 2 === 0 && data.byteOffset % 2 === 0;
+  const src = words
+    ? new Uint32Array(data.buffer, data.byteOffset, data.byteLength >> 2)
+    : halves
+      ? new Uint16Array(data.buffer, data.byteOffset, data.byteLength >> 1)
+      : data;
+  const dst = words
+    ? new Uint32Array(out.buffer, 0, out.byteLength >> 2)
+    : halves
+      ? new Uint16Array(out.buffer, 0, out.byteLength >> 1)
+      : out;
+  const row = words ? rowBytes >> 2 : halves ? rowBytes >> 1 : rowBytes;
   const line = row * across;
   const plane = line * side * down;
   let s = from * row * side * side;
