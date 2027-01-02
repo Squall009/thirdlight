@@ -352,7 +352,6 @@ class DecalNews {
 const join = (into: THREE.Box3, { min, max }: DecalHitBox): THREE.Box3 => into.union(_box.set(_min.fromArray(min), _max.fromArray(max)));
 
 const _box = new THREE.Box3();
-const _center = new THREE.Vector3();
 const _min = new THREE.Vector3();
 const _max = new THREE.Vector3();
 const _sphere = new THREE.Sphere();
@@ -771,7 +770,15 @@ class PassPacks {
     for (let i = 0; i < apart.length; i += 1) {
       const m = apart[i]!;
       const c = m.k.geometry.boundingSphere?.center;
-      m.away = c === undefined ? Number.POSITIVE_INFINITY : _center.copy(c).applyMatrix4(m.matrix).distanceToSquared(eye);
+      if (c === undefined) {
+        m.away = Number.POSITIVE_INFINITY;
+      } else {
+        const e = m.matrix.elements;
+        const dx = e[0]! * c.x + e[4]! * c.y + e[8]! * c.z + e[12]! - eye.x;
+        const dy = e[1]! * c.x + e[5]! * c.y + e[9]! * c.z + e[13]! - eye.y;
+        const dz = e[2]! * c.x + e[6]! * c.y + e[10]! * c.z + e[14]! - eye.z;
+        m.away = dx * dx + dy * dy + dz * dz;
+      }
     }
     // (Infinity less itself is no number.)
     apart.sort((a, b) => (a.away === b.away ? 0 : a.away < b.away ? -1 : 1));
@@ -813,8 +820,14 @@ class PassPacks {
     }
     if (k.look.renderId !== mark) materialStampAt(k.look, mark);
     if (k.look.stamp !== k.lookStamp) return false;
-    if (kept.aroundStamp(k.around, r, k.scene, k.lightsNode, renderId) !== k.aroundStamp) return false;
-    if (part.rules !== null && rulesStamp(part.rules, renderId) !== part.rulesStamp) return false;
+    const { around } = k;
+    if (around.renderId !== renderId) kept.aroundStamp(around, r, k.scene, k.lightsNode, renderId);
+    if (around.stamp !== k.aroundStamp) return false;
+    const { rules } = part;
+    if (rules !== null) {
+      if (rules.renderId !== renderId) rulesStamp(rules, renderId);
+      if (rules.stamp !== part.rulesStamp) return false;
+    }
     const { common } = part;
     // (Each of them has its own copy of the values as well: one that changes is written draw by draw.)
     if (common !== null) {
