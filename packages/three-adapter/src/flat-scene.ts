@@ -28,25 +28,31 @@ type Node = THREE.Object3D & {
   isClippingGroup?: boolean;
 };
 
+const PLAIN = 0;
+const GROUP = 1;
+const DRAW = 2;
+const WHOLE = 3;
+const SIDE_BY_SIDE = 4;
+
 /** What a node is to a render's list. */
 export const FLAT = {
   /** Draws nothing itself. */
-  plain: 0,
+  plain: PLAIN,
   /** The same, but what is below it is drawn in an order of its own once it has one. */
-  group: 1,
+  group: GROUP,
   /** Draws. */
-  draw: 2,
+  draw: DRAW,
   /** Gives what is below it more than a place (a light, a level of detail, a group of its own rules): not looked into. */
-  whole: 3,
+  whole: WHOLE,
   /** A batch whose members lie side by side with those of all others (`batch-members.ts`): draws. */
-  sideBySide: 4,
+  sideBySide: SIDE_BY_SIDE,
 } as const;
 
 function kindOf(o: Node): number {
-  if (o.isLight === true || o.isLOD === true || o.isBundleGroup === true || o.isClippingGroup === true) return FLAT.whole;
-  if (o.isGroup === true) return FLAT.group;
-  if (o.userData?.[SIDE_BY_SIDE_KEY] === true) return FLAT.sideBySide;
-  return o.isMesh === true || o.isSprite === true || o.isLine === true || o.isPoints === true ? FLAT.draw : FLAT.plain;
+  if (o.isLight === true || o.isLOD === true || o.isBundleGroup === true || o.isClippingGroup === true) return WHOLE;
+  if (o.isGroup === true) return GROUP;
+  if (o.userData?.[SIDE_BY_SIDE_KEY] === true) return SIDE_BY_SIDE;
+  return o.isMesh === true || o.isSprite === true || o.isLine === true || o.isPoints === true ? DRAW : PLAIN;
 }
 
 type See = (o: THREE.Object3D, sideBySide: boolean) => void;
@@ -118,8 +124,8 @@ function list(b: Branch, o: Node, parentNode: THREE.Object3D | null, place: numb
   b.parentNodes.push(parentNode);
   b.places.push(place);
   b.ends.push(at + 1);
-  b.counts.push(kind === FLAT.whole ? -1 : o.children.length);
-  if (kind === FLAT.whole) return;
+  b.counts.push(kind === WHOLE ? -1 : o.children.length);
+  if (kind === WHOLE) return;
   const { children } = o;
   for (let i = 0; i < children.length; i += 1) if ((children[i]! as AsideCarrier)._tlAside !== true) list(b, children[i]!, o, i);
   b.ends[at] = b.nodes.length;
@@ -139,7 +145,6 @@ function holds(b: Branch): boolean {
   const len = nodes.length;
   if (len === 0) return true;
   const root = nodes[0]!;
-  if (!root.visible) return true;
   const rootCount = counts[0]!;
   if (rootCount !== -1 && rootCount !== root.children.length) return false;
   for (let k = 1; k < len; ) {
@@ -196,16 +201,16 @@ export class FlatScene {
           rests.came(i);
         }
         const kind = kinds[i]!;
-        if (kind === FLAT.draw && rests.awake(i, o)) continue;
-        if (membersApart && kind === FLAT.sideBySide) continue;
+        if (kind === DRAW && rests.awake(i, o)) continue;
+        if (membersApart && kind === SIDE_BY_SIDE) continue;
         if (!o.visible) continue;
         let b = branches[i]!;
         if (b === null) {
-          if (o.children.length > 0 && kind !== FLAT.whole) {
+          if (o.children.length > 0 && kind !== WHOLE) {
             b = this.branch(i, o);
           } else {
-            if (kind === FLAT.draw || kind === FLAT.sideBySide) see(o, kind === FLAT.sideBySide);
-            else if (kind === FLAT.whole || (kind === FLAT.group && o.renderOrder !== 0)) whole(o);
+            if (kind === DRAW || kind === SIDE_BY_SIDE) see(o, kind === SIDE_BY_SIDE);
+            else if (kind === WHOLE || (kind === GROUP && o.renderOrder !== 0)) whole(o);
             continue;
           }
         } else if (!holds(b)) b = this.branch(i, o);
@@ -219,15 +224,15 @@ export class FlatScene {
         const o = children[i]!;
         if (roots[i] !== o) this.take(i, o);
         const kind = kinds[i]!;
-        if (membersApart && kind === FLAT.sideBySide) continue;
+        if (membersApart && kind === SIDE_BY_SIDE) continue;
         if (!o.visible) continue;
         let b = branches[i]!;
         if (b === null) {
-          if (o.children.length > 0 && kind !== FLAT.whole) {
+          if (o.children.length > 0 && kind !== WHOLE) {
             b = this.branch(i, o);
           } else {
-            if (kind === FLAT.draw || kind === FLAT.sideBySide) see(o, kind === FLAT.sideBySide);
-            else if (kind === FLAT.whole || (kind === FLAT.group && o.renderOrder !== 0)) whole(o);
+            if (kind === DRAW || kind === SIDE_BY_SIDE) see(o, kind === SIDE_BY_SIDE);
+            else if (kind === WHOLE || (kind === GROUP && o.renderOrder !== 0)) whole(o);
             continue;
           }
         } else if (!holds(b)) b = this.branch(i, o);
@@ -263,12 +268,12 @@ function through(b: Branch, see: See, whole: (o: THREE.Object3D) => void): void 
       continue;
     }
     const kind = kinds[k]!;
-    if (kind === FLAT.whole || (kind === FLAT.group && o.renderOrder !== 0)) {
+    if (kind === WHOLE || (kind === GROUP && o.renderOrder !== 0)) {
       whole(o);
       k = ends[k]!;
       continue;
     }
-    if (kind === FLAT.draw || kind === FLAT.sideBySide) see(o, kind === FLAT.sideBySide);
+    if (kind === DRAW || kind === SIDE_BY_SIDE) see(o, kind === SIDE_BY_SIDE);
     k += 1;
   }
 }

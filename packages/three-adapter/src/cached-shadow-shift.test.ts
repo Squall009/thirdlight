@@ -960,6 +960,36 @@ describe('CachedShadowNode budgeted deferral and multi-frame slicing', () => {
     }
   });
 
+  it('slices whole redraws over 8 frames at 120 Hz and commits atomically', () => {
+    const caster = staticBox(new THREE.Vector3(0, 0, 0));
+    const s = stageNode({ withCasters: [caster] });
+    const priv = shadowInside<{
+      staticNode: { shadowMap: RenderTarget };
+    }>(s.node);
+    try {
+      const interval = 1000 / 120;
+      frameArbiter.setInterval(interval);
+      frameArbiter.beginFrame(performance.now(), interval);
+      const d0 = s.frame(new THREE.Vector3(0, 0, 0));
+      const liveA = priv.staticNode.shadowMap;
+      const turned = SUN.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(1)).normalize();
+      for (let i = 0; i < 7; i += 1) {
+        frameArbiter.beginFrame(performance.now(), interval);
+        const d = s.frame(new THREE.Vector3(0, 0, 0), turned);
+        expect(d.staticTotal).toBe(d0.staticTotal);
+        expect(priv.staticNode.shadowMap).toBe(liveA);
+      }
+      frameArbiter.beginFrame(performance.now(), interval);
+      const dDone = s.frame(new THREE.Vector3(0, 0, 0), turned);
+      expect(dDone.staticTotal).toBe(d0.staticTotal + 1);
+      expect(priv.staticNode.shadowMap).not.toBe(liveA);
+    } finally {
+      frameArbiter.endFrame();
+      frameArbiter.setInterval(null);
+      s.node.dispose();
+    }
+  });
+
   it('slices whole redraws over 4 frames at 60 Hz, keeps live target aligned, swaps atomically, and aborts cleanly on resize', () => {
     const caster = staticBox(new THREE.Vector3(0, 0, 0));
     const s = stageNode({ withCasters: [caster] });

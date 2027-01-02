@@ -83,6 +83,8 @@ interface PoolBlock {
   readonly write: (floats: Float32Array, at: number) => boolean;
   /** The frame it was last written in (-1: never). */
   written: number;
+  /** Both buffer halves hold identical bytes for this block. */
+  bothSame: boolean;
 }
 
 interface PoolCharacter {
@@ -204,7 +206,7 @@ export class SkinPalettes {
     const base = this.alloc.alloc(matrices);
     if (base < 0) return null;
     if (this.alloc.size > this.perHalf) this.grow(Math.min(this.alloc.limit, grownCapacity(this.perHalf, this.alloc.size, FIRST_MATRICES)));
-    return { base, matrices, write, written: -1 };
+    return { base, matrices, write, written: -1, bothSame: false };
   }
 
   private dropMorphs(c: PoolCharacter, list: MorphWeights, block: PoolBlock): void {
@@ -292,17 +294,23 @@ export class SkinPalettes {
     const other = (1 - this.half) * halfFloats + block.base * MATRIX_FLOATS;
     const writtenLast = block.written === this.frameNo - 1;
     if (!posed) {
-      if (writtenLast) {
+      if (writtenLast && !block.bothSame) {
         floats.copyWithin(at, other, other + n);
         this.spans.mark(at, n);
+        block.bothSame = true;
       }
       return false;
     }
-    if (block.write(floats, at)) this.spans.mark(at, n);
+    const changed = block.write(floats, at);
+    if (changed) this.spans.mark(at, n);
     block.written = this.frameNo;
-    if (writtenLast) return false;
+    if (writtenLast) {
+      if (changed) block.bothSame = false;
+      return false;
+    }
     floats.copyWithin(other, at, at + n);
     this.spans.mark(other, n);
+    block.bothSame = true;
     return true;
   }
 
