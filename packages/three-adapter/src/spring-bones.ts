@@ -381,6 +381,8 @@ const TOUCH_TRIES = 3;
 /** The springs of one drawn model. */
 export class SpringBones {
   private readonly bound: Bound[] = [];
+  private readonly hasAir: boolean;
+  private readonly hasOut: boolean;
   private readonly colliderBones: THREE.Object3D[] = [];
   /** The bones whose places it reads, each after its parent (the instance's root left out). */
   private readonly order: THREE.Object3D[] = [];
@@ -468,6 +470,8 @@ export class SpringBones {
     this.bindLinks(index);
     this.bindRoom();
     this.touched = this.bindTouch();
+    this.hasAir = this.bound.some((b) => b.chain.air > 0);
+    this.hasOut = this.bound.some((b) => b.chain.out.length > 0);
   }
 
   /** The springs of an instance standing at rest (null: its file has none, or none its bones fit). */
@@ -812,7 +816,7 @@ export class SpringBones {
     const { x, was, aim, cap, cap0, cap1 } = this;
     for (let i = 0; i < cap.length; i += 1) cap[i] = cap0[i]! + (cap1[i]! - cap0[i]!) * t;
     const reach = amounts.wind ?? 1;
-    const airHypot = Math.hypot(air.x, air.z);
+    const airHypot = this.hasAir ? Math.sqrt(air.x * air.x + air.z * air.z) : 0;
     const { rootScale } = this;
     const invT = 1 - t;
     const before = this.h;
@@ -902,13 +906,15 @@ export class SpringBones {
       this.giveWay(t - h / frame, t, bodies, amounts, h * TOUCH_PACE + (TOUCH_LEVER * SpringTouch.furthest(bodies) * h) / frame, rootScale);
       by.carry(was, free, h);
     }
-    _up.set(0, 1, 0).applyQuaternion(_qr);
-    _m0.setFromMatrixPosition(this.root.matrixWorld);
-    for (const b of this.bound) {
-      if (b.chain.out.length === 0 || (amounts[b.chain.kind] ?? 1) <= 0) continue;
-      for (let k = 0; k < b.bones.length; k += 1) {
-        this.right(b, k, (b.at + k + 1) * 3, (b.at + k) * 3);
-        for (let w = 0; w < b.chain.out.length; w += 1) this.around(b, k, (b.at + k + 1) * 3, (b.at + k) * 3, w, h, rootScale);
+    if (this.hasOut) {
+      _up.set(0, 1, 0).applyQuaternion(_qr);
+      _m0.setFromMatrixPosition(this.root.matrixWorld);
+      for (const b of this.bound) {
+        if (b.chain.out.length === 0 || (amounts[b.chain.kind] ?? 1) <= 0) continue;
+        for (let k = 0; k < b.bones.length; k += 1) {
+          this.right(b, k, (b.at + k + 1) * 3, (b.at + k) * 3);
+          for (let w = 0; w < b.chain.out.length; w += 1) this.around(b, k, (b.at + k + 1) * 3, (b.at + k) * 3, w, h, rootScale);
+        }
       }
     }
   }
@@ -955,7 +961,7 @@ export class SpringBones {
     const cos = dx * gx + dy * gy + dz * gz;
     if (cos < b.cosLimit && !folds) {
       let sx = dx - gx * cos, sy = dy - gy * cos, sz = dz - gz * cos;
-      const m = Math.hypot(sx, sy, sz);
+      const m = Math.sqrt(sx * sx + sy * sy + sz * sz);
       if (m > 1e-9) {
         sx /= m; sy /= m; sz /= m;
         dx = gx * b.cosLimit + sx * b.sinLimit; dy = gy * b.cosLimit + sy * b.sinLimit; dz = gz * b.cosLimit + sz * b.sinLimit;
@@ -980,7 +986,13 @@ export class SpringBones {
     for (let s = 0; s < chains.length; s += 1) {
       const b = chains[s]!;
       if ((amounts[b.chain.kind] ?? 1) <= 0) continue;
-      _q.slerpQuaternions(b.q0, b.q1, to).toArray(TURN);
+      if (to === 1) {
+        const q1 = b.q1;
+        TURN[0] = q1.x; TURN[1] = q1.y; TURN[2] = q1.z; TURN[3] = q1.w;
+      } else {
+        _q.slerpQuaternions(b.q0, b.q1, to);
+        TURN[0] = _q.x; TURN[1] = _q.y; TURN[2] = _q.z; TURN[3] = _q.w;
+      }
       for (let k = 0; k < b.bones.length; k += 1) {
         const o = (b.at + k) * 3, i = o + 3;
         this.want(b, k);
@@ -1040,14 +1052,14 @@ export class SpringBones {
         if (side <= -1 || side >= 1) continue;
         const r = wide * Math.sqrt(1 - side * side);
         const u = px * _out.x + py * _out.y + pz * _out.z, v = -(px * _up.x + py * _up.y + pz * _up.z);
-        const far = Math.hypot(u, v);
+        const far = Math.sqrt(u * u + v * v);
         // Fades in: for one it has only just come near to, one behind it, one above it.
         const near = Math.min(1, (far - r) / (0.04 * scale), (len + 2.5 * r - far) / r, u / (0.04 * scale) + 1, v / (0.06 * scale) + (k === 0 ? 3 : 1.5));
         if (near <= 0) continue;
         more = Math.max(more, (Math.min(AROUND_MOST, Math.atan2(u, v) + Math.asin(Math.min(1, r / far))) - angle) * near);
       }
     }
-    const flat = Math.hypot(outward, down);
+    const flat = Math.sqrt(outward * outward + down * down);
     const high = (x[o]! - _m0.x) * _up.x + (x[o + 1]! - _m0.y) * _up.y + (x[o + 2]! - _m0.z) * _up.z;
     if (w === 0 && high < flat) more = Math.max(more, Math.acos(Math.max(0, high / flat)) - angle);
     // Led on and let go in a few frames, never at once.
