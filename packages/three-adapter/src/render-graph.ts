@@ -754,7 +754,7 @@ export class RenderGraph {
    */
   poseAnimated(skip?: Pick<ReadonlySet<string>, 'has'>): void {
     let posed = 0;
-    for (const node of this.posed.keys()) if (skip === undefined || !skip.has(node.entityId)) posed += this.poseNode(node);
+    for (const [node, poser] of this.posed) if (skip === undefined || !skip.has(node.entityId)) posed += this.poseNode(node, poser);
     if (posed > 0) {
       (this.writes as { posed: number }).posed = posed;
       this.written.total += posed;
@@ -764,13 +764,15 @@ export class RenderGraph {
   /** Pose one entity's animated hierarchy now (a reader of its bones asks between frames); false: none. */
   poseEntity(id: string): boolean {
     const node = this.nodes.get(id);
-    if (node === undefined || !this.posed.has(node)) return false;
-    this.written.total += this.poseNode(node);
+    if (node === undefined) return false;
+    const poser = this.posed.get(node);
+    if (poser === undefined) return false;
+    this.written.total += this.poseNode(node, poser);
     return true;
   }
 
   /** Compose `node`'s hierarchy; the parts posed. */
-  private poseNode(node: EntityNode): number {
+  private poseNode(node: EntityNode, poser: HierarchyPoser | null): number {
     const h = node.holds;
     if (h === undefined) {
       node.updateMatrixWorld(true);
@@ -778,7 +780,6 @@ export class RenderGraph {
     }
     const parts = h.parts;
     const partsLen = parts.length;
-    const poser = this.posed.get(node) ?? null;
     const hung = poser !== null ? hungOn(h, node, poser) : EMPTY_HUNG;
     poser?.place();
     const by = poser !== null && poser.placed > 0 ? poser : null;
@@ -844,6 +845,7 @@ export class RenderGraph {
     pick.count = count;
     kept.set(_lenses);
     pick.revision = tuning.revision;
+    if (!sweep && moved.size === 0) return;
     const bias = tuning.bias;
     const hysteresis = tuning.hysteresis;
     for (const sw of which) {

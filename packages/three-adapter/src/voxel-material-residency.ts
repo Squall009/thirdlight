@@ -358,34 +358,38 @@ export function materialDistances(eye: readonly number[], velocity: readonly num
       }
       const d2 = dx * dx + dy * dy + dz * dz;
       const mLen = mats.length;
-      let maxNeed = 0;
+      let d = radius > 0 && d2 <= radius * radius ? 0 : -1;
       for (let i = 0; i < mLen; i++) {
         const m = mats[i]!;
-        if (m >= metLen || met[m] !== pass) {
-          maxNeed = Infinity;
-          break;
+        if (m >= metLen) {
+          near.grow(m);
+          met = near.met;
+          metres = near.metres;
+          metLen = met.length;
         }
-        const cur = metres[m]!;
-        if (cur > maxNeed) maxNeed = cur;
-      }
-      const needNear = maxNeed === Infinity || (mLen > 0 && maxNeed + radius > 0 && d2 < (maxNeed + radius) * (maxNeed + radius));
-      let d = -1;
-      if (needNear) {
-        d = radius > 0 && d2 <= radius * radius ? 0 : Math.max(0, Math.sqrt(d2) - radius);
-        for (let i = 0; i < mLen; i++) {
-          const m = mats[i]!;
-          if (m >= metLen) {
-            near.grow(m);
-            met = near.met;
-            metres = near.metres;
-            metLen = met.length;
-          }
-          if (met[m] !== pass) {
-            met[m] = pass;
-            order.push(m);
-          } else if (!(d < metres[m]!)) continue;
+        if (met[m] !== pass) {
+          if (d < 0) d = Math.max(0, Math.sqrt(d2) - radius);
+          met[m] = pass;
+          order.push(m);
           metres[m] = d;
           of[m] = u;
+        } else {
+          const cur = metres[m]!;
+          if (d >= 0) {
+            if (d < cur) {
+              metres[m] = d;
+              of[m] = u;
+            }
+          } else {
+            const lim = cur + radius;
+            if (lim > 0 && d2 < lim * lim) {
+              d = Math.max(0, Math.sqrt(d2) - radius);
+              if (d < cur) {
+                metres[m] = d;
+                of[m] = u;
+              }
+            }
+          }
         }
       }
       if (ahead !== null && closeLimit > 0) {

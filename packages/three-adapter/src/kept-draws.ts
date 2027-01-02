@@ -510,11 +510,17 @@ export class KeptDraws {
       if (!this.madeAnew(k)) return false;
       k.gone = gone;
     }
-    const other = this.drawsOther(k);
+    let other: boolean | null = null;
     if (parts.length === 1) {
-      if (!this.partHolds(k, parts[0]!, other, nodes, camera, renderId, at)) return false;
+      const p0 = parts[0]!;
+      const needed = p0.common !== null ? false : (other = this.drawsOther(k));
+      if (!this.partHolds(k, p0, needed, nodes, camera, renderId, at)) return false;
     } else {
-      for (let i = 0; i < parts.length; i += 1) if (!this.partHolds(k, parts[i]!, other, nodes, camera, renderId, at)) return false;
+      for (let i = 0; i < parts.length; i += 1) {
+        const p = parts[i]!;
+        const needed = p.common !== null ? false : (other ??= this.drawsOther(k));
+        if (!this.partHolds(k, p, needed, nodes, camera, renderId, at)) return false;
+      }
     }
     if (moved) this.follow(k);
     return true;

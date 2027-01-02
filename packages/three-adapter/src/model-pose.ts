@@ -276,6 +276,41 @@ export class ModelPose implements PosedPlaces {
       this.known.add(clip);
       for (const slot of clip.slots) this.move(slot);
     }
+    const sLen = shares.length;
+    const s0 = sLen > 0 ? shares[0]! : 1;
+    let uniform = true;
+    for (let g = 1; g < sLen; g += 1) {
+      if (shares[g] !== s0) {
+        uniform = false;
+        break;
+      }
+    }
+    if (uniform) {
+      const w = weight * s0;
+      if (!(w > 0) && clip.morphs.length === 0) return;
+      seekRows(clip.rows, time);
+      if (w > 0) {
+        this.playLinesUniform(clip.lines, w);
+        this.playTurnsUniform(clip.turns, w);
+        const curves = clip.curves;
+        for (let i = 0, len = curves.length; i < len; i += 1) {
+          const c = curves[i]!;
+          const v = c.read(time);
+          const before = this.weights[c.slot]!;
+          this.weights[c.slot] = before + w;
+          const { now } = this;
+          if (before === 0) for (let k = 0; k < (c.turns ? 4 : 3); k += 1) now[c.at + k] = v[k]!;
+          else if (c.turns) this.turnTowards(c.at, v, 0, w / (before + w));
+          else this.moveTowards(now, c.at, 3, v, 0, w / (before + w));
+        }
+      }
+      const morphs = clip.morphs;
+      for (let i = 0, len = morphs.length; i < len; i += 1) {
+        const track = morphs[i]!;
+        this.playMorphs(track, time, w);
+      }
+      return;
+    }
     seekRows(clip.rows, time);
     this.playLines(clip.lines, weight, shares);
     this.playTurns(clip.turns, weight, shares);
@@ -296,6 +331,70 @@ export class ModelPose implements PosedPlaces {
     for (let i = 0, len = morphs.length; i < len; i += 1) {
       const track = morphs[i]!;
       this.playMorphs(track, time, weight * shares[this.groups[track.nodeIndex]!]!);
+    }
+  }
+
+  private playLinesUniform({ nodes, at, slot, row, values }: KeyTracks, w: number): void {
+    const { now, weights } = this;
+    const rKey = rowKey;
+    const rOn = rowOn;
+    for (let i = 0, len = nodes.length; i < len; i += 1) {
+      const v = values[i]!;
+      const r = row[i]!;
+      const k = rKey[r]! * 3;
+      const on = rOn[r]!;
+      let x = v[k]!, y = v[k + 1]!, z = v[k + 2]!;
+      if (on > 0) {
+        const s = 1 - on;
+        x = x * s + v[k + 3]! * on;
+        y = y * s + v[k + 4]! * on;
+        z = z * s + v[k + 5]! * on;
+      }
+      const o = at[i]!;
+      const sIdx = slot[i]!;
+      const before = weights[sIdx]!;
+      weights[sIdx] = before + w;
+      if (before === 0) {
+        now[o] = x;
+        now[o + 1] = y;
+        now[o + 2] = z;
+        continue;
+      }
+      const mix = w / (before + w);
+      const s = 1 - mix;
+      now[o] = now[o]! * s + x * mix;
+      now[o + 1] = now[o + 1]! * s + y * mix;
+      now[o + 2] = now[o + 2]! * s + z * mix;
+    }
+  }
+
+  private playTurnsUniform({ nodes, at, slot, row, values }: KeyTracks, w: number): void {
+    const { now, weights } = this;
+    const rKey = rowKey;
+    const rOn = rowOn;
+    for (let i = 0, len = nodes.length; i < len; i += 1) {
+      const v = values[i]!;
+      const r = row[i]!;
+      const k = rKey[r]! * 4;
+      const on = rOn[r]!;
+      const o = at[i]!;
+      const sIdx = slot[i]!;
+      const before = weights[sIdx]!;
+      weights[sIdx] = before + w;
+      if (before === 0) {
+        if (on > 0) arc(now, o, v[k]!, v[k + 1]!, v[k + 2]!, v[k + 3]!, v[k + 4]!, v[k + 5]!, v[k + 6]!, v[k + 7]!, on);
+        else {
+          now[o] = v[k]!;
+          now[o + 1] = v[k + 1]!;
+          now[o + 2] = v[k + 2]!;
+          now[o + 3] = v[k + 3]!;
+        }
+        continue;
+      }
+      if (on > 0) {
+        arc(TURN, 0, v[k]!, v[k + 1]!, v[k + 2]!, v[k + 3]!, v[k + 4]!, v[k + 5]!, v[k + 6]!, v[k + 7]!, on);
+        arc(now, o, now[o]!, now[o + 1]!, now[o + 2]!, now[o + 3]!, TURN[0]!, TURN[1]!, TURN[2]!, TURN[3]!, w / (before + w));
+      } else this.turnTowards(o, v, k, w / (before + w));
     }
   }
 

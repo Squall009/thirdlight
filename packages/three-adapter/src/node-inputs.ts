@@ -177,6 +177,7 @@ interface Given {
   readonly records: TextureRecord[];
   /** Whether one of its textures may be another without a word ({@link settled}: it is not). */
   readonly loose: boolean[];
+  anyLoose: boolean;
   /** How the textures of plain data are read ({@link dataSamplerOf}; null: another kind). */
   readonly readAs: (DataSampler | null)[];
   readonly versions: Float64Array;
@@ -400,6 +401,7 @@ function newGiven(floats: number, { textures, buffers }: Binds): Given {
     textures: textures.map(() => null),
     records: textures.map(() => ({ count: 0, exchanges: 0, look: undefined })),
     loose: textures.map(() => false),
+    anyLoose: false,
     readAs: textures.map(() => null),
     // The textures' versions, their disposals, then the buffers' versions.
     versions: new Float64Array(textures.length * 2 + buffers.length).fill(Number.NaN),
@@ -470,10 +472,11 @@ function changedBinds(p: Binds, g: Given, d: InputsDraw): boolean {
   const gRecords = g.records;
   const gLoose = g.loose;
   const n = textures.length;
+  const anyLoose = g.anyLoose;
   let vi = 0;
   for (let i = 0; i < n; i += 1) {
     const t = textures[i]!.value;
-    if (gTextures[i] === t && !gLoose[i]!) {
+    if (gTextures[i] === t && (!anyLoose || !gLoose[i]!)) {
       const rec = gRecords[i]!;
       if (versions[vi + 1] === rec.count && versions[vi] === t.version - rec.exchanges) {
         vi += 2;
@@ -484,7 +487,9 @@ function changedBinds(p: Binds, g: Given, d: InputsDraw): boolean {
       gTextures[i] = t;
       gRecords[i] = textureRecord(t);
       g.readAs[i] = dataSamplerOf(t);
-      gLoose[i] = !settled(t);
+      const isLoose = !settled(t);
+      gLoose[i] = isLoose;
+      if (isLoose) g.anyLoose = true;
       changed = true;
     }
     const record = gRecords[i]!;
@@ -495,7 +500,9 @@ function changedBinds(p: Binds, g: Given, d: InputsDraw): boolean {
       changed = true;
     } else if (versions[vi] !== version) {
       versions[vi] = version;
-      gLoose[i] = !settled(t);
+      const isLoose = !settled(t);
+      gLoose[i] = isLoose;
+      if (isLoose) g.anyLoose = true;
       if (!sentInPlace(t, g.readAs[i]!, d.renderer)) {
         g.readAs[i] = dataSamplerOf(t);
         changed = true;
@@ -580,6 +587,10 @@ export function ownBindsChanged(binds: readonly OwnBind[]): boolean {
 export class CommonInputs {
   private given: Given;
   private binds: Binds;
+  private hasBinds: boolean;
+  private readonly hasCommon: boolean;
+  private readonly hasCommonUniforms: boolean;
+  private readonly hasCommonTextures: boolean;
   private renderId = Number.NaN;
   private valuesAt = Number.NaN;
   private changes = 0;
@@ -588,6 +599,10 @@ export class CommonInputs {
 
   constructor(readonly inputs: Inputs) {
     this.binds = inputs;
+    this.hasBinds = inputs.textures.length > 0 || inputs.buffers.length > 0;
+    this.hasCommon = inputs.common.length > 0;
+    this.hasCommonUniforms = inputs.commonUniforms.length > 0;
+    this.hasCommonTextures = inputs.commonTextures.length > 0;
     this.given = newGiven(inputs.commonFloats, inputs);
   }
 
@@ -597,6 +612,7 @@ export class CommonInputs {
     const { textures, buffers } = this.binds;
     if (!textures.some((t) => set.has(t)) && !buffers.some((b) => set.has(b))) return;
     this.binds = { textures: textures.filter((t) => !set.has(t)), buffers: buffers.filter((b) => !set.has(b)) };
+    this.hasBinds = this.binds.textures.length > 0 || this.binds.buffers.length > 0;
     this.given = { ...newGiven(0, this.binds), values: this.given.values };
     this.renderId = Number.NaN;
   }
@@ -608,7 +624,7 @@ export class CommonInputs {
    * and one that comes a frame late is another picture.
    */
   due(renderId: number, at: number): boolean {
-    return this.valuesAt !== at || (this.renderId !== renderId && this.inputs.commonTextures.length > 0);
+    return this.valuesAt !== at || (this.renderId !== renderId && this.hasCommonTextures);
   }
 
   isCurrent(renderId: number, at: number): boolean {
@@ -626,15 +642,14 @@ export class CommonInputs {
   stamp(d: InputsDraw, frame: AimedFrame | null, renderId: number, at: number): number {
     if (frame !== null && this.valuesAt !== at) {
       this.valuesAt = at;
-      const { common, commonUniforms } = this.inputs;
-      if (common.length > 0) run(common, frame);
-      if (commonUniforms.length > 0 && takeAll(commonUniforms, this.given.values)) this.valueStamp += 1;
-    } else if (frame !== null && this.renderId !== renderId && this.inputs.commonTextures.length > 0) {
+      if (this.hasCommon) run(this.inputs.common, frame);
+      if (this.hasCommonUniforms && takeAll(this.inputs.commonUniforms, this.given.values)) this.valueStamp += 1;
+    } else if (frame !== null && this.renderId !== renderId && this.hasCommonTextures) {
       run(this.inputs.commonTextures, frame);
     }
     if (this.renderId !== renderId) {
       this.renderId = renderId;
-      if ((this.binds.textures.length > 0 || this.binds.buffers.length > 0) && changedBinds(this.binds, this.given, d)) this.changes += 1;
+      if (this.hasBinds && changedBinds(this.binds, this.given, d)) this.changes += 1;
     }
     return this.changes;
   }

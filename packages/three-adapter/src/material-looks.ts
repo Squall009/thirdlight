@@ -10,7 +10,7 @@
 import { frameTurns, RESTLESS_FRAMES } from '@thirdlight/shared';
 import type * as THREE from 'three';
 
-import { boundVersion, textureDisposals, textureRecord, type TextureRecord } from './texture-disposals';
+import { textureDisposals, textureRecord, type TextureRecord } from './texture-disposals';
 
 /** A shared value's look: polled once a frame (or a render, below), its stamp moved when it changed. */
 export interface Look {
@@ -81,6 +81,7 @@ interface TextureLook {
 interface TextureSlot {
   tex: THREE.Texture;
   record: TextureRecord;
+  look: TextureLook;
   disp: number;
   stamp: number;
 }
@@ -93,7 +94,7 @@ function textureStampAt(t: THREE.Texture, record: TextureRecord, at: number): nu
       at,
       stamp: 0,
       disp: record.count,
-      ver: boundVersion(t, record),
+      ver: t.version - record.exchanges,
       ox: t.offset.x,
       oy: t.offset.y,
       rx: t.repeat.x,
@@ -117,7 +118,7 @@ function textureStampAt(t: THREE.Texture, record: TextureRecord, at: number): nu
   if (tl.at === at && tl.disp === record.count) return tl.stamp;
   tl.at = at;
   const disp = record.count;
-  const ver = boundVersion(t, record);
+  const ver = t.version - record.exchanges;
   const off = t.offset;
   const rep = t.repeat;
   const ctr = t.center;
@@ -168,22 +169,25 @@ function textureStampAt(t: THREE.Texture, record: TextureRecord, at: number): nu
 
 function makeTextureSlot(t: THREE.Texture, at: number): TextureSlot {
   const record = textureRecord(t);
-  return { tex: t, record, disp: record.count, stamp: textureStampAt(t, record, at) };
+  const stamp = textureStampAt(t, record, at);
+  return { tex: t, record, look: record.look as TextureLook, disp: record.count, stamp };
 }
 
 function pollTextureSlot(slot: TextureSlot, t: THREE.Texture, at: number): boolean {
   if (slot.tex !== t) {
     const record = textureRecord(t);
+    const stamp = textureStampAt(t, record, at);
     slot.tex = t;
     slot.record = record;
+    slot.look = record.look as TextureLook;
     slot.disp = record.count;
-    slot.stamp = textureStampAt(t, record, at);
+    slot.stamp = stamp;
     return true;
   }
   const rec = slot.record;
   slot.disp = rec.count;
-  const tl = rec.look as TextureLook | undefined;
-  if (tl !== undefined && tl.at === at && tl.disp === rec.count) {
+  const tl = slot.look;
+  if (tl.at === at && tl.disp === rec.count) {
     if (slot.stamp === tl.stamp) return false;
     slot.stamp = tl.stamp;
     return true;
@@ -197,6 +201,13 @@ function pollTextureSlot(slot: TextureSlot, t: THREE.Texture, at: number): boole
 function anyDisposed(look: MaterialLook): boolean {
   const s = look.std;
   if (s !== null) {
+    if (
+      (s.map !== null && s.map.record.count !== s.map.disp) ||
+      (s.metalnessMap !== null && s.metalnessMap.record.count !== s.metalnessMap.disp) ||
+      (s.normalMap !== null && s.normalMap.record.count !== s.normalMap.disp) ||
+      (s.roughnessMap !== null && s.roughnessMap.record.count !== s.roughnessMap.disp)
+    ) return true;
+    if (!s.hasExtraMaps) return false;
     return (
       (s.alphaMap !== null && s.alphaMap.record.count !== s.alphaMap.disp) ||
       (s.aoMap !== null && s.aoMap.record.count !== s.aoMap.disp) ||
@@ -204,11 +215,7 @@ function anyDisposed(look: MaterialLook): boolean {
       (s.displacementMap !== null && s.displacementMap.record.count !== s.displacementMap.disp) ||
       (s.emissiveMap !== null && s.emissiveMap.record.count !== s.emissiveMap.disp) ||
       (s.envMap !== null && s.envMap.record.count !== s.envMap.disp) ||
-      (s.lightMap !== null && s.lightMap.record.count !== s.lightMap.disp) ||
-      (s.map !== null && s.map.record.count !== s.map.disp) ||
-      (s.metalnessMap !== null && s.metalnessMap.record.count !== s.metalnessMap.disp) ||
-      (s.normalMap !== null && s.normalMap.record.count !== s.normalMap.disp) ||
-      (s.roughnessMap !== null && s.roughnessMap.record.count !== s.roughnessMap.disp)
+      (s.lightMap !== null && s.lightMap.record.count !== s.lightMap.disp)
     );
   }
   const slots = look.texSlots;
@@ -269,6 +276,7 @@ interface StandardMaterialState {
   envRotY: number;
   envRotZ: number;
   envRotOrder: string;
+  hasExtraMaps: boolean;
   alphaMap: TextureSlot | null;
   aoMap: TextureSlot | null;
   bumpMap: TextureSlot | null;
@@ -313,6 +321,7 @@ function makeStandardState(m: StandardMaterialFields, at: number): StandardMater
     envRotY: m.envMapRotation.y,
     envRotZ: m.envMapRotation.z,
     envRotOrder: m.envMapRotation.order,
+    hasExtraMaps: m.alphaMap !== null || m.aoMap !== null || m.bumpMap !== null || m.displacementMap !== null || m.emissiveMap !== null || m.envMap !== null || m.lightMap !== null,
     alphaMap: m.alphaMap !== null ? makeTextureSlot(m.alphaMap, at) : null,
     aoMap: m.aoMap !== null ? makeTextureSlot(m.aoMap, at) : null,
     bumpMap: m.bumpMap !== null ? makeTextureSlot(m.bumpMap, at) : null,
@@ -386,47 +395,50 @@ function pollStandardMaterial(m: StandardMaterialFields, s: StandardMaterialStat
     changed = true;
   }
   let t: THREE.Texture | null;
-  t = m.alphaMap;
-  if (s.alphaMap !== null || t !== null) {
-    if (t === null) { s.alphaMap = null; changed = true; }
-    else if (s.alphaMap === null) { s.alphaMap = makeTextureSlot(t, at); changed = true; }
-    else if (pollTextureSlot(s.alphaMap, t, at)) changed = true;
-  }
-  t = m.aoMap;
-  if (s.aoMap !== null || t !== null) {
-    if (t === null) { s.aoMap = null; changed = true; }
-    else if (s.aoMap === null) { s.aoMap = makeTextureSlot(t, at); changed = true; }
-    else if (pollTextureSlot(s.aoMap, t, at)) changed = true;
-  }
-  t = m.bumpMap;
-  if (s.bumpMap !== null || t !== null) {
-    if (t === null) { s.bumpMap = null; changed = true; }
-    else if (s.bumpMap === null) { s.bumpMap = makeTextureSlot(t, at); changed = true; }
-    else if (pollTextureSlot(s.bumpMap, t, at)) changed = true;
-  }
-  t = m.displacementMap;
-  if (s.displacementMap !== null || t !== null) {
-    if (t === null) { s.displacementMap = null; changed = true; }
-    else if (s.displacementMap === null) { s.displacementMap = makeTextureSlot(t, at); changed = true; }
-    else if (pollTextureSlot(s.displacementMap, t, at)) changed = true;
-  }
-  t = m.emissiveMap;
-  if (s.emissiveMap !== null || t !== null) {
-    if (t === null) { s.emissiveMap = null; changed = true; }
-    else if (s.emissiveMap === null) { s.emissiveMap = makeTextureSlot(t, at); changed = true; }
-    else if (pollTextureSlot(s.emissiveMap, t, at)) changed = true;
-  }
-  t = m.envMap;
-  if (s.envMap !== null || t !== null) {
-    if (t === null) { s.envMap = null; changed = true; }
-    else if (s.envMap === null) { s.envMap = makeTextureSlot(t, at); changed = true; }
-    else if (pollTextureSlot(s.envMap, t, at)) changed = true;
-  }
-  t = m.lightMap;
-  if (s.lightMap !== null || t !== null) {
-    if (t === null) { s.lightMap = null; changed = true; }
-    else if (s.lightMap === null) { s.lightMap = makeTextureSlot(t, at); changed = true; }
-    else if (pollTextureSlot(s.lightMap, t, at)) changed = true;
+  if (s.hasExtraMaps || m.alphaMap !== null || m.aoMap !== null || m.bumpMap !== null || m.displacementMap !== null || m.emissiveMap !== null || m.envMap !== null || m.lightMap !== null) {
+    t = m.alphaMap;
+    if (s.alphaMap !== null || t !== null) {
+      if (t === null) { s.alphaMap = null; changed = true; }
+      else if (s.alphaMap === null) { s.alphaMap = makeTextureSlot(t, at); changed = true; }
+      else if (pollTextureSlot(s.alphaMap, t, at)) changed = true;
+    }
+    t = m.aoMap;
+    if (s.aoMap !== null || t !== null) {
+      if (t === null) { s.aoMap = null; changed = true; }
+      else if (s.aoMap === null) { s.aoMap = makeTextureSlot(t, at); changed = true; }
+      else if (pollTextureSlot(s.aoMap, t, at)) changed = true;
+    }
+    t = m.bumpMap;
+    if (s.bumpMap !== null || t !== null) {
+      if (t === null) { s.bumpMap = null; changed = true; }
+      else if (s.bumpMap === null) { s.bumpMap = makeTextureSlot(t, at); changed = true; }
+      else if (pollTextureSlot(s.bumpMap, t, at)) changed = true;
+    }
+    t = m.displacementMap;
+    if (s.displacementMap !== null || t !== null) {
+      if (t === null) { s.displacementMap = null; changed = true; }
+      else if (s.displacementMap === null) { s.displacementMap = makeTextureSlot(t, at); changed = true; }
+      else if (pollTextureSlot(s.displacementMap, t, at)) changed = true;
+    }
+    t = m.emissiveMap;
+    if (s.emissiveMap !== null || t !== null) {
+      if (t === null) { s.emissiveMap = null; changed = true; }
+      else if (s.emissiveMap === null) { s.emissiveMap = makeTextureSlot(t, at); changed = true; }
+      else if (pollTextureSlot(s.emissiveMap, t, at)) changed = true;
+    }
+    t = m.envMap;
+    if (s.envMap !== null || t !== null) {
+      if (t === null) { s.envMap = null; changed = true; }
+      else if (s.envMap === null) { s.envMap = makeTextureSlot(t, at); changed = true; }
+      else if (pollTextureSlot(s.envMap, t, at)) changed = true;
+    }
+    t = m.lightMap;
+    if (s.lightMap !== null || t !== null) {
+      if (t === null) { s.lightMap = null; changed = true; }
+      else if (s.lightMap === null) { s.lightMap = makeTextureSlot(t, at); changed = true; }
+      else if (pollTextureSlot(s.lightMap, t, at)) changed = true;
+    }
+    s.hasExtraMaps = s.alphaMap !== null || s.aoMap !== null || s.bumpMap !== null || s.displacementMap !== null || s.emissiveMap !== null || s.envMap !== null || s.lightMap !== null;
   }
   t = m.map;
   if (s.map !== null || t !== null) {
@@ -500,6 +512,10 @@ export interface MaterialLook extends Look {
  */
 export const COPIES_KEY = '_tlCopies';
 
+interface MatLookCarrier extends THREE.Material {
+  _tlMatLook?: MaterialLook;
+}
+
 const materialLooks = new WeakMap<THREE.Material, MaterialLook>();
 
 function pushProperty(look: MaterialLook, key: string, v: unknown, at: number): void {
@@ -516,8 +532,13 @@ function pushProperty(look: MaterialLook, key: string, v: unknown, at: number): 
 }
 
 export function materialLookOf(m: THREE.Material): MaterialLook {
-  let look = materialLooks.get(m);
+  let look = (m as MatLookCarrier)._tlMatLook;
   if (look !== undefined) return look;
+  look = materialLooks.get(m);
+  if (look !== undefined) {
+    (m as MatLookCarrier)._tlMatLook = look;
+    return look;
+  }
   if (isPlainStandardMaterial(m)) {
     look = {
       material: m,
@@ -539,6 +560,7 @@ export function materialLookOf(m: THREE.Material): MaterialLook {
       disposals: textureDisposals(),
     };
     materialLooks.set(m, look);
+    (m as MatLookCarrier)._tlMatLook = look;
     return look;
   }
   const record = m as unknown as Record<string, unknown>;
@@ -567,6 +589,7 @@ export function materialLookOf(m: THREE.Material): MaterialLook {
     if (v !== undefined) pushProperty(look, k, v, Number.NaN);
   }
   materialLooks.set(m, look);
+  (m as MatLookCarrier)._tlMatLook = look;
   return look;
 }
 

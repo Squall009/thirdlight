@@ -56,7 +56,14 @@ interface Asides {
   changes: number;
 }
 
-const aside = new WeakSet<THREE.Object3D>();
+interface AsideCarrier extends THREE.Object3D {
+  _tlAside?: boolean;
+}
+
+interface FlatSceneCarrier extends THREE.Object3D {
+  _tlFlatScene?: FlatScene;
+}
+
 const asidesBelow = new WeakMap<THREE.Object3D, Asides>();
 
 function asidesOf(root: THREE.Object3D): Asides {
@@ -74,12 +81,13 @@ const joined = (e: { readonly target: THREE.Object3D }): void => standAside(e.ta
  * when something is added to it.
  */
 export function standAside(o: THREE.Object3D, on: boolean): void {
-  if (aside.has(o) === on) return;
+  const c = o as AsideCarrier;
+  if ((c._tlAside === true) === on) return;
   if (on) {
-    aside.add(o);
+    c._tlAside = true;
     o.addEventListener('childadded', joined);
   } else {
-    aside.delete(o);
+    c._tlAside = false;
     o.removeEventListener('childadded', joined);
   }
   let root = o;
@@ -113,7 +121,7 @@ function list(b: Branch, o: Node, parentNode: THREE.Object3D | null, place: numb
   b.counts.push(kind === FLAT.whole ? -1 : o.children.length);
   if (kind === FLAT.whole) return;
   const { children } = o;
-  for (let i = 0; i < children.length; i += 1) if (!aside.has(children[i]!)) list(b, children[i]!, o, i);
+  for (let i = 0; i < children.length; i += 1) if ((children[i]! as AsideCarrier)._tlAside !== true) list(b, children[i]!, o, i);
   b.ends[at] = b.nodes.length;
 }
 
@@ -176,13 +184,14 @@ export class FlatScene {
         const o = children[i]!;
         const passed = passedArr[i];
         if (passed === o) continue;
+        const sameRoot = roots[i] === o;
         // (One that was here at the last walk already is no resting one that came to this place: that is asked of the others.)
-        if ((passed !== undefined || roots[i] !== o) && rests.elsewhere(i, o)) {
+        if ((passed !== undefined || !sameRoot) && rests.elsewhere(i, o)) {
           this.take(i, o);
           continue;
         }
         rests.at = i;
-        if (roots[i] !== o) {
+        if (!sameRoot) {
           this.take(i, o);
           rests.came(i);
         }
@@ -231,7 +240,7 @@ export class FlatScene {
   private take(i: number, o: THREE.Object3D): void {
     this.roots[i] = o;
     this.kinds[i] = kindOf(o);
-    this.branches[i] = this.known.get(o) ?? null;
+    this.branches[i] = o.children.length === 0 ? null : (this.known.get(o) ?? null);
   }
 
   /** The branch of the scene's child `i`, listed now. */
@@ -271,12 +280,20 @@ const flats = new WeakMap<THREE.Object3D, FlatScene>();
  * owner writes its matrices: whoever goes through the children for either passes by it where it still is.
  */
 export function restingIn(scene: THREE.Object3D): readonly (THREE.Object3D | undefined)[] | null {
-  return flats.get(scene)?.rests?.passed ?? null;
+  let flat = (scene as FlatSceneCarrier)._tlFlatScene;
+  if (flat === undefined) {
+    flat = flats.get(scene);
+    if (flat !== undefined) (scene as FlatSceneCarrier)._tlFlatScene = flat;
+  }
+  return flat?.rests?.passed ?? null;
 }
 
 /** The lists of `scene`, one set for whoever looks. */
 export function flatSceneOf(scene: THREE.Object3D): FlatScene {
-  let flat = flats.get(scene);
+  let flat = (scene as FlatSceneCarrier)._tlFlatScene;
+  if (flat !== undefined) return flat;
+  flat = flats.get(scene);
   if (flat === undefined) flats.set(scene, (flat = new FlatScene()));
+  (scene as FlatSceneCarrier)._tlFlatScene = flat;
   return flat;
 }
