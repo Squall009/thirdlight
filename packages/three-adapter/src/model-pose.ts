@@ -47,6 +47,18 @@ function arc(out: Float64Array, o: number, ax: number, ay: number, az: number, a
   if (apart < 1e-7) {
     a = 1 - t;
     b = t;
+  } else if (apart < 0.002) {
+    const s = 1 - t;
+    const qs = s * s;
+    const qt = t * t;
+    a = s * (1 + apart * T1 * (1 - qs) * (1 + apart * T2 * (4 - qs)));
+    b = t * (1 + apart * T1 * (1 - qt) * (1 + apart * T2 * (4 - qt)));
+  } else if (apart < 0.015) {
+    const s = 1 - t;
+    const qs = s * s;
+    const qt = t * t;
+    a = s * (1 + apart * T1 * (1 - qs) * (1 + apart * T2 * (4 - qs) * (1 + apart * T3 * (9 - qs))));
+    b = t * (1 + apart * T1 * (1 - qt) * (1 + apart * T2 * (4 - qt) * (1 + apart * T3 * (9 - qt))));
   } else if (apart < NEAR) {
     a = along(1 - t, apart);
     b = along(t, apart);
@@ -350,7 +362,7 @@ export class ModelPose implements PosedPlaces {
       }
       if (on > 0) {
         arc(TURN, 0, v[k]!, v[k + 1]!, v[k + 2]!, v[k + 3]!, v[k + 4]!, v[k + 5]!, v[k + 6]!, v[k + 7]!, on);
-        this.turnTowards(o, TURN, 0, w / (before + w));
+        arc(now, o, now[o]!, now[o + 1]!, now[o + 2]!, now[o + 3]!, TURN[0]!, TURN[1]!, TURN[2]!, TURN[3]!, w / (before + w));
       } else this.turnTowards(o, v, k, w / (before + w));
     }
   }
