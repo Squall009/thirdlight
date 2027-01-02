@@ -164,13 +164,22 @@ export type StaticChanged = (where: THREE.Object3D | null, level: boolean) => vo
 /** How far a LOD is from the eye that is nearest to it as its lens shows it (metres; a zoom of two halves them). */
 function metresTo(sw: LodSwitch, lenses: Lenses, count: number): number {
   const e = sw.lod.matrixWorld.elements;
+  const ex = e[12]!;
+  const ey = e[13]!;
+  const ez = e[14]!;
+  if (count === 1) {
+    const dx = lenses[0]! - ex;
+    const dy = lenses[1]! - ey;
+    const dz = lenses[2]! - ez;
+    return Math.sqrt(dx * dx + dy * dy + dz * dz) / lenses[3]!;
+  }
   let least = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < count * LENS; i += LENS) {
-    // sqrt of the sum, not Math.hypot (several times slower in V8, over every LOD each frame the camera moves).
-    const dx = lenses[i]! - e[12]!;
-    const dy = lenses[i + 1]! - e[13]!;
-    const dz = lenses[i + 2]! - e[14]!;
-    least = Math.min(least, Math.sqrt(dx * dx + dy * dy + dz * dz) / lenses[i + 3]!);
+  for (let i = 0, end = count * LENS; i < end; i += LENS) {
+    const dx = lenses[i]! - ex;
+    const dy = lenses[i + 1]! - ey;
+    const dz = lenses[i + 2]! - ez;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz) / lenses[i + 3]!;
+    if (d < least) least = d;
   }
   return least;
 }
@@ -203,7 +212,7 @@ function between(a: Lenses, b: Lenses, i: number): number {
   const dx = a[i]! - b[i]!;
   const dy = a[i + 1]! - b[i + 1]!;
   const dz = a[i + 2]! - b[i + 2]!;
-  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+  return dx === 0 && dy === 0 && dz === 0 ? 0 : Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
 /** Scratch: where the cameras are. */
@@ -386,16 +395,20 @@ function hungOn(h: Holding, node: EntityNode, poser: HierarchyPoser): readonly T
 
 const emptyHolding = (): Holding => ({ parts: [], switches: [], hoists: [], watches: [], hung: null });
 
+const EMPTY_HUNG: readonly THREE.Object3D[] = [];
+
 /**
  * The part `p`, which is listed, was placed: those who keep something of it are told. A level has hundreds of things
  * that move in every frame, and some that keep something of each: what they keep is told, not looked for time and again.
  */
 function tellPlaced(p: Part, of: BatchMembership | null): void {
-  if (p.hears === null) {
-    p.hears = [];
-    if (of !== null) hearersOf(of, p.object, p.hears);
+  let hears = p.hears;
+  if (hears === null) {
+    hears = [];
+    p.hears = hears;
+    if (of !== null) hearersOf(of, p.object, hears);
   }
-  for (const h of p.hears) h.moved();
+  for (let i = 0, len = hears.length; i < len; i += 1) hears[i]!.moved();
   stirred(p.object);
 }
 
@@ -435,8 +448,8 @@ export class RenderGraph {
   private keepLast: ReadonlySet<string> = new Set();
   /** Bumped when entities or their parts change (the hidden set is derived again). */
   revision = 0;
-  /** What this frame wrote so far (the graph's own to change). */
-  writes: MatrixWrites = { entities: 0, drawables: 0, posed: 0 };
+  /** What this frame wrote so far (mutated in place to avoid per-frame allocations). */
+  readonly writes: MatrixWrites = { entities: 0, drawables: 0, posed: 0 };
   private writesTotal = 0;
   private placedNow = 0;
   /** The camera position, zoom, dirty flag, and tuning revision the LOD levels were last picked at; `switching`: another level than before is being taken now. */
@@ -662,7 +675,10 @@ export class RenderGraph {
       node.placed = true;
       this.place(node, this.world.changedRow(k));
     }
-    this.writes = { entities: n, drawables: this.placedNow, posed: 0 };
+    const w = this.writes as { entities: number; drawables: number; posed: number };
+    w.entities = n;
+    w.drawables = this.placedNow;
+    w.posed = 0;
     this.writesTotal += n + this.placedNow;
   }
 
@@ -674,7 +690,7 @@ export class RenderGraph {
     let posed = 0;
     for (const node of this.posed.keys()) if (skip === undefined || !skip.has(node.entityId)) posed += this.poseNode(node);
     if (posed > 0) {
-      this.writes = { ...this.writes, posed };
+      (this.writes as { posed: number }).posed = posed;
       this.writesTotal += posed;
     }
   }
@@ -694,19 +710,29 @@ export class RenderGraph {
       node.updateMatrixWorld(true);
       return 0;
     }
-    const { parts } = h;
+    const parts = h.parts;
+    const partsLen = parts.length;
     const poser = this.posed.get(node) ?? null;
-    const hung = poser !== null ? hungOn(h, node, poser) : [];
+    const hung = poser !== null ? hungOn(h, node, poser) : EMPTY_HUNG;
     poser?.place();
     const by = poser !== null && poser.placed > 0 ? poser : null;
     // Its parts compose here only (see `collect`): on for this walk, off again after it. What the poser placed stays off.
-    for (const p of parts) if (p.posed && by?.places(p.object) !== true) setAuto(p.object, p.matrixAutoUpdate, p.matrixWorldAutoUpdate);
+    for (let i = 0; i < partsLen; i += 1) {
+      const p = parts[i]!;
+      if (p.posed && (by === null || !by.places(p.object))) setAuto(p.object, p.matrixAutoUpdate, p.matrixWorldAutoUpdate);
+    }
     if (by === null) node.updateMatrixWorld(true);
-    else for (const o of hung) o.updateMatrixWorld(true);
-    for (const p of parts) if (p.posed) setAuto(p.object, false, false);
-    for (const sw of h.switches) this.movedSwitches.add(sw);
-    for (const p of parts) if (p.listed) tellPlaced(p, this.membership);
-    return parts.length;
+    else for (let i = 0, len = hung.length; i < len; i += 1) hung[i]!.updateMatrixWorld(true);
+    const membership = this.membership;
+    for (let i = 0; i < partsLen; i += 1) {
+      const p = parts[i]!;
+      if (p.posed) setAuto(p.object, false, false);
+      if (p.listed) tellPlaced(p, membership);
+    }
+    const switches = h.switches;
+    const movedSwitches = this.movedSwitches;
+    for (let i = 0, len = switches.length; i < len; i += 1) movedSwitches.add(switches[i]!);
+    return partsLen;
   }
 
   /**
@@ -752,17 +778,19 @@ export class RenderGraph {
     pick.count = count;
     kept.set(_lenses);
     pick.revision = tuning.revision;
+    const bias = tuning.bias;
+    const hysteresis = tuning.hysteresis;
     for (const sw of which) {
       if (!all && travel < sw.due && !moved.has(sw)) {
         sw.dueOut = sw.due - travel;
         if (sw.dueOut < LOD_SWEEP_M) near.add(sw);
         continue;
       }
-      const counts = perMetre(sw, tuning.bias);
+      const counts = perMetre(sw, bias);
       const distance = metresTo(sw, _lenses, count) * counts;
       const levels = this.levelsOf(sw);
-      const level = pickLodLevel(levels, distance, sw.active, tuning.hysteresis);
-      const gap = lodSwitchGap(levels, distance, tuning.hysteresis) / (counts * most);
+      const level = pickLodLevel(levels, distance, sw.active, hysteresis);
+      const gap = lodSwitchGap(levels, distance, hysteresis) / (counts * most);
       sw.due = travel + gap;
       sw.dueOut = gap - out;
       if (sw.due < pick.sweepAt || sw.dueOut < LOD_SWEEP_M) near.add(sw);
@@ -952,7 +980,7 @@ export class RenderGraph {
     };
     for (const { holds } of this.nodes.values()) if (holds !== undefined) tally(holds);
     for (const h of this.loose.values()) tally(h);
-    return { objects, drawables, lights, bones, lods, containers, entities: this.nodes.size, listed, lodSwitches: this.switches.size, unattached, matrixWrites: this.writes, matrixWritesTotal: this.writesTotal };
+    return { objects, drawables, lights, bones, lods, containers, entities: this.nodes.size, listed, lodSwitches: this.switches.size, unattached, matrixWrites: { ...this.writes }, matrixWritesTotal: this.writesTotal };
   }
 
   /** Release everything (the scene is being disposed). */

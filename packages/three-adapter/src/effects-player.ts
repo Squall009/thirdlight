@@ -390,6 +390,65 @@ const playOf = (def: EffectDefLike, params: Playing['overrides'], parts: EffectP
 });
 
 const NO_STEPS = { steps: 0, dt: 0 };
+const stepOut = { steps: 0, dt: 0 };
+
+interface ReadyPlay {
+  rec: Playing;
+  input: { origin: EffectOrigin | undefined; worldTime: number | undefined; movers: readonly EffectMover[] | undefined };
+  matrix: THREE.Matrix4;
+  seen: number;
+  steps: number;
+  dt: number;
+}
+
+/** Store a ready play entry in `readyPool[index]`, reusing the slot and its `input` object. */
+function writeReadyEntry(
+  readyPool: ReadyPlay[],
+  index: number,
+  rec: Playing,
+  origin: EffectOrigin,
+  matrix: THREE.Matrix4,
+  seen: number,
+  steps: number,
+  dt: number,
+  movers: readonly EffectMover[] | undefined,
+): void {
+  let entry = readyPool[index];
+  if (entry === undefined) {
+    entry = { rec, input: { origin, worldTime: undefined, movers }, matrix, seen, steps, dt };
+    readyPool.push(entry);
+    return;
+  }
+  entry.rec = rec;
+  entry.input.origin = origin;
+  entry.input.worldTime = undefined;
+  entry.input.movers = movers;
+  entry.matrix = matrix;
+  entry.seen = seen;
+  entry.steps = steps;
+  entry.dt = dt;
+}
+
+/** Run all queued substeps across `readyPool[0..readyCount)`, flushing GPU batches after each substep. */
+function runReadySubsteps(
+  readyPool: readonly ReadyPlay[],
+  readyCount: number,
+  most: number,
+  worldTime: number | undefined,
+  renderer: THREE.WebGPURenderer,
+  batches: GpuEffectBatches,
+): void {
+  for (let k = 0; k < most; k++) {
+    for (let i = 0; i < readyCount; i += 1) {
+      const { rec, input, steps, dt } = readyPool[i]!;
+      if (k >= steps) continue;
+      if (worldTime !== undefined) input.worldTime = worldTime - dt * (steps - k - 1);
+      if (rec.cpu !== null) rec.cpu.step(dt, input as StepInput);
+      else if (rec.gpu !== null) rec.gpu.step(renderer, dt, input as StepInput);
+    }
+    batches.flushStep(renderer);
+  }
+}
 
 /** The steps `rec` takes in a frame of `dtAll` seconds that `seen` of the pictures show it in, and how long each is; it owes what it does not take. `turns`: whose turn it is ({@link UNSEEN_TURNS}). */
 function stepsOf(rec: Playing, dtAll: number, seen: number, turns: number): { readonly steps: number; readonly dt: number } {
@@ -397,9 +456,10 @@ function stepsOf(rec: Playing, dtAll: number, seen: number, turns: number): { re
   const waits = seen === 0 && !rec.drawn && rec.turn !== turns && rec.owed + dtAll <= MAX_STEP + 1e-9;
   if (waits || rec.owed <= 0) return NO_STEPS;
   const steps = Math.max(1, Math.ceil(rec.owed / MAX_STEP - 1e-9));
-  const dt = rec.owed / steps;
+  stepOut.steps = steps;
+  stepOut.dt = rec.owed / steps;
   rec.owed = 0;
-  return { steps, dt };
+  return stepOut;
 }
 
 export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlayer {
@@ -573,7 +633,9 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
   /** Each ready play's origin this frame (reused across frames). */
   const originMatrices: THREE.Matrix4[] = [];
   /** The plays in sight of a picture this frame whose particles each picture has in an order of its own, with the pictures that see them (one picture alone: none). */
-  let ordered: { rec: Playing; matrix: THREE.Matrix4; seen: number }[] = [];
+  const ordered: { rec: Playing; matrix: THREE.Matrix4; seen: number }[] = [];
+  /** Ready play entries reused across frames. */
+  const readyPool: ReadyPlay[] = [];
 
   const cpuStat = { ms: 0, gpuPlays: 0 };
   scene.userData[EFFECTS_CPU_KEY] = cpuStat;
@@ -609,38 +671,34 @@ export function createEffectsPlayer(options: EffectsPlayerOptions): EffectsPlaye
     waiting.frameEnd();
     const dtAll = Math.max(0, Math.min(frameSeconds, MAX_STEP * MAX_SUBSTEPS));
     clock += dtAll;
-    ordered = [];
+    ordered.length = 0;
     lights.begin();
-    cpuStat.gpuPlays = playing.reduce((n, r) => n + (r.gpu !== null ? 1 : 0), 0);
+    let gpuPlays = 0;
+    for (let i = 0, len = playing.length; i < len; i += 1) if (playing[i]!.gpu !== null) gpuPlays += 1;
+    cpuStat.gpuPlays = gpuPlays;
     turns = (turns + 1) % UNSEEN_TURNS;
-    const ready: { rec: Playing; input: StepInput; matrix: THREE.Matrix4; seen: number; steps: number; dt: number }[] = [];
+    let readyCount = 0;
     let most = 0;
-    for (const rec of playing) {
+    for (let i = 0, len = playing.length; i < len; i += 1) {
+      const rec = playing[i]!;
       if (rec.pending) {
         rec.pending = shapeModels(rec.def).some((m) => !meshes.has(m));
         if (rec.pending) continue;
       }
       if (passBuilds.holds(rec, renderer)) continue;
-      const matrix = (originMatrices[ready.length] ??= new THREE.Matrix4());
+      const matrix = (originMatrices[readyCount] ??= new THREE.Matrix4());
       const origin = originOf(rec, matrix);
       const seen = rec.hidden ? 0 : views.seeing(boundsAt(rec.def, matrix, box));
       const { steps, dt } = stepsOf(rec, dtAll, seen, turns);
-      most = Math.max(most, steps);
-      const input: StepInput = { origin };
-      if (steps > 0 && rec.flees && movers !== undefined) input.movers = moversNear(movers(), box, views.eyes);
-      ready.push({ rec, input, matrix, seen, steps, dt });
+      if (steps > most) most = steps;
+      const nearMovers = steps > 0 && rec.flees && movers !== undefined ? moversNear(movers(), box, views.eyes) : undefined;
+      writeReadyEntry(readyPool, readyCount, rec, origin, matrix, seen, steps, dt, nearMovers);
+      readyCount += 1;
     }
     // Plays take their substeps together: each substep's GPU work for all of them is one dispatch (the batches).
-    for (let k = 0; k < most; k++) {
-      for (const { rec, input, steps, dt } of ready) {
-        if (k >= steps) continue;
-        if (worldTime !== undefined) input.worldTime = worldTime - dt * (steps - k - 1);
-        if (rec.cpu !== null) rec.cpu.step(dt, input);
-        else if (rec.gpu !== null) rec.gpu.step(renderer, dt, input);
-      }
-      batches.flushStep(renderer);
-    }
-    for (const { rec, matrix, seen } of ready) {
+    runReadySubsteps(readyPool, readyCount, most, worldTime, renderer, batches);
+    for (let i = 0; i < readyCount; i += 1) {
+      const { rec, matrix, seen } = readyPool[i]!;
       if (seen !== 0) placeEffectDraws(rec.group, boundsAt(rec.def, matrix, box));
       // (Of one no picture sees, only that it is hidden.)
       if (seen !== 0 || rec.drawn) {

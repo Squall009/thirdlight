@@ -158,14 +158,41 @@ export class ClusterLights {
     // that seems changed starts the light round it again).
     const area = k >= CLUSTER_RECT;
     const axis = k === CLUSTER_POINT ? undefined : l.direction;
-    for (let a = 0; a < 3; a += 1) {
-      this.position[i * 3 + a] = l.position[a] ?? 0;
-      this.color[i * 3 + a] = l.color[a] ?? 0;
-      this.direction[i * 3 + a] = axis?.[a] ?? (a === 1 ? -1 : 0);
-      this.u[i * 3 + a] = area ? (l.u?.[a] ?? 0) : 0;
-      this.v[i * 3 + a] = area ? (l.v?.[a] ?? 0) : 0;
+    const o3 = i * 3;
+    const lp = l.position;
+    const lc = l.color;
+    this.position[o3] = lp[0] ?? 0;
+    this.position[o3 + 1] = lp[1] ?? 0;
+    this.position[o3 + 2] = lp[2] ?? 0;
+    this.color[o3] = lc[0] ?? 0;
+    this.color[o3 + 1] = lc[1] ?? 0;
+    this.color[o3 + 2] = lc[2] ?? 0;
+    this.direction[o3] = axis !== undefined ? (axis[0] ?? 0) : 0;
+    this.direction[o3 + 1] = axis !== undefined ? (axis[1] ?? -1) : -1;
+    this.direction[o3 + 2] = axis !== undefined ? (axis[2] ?? 0) : 0;
+    if (area) {
+      const lu = l.u;
+      const lv = l.v;
+      this.u[o3] = lu !== undefined ? (lu[0] ?? 0) : 0;
+      this.u[o3 + 1] = lu !== undefined ? (lu[1] ?? 0) : 0;
+      this.u[o3 + 2] = lu !== undefined ? (lu[2] ?? 0) : 0;
+      this.v[o3] = lv !== undefined ? (lv[0] ?? 0) : 0;
+      this.v[o3 + 1] = lv !== undefined ? (lv[1] ?? 0) : 0;
+      this.v[o3 + 2] = lv !== undefined ? (lv[2] ?? 0) : 0;
+    } else {
+      this.u[o3] = 0;
+      this.u[o3 + 1] = 0;
+      this.u[o3 + 2] = 0;
+      this.v[o3] = 0;
+      this.v[o3 + 1] = 0;
+      this.v[o3 + 2] = 0;
     }
-    for (let a = 0; a < 4; a += 1) this.turn[i * 4 + a] = l.turn?.[a] ?? (a === 3 ? 1 : 0);
+    const o4 = i * 4;
+    const lt = l.turn;
+    this.turn[o4] = lt !== undefined ? (lt[0] ?? 0) : 0;
+    this.turn[o4 + 1] = lt !== undefined ? (lt[1] ?? 0) : 0;
+    this.turn[o4 + 2] = lt !== undefined ? (lt[2] ?? 0) : 0;
+    this.turn[o4 + 3] = lt !== undefined ? (lt[3] ?? 1) : 1;
     this.reach[i] = Math.max(0, l.reach);
     this.decay[i] = l.decay ?? 2;
     this.cone[i * 2] = k === CLUSTER_SPOT ? (l.cosOuter ?? -1) : -1;
@@ -189,11 +216,14 @@ export class ClusterLights {
     const fx = d[o]!;
     const fy = d[o + 1]!;
     const fz = d[o + 2]!;
-    if (line || Math.hypot(v[o]!, v[o + 1]!, v[o + 2]!) < 1e-6) {
+    const vx = v[o]!;
+    const vy = v[o + 1]!;
+    const vz = v[o + 2]!;
+    if (line || Math.sqrt(vx * vx + vy * vy + vz * vz) < 1e-6) {
       let cx = fy * u[o + 2]! - fz * u[o + 1]!;
       let cy = fz * u[o]! - fx * u[o + 2]!;
       let cz = fx * u[o + 1]! - fy * u[o]!;
-      const lc = Math.hypot(cx, cy, cz) || 1;
+      const lc = Math.sqrt(cx * cx + cy * cy + cz * cz) || 1;
       const h = LINE_HIGHLIGHT_METRES / 2 / lc;
       cx *= h;
       cy *= h;
@@ -205,7 +235,11 @@ export class ClusterLights {
     const nx = u[o + 1]! * v[o + 2]! - u[o + 2]! * v[o + 1]!;
     const ny = u[o + 2]! * v[o]! - u[o]! * v[o + 2]!;
     const nz = u[o]! * v[o + 1]! - u[o + 1]! * v[o]!;
-    if (nx * fx + ny * fy + nz * fz < 0) for (let a = 0; a < 3; a += 1) v[o + a] = -v[o + a]!;
+    if (nx * fx + ny * fy + nz * fz < 0) {
+      v[o] = -v[o]!;
+      v[o + 1] = -v[o + 1]!;
+      v[o + 2] = -v[o + 2]!;
+    }
   }
 
   private grow(n: number): void {
@@ -448,13 +482,15 @@ export class ClusterBuilder {
     const y = cx[i * 4 + 1]!;
     const z = cx[i * 4 + 2]!;
     const r = cx[i * 4 + 3]!;
+    const r2 = r * r;
     const a = i * 9;
-    const cosO = lights.cone[i * 2]!;
-    const sinO = Math.sqrt(Math.max(0, 1 - cosO * cosO));
+    const cosO = kind === CLUSTER_SPOT ? lights.cone[i * 2]! : 0;
+    const sinO = kind === CLUSTER_SPOT ? Math.sqrt(Math.max(0, 1 - cosO * cosO)) : 0;
     const round = kind === CLUSTER_POINT || kind === CLUSTER_SPOT;
     const twoSided = (lights.kind[i]! & CLUSTER_TWO_SIDED) !== 0;
     const cellX = this.cellX;
     const cellY = this.cellY;
+    const cellZ = this.cellZ;
     let entryCluster = this.entryCluster;
     const tx = grid.tilesX;
     const ty = grid.tilesY;
@@ -464,54 +500,75 @@ export class ClusterBuilder {
     if (s0 < 0) return entries;
     const cell = this.cell;
     const planes = this.planes;
+    const ndc = this.ndc;
+    const bxMin = box[b]!;
+    const byMin = box[b + 1]!;
+    const bzMin = box[b + 2]!;
+    const bxMax = box[b + 3]!;
+    const byMax = box[b + 4]!;
+    const bzMax = box[b + 5]!;
     for (let k = s0; k <= s1; k += 1) {
       const dn = planes[k]!;
       const df = planes[k + 1]!;
       // Tiles the light's box covers within this slice.
-      const zf = Math.max(box[b + 2]!, -df);
-      const zn = Math.min(box[b + 5]!, -dn);
+      const zf = bzMin > -df ? bzMin : -df;
+      const zn = bzMax < -dn ? bzMax : -dn;
       if (zf > zn) continue;
       // A point or spot's cut through this slice is no wider than the sphere's there.
-      let bx0 = box[b]!;
-      let by0 = box[b + 1]!;
-      let bx1 = box[b + 3]!;
-      let by1 = box[b + 4]!;
+      let bx0 = bxMin;
+      let by0 = byMin;
+      let bx1 = bxMax;
+      let by1 = byMax;
       let rr = r;
       if (round) {
         const dz = z > zn ? z - zn : z < zf ? zf - z : 0;
-        rr = Math.sqrt(Math.max(0, r * r - dz * dz));
-        bx0 = Math.max(bx0, x - rr);
-        by0 = Math.max(by0, y - rr);
-        bx1 = Math.min(bx1, x + rr);
-        by1 = Math.min(by1, y + rr);
+        rr = Math.sqrt(Math.max(0, r2 - dz * dz));
+        if (x - rr > bx0) bx0 = x - rr;
+        if (y - rr > by0) by0 = y - rr;
+        if (x + rr < bx1) bx1 = x + rr;
+        if (y + rr < by1) by1 = y + rr;
       }
       if (!this.sliceRect(bx0, by0, bx1, by1, zf, zn)) continue;
-      const i0 = Math.max(0, Math.floor(((this.ndc[0]! + 1) / 2) * tx));
-      const i1 = Math.min(tx - 1, Math.floor(((this.ndc[2]! + 1) / 2) * tx));
-      const j0 = Math.max(0, Math.floor(((this.ndc[1]! + 1) / 2) * ty));
-      const j1 = Math.min(ty - 1, Math.floor(((this.ndc[3]! + 1) / 2) * ty));
-      cell[2] = this.cellZ[k * 2]!;
-      cell[5] = this.cellZ[k * 2 + 1]!;
-      const zb0 = cell[2]!;
-      const zb1 = cell[5]!;
+      const i0 = Math.max(0, Math.floor(((ndc[0]! + 1) / 2) * tx));
+      const i1 = Math.min(tx - 1, Math.floor(((ndc[2]! + 1) / 2) * tx));
+      const j0 = Math.max(0, Math.floor(((ndc[1]! + 1) / 2) * ty));
+      const j1 = Math.min(ty - 1, Math.floor(((ndc[3]! + 1) / 2) * ty));
+      const zb0 = cellZ[k * 2]!;
+      const zb1 = cellZ[k * 2 + 1]!;
+      cell[2] = zb0;
+      cell[5] = zb1;
       const dzc = z < zb0 ? zb0 - z : z > zb1 ? z - zb1 : 0;
+      const r2MinusDzc2 = r2 - dzc * dzc;
       const ex = k * tx;
       const ey = k * ty;
+      const sliceBase = ty * k;
       for (let j = j0; j <= j1; j += 1) {
         const y0 = cellY[(ey + j) * 2]!;
         const y1 = cellY[(ey + j) * 2 + 1]!;
         // A row the slice's cut of the sphere misses lists nothing.
         if (round && (y0 > y + rr || y1 < y - rr)) continue;
         const dyc = y < y0 ? y0 - y : y > y1 ? y - y1 : 0;
-        const ryz = r * r - dzc * dzc - dyc * dyc;
-        const row = tx * (j + ty * k);
+        const ryz = r2MinusDzc2 - dyc * dyc;
+        const row = tx * (j + sliceBase);
         if (kind === CLUSTER_POINT) {
           // sphereHitsBox, its y and z terms taken out of the row's loop. The cells a sphere reaches in a row are one
           // run (the tiles' x ranges grow along it): its ends are tested, the cells between are listed untested.
           let t0 = i0;
           let t1 = i1;
-          while (t0 <= t1 && !pointHitsSpan(x, cellX[(ex + t0) * 2]!, cellX[(ex + t0) * 2 + 1]!, ryz)) t0 += 1;
-          while (t1 >= t0 && !pointHitsSpan(x, cellX[(ex + t1) * 2]!, cellX[(ex + t1) * 2 + 1]!, ryz)) t1 -= 1;
+          while (t0 <= t1) {
+            const x0 = cellX[(ex + t0) * 2]!;
+            const x1 = cellX[(ex + t0) * 2 + 1]!;
+            const dxc = x < x0 ? x0 - x : x > x1 ? x - x1 : 0;
+            if (dxc * dxc <= ryz) break;
+            t0 += 1;
+          }
+          while (t1 >= t0) {
+            const x0 = cellX[(ex + t1) * 2]!;
+            const x1 = cellX[(ex + t1) * 2 + 1]!;
+            const dxc = x < x0 ? x0 - x : x > x1 ? x - x1 : 0;
+            if (dxc * dxc <= ryz) break;
+            t1 -= 1;
+          }
           if (t1 < t0) continue;
           const fits = entries + (t1 - t0 + 1) <= budget;
           const end = fits ? t1 : t0 + (budget - entries) - 1;
@@ -550,27 +607,37 @@ export class ClusterBuilder {
 
   /** NDC rect of the view box [bx0, bx1] × [by0, by1] × [zf, zn]; false when it misses the screen. */
   private sliceRect(bx0: number, by0: number, bx1: number, by1: number, zf: number, zn: number): boolean {
+    const p0 = this.p0;
+    const p5 = this.p5;
+    const p8 = this.p8;
+    const p9 = this.p9;
+    const p12 = this.p12;
+    const p13 = this.p13;
+    const pw11 = this.pw11;
+    const pw15 = this.pw15;
+    const p0x0 = p0 * bx0;
+    const p0x1 = p0 * bx1;
+    const p5y0 = p5 * by0;
+    const p5y1 = p5 * by1;
+    const iwf = 1 / (pw11 * zf + pw15);
+    const oxf = p8 * zf + p12;
+    const oyf = p9 * zf + p13;
+    const fx0 = (p0x0 + oxf) * iwf;
+    const fx1 = (p0x1 + oxf) * iwf;
+    const fy0 = (p5y0 + oyf) * iwf;
+    const fy1 = (p5y1 + oyf) * iwf;
+    const iwn = 1 / (pw11 * zn + pw15);
+    const oxn = p8 * zn + p12;
+    const oyn = p9 * zn + p13;
+    const nx0 = (p0x0 + oxn) * iwn;
+    const nx1 = (p0x1 + oxn) * iwn;
+    const ny0 = (p5y0 + oyn) * iwn;
+    const ny1 = (p5y1 + oyn) * iwn;
+    const x0 = Math.min(fx0, fx1, nx0, nx1);
+    const x1 = Math.max(fx0, fx1, nx0, nx1);
+    const y0 = Math.min(fy0, fy1, ny0, ny1);
+    const y1 = Math.max(fy0, fy1, ny0, ny1);
     const ndc = this.ndc;
-    let x0 = Infinity;
-    let y0 = Infinity;
-    let x1 = -Infinity;
-    let y1 = -Infinity;
-    for (let c = 0; c < 2; c += 1) {
-      const zz = c === 0 ? zf : zn;
-      const iw = 1 / (this.pw11 * zz + this.pw15);
-      const ox = this.p8 * zz + this.p12;
-      const oy = this.p9 * zz + this.p13;
-      for (let cxI = 0; cxI < 2; cxI += 1) {
-        const px = (this.p0 * (cxI === 0 ? bx0 : bx1) + ox) * iw;
-        if (px < x0) x0 = px;
-        if (px > x1) x1 = px;
-      }
-      for (let cyI = 0; cyI < 2; cyI += 1) {
-        const py = (this.p5 * (cyI === 0 ? by0 : by1) + oy) * iw;
-        if (py < y0) y0 = py;
-        if (py > y1) y1 = py;
-      }
-    }
     ndc[0] = x0;
     ndc[1] = y0;
     ndc[2] = x1;
@@ -589,20 +656,34 @@ export class ClusterBuilder {
 
   /** Depth planes and the view-space tile edges on them. */
   private setPlanes(P: ArrayLike<number>, grid: ClusterGrid, near: number): void {
-    this.p0 = P[0]!;
-    this.p5 = P[5]!;
-    this.p8 = P[8]!;
-    this.p9 = P[9]!;
-    this.p12 = P[12]!;
-    this.p13 = P[13]!;
-    this.pw11 = P[11]!;
-    this.pw15 = P[15]!;
+    const p0 = P[0]!;
+    const p5 = P[5]!;
+    const p8 = P[8]!;
+    const p9 = P[9]!;
+    const p12 = P[12]!;
+    const p13 = P[13]!;
+    const pw11 = P[11]!;
+    const pw15 = P[15]!;
+    this.p0 = p0;
+    this.p5 = p5;
+    this.p8 = p8;
+    this.p9 = p9;
+    this.p12 = p12;
+    this.p13 = p13;
+    this.pw11 = pw11;
+    this.pw15 = pw15;
+    const invP0 = 1 / p0;
+    const invP5 = 1 / p5;
     const tx = grid.tilesX;
     const ty = grid.tilesY;
+    const twoOverTx = 2 / tx;
+    const twoOverTy = 2 / ty;
     const S = grid.slices;
     const planes = this.planes;
+    const gBias = grid.bias;
+    const gScale = grid.scale;
     planes[0] = Math.min(near, grid.sliceNear);
-    for (let k = 1; k <= S; k += 1) planes[k] = 2 ** ((k - grid.bias) / grid.scale);
+    for (let k = 1; k <= S; k += 1) planes[k] = 2 ** ((k - gBias) / gScale);
     planes[S] = grid.sliceFar;
     if (this.edgeX.length < (S + 1) * (tx + 1)) this.edgeX = new Float64Array((S + 1) * (tx + 1));
     if (this.edgeY.length < (S + 1) * (ty + 1)) this.edgeY = new Float64Array((S + 1) * (ty + 1));
@@ -610,28 +691,37 @@ export class ClusterBuilder {
     if (this.cellY.length < S * ty * 2) this.cellY = new Float64Array(S * ty * 2);
     const ex = this.edgeX;
     const ey = this.edgeY;
+    const cellX = this.cellX;
+    const cellY = this.cellY;
+    const cellZ = this.cellZ;
     for (let k = 0; k <= S; k += 1) {
       const z = -planes[k]!;
-      const w = P[11]! * z + P[15]!;
-      for (let t = 0; t <= tx; t += 1) ex[k * (tx + 1) + t] = ((-1 + (2 * t) / tx) * w - P[8]! * z - P[12]!) / P[0]!;
-      for (let j = 0; j <= ty; j += 1) ey[k * (ty + 1) + j] = ((-1 + (2 * j) / ty) * w - P[9]! * z - P[13]!) / P[5]!;
+      const w = pw11 * z + pw15;
+      const xBias = -p8 * z - p12;
+      const yBias = -p9 * z - p13;
+      const exBase = k * (tx + 1);
+      for (let t = 0; t <= tx; t += 1) ex[exBase + t] = ((-1 + twoOverTx * t) * w + xBias) * invP0;
+      const eyBase = k * (ty + 1);
+      for (let j = 0; j <= ty; j += 1) ey[eyBase + j] = ((-1 + twoOverTy * j) * w + yBias) * invP5;
     }
     // Each cell's view-space box: its tile's edges on the slice's two planes, padded.
     for (let k = 0; k < S; k += 1) {
       const pad = CELL_PAD * planes[k + 1]! + 1e-6;
-      this.cellZ[k * 2] = -planes[k + 1]! - pad;
-      this.cellZ[k * 2 + 1] = -planes[k]! + pad;
+      cellZ[k * 2] = -planes[k + 1]! - pad;
+      cellZ[k * 2 + 1] = -planes[k]! + pad;
       const e0 = k * (tx + 1);
       const e1 = (k + 1) * (tx + 1);
+      const cxBase = k * tx;
       for (let t = 0; t < tx; t += 1) {
-        this.cellX[(k * tx + t) * 2] = Math.min(ex[e0 + t]!, ex[e1 + t]!) - pad;
-        this.cellX[(k * tx + t) * 2 + 1] = Math.max(ex[e0 + t + 1]!, ex[e1 + t + 1]!) + pad;
+        cellX[(cxBase + t) * 2] = Math.min(ex[e0 + t]!, ex[e1 + t]!) - pad;
+        cellX[(cxBase + t) * 2 + 1] = Math.max(ex[e0 + t + 1]!, ex[e1 + t + 1]!) + pad;
       }
       const f0 = k * (ty + 1);
       const f1 = (k + 1) * (ty + 1);
+      const cyBase = k * ty;
       for (let j = 0; j < ty; j += 1) {
-        this.cellY[(k * ty + j) * 2] = Math.min(ey[f0 + j]!, ey[f1 + j]!) - pad;
-        this.cellY[(k * ty + j) * 2 + 1] = Math.max(ey[f0 + j + 1]!, ey[f1 + j + 1]!) + pad;
+        cellY[(cyBase + j) * 2] = Math.min(ey[f0 + j]!, ey[f1 + j]!) - pad;
+        cellY[(cyBase + j) * 2 + 1] = Math.max(ey[f0 + j + 1]!, ey[f1 + j + 1]!) + pad;
       }
     }
   }
@@ -726,15 +816,15 @@ function lightBox(lights: ClusterLights, i: number, V: ArrayLike<number>, x: num
   let nx = uy * vz - uz * vy;
   let ny = uz * vx - ux * vz;
   let nz = ux * vy - uy * vx;
-  const ln = Math.hypot(nx, ny, nz) || 1;
+  const ln = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
   nx /= ln;
   ny /= ln;
   nz /= ln;
   axes[a + 6] = nx;
   axes[a + 7] = ny;
   axes[a + 8] = nz;
-  const lu = Math.hypot(ux, uy, uz) || 1;
-  const lv = Math.hypot(vx, vy, vz) || 1;
+  const lu = Math.sqrt(ux * ux + uy * uy + uz * uz) || 1;
+  const lv = Math.sqrt(vx * vx + vy * vy + vz * vz) || 1;
   const two = (lights.kind[i]! & CLUSTER_TWO_SIDED) !== 0;
   // The lit box: the reach from the centre along u and v, and along its facing (both ways when two-sided).
   const hu = r / lu;
@@ -776,33 +866,41 @@ function projectRect(P: ArrayLike<number>, box: Float64Array, b: number, near: n
   const zf = Math.max(box[b + 2]!, -far);
   const zn = Math.min(box[b + 5]!, -near);
   if (zf > zn) return false;
-  let x0 = Infinity;
-  let y0 = Infinity;
-  let x1 = -Infinity;
-  let y1 = -Infinity;
-  for (let c = 0; c < 2; c += 1) {
-    const z = c === 0 ? zf : zn;
-    const w = P[11]! * z + P[15]!;
-    for (let e = 0; e < 2; e += 1) {
-      const px = (P[0]! * box[b + e * 3]! + P[8]! * z + P[12]!) / w;
-      const py = (P[5]! * box[b + 1 + e * 3]! + P[9]! * z + P[13]!) / w;
-      if (px < x0) x0 = px;
-      if (px > x1) x1 = px;
-      if (py < y0) y0 = py;
-      if (py > y1) y1 = py;
-    }
-  }
+  const p0 = P[0]!;
+  const p5 = P[5]!;
+  const p8 = P[8]!;
+  const p9 = P[9]!;
+  const p11 = P[11]!;
+  const p12 = P[12]!;
+  const p13 = P[13]!;
+  const p15 = P[15]!;
+  const p0x0 = p0 * box[b]!;
+  const p0x1 = p0 * box[b + 3]!;
+  const p5y0 = p5 * box[b + 1]!;
+  const p5y1 = p5 * box[b + 4]!;
+  const iwf = 1 / (p11 * zf + p15);
+  const oxf = p8 * zf + p12;
+  const oyf = p9 * zf + p13;
+  const fx0 = (p0x0 + oxf) * iwf;
+  const fx1 = (p0x1 + oxf) * iwf;
+  const fy0 = (p5y0 + oyf) * iwf;
+  const fy1 = (p5y1 + oyf) * iwf;
+  const iwn = 1 / (p11 * zn + p15);
+  const oxn = p8 * zn + p12;
+  const oyn = p9 * zn + p13;
+  const nx0 = (p0x0 + oxn) * iwn;
+  const nx1 = (p0x1 + oxn) * iwn;
+  const ny0 = (p5y0 + oyn) * iwn;
+  const ny1 = (p5y1 + oyn) * iwn;
+  const x0 = Math.min(fx0, fx1, nx0, nx1);
+  const x1 = Math.max(fx0, fx1, nx0, nx1);
+  const y0 = Math.min(fy0, fy1, ny0, ny1);
+  const y1 = Math.max(fy0, fy1, ny0, ny1);
   out[0] = x0;
   out[1] = y0;
   out[2] = x1;
   out[3] = y1;
   return x1 >= -1 && x0 <= 1 && y1 >= -1 && y0 <= 1;
-}
-
-/** Whether a sphere centred at view x reaches the x span [x0, x1] when `ryz` is its radius² less the y and z gaps. */
-function pointHitsSpan(x: number, x0: number, x1: number, ryz: number): boolean {
-  const dxc = x < x0 ? x0 - x : x > x1 ? x - x1 : 0;
-  return dxc * dxc <= ryz;
 }
 
 /** Whether a sphere touches an axis-aligned box (minx, miny, minz, maxx, maxy, maxz). */
