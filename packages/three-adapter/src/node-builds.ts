@@ -223,7 +223,13 @@ interface PipelinesLike {
   programs?: Record<string, Map<unknown, unknown>>;
 }
 
-type RendererLike = { _nodes?: NodeManagerLike | null; _pipelines?: PipelinesLike | null; __tlBuildMarks?: true; __tlBuildReuse?: true } | null | undefined;
+type RendererLike = {
+  _nodes?: NodeManagerLike | null;
+  _pipelines?: PipelinesLike | null;
+  _renderObjectDirect?: (object: THREE.Object3D, material: THREE.Material, scene: THREE.Scene, camera: THREE.Camera, lightsNode: unknown, group: unknown, clippingContext: unknown, passId: unknown) => void;
+  __tlBuildMarks?: true;
+  __tlBuildReuse?: true;
+} | null | undefined;
 
 /** A mark's detail; `ahead`: made by a precompile (three's asynchronous build), not by a frame drawing the object. */
 const detailOf = (ro: RenderObjectLike, ms: number, ahead: boolean): { object: string; material: string; ms: number; ahead?: true } => ({ object: ro.object?.name ?? '', material: ro.material?.name || ro.material?.type || '', ms: Math.round(ms * 100) / 100, ...(ahead ? { ahead: true as const } : {}) });
@@ -286,12 +292,15 @@ export interface AsyncPipelineOptions {
   readonly shadows?: boolean;
   /** Told of each pipeline the device refused. */
   readonly onFailed?: (info: { readonly object: string; readonly material: string }) => void;
+  /** Pace unbuilt shadow programs after the first synchronous build in a live frame (background warm; `done` when settled). */
+  readonly deferShadow?: (object: THREE.Object3D, done: () => void) => void;
 }
 
 interface SceneDraw extends AsyncPipelineOptions {
   readonly scene: object;
   readonly camera: object;
   readonly pending: Promise<void>[];
+  shadowBuilds: number;
 }
 
 const sceneDraws = new WeakMap<object, SceneDraw>();
@@ -332,7 +341,7 @@ export function drawWithAsyncPipelines<T>(
   options: AsyncPipelineOptions = {},
 ): T {
   const previous = sceneDraws.get(renderer);
-  sceneDraws.set(renderer, { ...options, scene, camera, pending });
+  sceneDraws.set(renderer, { ...options, scene, camera, pending, shadowBuilds: 0 });
   try {
     return draw();
   } finally {
@@ -520,6 +529,45 @@ function drawnAgain(ro: RenderObjectLike, frame: SceneDraw): boolean {
   return ro.scene === frame.scene && ro.camera === frame.camera && ro.scene?.overrideMaterial == null;
 }
 
+/**
+ * Pace synchronous `ShadowMaterial` node builds in live frames: once a frame
+ * has already built one shadow program synchronously (or while deferred warms
+ * are still draining), further unbuilt casters are handed to `deferShadow` and
+ * noted in `LeftOutDraws` so the kept map or tile redraws once they settle.
+ */
+function installLiveShadowPace(r: NonNullable<RendererLike> & DrawingLike, nodes: NodeManagerLike): void {
+  const baseDirect = r._renderObjectDirect;
+  const objects = r._objects;
+  if (typeof baseDirect !== 'function' || typeof objects?.get !== 'function') return;
+  const deferredShadows = new Map<unknown, { pipeline?: true }>();
+  r._renderObjectDirect = function renderObjectDirectPaced(this: unknown, object, material, scene, camera, lightsNode, group, clippingContext, passId): void {
+    const mat = material as { readonly isShadowPassMaterial?: boolean } | null | undefined;
+    if (mat?.isShadowPassMaterial === true && aheadDepth === 0 && object.castShadow === true) {
+      const frame = sceneDraws.get(r);
+      if (frame !== undefined && frame.shadows === true && frame.deferShadow !== undefined && (frame.shadowBuilds > 0 || deferredShadows.size > 0)) {
+        const ro = objects.get(object, material, scene, camera, lightsNode, r._currentRenderContext, clippingContext, passId);
+        const key = programKey(nodes, ro);
+        const built = nodes.get(ro as object).nodeBuilderState !== undefined || nodes.nodeBuilderCache!.has(key);
+        if (!built) {
+          let token = deferredShadows.get(key);
+          if (token === undefined) {
+            token = {};
+            deferredShadows.set(key, token);
+            const activeToken = token;
+            frame.deferShadow(object, () => {
+              activeToken.pipeline = true;
+              if (deferredShadows.get(key) === activeToken) deferredShadows.delete(key);
+            });
+          }
+          noteLeftOut(r, token);
+          return;
+        }
+      }
+    }
+    baseDirect.call(this, object, material, scene, camera, lightsNode, group, clippingContext, passId);
+  };
+}
+
 /** Mark the node builds and pipelines a renderer makes from now on (once per renderer). Returns whether it was installed. */
 export function installBuildMarks(renderer: unknown): boolean {
   const r = renderer as RendererLike;
@@ -528,6 +576,7 @@ export function installBuildMarks(renderer: unknown): boolean {
   if (r === null || r === undefined || r.__tlBuildMarks === true || parts === null) return false;
   const { nodes, pipelines } = parts;
   r.__tlBuildMarks = true;
+  installLiveShadowPace(r as NonNullable<RendererLike> & DrawingLike, nodes);
   const getForRender = nodes.getForRender.bind(nodes);
   nodes.getForRender = (ro: RenderObjectLike, useAsync?: unknown): unknown => {
     const miss = nodes.get(ro as object).nodeBuilderState === undefined && !nodes.nodeBuilderCache!.has(programKey(nodes, ro));
@@ -537,6 +586,10 @@ export function installBuildMarks(renderer: unknown): boolean {
     const ahead = typeof useAsync === 'function' || aheadDepth > 0;
     const inOne = typeof useAsync === 'function' && syncPrecompiles.has(renderer as object);
     if (ahead && !inOne && typeof useAsync === 'function' && pausable(r)) return buildPaced(r, ro, getForRender, nodes);
+    if (!ahead && ro.material?.isShadowPassMaterial === true) {
+      const frame = sceneDraws.get(r);
+      if (frame !== undefined) frame.shadowBuilds += 1;
+    }
     const t0 = perf.now();
     const out = getForRender(ro, inOne ? null : useAsync);
     perfMark(NODE_BUILD_MARK, ahead ? detailOf(ro, perf.now() - t0, true) : { ...detailOf(ro, perf.now() - t0, false), ...keyPartsOf(nodes, ro) });

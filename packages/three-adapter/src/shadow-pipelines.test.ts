@@ -348,4 +348,127 @@ describe('shadow programs built ahead of a held set\'s first frame', () => {
     l.first();
     expect(l.frameBuilds.filter((b) => b.pass === 'shadow')).toHaveLength(1);
   });
+
+  it('readyForWarm warms the atlas wipe and caster before the first lamp tile while keeping needsWipe for the real draw', async () => {
+    const l = await lamplit();
+    const fern = caster('fern', 0, true);
+    fern.visible = false;
+    l.scene.add(fern);
+    expect(l.atlas.warmCasters(l.renderer as unknown as AtlasRenderer, l.scene, [fern], [])).toBe(0);
+    l.atlas.readyForWarm(l.renderer as unknown as AtlasRenderer);
+    const warmPipelines: Promise<void>[] = [];
+    expect(l.atlas.warmCasters(l.renderer as unknown as AtlasRenderer, l.scene, [fern], warmPipelines)).toBe(1);
+    expect(l.asked.map((a) => a.name.split('>')[0])).toEqual(['shadow atlas wipe', 'fern']);
+    for (const a of l.asked) a.make();
+    await Promise.all(warmPipelines);
+    // First real draw must still wipe the full-resolution atlas, and build no new shadow program for fern.
+    fern.visible = true;
+    l.add(fern);
+    l.first();
+    expect(l.drawn.some((d) => d.object.name === 'shadow atlas wipe')).toBe(true);
+    expect(l.frameBuilds).toEqual([]);
+  });
+
+  it('paces live shadow node builds via _renderObjectDirect so one builds per frame and deferred casters redraw once warmed', async () => {
+    const canvas = { style: {}, width: 1, height: 1, addEventListener() {}, removeEventListener() {}, getContext: () => null };
+    const renderer = new WebGPURenderer({ canvas: canvas as unknown as HTMLCanvasElement });
+    const backend = (renderer as unknown as { backend: Record<string, unknown> & { get(o: object): { pipeline?: object; error?: boolean } } }).backend;
+    Object.assign(backend, {
+      init: async () => undefined,
+      renderer,
+      createProgram: () => undefined,
+      needsRenderUpdate: () => false,
+      draw: () => undefined,
+      getRenderCacheKey: (ro: { material: THREE.Material }) => `shadow|${ro.material.side}`,
+      createRenderPipeline(ro: { pipeline: object }) {
+        backend.get(ro.pipeline).pipeline = {};
+      },
+    });
+    (renderer as unknown as { hasFeature: () => boolean }).hasFeature = () => false;
+    await renderer.init();
+    const r = renderer as unknown as {
+      _objects: { get(...a: unknown[]): object };
+      _nodes: { getForRender(ro: unknown): unknown; needsRefresh(): number };
+      _geometries: { updateForRender(): void };
+      _bindings: { updateForRender(): void; updateSharedForRender(): void };
+      _pipelines: { updateForRender(ro: unknown): void; isReady(ro: unknown): boolean };
+      _renderContexts: { get(t: unknown, mrt: unknown, depth: number, camera: unknown): unknown };
+      _currentRenderContext: unknown;
+      _renderObjectDirect(object: THREE.Object3D, material: THREE.Material, scene: THREE.Scene, camera: THREE.Camera, lightsNode: unknown, group: unknown, clippingContext: unknown, passId: unknown): void;
+      shadowMap: { enabled: boolean };
+    };
+    r._nodes.needsRefresh = () => 0;
+    r._geometries.updateForRender = () => undefined;
+    r._bindings.updateForRender = () => undefined;
+    r._bindings.updateSharedForRender = () => undefined;
+    r._pipelines.updateForRender = (ro: unknown) => {
+      r._nodes.getForRender(ro);
+    };
+    r._pipelines.isReady = () => true;
+    r.shadowMap.enabled = true;
+    expect(installBuildMarks(renderer)).toBe(true);
+    const frameBuilds: FrameBuild[] = [];
+    listenFrameBuilds(renderer, (b) => frameBuilds.push(b));
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 100);
+    const target = new RenderTarget(64, 64, { depthTexture: new THREE.DepthTexture(64, 64) });
+    renderer.setRenderTarget(target);
+    const shadowMat = new THREE.MeshBasicMaterial() as THREE.MeshBasicMaterial & { isShadowPassMaterial?: boolean };
+    shadowMat.isShadowPassMaterial = true;
+    const objects = ['a', 'b', 'c', 'd'].map((name, i) => {
+      const m = caster(name, i * 2, true);
+      m.geometry = new THREE.BoxGeometry(1, 1, 1);
+      // Distinct vertex attribute layouts so each needs its own shadow program.
+      m.geometry.setAttribute(`extra_${name}`, new THREE.BufferAttribute(new Float32Array(24), 1));
+      return m;
+    });
+    const deferred: { object: THREE.Object3D; done: () => void }[] = [];
+    const { LeftOutDraws, notingLeftOut } = await import('./left-out-draws');
+    const leftOut = new LeftOutDraws();
+    const pass = (list: THREE.Object3D[]): void => {
+      r._currentRenderContext = r._renderContexts.get(target, null, 0, camera);
+      const lightsNode = renderer.lighting.getNode(scene);
+      for (const o of list) {
+        r._renderObjectDirect(o, shadowMat, scene, camera, lightsNode, null, null, null);
+      }
+    };
+    const pending: Promise<void>[] = [];
+    // Frame 1: first caster builds synchronously, remaining 3 are deferred and noted in leftOut.
+    frameBuilds.length = 0;
+    leftOut.clear();
+    drawWithAsyncPipelines(
+      renderer,
+      scene,
+      camera,
+      pending,
+      () => notingLeftOut(renderer, leftOut, () => pass(objects)),
+      { shadows: true, deferShadow: (object, done) => void deferred.push({ object, done }) },
+    );
+    expect(frameBuilds).toHaveLength(1);
+    expect(deferred).toHaveLength(3);
+    expect(leftOut.any()).toBe(true);
+    expect(leftOut.ready()).toBe(false);
+    // Warm deferred objects ahead and complete their callbacks.
+    const { buildingAhead } = await import('./node-builds');
+    while (deferred.length > 0) {
+      const item = deferred.shift()!;
+      buildingAhead(() => pass([item.object]), pending);
+      item.done();
+    }
+    expect(leftOut.ready()).toBe(true);
+    // Frame 2: redraw has zero synchronous builds and waits for nothing.
+    frameBuilds.length = 0;
+    leftOut.clear();
+    drawWithAsyncPipelines(
+      renderer,
+      scene,
+      camera,
+      pending,
+      () => notingLeftOut(renderer, leftOut, () => pass(objects)),
+      { shadows: true, deferShadow: (object, done) => void deferred.push({ object, done }) },
+    );
+    expect(frameBuilds).toEqual([]);
+    expect(deferred).toEqual([]);
+    expect(leftOut.any()).toBe(false);
+  });
 });
