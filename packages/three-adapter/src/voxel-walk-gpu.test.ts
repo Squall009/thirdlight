@@ -61,4 +61,25 @@ describe('the occupancy walk\'s buffers', () => {
     walk.dispose();
     expect(d.destroyed.length).toBe(d.made.length);
   });
+
+  it('coalesces nearby dirty hash-table entries while keeping GPU contents identical', () => {
+    const d = memoryDevice();
+    const walk = new VoxelWalkGpu(d.device as never);
+    // Warm up the table buffer first.
+    walk.apply(Array.from({ length: 40 }, (_, i) => ({ level: 0, bx: i, by: 0, bz: 0, packed: { solid: OCCUPANCY.solid, light: OCCUPANCY.solid, page: null, cover: null } })));
+    d.writes = 0;
+    const writesBefore = d.writes;
+    const batch: WalkBlockWire[] = Array.from({ length: 40 }, (_, i) => ({
+      level: 0,
+      bx: i + 100,
+      by: 0,
+      bz: 0,
+      packed: { solid: OCCUPANCY.solid, light: OCCUPANCY.solid, page: null, cover: null },
+    }));
+    walk.apply(batch);
+    expect(d.writes - writesBefore).toBeLessThan(batch.length);
+    const b = walk.buffers()!;
+    expect(d.words(b.table).findIndex((word, i) => word !== walk.table.entries[i])).toBe(-1);
+    walk.dispose();
+  });
 });

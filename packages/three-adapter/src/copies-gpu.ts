@@ -146,6 +146,12 @@ const IDENTITY = new THREE.Matrix4();
  */
 const viewEyes = new EyeNodes();
 const uToDistance: N = uniform(1);
+let lastEyesView: CullView | null = null;
+let lastEyesStamp = -1;
+let lastEyeCount = 0;
+let lastEye0 = Number.NaN;
+let lastEye1 = Number.NaN;
+let lastEye2 = Number.NaN;
 
 /**
  * Whether the pass is a cached static shadow map's (1) or not (0); and on the
@@ -567,7 +573,7 @@ export class GpuCopySet {
    * static-map state seen, how many draws are currently wanted, and what the last cull found that another view may find
    * again: whether a draw casts live, and what is needed of it. `timed`: a draw is shown only for a while longer.
    */
-  private readonly culled = { count: 0, unneeded: false, rows: false, staticStamp: 0, shareStatic: false, castStatic: false, wantedCount: 0, casts: false, localShadows: false, needs: BY_LEVEL, timed: false };
+  private readonly culled = { count: 0, unneeded: false, rows: false, staticStamp: 0, shareStatic: false, castStatic: false, wantedCount: 0, casts: false, localShadows: false, needs: BY_LEVEL, timed: false, reached: false, reachedValid: false, reachedSized: false };
   /** Its blocks as the cull reads them between frames (copies-cull.ts). */
   private readonly blocksCull: CopyBlocksCull;
   /** What the view culler calls once a frame for all of the set's draws. */
@@ -1047,15 +1053,23 @@ export class GpuCopySet {
     const first = this.draws[0]?.mesh;
     if (first === undefined) return false;
     const w = first.matrixWorld.elements;
-    let moved = this.world[12] !== w[12] || this.world[13] !== w[13] || this.world[14] !== w[14];
-    for (let k = 0; k < 16 && !moved; k += 1) if (this.world[k] !== w[k]) moved = true;
+    const tw = this.world;
+    const moved =
+      tw[12] !== w[12] || tw[13] !== w[13] || tw[14] !== w[14] ||
+      tw[0] !== w[0] || tw[1] !== w[1] || tw[2] !== w[2] || tw[3] !== w[3] ||
+      tw[4] !== w[4] || tw[5] !== w[5] || tw[6] !== w[6] || tw[7] !== w[7] ||
+      tw[8] !== w[8] || tw[9] !== w[9] || tw[10] !== w[10] || tw[11] !== w[11] ||
+      tw[15] !== w[15];
     if (this.share !== null) {
       this.share.culled(view);
       // Values of its own now (a script's, a material copy), or a holder no longer rigid with one scale: its own rows.
       if (ownValuesOf(this.draws, this.share) || (moved && rigidUniformScale(w) === null)) this.leaveShare();
       else if (moved) this.share.touched();
     }
-    if (moved || this.rest.dirty) this.blocksCull.forget();
+    if (moved || this.rest.dirty) {
+      this.blocksCull.forget();
+      this.culled.reachedValid = false;
+    }
     if (this.cast !== null) {
       // Taken by the table now, not at its first draw: a static caster no pass of the view needs is still drawn by
       // the static shadow map's pass, from the table's pools.
@@ -1065,7 +1079,16 @@ export class GpuCopySet {
       // map's pass, and its share hears of it.
       const placed = this.table !== null ? this.table.copySets.placedOf(this.rowsSource) : this.adoptTried && this.share === null;
       // Placed for the static pass only where the key light's maps take casters (the static map lies within the cover).
-      const reached = this.blocksCull.sized() && this.blocksCull.reached(view, this.bounds, w);
+      const sized = this.blocksCull.sized();
+      let reached: boolean;
+      if (!moved && !this.rest.dirty && this.culled.reachedValid && view === this.view && view.stamp === this.stamp && sized === this.culled.reachedSized) {
+        reached = this.culled.reached;
+      } else {
+        reached = sized && this.blocksCull.reached(view, this.bounds, w);
+        this.culled.reached = reached;
+        this.culled.reachedSized = sized;
+        this.culled.reachedValid = true;
+      }
       if (this.cast.sync(moved, placed, reached, this.member.worldSphere)) {
         this.rest.dirty = true;
         this.share?.memberCastChanged();
@@ -1083,8 +1106,24 @@ export class GpuCopySet {
     const castStatic = this.cast?.static === true;
     // The eyes the programs read are this frame's, whichever view the lists were made for.
     this.toDistance = 1 / (exact.zoom * this.tuning.bias);
-    viewEyes.setFrom(exact.eyes, exact.eyeCount);
-    uToDistance.value = this.toDistance;
+    if (
+      exact.eyeCount !== 1 ||
+      lastEyeCount !== 1 ||
+      exact !== lastEyesView ||
+      exact.stamp !== lastEyesStamp ||
+      exact.eyes[0] !== lastEye0 ||
+      exact.eyes[1] !== lastEye1 ||
+      exact.eyes[2] !== lastEye2
+    ) {
+      viewEyes.setFrom(exact.eyes, exact.eyeCount);
+      lastEyesView = exact;
+      lastEyesStamp = exact.stamp;
+      lastEyeCount = exact.eyeCount;
+      lastEye0 = exact.eyes[0] ?? Number.NaN;
+      lastEye1 = exact.eyes[1] ?? Number.NaN;
+      lastEye2 = exact.eyes[2] ?? Number.NaN;
+    }
+    if (uToDistance.value !== this.toDistance) uToDistance.value = this.toDistance;
     const same =
       !moved &&
       !this.rest.dirty &&
@@ -1127,7 +1166,8 @@ export class GpuCopySet {
     const side = this.blocksCull.wholeSide(view, this.bounds, w);
     const ws = this.blocksCull.wholeScale;
     let casts = false;
-    for (const d of this.draws) {
+    for (let i = 0; i < this.draws.length; i += 1) {
+      const d = this.draws[i]!;
       d.live = this.castsLive(d, rows, view.hasLocalShadows);
       casts ||= d.live;
     }
@@ -1140,11 +1180,12 @@ export class GpuCopySet {
       if (wasUnneeded && !moved && !wasDirty && !staticStateChanged) return false;
       // No pass can need any of it (the view sees none of it, no cast of it reaches the key light's maps, or it lies
       // wholly past its end): its draws hidden at the cost of one sphere, whatever its blocks.
-      for (const list of this.lists) {
+      for (let i = 0; i < this.lists.length; i += 1) {
+        const list = this.lists[i]!;
         list.nView = list.nCand = list.nAll = 0;
         list.copiesInView = 0;
       }
-      for (const d of this.draws) this.setWanted(d, false);
+      for (let i = 0; i < this.draws.length; i += 1) this.setWanted(this.draws[i]!, false);
       return false;
     }
     const perCopy = this.perCopy;

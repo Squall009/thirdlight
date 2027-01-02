@@ -29,6 +29,8 @@ const PATCHES_APART_MS = 30;
 const PATCH_REST_MS = 120;
 /** The same of a place where something stood that has moved on: it leaves its shadow behind until that is drawn. */
 const LEFT_REST_MS = 40;
+/** Distance (m) within which a moved standing caster erases its old shadow even on a busy frame; farther ones defer to `later()`. */
+const LEFT_IMMEDIATE_M = 20;
 /** How long after what the map lacked was drawn into it more is (ms). */
 const ADDS_APART_MS = 250;
 /**
@@ -177,7 +179,7 @@ export class StaticPatcher {
       return false;
     });
     const patch = waiting.length > 0 ? waiting.reduce((p, q) => (before(q, p) ? q : p)) : level !== null && now - this.levelsAt >= LEVELS_APART_MS ? this.aroundLevel(map, level) : null;
-    if (patch === null || (!patch.left && later())) return null;
+    if (patch === null || ((!patch.left || patch.far > LEFT_IMMEDIATE_M) && later())) return null;
     if (waiting.length === 0) this.levelsAt = now;
     this.lastAt = now;
     const whole = waiting.length > WHOLE_PATCHES || areaOf(patch) > WHOLE_SHARE * map.size * map.size;

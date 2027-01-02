@@ -43,6 +43,8 @@ interface WalkDevice extends ComputePipelineDevice, GrowingBufferDevice {
 
 /** Bytes a page takes in its buffer. */
 const PAGE_BYTES = WALK_PAGE_WORDS * 4;
+/** Max unchanged hash-table entries bridged between two dirty entries (16 B each) to coalesce small writes. */
+const ENTRY_GAP = 64;
 
 /** Threads a workgroup of the trace pass. */
 const WALK_WORKGROUP = 64;
@@ -116,6 +118,21 @@ function forRuns(list: readonly number[], within: number, run: (first: number, n
     while (k + n < list.length && list[k + n] === first + n && (first + n) % within !== 0) n++;
     run(first, n);
     k += n;
+  }
+}
+
+/** Sorted indices coalesced into spans bridging gaps of at most `maxGap` unchanged entries. */
+function forRunsGapped(list: readonly number[], maxGap: number, run: (first: number, n: number) => void): void {
+  const len = list.length;
+  for (let k = 0; k < len; ) {
+    const first = list[k]!;
+    let last = first;
+    k += 1;
+    while (k < len && list[k]! - last <= maxGap + 1) {
+      last = list[k]!;
+      k += 1;
+    }
+    run(first, last - first + 1);
   }
 }
 
@@ -202,7 +219,7 @@ export class VoxelWalkGpu {
       this.counters.uploadBytes += t.entries.byteLength;
     } else {
       const E = WALK_ENTRY_WORDS;
-      forRuns(d.entries, Infinity, (first, n) => {
+      forRunsGapped(d.entries, ENTRY_GAP, (first, n) => {
         q.writeBuffer(this.tableBuf!, first * E * 4, t.entries, first * E, n * E);
         this.counters.uploadBytes += n * E * 4;
       });
