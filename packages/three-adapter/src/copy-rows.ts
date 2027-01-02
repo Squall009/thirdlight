@@ -481,11 +481,11 @@ export interface CopyRowsDiagnostics {
 }
 
 
-/** The copy sets of one table. */
-const drawBuffersByTable = new WeakMap<
-  CopyRowsTable,
-  { draws: StorageBufferAttribute; rangeToRow: StorageBufferAttribute; staticArgs: StorageBufferAttribute }
->();
+/** The copy sets of one table (1-slot fast cache plus WeakMap fallback so class stays within member limit). */
+type DrawBuffersCache = { draws: StorageBufferAttribute; rangeToRow: StorageBufferAttribute; staticArgs: StorageBufferAttribute };
+let lastDrawTable: CopyRowsTable | null = null;
+let lastDrawBuffers: DrawBuffersCache | null = null;
+const drawBuffersByTable = new WeakMap<CopyRowsTable, DrawBuffersCache>();
 
 export class CopyRowsTable {
   /** Shared vertex/index geometry pools keyed by material and layout. */
@@ -1420,8 +1420,8 @@ export class CopyRowsTable {
 
   /** Per-draw table, range-to-row lookup and static indirect argument buffers. */
   drawBuffers(): { readonly draws: StorageBufferAttribute; readonly rangeToRow: StorageBufferAttribute; readonly staticArgs: StorageBufferAttribute } {
-    let cached = drawBuffersByTable.get(this);
-    if (cached === undefined) {
+    let cached = lastDrawTable === this ? lastDrawBuffers : drawBuffersByTable.get(this);
+    if (cached === undefined || cached === null) {
       cached = { draws: this.drawTable.draws, rangeToRow: this.drawTable.rangeToRow, staticArgs: this.drawTable.staticArgs };
       drawBuffersByTable.set(this, cached);
     } else {
@@ -1429,6 +1429,8 @@ export class CopyRowsTable {
       cached.rangeToRow = this.drawTable.rangeToRow;
       cached.staticArgs = this.drawTable.staticArgs;
     }
+    lastDrawTable = this;
+    lastDrawBuffers = cached;
     return cached;
   }
 

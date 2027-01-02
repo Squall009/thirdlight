@@ -239,6 +239,11 @@ const runBuffersScratch = {
   args: null as unknown as StorageBufferAttribute,
 };
 
+type CopyBuffersCache = { state: StorageBufferAttribute; counts: StorageBufferAttribute; draws: StorageBufferAttribute; rangeToRow: StorageBufferAttribute };
+let lastCopyOwner: InstanceOcclusion | null = null;
+let lastCopyBuffers: CopyBuffersCache | null = null;
+const copyBuffersByOwner = new WeakMap<InstanceOcclusion, CopyBuffersCache>();
+
 export class InstanceOcclusion implements InstanceCullerHost {
   private readonly draws = new Map<CullableCopies, Draw>();
   /** Draws that cannot be culled one copy at a time (too few triangles, blended), by the material they were judged with. */
@@ -529,7 +534,19 @@ export class InstanceOcclusion implements InstanceCullerHost {
    */
   copyBuffers(): { readonly state: StorageBufferAttribute; readonly counts: StorageBufferAttribute; readonly draws: StorageBufferAttribute; readonly rangeToRow: StorageBufferAttribute } {
     const db = this.copyRows.drawBuffers();
-    return { state: this.pools.visible, counts: this.copyRows.countsBuffer, draws: db.draws, rangeToRow: db.rangeToRow };
+    let cached = lastCopyOwner === this ? lastCopyBuffers : copyBuffersByOwner.get(this);
+    if (cached === undefined || cached === null) {
+      cached = { state: this.pools.visible, counts: this.copyRows.countsBuffer, draws: db.draws, rangeToRow: db.rangeToRow };
+      copyBuffersByOwner.set(this, cached);
+    } else {
+      cached.state = this.pools.visible;
+      cached.counts = this.copyRows.countsBuffer;
+      cached.draws = db.draws;
+      cached.rangeToRow = db.rangeToRow;
+    }
+    lastCopyOwner = this;
+    lastCopyBuffers = cached;
+    return cached;
   }
 
   /** Watch `scene`'s draws: each is adopted before it is first drawn (its build then reads copies by list). */

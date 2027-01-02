@@ -137,6 +137,24 @@ export class TableRowDraw implements CopyRowDraw {
     now.rangeToRow = extra.rangeToRow;
     return now;
   }
+
+  matchesPools(was: Bound): boolean {
+    const table = this.tableNow();
+    const { row } = this.binding;
+    if (table === null || row === null) {
+      return was.matrices === null && was.slots === null && was.lists === null && was.visible === null && was.counts === null && was.draws === null && was.rangeToRow === null;
+    }
+    const extra = table.copyBuffers();
+    return (
+      was.matrices === row.matrices &&
+      was.slots === row.slots &&
+      was.lists === row.lists &&
+      was.visible === extra.state &&
+      was.counts === extra.counts &&
+      was.draws === extra.draws &&
+      was.rangeToRow === extra.rangeToRow
+    );
+  }
 }
 
 const rowOf = (object: THREE.Object3D | null | undefined): CopyRowDraw | undefined => object?.userData[COPY_ROW_KEY] as CopyRowDraw | undefined;
@@ -334,9 +352,9 @@ type RowDraw = NonNullable<ReturnType<typeof rowOf>>;
 
 /** The row index a draw's program reads. Merged group draws never depend on a single member row: only bound buffer identities and pass flags matter. */
 function rowIndexOf(object: THREE.Object3D, d: RowDraw): number {
-  const isMerged = object.userData[COPY_MERGED_GROUP_KEY] !== undefined;
+  if (object.userData[COPY_MERGED_GROUP_KEY] !== undefined) return -1;
   const path = d.mergedPath ?? d.binding.row?.mergedPath ?? 'first-instance';
-  return !isMerged && path === 'per-row' ? (d.binding.row?.tableIndex ?? -1) : -1;
+  return path === 'per-row' ? (d.binding.row?.tableIndex ?? -1) : -1;
 }
 
 function takeRow(object: THREE.Object3D, d: RowDraw): Bound {
@@ -356,18 +374,20 @@ function takeRow(object: THREE.Object3D, d: RowDraw): Bound {
 }
 
 function bindsAsRow(was: Bound, object: THREE.Object3D, d: RowDraw): boolean {
+  if (was.mode !== d.binding.mode || was.useList !== d.binding.list > 0 || was.tableIndex !== rowIndexOf(object, d)) return false;
+  if (d instanceof TableRowDraw) return d.matchesPools(was);
   const p = d.pools();
+  if (p === null) {
+    return was.matrices === null && was.slots === null && was.lists === null && was.visible === null && was.counts === null && was.draws === null && was.rangeToRow === null;
+  }
   return (
-    was.matrices === (p?.matrices ?? null) &&
-    was.slots === (p?.slots ?? null) &&
-    was.lists === (p?.lists ?? null) &&
-    was.visible === (p?.visible ?? null) &&
-    was.counts === (p?.counts ?? null) &&
-    was.draws === (p?.draws ?? null) &&
-    was.rangeToRow === (p?.rangeToRow ?? null) &&
-    was.useList === d.binding.list > 0 &&
-    was.mode === d.binding.mode &&
-    was.tableIndex === rowIndexOf(object, d)
+    was.matrices === p.matrices &&
+    was.slots === p.slots &&
+    was.lists === p.lists &&
+    was.visible === p.visible &&
+    was.counts === p.counts &&
+    was.draws === p.draws &&
+    was.rangeToRow === p.rangeToRow
   );
 }
 
@@ -385,11 +405,12 @@ function refreshOnRowChange(base: NeedsRefresh): NeedsRefresh {
   };
   return watched(refreshed, {
     own: ({ object }) => {
-      const d = rowOf(object);
-      if (d === undefined) return () => rowOf(object) === undefined;
+      const ud = object.userData;
+      const d = ud[COPY_ROW_KEY] as CopyRowDraw | undefined;
+      if (d === undefined) return () => ud[COPY_ROW_KEY] === undefined;
       const was = takeRow(object, d);
       return () => {
-        const now = rowOf(object);
+        const now = ud[COPY_ROW_KEY] as CopyRowDraw | undefined;
         return now !== undefined && bindsAsRow(was, object, now);
       };
     },

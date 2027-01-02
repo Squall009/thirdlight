@@ -520,7 +520,7 @@ function changedBinds(p: Binds, g: Given, d: InputsDraw): boolean {
     if (gBuffers[i] !== b) {
       gBuffers[i] = b;
       changed = true;
-    } else if (versions[bufBase + i] !== b.version || sentAlways(b)) {
+    } else if (versions[bufBase + i] !== b.version || b.usage === DYNAMIC) {
       // New contents of the same buffer: sent once for all who read it, and nothing to bind again.
       sendWritten(attributes, b);
     }
@@ -629,6 +629,12 @@ export class CommonInputs {
 
   isCurrent(renderId: number, at: number): boolean {
     return this.renderId === renderId && this.valuesAt === at;
+  }
+
+  /** Fast hot-path check: 1 if current and matching, 0 if current and mismatched, -1 if stale. */
+  check(renderId: number, at: number, stamp: number, values: number): number {
+    if (this.renderId !== renderId || this.valuesAt !== at) return -1;
+    return this.changes === stamp && this.valueStamp === values ? 1 : 0;
   }
 
   get currentStamp(): number {
