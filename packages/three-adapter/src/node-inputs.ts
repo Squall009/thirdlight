@@ -394,6 +394,15 @@ function takeAll(uniforms: readonly InputUniform[], values: Float64Array): boole
   let at = 0;
   for (let i = 0; i < uniforms.length; i += 1) {
     const u = uniforms[i]!;
+    if (u.kind === 'number') {
+      const n = Number(u.node.value);
+      if (values[at] !== n) {
+        values[at] = n;
+        changed = true;
+      }
+      at += 1;
+      continue;
+    }
     if (take(values, at, u.kind, u.node.value as Value)) changed = true;
     at += FLOATS[u.kind];
   }
@@ -412,49 +421,66 @@ function changedBinds(p: Binds, g: Given, d: InputsDraw): boolean {
   let changed = false;
   const { versions } = g;
   const { attributes } = d._geometries;
-  const n = p.textures.length;
+  const textures = p.textures;
+  const gTextures = g.textures;
+  const gRecords = g.records;
+  const gLoose = g.loose;
+  const n = textures.length;
+  let vi = 0;
   for (let i = 0; i < n; i += 1) {
-    const t = p.textures[i]!.value;
-    if (g.textures[i] !== t) {
-      g.textures[i] = t;
-      g.records[i] = textureRecord(t);
+    const t = textures[i]!.value;
+    if (gTextures[i] === t && !gLoose[i]!) {
+      const rec = gRecords[i]!;
+      if (versions[vi + 1] === rec.count && versions[vi] === t.version - rec.exchanges) {
+        vi += 2;
+        continue;
+      }
+    }
+    if (gTextures[i] !== t) {
+      gTextures[i] = t;
+      gRecords[i] = textureRecord(t);
       g.readAs[i] = readAs(t);
-      g.loose[i] = !settled(t);
+      gLoose[i] = !settled(t);
       changed = true;
     }
-    const record = g.records[i]!;
+    const record = gRecords[i]!;
     const version = boundVersion(t, record);
-    if (versions[i * 2 + 1] !== record.count) {
-      versions[i * 2] = version;
-      versions[i * 2 + 1] = record.count;
+    if (versions[vi + 1] !== record.count) {
+      versions[vi] = version;
+      versions[vi + 1] = record.count;
       changed = true;
-    } else if (versions[i * 2] !== version) {
-      versions[i * 2] = version;
-      g.loose[i] = !settled(t);
+    } else if (versions[vi] !== version) {
+      versions[vi] = version;
+      gLoose[i] = !settled(t);
       if (!sentInPlace(t, g.readAs[i]!, d.renderer)) {
         g.readAs[i] = readAs(t);
         changed = true;
       }
     }
-    if (g.loose[i]!) changed = true;
+    if (gLoose[i]!) changed = true;
+    vi += 2;
   }
-  for (let i = 0; i < p.buffers.length; i += 1) {
-    const b = p.buffers[i]!.value;
-    if (g.buffers[i] !== b) {
-      g.buffers[i] = b;
+  const buffers = p.buffers;
+  if (buffers.length === 0) return changed;
+  const gBuffers = g.buffers;
+  const bufBase = n * 2;
+  for (let i = 0; i < buffers.length; i += 1) {
+    const b = buffers[i]!.value;
+    if (gBuffers[i] !== b) {
+      gBuffers[i] = b;
       changed = true;
-    } else if (versions[n * 2 + i] !== b.version || sentAlways(b)) {
+    } else if (versions[bufBase + i] !== b.version || sentAlways(b)) {
       // New contents of the same buffer: sent once for all who read it, and nothing to bind again.
       sendWritten(attributes, b);
     }
-    versions[n * 2 + i] = b.version;
+    versions[bufBase + i] = b.version;
   }
   const disposed = attributes.disposeVersion;
   if (g.disposed !== disposed) {
     g.disposed = disposed;
     // Something was disposed somewhere, as with every piece that leaves a level: it matters to a draw only where it was
     // a buffer of its own (its vertex buffers three's compare looks for).
-    for (let i = 0; i < p.buffers.length; i += 1) if (!attributes.has(p.buffers[i]!.value)) changed = true;
+    for (let i = 0; i < buffers.length; i += 1) if (!attributes.has(buffers[i]!.value)) changed = true;
   }
   return changed;
 }
@@ -539,6 +565,14 @@ export class CommonInputs {
    */
   due(renderId: number, at: number): boolean {
     return this.valuesAt !== at || (this.renderId !== renderId && this.inputs.commonTextures.length > 0);
+  }
+
+  isCurrent(renderId: number, at: number): boolean {
+    return this.renderId === renderId && this.valuesAt === at;
+  }
+
+  get currentStamp(): number {
+    return this.changes;
   }
 
   /**

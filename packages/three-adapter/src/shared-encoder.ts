@@ -149,8 +149,18 @@ const COMPUTE = 16;
 const OF_PASS = 17;
 const OF_ENCODER = 18;
 
-/** Lists of words that nothing is written in now. */
-const spare: unknown[][] = [];
+/** Pooled command recorders (capped so idle memory stays small). */
+const MAX_SPARE_ENCODERS = 64;
+const spareEncoders: WrittenEncoder[] = [];
+
+function takeEncoder(label: string): WrittenEncoder {
+  const reused = spareEncoders.pop();
+  if (reused === undefined) return new WrittenEncoder(label);
+  reused.label = label;
+  reused.n = 0;
+  reused.onCanvas = false;
+  return reused;
+}
 
 /** Dynamic offsets on their way into a pass, and one more call's worth of bundles. */
 let offsets = new Uint32Array(16);
@@ -178,8 +188,20 @@ interface PassDescriptor {
 }
 
 function descriptorAsItIs(d: PassDescriptor): PassDescriptor {
-  const now = { ...d };
-  if (d.colorAttachments !== undefined) now.colorAttachments = Array.from(d.colorAttachments, (a) => (a === null || a === undefined ? a : { ...a, clearValue: asItIs(a.clearValue) }));
+  const now: PassDescriptor = { ...d };
+  const ca = d.colorAttachments;
+  if (ca !== undefined) {
+    const out: (Attachment | null | undefined)[] = Array.isArray(ca) ? new Array(ca.length) : [];
+    if (Array.isArray(ca)) {
+      for (let i = 0; i < ca.length; i += 1) {
+        const a = ca[i] as Attachment | null | undefined;
+        out[i] = a === null || a === undefined ? a : a.clearValue !== undefined ? { ...a, clearValue: asItIs(a.clearValue) } : { ...a };
+      }
+    } else {
+      for (const a of ca) out.push(a === null || a === undefined ? a : a.clearValue !== undefined ? { ...a, clearValue: asItIs(a.clearValue) } : { ...a });
+    }
+    now.colorAttachments = out;
+  }
   if (d.depthStencilAttachment !== undefined) now.depthStencilAttachment = asItIs(d.depthStencilAttachment);
   if (d.timestampWrites !== undefined) now.timestampWrites = asItIs(d.timestampWrites);
   return now;
@@ -192,23 +214,26 @@ function placeAsItIs(p: { origin?: unknown }): object {
 
 /** An encoder that writes down what it is asked to record, and the command buffer it finishes. */
 class WrittenEncoder {
-  words: unknown[] = spare.pop() ?? [];
+  words: unknown[] = [];
   n = 0;
   onCanvas = false;
+  private readonly pass: WrittenPass;
 
-  constructor(readonly label: string) {}
+  constructor(public label: string) {
+    this.pass = new WrittenPass(this);
+  }
 
   beginRenderPass(d: PassDescriptor): WrittenPass {
     for (const a of d.colorAttachments ?? []) if (a !== null && a !== undefined && (canvases.has(a.view!) || (a.resolveTarget !== undefined && canvases.has(a.resolveTarget)))) this.onCanvas = true;
     this.words[this.n++] = RENDER;
     this.words[this.n++] = descriptorAsItIs(d);
-    return new WrittenPass(this);
+    return this.pass;
   }
 
   beginComputePass(d: PassDescriptor = {}): WrittenPass {
     this.words[this.n++] = COMPUTE;
     this.words[this.n++] = descriptorAsItIs(d);
-    return new WrittenPass(this);
+    return this.pass;
   }
 
   copyBufferToTexture(from: object, to: object, size: unknown): void {
@@ -565,7 +590,7 @@ class SharedEncoder {
   /** An encoder for the work named `label`. */
   private begin(label: string): object {
     const times = this.large.get(label);
-    if (times === undefined || times >= LARGE_FOR) return new WrittenEncoder(label);
+    if (times === undefined || times >= LARGE_FOR) return takeEncoder(label);
     this.large.set(label, times + 1);
     // (What is recorded next takes the page a while: the card may begin with this.)
     this.send('large');
@@ -585,7 +610,8 @@ class SharedEncoder {
       play(c, this.open());
       this.measure(c);
       c.words.fill(0, 0, c.n);
-      spare.push(c.words);
+      c.n = 0;
+      if (spareEncoders.length < MAX_SPARE_ENCODERS) spareEncoders.push(c);
     }
     if (this.encoder === null) return;
     if (this.counts.failed !== null) this.send('failed');
@@ -622,8 +648,15 @@ class SharedEncoder {
   }
 
   private copyIntoCarrier(data: Data, from: number, each: number, bytes: number, used: number): void {
-    if (data instanceof Float32Array) this.floats.set(bytes === data.byteLength ? data : data.subarray(from, from + bytes / 4), used / 4);
-    else if (data instanceof Uint32Array) this.uints.set(bytes === data.byteLength ? data : data.subarray(from, from + bytes / 4), used / 4);
+    if (data instanceof Float32Array) {
+      const nFloats = bytes >>> 2;
+      const dst = used >>> 2;
+      if (bytes === data.byteLength) this.floats.set(data, dst);
+      else if (nFloats <= 256) {
+        const f = this.floats;
+        for (let i = 0; i < nFloats; i += 1) f[dst + i] = data[from + i]!;
+      } else this.floats.set(data.subarray(from, from + nFloats), dst);
+    } else if (data instanceof Uint32Array) this.uints.set(bytes === data.byteLength ? data : data.subarray(from, from + (bytes >>> 2)), used >>> 2);
     else if (data instanceof Uint8Array) this.bytes.set(bytes === data.byteLength ? data : data.subarray(from, from + bytes), used);
     else this.bytes.set(ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset + from * each, bytes) : new Uint8Array(data, from, bytes), used);
   }
@@ -682,6 +715,7 @@ class SharedEncoder {
     }
     const { used } = this;
     this.copyIntoCarrier(data, from, each, bytes, used);
+
     this.encoder.copyBufferToBuffer(this.carrier, used, b, at, bytes);
     this.used = used + bytes;
     this.counts.copies += 1;

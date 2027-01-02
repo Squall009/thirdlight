@@ -41,7 +41,7 @@ import { goneSince, goneSoFar, marksGone } from './buffers-gone';
 import { directDrawOf, drawDirect, type DirectDraw, type DirectRecord, type PassData } from './direct-draw';
 import { drawsAsChosen, NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { casterDrawn } from './graph-share';
-import { materialLookOf, materialStamp, pollMark, type MaterialLook } from './material-looks';
+import { materialLookOf, materialStamp, materialStampAt, pollMark, type MaterialLook } from './material-looks';
 import { MOTION_TARGET, motionFrame } from './motion-vectors';
 import { collectsDraws } from './node-builds';
 import { CommonInputs, inputsOfProgram, ownBindsChanged, ownBindsOf, ownInputsChanged, ownNumbersChanged, sendWritten, sentAlways, type AimedFrame, type Buffered, type HeldBuffers, type Inputs, type InputsDraw, type OwnBind } from './node-inputs';
@@ -284,6 +284,7 @@ const drawsMotion = (r: RendererParts): boolean => r.getMRT()?.has(MOTION_TARGET
 /** Whether `o` is not where it was (`world`, 16 numbers). */
 export function isElsewhere(o: THREE.Object3D, world: ArrayLike<number>): boolean {
   const e = o.matrixWorld.elements;
+  if (world[12] !== e[12] || world[13] !== e[13] || world[14] !== e[14]) return true;
   for (let i = 0; i < 16; i += 1) if (world[i] !== e[i]) return true;
   return false;
 }
@@ -491,7 +492,8 @@ export class KeptDraws {
     if (moved && isMirrored(k.world) !== isMirrored(object.matrixWorld.elements)) return false;
     const nodes = r._nodes!;
     const { renderId } = nodes.nodeFrame;
-    if (materialStamp(k.look, r, renderId) !== k.lookStamp) return false;
+    const at = pollMark(r, renderId);
+    if (materialStampAt(k.look, at) !== k.lookStamp) return false;
     geometryStamp(k.buffers, r, renderId);
     if (k.buffers.buffers !== k.buffersStamp) return false;
     if (this.aroundStamp(k.around, r, k.scene, k.over === null ? k.lightsNode : null, renderId) !== k.aroundStamp) return false;
@@ -500,7 +502,6 @@ export class KeptDraws {
       if (!this.madeAnew(k)) return false;
       k.gone = goneSoFar();
     }
-    const at = pollMark(r, renderId);
     const other = this.drawsOther(k);
     for (let i = 0; i < parts.length; i += 1) if (!this.partHolds(k, parts[i]!, other, nodes, camera, renderId, at)) return false;
     if (moved) this.follow(k);
@@ -596,19 +597,33 @@ export class KeptDraws {
       // Another value of its own is written as its place is: nothing it is drawn with hangs on one, but for what its nodes bind.
       if (!k.skinned && ownNumbersChanged(inputs, p.values, k.object)) k.moved = true;
       const own = inputs.own.length > 0 && (!k.skinned || p.binds.length > 0);
-      const frame = own || common?.due(renderId, at) === true ? this.aim(nodes, record, k.material) : null;
-      if (common !== null) {
-        if (common.stamp(record, frame, renderId, at) !== p.commonStamp) return false;
+      if (common !== null && common.isCurrent(renderId, at)) {
+        if (common.currentStamp !== p.commonStamp) return false;
         if (common.valueStamp !== p.commonValues) {
           p.commonValues = common.valueStamp;
           k.moved = true;
-          // (It is no draw that stays as it is, to be recorded with others.)
           k.redrawn = 0;
         }
-      }
-      if (own) {
-        if (ownInputsChanged(inputs, p.values, frame!) && !k.skinned) k.moved = true;
-        if (ownBindsChanged(p.binds)) return false;
+        if (own) {
+          const frame = this.aim(nodes, record, k.material);
+          if (ownInputsChanged(inputs, p.values, frame) && !k.skinned) k.moved = true;
+          if (ownBindsChanged(p.binds)) return false;
+        }
+      } else {
+        const frame = own || common?.due(renderId, at) === true ? this.aim(nodes, record, k.material) : null;
+        if (common !== null) {
+          if (common.stamp(record, frame, renderId, at) !== p.commonStamp) return false;
+          if (common.valueStamp !== p.commonValues) {
+            p.commonValues = common.valueStamp;
+            k.moved = true;
+            // (It is no draw that stays as it is, to be recorded with others.)
+            k.redrawn = 0;
+          }
+        }
+        if (own) {
+          if (ownInputsChanged(inputs, p.values, frame!) && !k.skinned) k.moved = true;
+          if (ownBindsChanged(p.binds)) return false;
+        }
       }
     }
     for (let i = 0; i < p.own.length; i += 1) if (!p.own[i]!()) return false;

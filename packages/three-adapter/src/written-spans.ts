@@ -35,48 +35,51 @@ export class WrittenSpans {
   flush(attr: THREE.BufferAttribute): boolean {
     const s = this.spans;
     if (s.length === 0) return false;
-    if (s.length > 2) {
-      for (let i = 2; i < s.length; i += 2) {
-        const start = s[i]!;
-        const end = s[i + 1]!;
+    let pairs = s.length;
+    if (pairs > 2) {
+      for (let i = 2; i < pairs; i += 2) {
+        const st = s[i]!;
+        const en = s[i + 1]!;
         let j = i - 2;
-        while (j >= 0 && s[j]! > start) {
+        while (j >= 0 && s[j]! > st) {
+
           s[j + 2] = s[j]!;
           s[j + 3] = s[j + 1]!;
           j -= 2;
         }
-        s[j + 2] = start;
-        s[j + 3] = end;
+        s[j + 2] = st;
+        s[j + 3] = en;
       }
       let out = 0;
-      for (let i = 2; i < s.length; i += 2) {
-        const start = s[i]!;
-        const end = s[i + 1]!;
-        if (start <= s[out + 1]! + this.join) {
-          if (end > s[out + 1]!) s[out + 1] = end;
+      for (let i = 2; i < pairs; i += 2) {
+        const st = s[i]!;
+        const en = s[i + 1]!;
+        if (st <= s[out + 1]! + this.join) {
+          if (en > s[out + 1]!) s[out + 1] = en;
         } else {
           out += 2;
-          s[out] = start;
-          s[out + 1] = end;
+          s[out] = st;
+          s[out + 1] = en;
         }
       }
-      s.length = out + 2;
+      pairs = out + 2;
+
     }
     const waiting = attr.updateRanges;
-    if (waiting.length + s.length / 2 > SPANS_MAX) {
+    if (waiting.length + pairs / 2 > SPANS_MAX) {
       let lo = Number.POSITIVE_INFINITY;
       let hi = 0;
       for (const { start, count } of waiting) {
         lo = Math.min(lo, start);
         hi = Math.max(hi, start + count);
       }
-      for (let i = 0; i < s.length; i += 2) {
+      for (let i = 0; i < pairs; i += 2) {
         lo = Math.min(lo, s[i]!);
         hi = Math.max(hi, s[i + 1]!);
       }
       attr.clearUpdateRanges();
       attr.addUpdateRange(lo, hi - lo);
-    } else for (let i = 0; i < s.length; i += 2) attr.addUpdateRange(s[i]!, s[i + 1]! - s[i]!);
+    } else for (let i = 0; i < pairs; i += 2) attr.addUpdateRange(s[i]!, s[i + 1]! - s[i]!);
     attr.needsUpdate = true;
     s.length = 0;
     return true;

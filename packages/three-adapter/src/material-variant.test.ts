@@ -9,7 +9,7 @@ import * as TSL from 'three/tsl';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { frameTurns } from '@thirdlight/shared';
 
-import { makeMaterialVariant, renderCallOf, syncMaterialVariant } from './material-variant';
+import { makeMaterialVariant, MaterialVariants, renderCallOf, syncMaterialVariant } from './material-variant';
 import { materialLookOf, materialStamp, staticDrawsFrame } from './material-looks';
 
 // Every material is looked at in every frame here, whatever rate the tests before these drew at.
@@ -143,5 +143,41 @@ describe('a variant\'s program key', () => {
     base.colorNode = TSL.texture(new THREE.Texture());
     expect(outer.customProgramCacheKey()).toBe(before);
     expect(before.endsWith('|a|b')).toBe(true);
+  });
+});
+
+describe('MaterialVariants inline slot', () => {
+  it('supports single-code, multi-code, stamp invalidation, and dispose cleanup', () => {
+    const variants = new MaterialVariants();
+    const base = new THREE.MeshStandardMaterial();
+    const v1 = variants.make(base, 1, 's1', {}, '|v1', 1);
+    let v1Disposed = 0;
+    v1.addEventListener('dispose', () => (v1Disposed += 1));
+    expect(variants.find(base, 1, 's1', 2)).toBe(v1);
+    expect(variants.find(base, 2, 's1', 2)).toBeNull();
+
+    const v2 = variants.make(base, 2, 's2', {}, '|v2', 2);
+    let v2Disposed = 0;
+    v2.addEventListener('dispose', () => (v2Disposed += 1));
+    expect(variants.find(base, 1, 's1', 3)).toBe(v1);
+    expect(variants.find(base, 2, 's2', 3)).toBe(v2);
+
+    // Stamp mismatch invalidates primary slot and promotes secondary slot.
+    expect(variants.find(base, 1, 's1-new', 4)).toBeNull();
+    expect(v1Disposed).toBe(1);
+    expect(variants.find(base, 2, 's2', 4)).toBe(v2);
+
+    // Re-add code 1 into more and invalidate code 2; both must dispose on material dispose.
+    const v1b = variants.make(base, 1, 's1-new', {}, '|v1b', 5);
+    let v1bDisposed = 0;
+    v1b.addEventListener('dispose', () => (v1bDisposed += 1));
+    expect(variants.find(base, 1, 's1-new', 6)).toBe(v1b);
+    expect(variants.find(base, 2, 's2', 6)).toBe(v2);
+
+    base.dispatchEvent({ type: 'dispose' });
+    expect(v2Disposed).toBe(1);
+    expect(v1bDisposed).toBe(1);
+    expect(variants.find(base, 1, 's1-new', 7)).toBeNull();
+    expect(variants.find(base, 2, 's2', 7)).toBeNull();
   });
 });
