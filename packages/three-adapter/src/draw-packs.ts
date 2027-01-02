@@ -47,7 +47,7 @@ import { NO_AFTER_RENDER, NO_BEFORE_RENDER, SET_UP_AGAIN_KEY } from './draw-hook
 import { heldSightOf } from './held-sight';
 import { comesLate, distanceTo, nearFirst, REORDER_FRAMES, REORDER_MOVED_M } from './late-near';
 import { indirectOf, keptDrawsOf, isMirrored, rulesStamp, type DrawRecord, type Kept, type KeptDraws, type LightsNode, type Part, type RenderContext, type RendererParts, type Storage } from './kept-draws';
-import { materialStamp, pollMark } from './material-looks';
+import { materialStampAt, pollMark } from './material-looks';
 import { renderCallOf, syncMaterialVariant } from './material-variant';
 import { ownBindsChanged, ownInputsChanged, ownNumbersChanged } from './node-inputs';
 import { collectsDraws } from './node-builds';
@@ -59,7 +59,7 @@ import { ARGS, ARGS_BYTES, type BoundGroup, boundOf, drawnWith, type DrawnWith, 
 import { sendSharedUniforms } from './draw-uniforms';
 import { RestingChildren, RestingDraws, type PassedBy } from './resting-draws';
 import { castsForMany } from './shadow-casters';
-import { geometryStamp } from './static-draws';
+import { geometryStampAt } from './static-draws';
 
 /** The page flag that has every draw handed to the card on its own (`?drawPacks=off`: a diagnostic comparison). */
 export const DRAW_PACKS_URL_PARAM = 'drawPacks';
@@ -605,11 +605,22 @@ class PassPacks {
       let indices = 0;
       let needsSort = false;
       let prevOrder = Number.NEGATIVE_INFINITY;
-      this.rests.lookAtGeometries((look) => geometryStamp(look, r, renderId));
+      this.rests.lookAtGeometries((look) => (look.renderId !== mark ? geometryStampAt(look, mark) : look.stamp));
       for (let pi = 0; pi < wantedPacks.length; pi += 1) {
         const pack = wantedPacks[pi]!;
         if (pack.wanted !== frame || pack.dissolved) continue;
-        if (pack.resting > 0 && (pack.ended.size > 0 || !here || pack.dissolved || !groupsHold(pack.shared))) this.rests.wakeOf(pack);
+        if (pack.resting > 0) {
+          let sharedOk = true;
+          if (pack.ended.size > 0 || !here || pack.dissolved) sharedOk = false;
+          else {
+            if (pack.asked !== frame) {
+              pack.asked = frame;
+              pack.sharedHolds = groupsHold(pack.shared);
+            }
+            sharedOk = pack.sharedHolds;
+          }
+          if (!sharedOk) this.rests.wakeOf(pack);
+        }
         if (pack.ended.size > 0 && here) {
           const taken = [...pack.want];
           this.repair(pack);
@@ -653,7 +664,11 @@ class PassPacks {
         }
         if (!any) continue;
         this.settleShown(pack, frame);
-        for (let i = 0; i < pack.storage.length; i += 1) this.kept.sendStored(pack.storage[i]!, pack.part.record._geometries.attributes, renderId);
+        const storage = pack.storage;
+        if (storage.length > 0) {
+          const attrs = pack.part.record._geometries.attributes;
+          for (let i = 0; i < storage.length; i += 1) this.kept.sendStored(storage[i]!, attrs, renderId);
+        }
         if (pack.order < prevOrder) needsSort = true;
         prevOrder = pack.order;
         drawnPacks.push(pack);
@@ -775,7 +790,8 @@ class PassPacks {
         return false;
       }
     }
-    if (materialStamp(k.look, r, renderId) !== k.lookStamp) return false;
+    if (k.look.renderId !== mark) materialStampAt(k.look, mark);
+    if (k.look.stamp !== k.lookStamp) return false;
     if (kept.aroundStamp(k.around, r, k.scene, k.lightsNode, renderId) !== k.aroundStamp) return false;
     if (part.rules !== null && rulesStamp(part.rules, renderId) !== part.rulesStamp) return false;
     const { common } = part;
@@ -800,18 +816,18 @@ class PassPacks {
   private ready(m: Member, scene: THREE.Scene, camera: THREE.Camera, renderId: number, mark: number): boolean {
     const { k, part, object } = m;
     const { r, kept } = this;
-    if (k.stale || part.life.gone || !groupsHold(m.groups)) return false;
+    if (k.stale || part.life.gone || (m.groups.length > 0 && !groupsHold(m.groups))) return false;
     m.setUp?.();
     const { geometry } = k;
     const hooked = k.before !== NO_BEFORE_RENDER;
     if (hooked) object.onBeforeRender(r as never, scene, camera, geometry, m.worn, null as never);
-    geometryStamp(k.buffers, r, renderId);
+    if (k.buffers.renderId !== mark) geometryStampAt(k.buffers, mark);
     const indirect = indirectOf(geometry);
     if (k.buffers.buffers !== k.buffersStamp || indirect !== (m.args?.of ?? null)) return false;
     const { inputs } = part;
     const written = k.writes !== k.buffers.writes || (indirect !== null && k.indirectVersion !== indirect.version) || (k.columns !== null && k.columnsVersion !== k.columns.version);
     if (written) kept.send(k);
-    if (inputs !== null && (part.common !== null || written) && ownNumbersChanged(inputs, part.values, object)) k.moved = true;
+    if (inputs !== null && inputs.ownNumbers.length > 0 && (part.common !== null || written) && ownNumbersChanged(inputs, part.values, object)) k.moved = true;
     if (inputs !== null && inputs.own.length > 0 && (part.common !== null || written)) {
       const frame = kept.aim(r._nodes!, part.record, k.material);
       frame.object = object;
@@ -834,7 +850,8 @@ class PassPacks {
       return true;
     }
     const { drawRange } = geometry;
-    if (hooked || k.columns !== null || !m.shown || k.start !== drawRange.start || k.count !== drawRange.count) {
+    const copiesChanged = k.columns !== null && (geometry as THREE.InstancedBufferGeometry).instanceCount !== m.copies;
+    if (copiesChanged || !m.shown || written || k.start !== drawRange.start || k.count !== drawRange.count || (hooked && k.columns === null)) {
       k.start = drawRange.start;
       k.count = drawRange.count;
       part.record.drawRange = drawRange;

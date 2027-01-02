@@ -117,53 +117,49 @@ function textureStampAt(t: THREE.Texture, record: TextureRecord, at: number): nu
   tl.at = at;
   const disp = record.count;
   const ver = boundVersion(t, record);
-  const ox = t.offset.x;
-  const oy = t.offset.y;
-  const rx = t.repeat.x;
-  const ry = t.repeat.y;
-  const cx = t.center.x;
-  const cy = t.center.y;
+  const off = t.offset;
+  const rep = t.repeat;
+  const ctr = t.center;
   const rot = t.rotation;
   const e = t.matrix.elements;
-  const m0 = e[0]!, m1 = e[1]!, m2 = e[2]!, m3 = e[3]!, m4 = e[4]!, m5 = e[5]!, m6 = e[6]!, m7 = e[7]!, m8 = e[8]!;
   if (
     tl.ver !== ver ||
     tl.disp !== disp ||
-    tl.ox !== ox ||
-    tl.oy !== oy ||
-    tl.rx !== rx ||
-    tl.ry !== ry ||
-    tl.cx !== cx ||
-    tl.cy !== cy ||
+    tl.ox !== off.x ||
+    tl.oy !== off.y ||
+    tl.rx !== rep.x ||
+    tl.ry !== rep.y ||
+    tl.cx !== ctr.x ||
+    tl.cy !== ctr.y ||
     tl.rot !== rot ||
-    tl.m0 !== m0 ||
-    tl.m1 !== m1 ||
-    tl.m2 !== m2 ||
-    tl.m3 !== m3 ||
-    tl.m4 !== m4 ||
-    tl.m5 !== m5 ||
-    tl.m6 !== m6 ||
-    tl.m7 !== m7 ||
-    tl.m8 !== m8
+    tl.m0 !== e[0] ||
+    tl.m1 !== e[1] ||
+    tl.m2 !== e[2] ||
+    tl.m3 !== e[3] ||
+    tl.m4 !== e[4] ||
+    tl.m5 !== e[5] ||
+    tl.m6 !== e[6] ||
+    tl.m7 !== e[7] ||
+    tl.m8 !== e[8]
   ) {
     tl.disp = disp;
     tl.ver = ver;
-    tl.ox = ox;
-    tl.oy = oy;
-    tl.rx = rx;
-    tl.ry = ry;
-    tl.cx = cx;
-    tl.cy = cy;
+    tl.ox = off.x;
+    tl.oy = off.y;
+    tl.rx = rep.x;
+    tl.ry = rep.y;
+    tl.cx = ctr.x;
+    tl.cy = ctr.y;
     tl.rot = rot;
-    tl.m0 = m0;
-    tl.m1 = m1;
-    tl.m2 = m2;
-    tl.m3 = m3;
-    tl.m4 = m4;
-    tl.m5 = m5;
-    tl.m6 = m6;
-    tl.m7 = m7;
-    tl.m8 = m8;
+    tl.m0 = e[0]!;
+    tl.m1 = e[1]!;
+    tl.m2 = e[2]!;
+    tl.m3 = e[3]!;
+    tl.m4 = e[4]!;
+    tl.m5 = e[5]!;
+    tl.m6 = e[6]!;
+    tl.m7 = e[7]!;
+    tl.m8 = e[8]!;
     tl.stamp += 1;
   }
   return tl.stamp;
@@ -182,7 +178,14 @@ function pollTextureSlot(slot: TextureSlot, t: THREE.Texture, at: number): boole
     slot.stamp = textureStampAt(t, record, at);
     return true;
   }
-  const stamp = textureStampAt(t, slot.record, at);
+  const rec = slot.record;
+  const tl = rec.look as TextureLook | undefined;
+  if (tl !== undefined && tl.at === at && tl.disp === rec.count) {
+    if (slot.stamp === tl.stamp) return false;
+    slot.stamp = tl.stamp;
+    return true;
+  }
+  const stamp = textureStampAt(t, rec, at);
   if (slot.stamp === stamp) return false;
   slot.stamp = stamp;
   return true;
