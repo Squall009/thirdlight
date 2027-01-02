@@ -339,6 +339,7 @@ export class AdapterClusters {
    * `pipelines` they are there once the promises added settle. Returns the passes drawn (0: no lamp casts a shadow).
    */
   warmShadowCasters(renderer: unknown, objects: readonly THREE.Object3D[], pipelines: Promise<void>[] | null): number {
+    if (this.abilities.asked.shadows || this.abilities.shown.shadows) this.atlas.readyForWarm(renderer as AtlasRenderer);
     return this.atlas.warmCasters(renderer as AtlasRenderer, this.d.scene, objects, pipelines);
   }
 
@@ -348,7 +349,7 @@ export class AdapterClusters {
   }
 
   /** Before the draw (after the view's cull and rooms): the lights gathered, and the lists of each picture's camera built and on the GPU. */
-  frame(renderer: ClusterUploadRenderer, cameras: readonly ClusterCamera[]): void {
+  frame(renderer: ClusterUploadRenderer, cameras: readonly ClusterCamera[], drawAtlas = true): void {
     const t0 = performance.now();
     if (this.gpuRenderer !== null && renderer !== this.gpuRenderer) this.dropGpu();
     if (t0 - this.areasAt >= DOC_LIGHTS_MS) {
@@ -387,8 +388,14 @@ export class AdapterClusters {
     this.light?.rebind();
     this.syncHeat();
     this.count(tg - t0, t1 - tg, performance.now() - t1, bytes);
-    // The tiles that need it drawn now, before the frame's render samples them.
-    this.atlas.draw(renderer as unknown as AtlasRenderer, this.d.scene, cameras[0]!);
+    // The tiles that need it drawn now, or deferred to `drawShadows` inside the live frame so pipelines and builds pace.
+    if (drawAtlas) this.drawShadows(renderer, cameras[0]!);
+    else if (this.abilities.coming) this.d.drawAgain();
+  }
+
+  /** Draw the shadow atlas tiles planned by {@link frame} (inside the live frame so pipelines and builds pace). */
+  drawShadows(renderer: ClusterUploadRenderer, camera: THREE.Camera): void {
+    this.atlas.draw(renderer as unknown as AtlasRenderer, this.d.scene, camera);
     this.writeAtlas();
     if (this.atlas.moving() || this.abilities.coming) this.d.drawAgain();
   }

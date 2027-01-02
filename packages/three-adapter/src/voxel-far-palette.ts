@@ -132,9 +132,14 @@ export class FarBrickPalette {
     }
   }
 
+  /** The surface counter backing palette staleness (falls back to `tableUploads` for minimal mocks). */
+  private get paletteVersion(): number {
+    return this.surface.farColourUploads ?? this.surface.tableUploads;
+  }
+
   /** Whether the surface's looks changed since the palette was drawn (or {@link invalidate} asked for a draw). */
   get stale(): boolean {
-    return this.asked || this.drawnAt !== this.surface.tableUploads;
+    return this.asked || this.drawnAt !== this.paletteVersion;
   }
 
   /**
@@ -148,7 +153,7 @@ export class FarBrickPalette {
       }
       return this.currentBake;
     }
-    const at = this.surface.tableUploads;
+    const at = this.paletteVersion;
     if (this.provisional === null || this.provisional.at !== at) {
       this.provisional = { at, bake: { palette: farProvisionalPalette(this.looks), glow: new Float32Array(FAR_GLOW_MATERIALS * 3), glowing: false } };
       this.provisionals++;
@@ -164,7 +169,7 @@ export class FarBrickPalette {
 
   /** Draws the palette again and reads it back, the glows taken again; the words whose colour or glow changed (every word the first time). */
   async update(renderer: FarPaletteRenderer): Promise<Uint8Array> {
-    const at = this.surface.tableUploads;
+    const at = this.paletteVersion;
     this.asked = false;
     if (this.order === null) {
       const raw = await this.draw(renderer, this.words);

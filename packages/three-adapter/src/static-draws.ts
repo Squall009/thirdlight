@@ -435,9 +435,10 @@ export function refreshStaticDraw(base: NeedsRefresh): NeedsRefresh {
     own: (d) => {
       const tracker = (d as StaticDraw).material.userData[FIXED_NODES_KEY] as FixedNodesTracker | undefined;
       if (tracker === undefined) return () => true;
+      const check = tracker.keptChanged ?? tracker.changed;
       const state: unknown[] = [];
-      tracker.changed(d.object, state, d.camera);
-      return () => !tracker.changed(d.object, state, d.camera);
+      check(d.object, state, d.camera);
+      return () => !check(d.object, state, d.camera);
     },
   });
 }

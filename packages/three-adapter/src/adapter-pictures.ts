@@ -100,6 +100,7 @@ export function addPicture(p: AdapterParts, fit: CanvasFitHost, canvas: unknown,
       const r = p.renderer.current();
       if (r !== null) removeSeat(r, canvas);
       own.letSharpGo();
+      own.dispose();
     },
   };
 }

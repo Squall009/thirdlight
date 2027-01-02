@@ -320,6 +320,26 @@ describe('what is told of the decals that changed', () => {
     expect(decals.boxesSince(first)).toBeNull();
     expect(decals.changesSince(first, () => undefined, () => undefined)).toBe(false);
   });
+
+  it('early-outs layer-mismatched objects consistently and tracks moving objects across hits()', () => {
+    const decals = new ProjectedDecals();
+    decals.setBoxes([{ min: [0, 0, 0], max: [2, 2, 2], layerMask: 2 }]);
+    const missLayer = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+    applyObjectDecalLayers(missLayer, 1);
+    expect([decals.hits(missLayer), decals.hitBy(missLayer)]).toEqual([false, HIT_NONE]);
+
+    const mover = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+    applyObjectDecalLayers(mover, 2);
+    mover.position.set(1, 1, 1);
+    mover.updateMatrixWorld(true);
+    expect([decals.hits(mover), decals.hitBy(mover)]).toEqual([true, 0]);
+    mover.position.set(20, 0, 0);
+    mover.updateMatrixWorld(true);
+    expect([decals.hits(mover), decals.hitBy(mover)]).toEqual([false, HIT_NONE]);
+    mover.position.set(1, 1, 1);
+    mover.updateMatrixWorld(true);
+    expect([decals.hits(mover), decals.hitBy(mover)]).toEqual([true, 0]);
+  });
 });
 
 describe('decal layers on drawables', () => {

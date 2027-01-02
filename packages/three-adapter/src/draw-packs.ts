@@ -367,6 +367,9 @@ class PassPacks {
   private readonly eye = new THREE.Vector3();
   /** Draws with a bundle of their own, while a frame puts them in order. */
   private readonly apart: Member[] = [];
+  private readonly lateScratch: Member[] = [];
+  private readonly drawnPacksScratch: Pack[] = [];
+  private readonly bundlesScratch: GpuObject[] = [];
   private reordered = 0;
 
   constructor(
@@ -577,93 +580,106 @@ class PassPacks {
       Object.assign(this, { scene, lightsNode, target, width: this.context.width, height: this.context.height });
     }
     this.eye.setFromMatrixPosition(camera.matrixWorld);
-    const late: Member[] = [];
-    const drawnPacks: Pack[] = [];
-    const decals = projectedDecalsOf(scene);
-    const mark = pollMark(r, renderId);
-    let drawn = 0;
-    /** Of those, the ones the card counts (three's own numbers leave them out). */
-    let counted = 0;
-    let indices = 0;
-    this.rests.lookAtGeometries((look) => geometryStamp(look, r, renderId));
-    for (const pack of [...this.packs]) {
-      if (pack.wanted !== frame) continue;
-      if (pack.resting > 0 && (pack.ended.size > 0 || !here || pack.dissolved || !groupsHold(pack.shared))) this.rests.wakeOf(pack);
-      if (pack.ended.size > 0 && here) {
-        const taken = [...pack.want];
-        this.repair(pack);
-        late.push(...taken.filter((m) => m.pack !== pack));
-        pack.want.splice(0, pack.want.length, ...taken.filter((m) => m.pack === pack));
-        if (pack.dissolved) continue;
-      }
-      if (!here || pack.dissolved || (!pack.own && pack.bundle === null) || (clipping !== null && clipping.cacheKey !== pack.k.clippingKey) || !this.holds(pack, camera, renderId, mark, decals)) {
-        this.rests.wakeOf(pack);
-        late.push(...pack.want);
-        this.dissolve(pack);
-        continue;
-      }
-      if (pack.others.length > 0) this.recount(pack, scene, camera, renderId, mark);
-      let any = pack.resting > 0;
-      drawn += pack.resting;
-      indices += pack.restingIndices;
-      const { want } = pack;
-      for (let i = 0; i < want.length; i += 1) {
-        const m = want[i]!;
-        if (!this.ready(m, scene, camera, renderId, mark)) {
-          // What its program reads of its own says once that it changed: asked again, the draw would be kept with what
-          // it was given before, a texture that is gone among it.
-          m.k.stale = true;
-          late.push(m);
-          this.leave(m);
+    const late = this.lateScratch;
+    const drawnPacks = this.drawnPacksScratch;
+    const bundles = this.bundlesScratch;
+    late.length = 0;
+    drawnPacks.length = 0;
+    bundles.length = 0;
+    try {
+      const decals = projectedDecalsOf(scene);
+      const mark = pollMark(r, renderId);
+      let drawn = 0;
+      /** Of those, the ones the card counts (three's own numbers leave them out). */
+      let counted = 0;
+      let indices = 0;
+      let needsSort = false;
+      let prevOrder = Number.NEGATIVE_INFINITY;
+      this.rests.lookAtGeometries((look) => geometryStamp(look, r, renderId));
+      for (const pack of this.packs) {
+        if (pack.wanted !== frame) continue;
+        if (pack.resting > 0 && (pack.ended.size > 0 || !here || pack.dissolved || !groupsHold(pack.shared))) this.rests.wakeOf(pack);
+        if (pack.ended.size > 0 && here) {
+          const taken = [...pack.want];
+          this.repair(pack);
+          late.push(...taken.filter((m) => m.pack !== pack));
+          pack.want.splice(0, pack.want.length, ...taken.filter((m) => m.pack === pack));
+          if (pack.dissolved) continue;
+        }
+        if (!here || pack.dissolved || (!pack.own && pack.bundle === null) || (clipping !== null && clipping.cacheKey !== pack.k.clippingKey) || !this.holds(pack, camera, renderId, mark, decals)) {
+          this.rests.wakeOf(pack);
+          late.push(...pack.want);
+          this.dissolve(pack);
           continue;
         }
-        if (!m.shown) continue;
-        any = true;
-        drawn += 1;
-        if (m.args !== null) counted += 1;
-        else indices += m.count;
+        if (pack.others.length > 0) this.recount(pack, scene, camera, renderId, mark);
+        let any = pack.resting > 0;
+        drawn += pack.resting;
+        indices += pack.restingIndices;
+        const { want } = pack;
+        for (let i = 0; i < want.length; i += 1) {
+          const m = want[i]!;
+          if (!this.ready(m, scene, camera, renderId, mark)) {
+            // What its program reads of its own says once that it changed: asked again, the draw would be kept with what
+            // it was given before, a texture that is gone among it.
+            m.k.stale = true;
+            late.push(m);
+            this.leave(m);
+            continue;
+          }
+          if (!m.shown) continue;
+          any = true;
+          drawn += 1;
+          if (m.args !== null) counted += 1;
+          else indices += m.count;
+        }
+        if (pack.dissolved || pack.ended.size > 0) {
+          // (Its last draw left it, or what one of them sent ended something it names.)
+          this.rests.wakeOf(pack);
+          late.push(...want.filter((m) => m.pack === pack));
+          if (this.packs.has(pack)) this.dissolve(pack);
+          continue;
+        }
+        if (!any) continue;
+        this.settleShown(pack, frame);
+        for (let i = 0; i < pack.storage.length; i += 1) this.kept.sendStored(pack.storage[i]!, pack.part.record._geometries.attributes, renderId);
+        if (pack.order < prevOrder) needsSort = true;
+        prevOrder = pack.order;
+        drawnPacks.push(pack);
       }
-      if (pack.dissolved || pack.ended.size > 0) {
-        // (Its last draw left it, or what one of them sent ended something it names.)
-        this.rests.wakeOf(pack);
-        late.push(...want.filter((m) => m.pack === pack));
-        if (this.packs.has(pack)) this.dissolve(pack);
-        continue;
+      this.send();
+      this.drawnIn = frame;
+      // (One sent on the way may have ended what another names.)
+      if (needsSort) drawnPacks.sort((a, b) => a.order - b.order);
+      for (let i = 0; i < drawnPacks.length; i += 1) {
+        const p = drawnPacks[i]!;
+        if (p.dissolved || p.ended.size > 0 || (!p.own && p.bundle === null)) {
+          this.drawnIn = -1;
+          this.rests.wakeOf(p);
+          this.drawnIn = frame;
+          late.push(...p.want.filter((m) => m.pack === p));
+          this.dissolve(p);
+        } else if (!p.own) bundles.push(p.enough ? p.brief! : p.bundle!);
+        else for (const m of p.want) if (m.pack === p && m.shown && m.bundle !== null) this.apart.push(m);
+        // Those with a bundle each go near first, whichever pack they are of, after the others of their order.
+        if (this.apart.length > 0 && drawnPacks[i + 1]?.order !== p.order) this.nearApart(bundles);
       }
-      if (!any) continue;
-      this.settleShown(pack, frame);
-      for (let i = 0; i < pack.storage.length; i += 1) this.kept.sendStored(pack.storage[i]!, pack.part.record._geometries.attributes, renderId);
-      drawnPacks.push(pack);
-    }
-    this.send();
-    this.drawnIn = frame;
-    // (One sent on the way may have ended what another names.)
-    const bundles: GpuObject[] = [];
-    drawnPacks.sort((a, b) => a.order - b.order);
-    for (let i = 0; i < drawnPacks.length; i += 1) {
-      const p = drawnPacks[i]!;
-      if (p.dissolved || p.ended.size > 0 || (!p.own && p.bundle === null)) {
-        this.drawnIn = -1;
-        this.rests.wakeOf(p);
-        this.drawnIn = frame;
-        late.push(...p.want.filter((m) => m.pack === p));
-        this.dissolve(p);
-      } else if (!p.own) bundles.push(p.enough ? p.brief! : p.bundle!);
-      else for (const m of p.want) if (m.pack === p && m.shown && m.bundle !== null) this.apart.push(m);
-      // Those with a bundle each go near first, whichever pack they are of, after the others of their order.
-      if (this.apart.length > 0 && drawnPacks[i + 1]?.order !== p.order) this.nearApart(bundles);
-    }
-    if (bundles.length > 0) {
-      executeRecorded(backend, this.context, bundles);
-      const info = r.info as { render: { drawCalls: number; triangles: number } };
-      info.render.drawCalls += drawn - counted;
-      info.render.triangles += indices / 3;
-      this.counts.drawn += drawn;
-      this.counts.packs += bundles.length;
-    }
-    for (const m of late) {
-      m.setUp?.();
-      one(m.object, scene, camera, m.object.geometry, m.object.material as THREE.Material, null, lightsNode, clipping, m.k.passId ?? undefined);
+      if (bundles.length > 0) {
+        executeRecorded(backend, this.context, bundles);
+        const info = r.info as { render: { drawCalls: number; triangles: number } };
+        info.render.drawCalls += drawn - counted;
+        info.render.triangles += indices / 3;
+        this.counts.drawn += drawn;
+        this.counts.packs += bundles.length;
+      }
+      for (const m of late) {
+        m.setUp?.();
+        one(m.object, scene, camera, m.object.geometry, m.object.material as THREE.Material, null, lightsNode, clipping, m.k.passId ?? undefined);
+      }
+    } finally {
+      late.length = 0;
+      drawnPacks.length = 0;
+      bundles.length = 0;
     }
   }
 
@@ -1077,7 +1093,16 @@ export class DrawPacks {
     this.decals = this.news.decals;
     if (!this.due) return;
     seenFrustum(camera, this.view);
-    this.view.planes.forEach(({ normal, constant }, i) => this.planes.set([normal.x, normal.y, normal.z, constant], i * 4));
+    const srcPlanes = this.view.planes;
+    const dstPlanes = this.planes;
+    for (let i = 0; i < PLANES; i += 1) {
+      const { normal, constant } = srcPlanes[i]!;
+      const k = i * 4;
+      dstPlanes[k] = normal.x;
+      dstPlanes[k + 1] = normal.y;
+      dstPlanes[k + 2] = normal.z;
+      dstPlanes[k + 3] = constant;
+    }
   }
 
   /** Whether the pass's draw of `o`, which is shown, comes out of a recording or lies outside the view: it is not to be listed. (One in view is listed in any case: the recordings are drawn at a draw of the pass.) */

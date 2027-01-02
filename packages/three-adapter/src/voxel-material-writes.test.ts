@@ -153,6 +153,27 @@ describe('the bytes of the written levels', () => {
     expect(seen).toEqual([64, 64, 64, 64]);
   });
 
+  it('tracks queued bytes across push, drain, dropSlot, and clear', () => {
+    const writes = new MaterialWrites();
+    expect(writes.bytes).toBe(0);
+    const a = write(1);
+    const b = write(2);
+    const c = write(3);
+    writes.push(a);
+    writes.push(b);
+    writes.push(c);
+    expect(writes.bytes).toBe(3 * ROWS * ROW_BYTES);
+    writes.drain(2 * ROW_BYTES, (_w, _row, rows) => rows * ROW_BYTES);
+    // Partial band drain keeps the in-progress level counted until its last band completes.
+    expect(writes.bytes).toBe(3 * ROWS * ROW_BYTES);
+    writes.drain(2 * ROW_BYTES, (_w, _row, rows) => rows * ROW_BYTES);
+    expect(writes.bytes).toBe(2 * ROWS * ROW_BYTES);
+    writes.dropSlot('albedo', 2);
+    expect(writes.bytes).toBe(ROWS * ROW_BYTES);
+    writes.clear('albedo');
+    expect(writes.bytes).toBe(0);
+  });
+
   it('go with the last of the levels that lie in one piece of memory', () => {
     const writes = new MaterialWrites();
     const buffer = new ArrayBuffer(2 * ROWS * ROW_BYTES);

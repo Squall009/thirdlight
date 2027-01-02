@@ -354,7 +354,7 @@ function newGiven(floats: number, { textures, buffers }: Binds): Given {
   return {
     values: new Float64Array(floats).fill(Number.NaN),
     textures: textures.map(() => null),
-    records: textures.map(() => ({ count: 0, exchanges: 0 })),
+    records: textures.map(() => ({ count: 0, exchanges: 0, look: undefined })),
     loose: textures.map(() => false),
     readAs: textures.map(() => ''),
     // The textures' versions, their disposals, then the buffers' versions.

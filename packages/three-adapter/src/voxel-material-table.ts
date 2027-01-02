@@ -42,6 +42,7 @@ export class VoxelMaterialTable {
   /** Crack layers the buffer holds (the engine's included). */
   private layers = 1;
   private versionCount = 0;
+  private bufferVersionCount = 0;
 
   /** `entries`: the table's texels. */
   constructor(entries: number) {
@@ -65,6 +66,11 @@ export class VoxelMaterialTable {
   /** Monotonic counter bumped whenever the buffer is replaced or uploaded. */
   get version(): number {
     return this.versionCount;
+  }
+
+  /** Monotonic counter bumped only when the GPU storage buffer object itself is replaced. */
+  get bufferVersion(): number {
+    return this.bufferVersionCount;
   }
 
   /** Texel `index` (an int node) of the table: its four floats. */
@@ -106,6 +112,7 @@ export class VoxelMaterialTable {
     (this.node as unknown as { value: THREE.StorageBufferAttribute }).value = this.attribute;
     old.dispose();
     this.versionCount += 1;
+    this.bufferVersionCount += 1;
   }
 
   /**

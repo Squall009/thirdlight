@@ -58,9 +58,9 @@ function stage(at: readonly (number | null)[], { fails = () => false, missing, w
   const uses: ResidencyUse[] = at.flatMap((d, i) => (d === null ? [] : [{ x: d + 8, y: 4, z: 4, radius: 8 * Math.sqrt(3), materials: [i + 1], boxes: Uint8Array.of(0, 0, 0, 0, 0, 16, 16, 16) }]));
   const { renderer, writes, gpu } = countingRenderer();
   let now = 0;
-  const frame = async (x: number, speed = 0, sight: typeof SIGHT | null = SIGHT): Promise<void> => {
+  const frame = async (x: number, speed = 0, sight: typeof SIGHT | null = SIGHT, budget = 64 * MIB): Promise<void> => {
     now += 10;
-    pool.frame(renderer, [x, 0, 0], [speed, 0, 0], uses, now, 64 * MIB, sight);
+    pool.frame(renderer, [x, 0, 0], [speed, 0, 0], uses, now, budget, sight);
     await new Promise((r) => setTimeout(r, 0));
   };
   return {
@@ -225,5 +225,31 @@ describe('the material pool\'s slots by how near they are seen', () => {
     expect(s.limit(1)).toBe(2);
     for (let i = 0; i < 12; i += 1) await s.frame(0, 0, null);
     expect(s.limit(1)).toBe(0);
+  });
+
+  it('overlaps the next nearest decode while an earlier sharpening load waits on slow GPU band uploads', async () => {
+    const s = stage([32, 31]);
+    await s.frames(20, 0);
+    s.took();
+    // Move eye to 30 m with a tiny per-frame upload budget so t2's decoded level uploads over multiple frames.
+    for (let i = 0; i < 6; i += 1) {
+      await s.frame(30, 0, SIGHT, 1024);
+    }
+    // t2 finished reading and sits in band upload; t1's read started in parallel before t2 finished uploading.
+    const parts = s.took().filter((r) => !r.endsWith(':0'));
+    expect(parts.some((r) => r.startsWith('t2:'))).toBe(true);
+    expect(parts.some((r) => r.startsWith('t1:'))).toBe(true);
+    expect(s.limit(2)).toBe(2);
+  });
+
+  it('starts all three maps of the nearest texture together for corner-only sharpening before moving to the next', async () => {
+    const s = stage([7, 5], { whole: true });
+    const launched: string[] = [];
+    for (let i = 0; i < 80 && launched.length === 0; i += 1) {
+      await s.frame(0);
+      const batch = s.took().filter((r) => r.endsWith(':4'));
+      if (batch.length > 0) launched.push(...batch);
+    }
+    expect(launched).toEqual(['t2:4', 'normal t2:4', 'orm t2:4']);
   });
 });

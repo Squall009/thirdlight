@@ -295,8 +295,9 @@ function neutralArray(id: VoxelArrayId, texel: readonly number[]): THREE.DataArr
 /** Each array's neutral one (the quarter albedo's the albedo's texel). */
 const neutralArrays = (): Record<VoxelArrayId, THREE.DataArrayTexture> => ({ albedo: neutralArray('albedo', NEUTRAL_TEXELS.albedo), normal: neutralArray('normal', NEUTRAL_TEXELS.normal), orm: neutralArray('orm', NEUTRAL_TEXELS.orm), quarter: neutralArray('quarter', NEUTRAL_TEXELS.albedo) });
 
-/** Binds each array (absent: its neutral one) to its node. */
-function bindArrays(nodes: Record<VoxelArrayId, N>, neutral: Record<VoxelArrayId, THREE.Texture>, arrays: VoxelSurfaceTextureArrays | null): void {
+/** Binds each array (absent: its neutral one) to its node. Returns whether any bound texture changed. */
+function bindArrays(nodes: Record<VoxelArrayId, N>, neutral: Record<VoxelArrayId, THREE.Texture>, arrays: VoxelSurfaceTextureArrays | null): boolean {
+  let changed = false;
   for (const map of VOXEL_ARRAY_IDS) {
     const t = arrays?.[map] ?? neutral[map];
     if (t !== neutral[map]) {
@@ -304,8 +305,13 @@ function bindArrays(nodes: Record<VoxelArrayId, N>, neutral: Record<VoxelArrayId
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = TEXTURE_ANISOTROPY;
     }
-    (nodes[map] as unknown as { value: THREE.Texture }).value = t;
+    const node = nodes[map] as unknown as { value: THREE.Texture };
+    if (node.value !== t) {
+      node.value = t;
+      changed = true;
+    }
   }
+  return changed;
 }
 
 /**
@@ -365,13 +371,18 @@ function materialTable(): VoxelMaterialTable {
 
 /**
  * A material's slot values into the table (null: none: no layer, white means, the absent ORM), its glow (the layer
- * block's a) and its inside (the normal block's) kept. An array not bound (`arrays` lacks it) writes no layer; the means are written all the same.
+ * block's a) and its inside (the normal block's) kept. An array not bound (`arrays` lacks it) writes no layer; the means
+ * are written all the same. Returns whether the wall-side albedo mean RGB changed (what `farColour` reads).
  */
-function writeSlotValues(tdata: Float32Array, m: number, v: VoxelSlotValues | null, arrays: VoxelSurfaceTextureArrays | null): void {
+function writeSlotValues(tdata: Float32Array, m: number, v: VoxelSlotValues | null, arrays: VoxelSurfaceTextureArrays | null): boolean {
   const put = (at: number, x: readonly number[] | null | undefined, none: number, w: number | null): void => {
     for (let k = 0; k < 3; k++) tdata[at + k] = x?.[k] ?? none;
     if (w !== null) tdata[at + 3] = w;
   };
+  const wallMeanAt = (MEAN_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4;
+  const prevR = tdata[wallMeanAt];
+  const prevG = tdata[wallMeanAt + 1];
+  const prevB = tdata[wallMeanAt + 2];
   put((LAYER_BLOCK + m) * 4, arrays?.albedo === undefined ? null : v?.layers.albedo, -1, null);
   put((NORMAL_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4, arrays?.normal === undefined ? null : v?.layers.normal, -1, null);
   put((ORM_LAYER_BLOCK * TABLE_BLOCK_ENTRIES + m) * 4, arrays?.orm === undefined ? null : v?.layers.orm, -1, 0);
@@ -380,6 +391,7 @@ function writeSlotValues(tdata: Float32Array, m: number, v: VoxelSlotValues | nu
     put(((MEAN_BLOCK + side) * TABLE_BLOCK_ENTRIES + m) * 4, v?.means[side], 1, 1);
     tdata.set(v?.ormMeans[side] ?? VOXEL_ORM_ABSENT, ((ORM_MEAN_BLOCK + side) * TABLE_BLOCK_ENTRIES + m) * 4);
   }
+  return tdata[wallMeanAt] !== prevR || tdata[wallMeanAt + 1] !== prevG || tdata[wallMeanAt + 2] !== prevB;
 }
 
 /** The table's entry ranges ([first, end)) holding the slot values of ids `lo` … `hi`: the layer, normal, ORM, quarter and both means' blocks. */
@@ -475,6 +487,8 @@ export interface VoxelSurface {
   setLooks(look: (material: number) => VoxelMaterialLook): number;
   /** Table uploads {@link setLooks} made, and the ms the last one took. */
   readonly tableUploads: number;
+  /** Table uploads that can change `farColour`: {@link setLooks} and wall-side albedo mean changes in {@link setTextures}. */
+  readonly farColourUploads?: number;
   readonly tableMs: number;
   /** What the table holds for a material (diagnostics): linear colour, pattern, tiles in metres, crack layer, relief layer (−1 none) and depth. */
   tableEntry(material: number): { colour: [number, number, number]; pattern: number; constructionTileMetres: number; terrainTileMetres: number; crackLayer: number; reliefLayer: number; reliefDepthM: number; blendM: number; inside: number; layers: [number, number, number]; quarter: [number, number, number]; glow: [number, number, number]; gas: [number, number, number, number]; gasLight: [number, number, number, number]; means: [number, number, number][]; ormMeans: [number, number, number, number][] };
@@ -831,49 +845,50 @@ function flatColourProgram(ctx: BlendInputs, look: (m: N, block: number) => N, m
   return m;
 }
 
+function checkSurfaceState(object: THREE.Object3D, state: unknown[], s0: number, s1: number): boolean {
+  const s = object.userData[VOXEL_SURFACE_KEY] as VoxelSurfaceObject | undefined;
+  const slot = s?.slot;
+  const s2 = object.userData[DECAL_LAYERS_KEY];
+  const s3 = slot !== undefined ? slot.x : 0;
+  const s4 = slot !== undefined ? slot.y : 0;
+  const s5 = slot !== undefined ? slot.z : 0;
+  const s6 = slot !== undefined ? slot.w : -1;
+  const s7 = s !== undefined ? s.cellMetres : 0;
+  if (
+    state.length === 9 &&
+    state[0] === s0 &&
+    state[1] === s1 &&
+    state[2] === s2 &&
+    state[3] === s3 &&
+    state[4] === s4 &&
+    state[5] === s5 &&
+    state[6] === s6 &&
+    state[7] === s7 &&
+    state[8] === s
+  ) {
+    return false;
+  }
+  state[0] = s0;
+  state[1] = s1;
+  state[2] = s2;
+  state[3] = s3;
+  state[4] = s4;
+  state[5] = s5;
+  state[6] = s6;
+  state[7] = s7;
+  state[8] = s;
+  state.length = 9;
+  return true;
+}
+
 /** Tracks the custom node inputs read by a voxel surface draw without allocating per check. */
 function makeSurfaceFixedTracker(
   table: VoxelMaterialTable,
   getSurfaceStamp: () => number,
 ): FixedNodesTracker {
   return {
-    changed(object, state) {
-      const s = object.userData[VOXEL_SURFACE_KEY] as VoxelSurfaceObject | undefined;
-      const slot = s?.slot;
-      const s0 = getSurfaceStamp();
-      const s1 = table.version;
-      const s2 = object.userData[DECAL_LAYERS_KEY];
-      const s3 = slot !== undefined ? slot.x : 0;
-      const s4 = slot !== undefined ? slot.y : 0;
-      const s5 = slot !== undefined ? slot.z : 0;
-      const s6 = slot !== undefined ? slot.w : -1;
-      const s7 = s !== undefined ? s.cellMetres : 0;
-      if (
-        state.length === 9 &&
-        state[0] === s0 &&
-        state[1] === s1 &&
-        state[2] === s2 &&
-        state[3] === s3 &&
-        state[4] === s4 &&
-        state[5] === s5 &&
-        state[6] === s6 &&
-        state[7] === s7 &&
-        state[8] === s
-      ) {
-        return false;
-      }
-      state[0] = s0;
-      state[1] = s1;
-      state[2] = s2;
-      state[3] = s3;
-      state[4] = s4;
-      state[5] = s5;
-      state[6] = s6;
-      state[7] = s7;
-      state[8] = s;
-      state.length = 9;
-      return true;
-    },
+    changed: (object, state) => checkSurfaceState(object, state, getSurfaceStamp(), table.version),
+    keptChanged: (object, state) => checkSurfaceState(object, state, getSurfaceStamp(), table.bufferVersion),
   };
 }
 
@@ -887,19 +902,22 @@ function applySurfaceTextures(
   arrays: VoxelSurfaceTextureArrays | null,
   values: (material: number) => VoxelSlotValues | null,
   materials: readonly number[] | null,
-): { readonly materials: number; readonly entries: number; readonly uploaded: boolean } {
-  bindArrays(arrayNodes, neutral, arrays);
+): { readonly materials: number; readonly entries: number; readonly uploaded: boolean; readonly bindingsChanged: boolean; readonly farColourChanged: boolean } {
+  const boundChanged = bindArrays(arrayNodes, neutral, arrays);
   const widthOf = (id: VoxelArrayId): number | undefined => (arrays?.[id]?.image as { width?: number } | undefined)?.width;
   const quarterWidth = widthOf('quarter');
   // The full slots' edge (the quarter albedo's times four before any full array is made).
   const edge = VOXEL_TEXTURE_MAPS.map(widthOf).find((w) => w !== undefined) ?? (quarterWidth === undefined ? undefined : quarterWidth * 2 ** VOXEL_QUARTER_LEVELS);
-  heightEdgeU.value = edge ?? 1;
+  const nextEdge = edge ?? 1;
+  const edgeChanged = heightEdgeU.value !== nextEdge;
+  heightEdgeU.value = nextEdge;
   let lo = ids;
   let hi = 0;
   let n = 0;
+  let farColourChanged = false;
   const write = (m: number): void => {
     if (m < 1 || m >= ids) return;
-    writeSlotValues(tdata, m, values(m), arrays);
+    if (writeSlotValues(tdata, m, values(m), arrays)) farColourChanged = true;
     lo = Math.min(lo, m);
     hi = Math.max(hi, m);
     n++;
@@ -908,7 +926,7 @@ function applySurfaceTextures(
   else for (const m of materials) write(m);
   const ranges = lo <= hi ? slotValueRanges(lo, hi) : [];
   if (ranges.length > 0) table.upload(ranges);
-  return { materials: n, entries: ranges.reduce((e, [a, b]) => e + b - a, 0), uploaded: ranges.length > 0 };
+  return { materials: n, entries: ranges.reduce((e, [a, b]) => e + b - a, 0), uploaded: ranges.length > 0, bindingsChanged: boundChanged || edgeChanged, farColourChanged };
 }
 
 /** The surface material over a set of shader grids. */
@@ -931,6 +949,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
   fill(opts.look);
   table.upload();
   let tableUploads = 0;
+  let farColourUploads = 0;
   let tableMs = 0;
   let slotWrites = { materials: 0, entries: 0 };
   let surfaceStamp = 0;
@@ -1171,7 +1190,7 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
     }
     return m;
   };
-  const pieceTint = new VoxelPieceTint((m) => look(m, 0).rgb, () => table.version);
+  const pieceTint = new VoxelPieceTint((m) => look(m, 0).rgb, () => table.version, () => table.bufferVersion);
   return {
     material,
     materialFor,
@@ -1215,11 +1234,15 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       mapTextures();
       table.upload();
       tableUploads++;
+      farColourUploads++;
       tableMs = performance.now() - t0;
       return tableMs;
     },
     get tableUploads() {
       return tableUploads;
+    },
+    get farColourUploads() {
+      return farColourUploads;
     },
     get tableMs() {
       return tableMs;
@@ -1235,8 +1258,9 @@ export function createVoxelSurface(layout: VoxelSurfaceLayout, opts: VoxelSurfac
       bound = [];
       mapTextures();
       if (res.uploaded) tableUploads++;
+      if (res.farColourChanged) farColourUploads++;
       slotWrites = { materials: res.materials, entries: res.entries };
-      surfaceStamp += 1;
+      if (res.bindingsChanged) surfaceStamp += 1;
     },
     get slotWrites() {
       return slotWrites;

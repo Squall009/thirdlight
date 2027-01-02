@@ -7,6 +7,7 @@
  * the grid store's regions and growth.
  */
 import * as THREE from 'three';
+import { MeshStandardNodeMaterial } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { CONSTRUCTION_TILE_METRES, MATERIAL_BITS, SHADER_BORDER_CELLS, SHADER_READ_DEPTH_CELLS, shaderGridSide, VOXEL_SIZE_M, WETNESS_MAX } from '@thirdlight/voxel';
 
@@ -15,6 +16,7 @@ import { LIGHT_PATH_TEXTURE_UNITS, LIT_TEXTURE_UNITS } from './texture-units';
 import { TEXTURE_UNIT_FALLBACK_KEY } from './texture-unit-guard';
 import type { VoxelGridRenderer } from './voxel-grid-store';
 import { createVoxelSurface, FULL_PATH, VOXEL_OWNER_ATTRIBUTE, VOXEL_SURFACE_KEY, type VoxelSurfacePath } from './voxel-surface';
+import { FIXED_NODES_KEY, type FixedNodesTracker } from './observer-refresh';
 import type { VoxelSlotValues } from './voxel-material-pool';
 import { footprintSquare, gridFrame, gridNormal, gridPhases, gridStep, gridUv, PHASE_CELLS, tileUv, widening, type ProjectionOps } from './voxel-surface-projection';
 import { FarFineShade } from './voxel-far-fine-shade';
@@ -296,6 +298,62 @@ describe('the voxel surface program', () => {
     expect(debug.textured).toBe(false);
     debug.setTextures({ albedo: arr }, () => slots([0, 0, 0]));
     expect(debug.tableEntry(7).layers).toEqual([-1, -1, -1]);
+  });
+
+  it('separates farColourUploads and keptChanged from in-place mip-limit updates', () => {
+    const slots = (l: readonly [number, number, number], wallMean: readonly number[] | null = null): VoxelSlotValues => ({
+      layers: { albedo: l, normal: l, orm: l },
+      quarter: l,
+      means: [wallMean, null, null],
+      ormMeans: [null, null, null],
+    });
+    const surface = createVoxelSurface(LAYOUT, { look: () => ({ colour: 0x808080, pattern: 0 }), blendMetres: 0.5 });
+    const pieceBase = new MeshStandardNodeMaterial();
+    const pieceMat = surface.pieceTint.of(pieceBase);
+    const surfTracker = surface.material.userData[FIXED_NODES_KEY] as FixedNodesTracker;
+    const pieceTracker = pieceMat.userData[FIXED_NODES_KEY] as FixedNodesTracker;
+    const mesh = new THREE.Mesh();
+    const cam = new THREE.PerspectiveCamera();
+    const sState: unknown[] = [];
+    const kState: unknown[] = [];
+    const pState: unknown[] = [];
+    const pkState: unknown[] = [];
+    surfTracker.changed(mesh, sState, cam);
+    surfTracker.keptChanged!(mesh, kState, cam);
+    pieceTracker.changed(mesh, pState, cam);
+    pieceTracker.keptChanged!(mesh, pkState, cam);
+
+    const arr = new THREE.DataArrayTexture(new Uint8Array(4 * 4 * 4 * 3), 4, 4, 3);
+    const far0 = surface.farColourUploads ?? 0;
+    // Initial bind changes bound array texture & wall mean (null -> 1 vs default 1 -> unchanged mean!).
+    surface.setTextures({ albedo: arr }, (m) => (m === 7 ? slots([0, 0, 0], [1, 1, 1]) : null));
+    expect(surface.farColourUploads).toBe(far0);
+    expect(surfTracker.keptChanged!(mesh, kState, cam)).toBe(true);
+    expect(pieceTracker.keptChanged!(mesh, pkState, cam)).toBe(false);
+    expect(pieceTracker.changed(mesh, pState, cam)).toBe(true);
+
+    // Mip-limit-only update on same array and same wall mean must not bump farColourUploads or keptChanged.
+    const far1 = surface.farColourUploads ?? 0;
+    surface.setTextures({ albedo: arr }, (m) => (m === 7 ? slots([1024, 1024, 1024], [1, 1, 1]) : null), [7]);
+    expect(surface.farColourUploads).toBe(far1);
+    expect(surfTracker.keptChanged!(mesh, kState, cam)).toBe(false);
+    expect(pieceTracker.keptChanged!(mesh, pkState, cam)).toBe(false);
+    expect(surfTracker.changed(mesh, sState, cam)).toBe(true);
+    expect(pieceTracker.changed(mesh, pState, cam)).toBe(true);
+
+    // Wall mean change bumps farColourUploads, still no keptChanged (buffer identity unchanged).
+    surface.setTextures({ albedo: arr }, (m) => (m === 7 ? slots([1024, 1024, 1024], [0.5, 0.25, 0.75]) : null), [7]);
+    expect(surface.farColourUploads).toBe(far1 + 1);
+    expect(surfTracker.keptChanged!(mesh, kState, cam)).toBe(false);
+    expect(pieceTracker.keptChanged!(mesh, pkState, cam)).toBe(false);
+
+    // Replacing crack layers replaces the GPU buffer and triggers keptChanged on both.
+    surface.setCracks([new Uint8Array(CRACK_TEXELS * CRACK_TEXELS)], () => 0);
+    expect(surfTracker.keptChanged!(mesh, kState, cam)).toBe(true);
+    expect(pieceTracker.keptChanged!(mesh, pkState, cam)).toBe(true);
+
+    arr.dispose();
+    surface.dispose();
   });
 
   it('refuses a material tile that does not divide the phase length (the texture would move where the phase wraps)', () => {

@@ -131,6 +131,9 @@ export const UNSEEN_LOADS = 32;
 /** Slots sharpened at once, an array, beside its loads, while someone looks on: a finest level is as many bytes as eight pictures send. */
 const SEEN_SHARPENS = 1;
 
+/** Max decoded bytes waiting to be uploaded before seen sharpening pauses new reads (~3 4K BC7 layers / 1 full set). */
+const MAX_SHARPEN_QUEUE_BYTES = 48 * 1024 * 1024;
+
 /** A map's counts. */
 export interface VoxelMapPoolStats extends ResidencyStats {
   /** Textures refused a slot, by why. */
@@ -361,6 +364,27 @@ class MapState {
   get sharpens(): number {
     let n = 0;
     for (const l of this.loads.values()) if (l.sharpens) n += 1;
+    return n;
+  }
+
+  /** Its sharpening loads still reading or transcoding (not merely waiting on GPU band uploads). */
+  get readingSharpens(): number {
+    let n = 0;
+    for (const l of this.loads.values()) if (l.sharpens && l.reading) n += 1;
+    return n;
+  }
+
+  /** Its loads still reading or transcoding. */
+  get readingLoads(): number {
+    let n = 0;
+    for (const l of this.loads.values()) if (l.reading) n += 1;
+    return n;
+  }
+
+  /** Its empty-slot filling loads (not sharpening an already filled slot). */
+  get fillingLoads(): number {
+    let n = 0;
+    for (const l of this.loads.values()) if (!l.sharpens) n += 1;
     return n;
   }
 
@@ -968,21 +992,32 @@ export class VoxelMaterialPool {
    * once an array; and with nothing on its way any more, one after the other, those seen sharper still in the pictures' corners.
    */
   private sharpen(most: number, now: number): void {
+    const unseen = frameArbiter.unseen;
+    if (!unseen && this.writes.bytes >= MAX_SHARPEN_QUEUE_BYTES) return;
     const maps = VOXEL_TEXTURE_MAPS.map((map) => this.maps[map]);
     const bring = (s: MapState, b: Blurred): void => this.start(s, b.key, s.residency.residentSlot(b.key)!, b.levels, true);
     for (const s of maps) {
-      for (let n = s.sharpens; n < most; n++) {
+      for (let n = s.readingSharpens; n < most; n++) {
+        if (!unseen && this.writes.bytes >= MAX_SHARPEN_QUEUE_BYTES) break;
         const b = s.blurred('first', now);
         if (b === null) break;
         bring(s, b);
       }
     }
-    if (this.states.some((s) => s.loads.size > 0)) return;
-    const [next] = maps.flatMap((s) => {
+    if (this.states.some((s) => s.fillingLoads > 0 || s.readingLoads > 0)) return;
+    if (!unseen && this.writes.bytes >= MAX_SHARPEN_QUEUE_BYTES) return;
+    const candidates: { s: MapState; b: Blurred }[] = [];
+    let nearest = Infinity;
+    for (const s of maps) {
       const b = s.blurred('whole', now);
-      return b === null ? [] : [{ s, b }];
-    }).sort((a, b) => a.b.metres - b.b.metres);
-    if (next !== undefined) bring(next.s, next.b);
+      if (b === null) continue;
+      candidates.push({ s, b });
+      if (b.metres < nearest) nearest = b.metres;
+    }
+    if (candidates.length === 0) return;
+    for (const c of candidates) {
+      if (c.b.metres <= nearest) bring(c.s, c.b);
+    }
   }
 
   /**
@@ -1234,6 +1269,7 @@ export class VoxelMaterialPool {
       this.came(load);
     }
     load.reading = false;
+    if (load.sharpens) this.worked.still = false;
     this.settleLoad(s, slot, load);
   }
 
@@ -1251,9 +1287,11 @@ export class VoxelMaterialPool {
     if (this.writes.size === 0) return;
     const allowed = frameArbiter.unseen ? budget : frameTextureBudget(renderer, 'voxel', budget, Math.max(budget, STAGE_WRITE_BYTES_A_FRAME));
     if (allowed <= 0) return;
+    const wasFull = this.writes.bytes >= MAX_SHARPEN_QUEUE_BYTES;
     const spent = this.writes.drain(allowed, (w, row, rows) => this.write(renderer, w, row, rows, now));
     if (spent > 0) noteFrameTextureUpload(renderer, 'voxel', spent);
     this.counts.uploadBytes += spent;
+    if (wasFull && this.writes.bytes < MAX_SHARPEN_QUEUE_BYTES) this.worked.still = false;
   }
 
   /**

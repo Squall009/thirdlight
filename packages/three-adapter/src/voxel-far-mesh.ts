@@ -708,6 +708,14 @@ export class VoxelFarView {
     try {
       const changed = await p.update(this.uploader() as unknown as FarPaletteRenderer);
       if (p !== this.palette || this.atlas === null || p.palette === null) return;
+      let anyChanged = false;
+      for (let i = 0; i < changed.length; i += 1) {
+        if (changed[i] !== 0) {
+          anyChanged = true;
+          break;
+        }
+      }
+      if (!anyChanged) return;
       const keys: string[] = [];
       const centres = new Map<string, readonly [number, number, number]>();
       for (const g of this.groups.values()) {
