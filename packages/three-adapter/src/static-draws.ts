@@ -100,14 +100,17 @@ interface DrawFrame {
 }
 
 /** A number that is another one once `look`'s geometry has other buffers, contents or range than it was last looked at with. */
-export function geometryStamp(look: GeometryLook, renderer: object, renderId: number): number {
-  const at = pollMark(renderer, renderId);
+export function geometryStampAt(look: GeometryLook, at: number): number {
   if (look.renderId !== at) {
     look.renderId = at;
     const { range } = look;
     if (look.told || look.start !== range.start || look.count !== range.count || Math.abs(at) % READ_ANYWAY === look.turn) pollGeometry(look);
   }
   return look.stamp;
+}
+
+export function geometryStamp(look: GeometryLook, renderer: object, renderId: number): number {
+  return geometryStampAt(look, pollMark(renderer, renderId));
 }
 
 // ---- geometries

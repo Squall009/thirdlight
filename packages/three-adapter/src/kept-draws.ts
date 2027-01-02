@@ -41,7 +41,7 @@ import { goneSince, goneSoFar, marksGone } from './buffers-gone';
 import { directDrawOf, drawDirect, type DirectDraw, type DirectRecord, type PassData } from './direct-draw';
 import { drawsAsChosen, NO_AFTER_RENDER, NO_BEFORE_RENDER } from './draw-hooks';
 import { casterDrawn } from './graph-share';
-import { materialLookOf, materialStamp, pollMark, type MaterialLook } from './material-looks';
+import { materialLookOf, materialStamp, materialStampAt, pollMark, type MaterialLook } from './material-looks';
 import { MOTION_TARGET, motionFrame } from './motion-vectors';
 import { collectsDraws } from './node-builds';
 import { CommonInputs, inputsOfProgram, ownBindsChanged, ownBindsOf, ownInputsChanged, ownNumbersChanged, sendWritten, sentAlways, type AimedFrame, type Buffered, type HeldBuffers, type Inputs, type InputsDraw, type OwnBind } from './node-inputs';
@@ -49,7 +49,7 @@ import { buildWatchOf, hearRefreshes, type RefreshDraw, type RefreshWatch } from
 import { stirred } from './object-news';
 import { pageSearch } from './renderer-factory';
 import { runShared, sendOwnUniforms, sendSharedUniforms, uniformsOf, type DrawUniforms } from './draw-uniforms';
-import { eachWritten, environmentStamp, geometryLookOf, geometryStamp, lightsStamp, type GeometryLook } from './static-draws';
+import { eachWritten, environmentStamp, geometryLookOf, geometryStamp, geometryStampAt, lightsStamp, type GeometryLook } from './static-draws';
 
 /** The page flag that has three work every draw out anew (`?keptDraws=off`: a diagnostic comparison). */
 export const KEPT_DRAWS_URL_PARAM = 'keptDraws';
@@ -284,8 +284,13 @@ const drawsMotion = (r: RendererParts): boolean => r.getMRT()?.has(MOTION_TARGET
 /** Whether `o` is not where it was (`world`, 16 numbers). */
 export function isElsewhere(o: THREE.Object3D, world: ArrayLike<number>): boolean {
   const e = o.matrixWorld.elements;
-  for (let i = 0; i < 16; i += 1) if (world[i] !== e[i]) return true;
-  return false;
+  return (
+    world[12] !== e[12] || world[13] !== e[13] || world[14] !== e[14] ||
+    world[0] !== e[0] || world[1] !== e[1] || world[2] !== e[2] || world[3] !== e[3] ||
+    world[4] !== e[4] || world[5] !== e[5] || world[6] !== e[6] || world[7] !== e[7] ||
+    world[8] !== e[8] || world[9] !== e[9] || world[10] !== e[10] || world[11] !== e[11] ||
+    world[15] !== e[15]
+  );
 }
 
 /** Whether a place mirrors what stands there. */
@@ -491,8 +496,10 @@ export class KeptDraws {
     if (moved && isMirrored(k.world) !== isMirrored(object.matrixWorld.elements)) return false;
     const nodes = r._nodes!;
     const { renderId } = nodes.nodeFrame;
-    if (materialStamp(k.look, r, renderId) !== k.lookStamp) return false;
-    geometryStamp(k.buffers, r, renderId);
+    const at = pollMark(r, renderId);
+    if (k.look.renderId !== at) materialStampAt(k.look, at);
+    if (k.look.stamp !== k.lookStamp) return false;
+    if (k.buffers.renderId !== at) geometryStampAt(k.buffers, at);
     if (k.buffers.buffers !== k.buffersStamp) return false;
     if (this.aroundStamp(k.around, r, k.scene, k.over === null ? k.lightsNode : null, renderId) !== k.aroundStamp) return false;
     const { parts } = k;
@@ -500,7 +507,6 @@ export class KeptDraws {
       if (!this.madeAnew(k)) return false;
       k.gone = goneSoFar();
     }
-    const at = pollMark(r, renderId);
     const other = this.drawsOther(k);
     for (let i = 0; i < parts.length; i += 1) if (!this.partHolds(k, parts[i]!, other, nodes, camera, renderId, at)) return false;
     if (moved) this.follow(k);
@@ -594,24 +600,39 @@ export class KeptDraws {
       if (inputs === null) return false;
       // (A skinned draw's own values are written with its bones, for every draw of it: only what it binds is asked for.)
       // Another value of its own is written as its place is: nothing it is drawn with hangs on one, but for what its nodes bind.
-      if (!k.skinned && ownNumbersChanged(inputs, p.values, k.object)) k.moved = true;
+      if (!k.skinned && inputs.ownNumbers.length > 0 && ownNumbersChanged(inputs, p.values, k.object)) k.moved = true;
       const own = inputs.own.length > 0 && (!k.skinned || p.binds.length > 0);
-      const frame = own || common?.due(renderId, at) === true ? this.aim(nodes, record, k.material) : null;
-      if (common !== null) {
-        if (common.stamp(record, frame, renderId, at) !== p.commonStamp) return false;
+      if (common !== null && common.isCurrent(renderId, at)) {
+        if (common.currentStamp !== p.commonStamp) return false;
         if (common.valueStamp !== p.commonValues) {
           p.commonValues = common.valueStamp;
           k.moved = true;
-          // (It is no draw that stays as it is, to be recorded with others.)
           k.redrawn = 0;
         }
-      }
-      if (own) {
-        if (ownInputsChanged(inputs, p.values, frame!) && !k.skinned) k.moved = true;
-        if (ownBindsChanged(p.binds)) return false;
+        if (own) {
+          const frame = this.aim(nodes, record, k.material);
+          if (ownInputsChanged(inputs, p.values, frame) && !k.skinned) k.moved = true;
+          if (ownBindsChanged(p.binds)) return false;
+        }
+      } else {
+        const frame = own || common?.due(renderId, at) === true ? this.aim(nodes, record, k.material) : null;
+        if (common !== null) {
+          if (common.stamp(record, frame, renderId, at) !== p.commonStamp) return false;
+          if (common.valueStamp !== p.commonValues) {
+            p.commonValues = common.valueStamp;
+            k.moved = true;
+            // (It is no draw that stays as it is, to be recorded with others.)
+            k.redrawn = 0;
+          }
+        }
+        if (own) {
+          if (ownInputsChanged(inputs, p.values, frame!) && !k.skinned) k.moved = true;
+          if (ownBindsChanged(p.binds)) return false;
+        }
       }
     }
-    for (let i = 0; i < p.own.length; i += 1) if (!p.own[i]!()) return false;
+    const own = p.own;
+    if (own.length > 0) for (let i = 0; i < own.length; i += 1) if (!own[i]!()) return false;
     return true;
   }
 

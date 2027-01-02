@@ -420,7 +420,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
       kept.follow(k);
     }
     if (common !== null || written) {
-      if (ownNumbersChanged(inputs!, part.values, k.object)) k.moved = true;
+      if (inputs!.ownNumbers.length > 0 && ownNumbersChanged(inputs!, part.values, k.object)) k.moved = true;
       const frame = inputs!.own.length > 0 || common?.due(renderId, mark) === true ? kept.aim(r._nodes!, record, k.material) : null;
       if (common !== null) {
         if (common.stamp(record, frame, renderId, mark) !== part.commonStamp) return false;

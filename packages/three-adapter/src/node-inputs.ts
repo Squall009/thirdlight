@@ -131,10 +131,11 @@ export function sendWritten(attributes: HeldBuffers, b: Buffered): void {
 }
 
 /** The floats of each kind of uniform. */
-const FLOATS = { number: 1, xy: 2, xyz: 3, xyzw: 4, rgb: 3, m3: 9, m4: 16 } as const;
-type Kind = keyof typeof FLOATS;
+const [K_NUMBER, K_XY, K_XYZ, K_XYZW, K_RGB, K_M3, K_M4] = [0, 1, 2, 3, 4, 5, 6] as const;
+const KIND_FLOATS = [1, 2, 3, 4, 3, 9, 16] as const;
+type Kind = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
-type InputUniform = { readonly node: InputNode; readonly kind: Kind };
+type InputUniform = { readonly node: InputNode; readonly kind: Kind; readonly floats: number };
 
 /** What a program's draws are given of their own. */
 export interface Inputs {
@@ -176,8 +177,8 @@ interface Given {
   readonly records: TextureRecord[];
   /** Whether one of its textures may be another without a word ({@link settled}: it is not). */
   readonly loose: boolean[];
-  /** How the textures of plain data are read ({@link readAs}; '': another kind). */
-  readonly readAs: string[];
+  /** How the textures of plain data are read ({@link dataSamplerOf}; null: another kind). */
+  readonly readAs: (DataSampler | null)[];
   readonly versions: Float64Array;
   readonly buffers: (Buffered | null)[];
   disposed: number;
@@ -188,13 +189,13 @@ interface Given {
 }
 
 function kindOf(u: ProgramUniform): Kind | null {
-  if (u.isNumberUniform === true) return 'number';
-  if (u.isVector2Uniform === true) return 'xy';
-  if (u.isVector3Uniform === true) return 'xyz';
-  if (u.isVector4Uniform === true) return 'xyzw';
-  if (u.isColorUniform === true) return 'rgb';
-  if (u.isMatrix3Uniform === true) return 'm3';
-  if (u.isMatrix4Uniform === true) return 'm4';
+  if (u.isNumberUniform === true) return K_NUMBER;
+  if (u.isVector2Uniform === true) return K_XY;
+  if (u.isVector3Uniform === true) return K_XYZ;
+  if (u.isVector4Uniform === true) return K_XYZW;
+  if (u.isColorUniform === true) return K_RGB;
+  if (u.isMatrix3Uniform === true) return K_M3;
+  if (u.isMatrix4Uniform === true) return K_M4;
   return null;
 }
 
@@ -215,20 +216,47 @@ interface HeldTextures {
   updateTexture(t: THREE.Texture): number | undefined;
 }
 
-/** How a texture of plain data is read, its contents aside: its sampler and which way up it is ('': one of another kind). */
-function readAs(t: THREE.Texture): string {
+/** Sampler and upload flags of a plain-data texture (null: another kind of texture). */
+interface DataSampler {
+  readonly minFilter: number;
+  readonly magFilter: number;
+  readonly wrapS: number;
+  readonly wrapT: number;
+  readonly wrapR: number;
+  readonly anisotropy: number;
+  readonly flipY: boolean;
+  readonly colorSpace: string;
+}
+
+/** How a texture of plain data is read, its contents aside: its sampler and which way up it is (null: another kind). */
+function dataSamplerOf(t: THREE.Texture): DataSampler | null {
   const f = t as { isDataTexture?: boolean; isDataArrayTexture?: boolean; isData3DTexture?: boolean; isRenderTargetTexture?: boolean; wrapR?: number };
-  if ((f.isDataTexture !== true && f.isDataArrayTexture !== true && f.isData3DTexture !== true) || f.isRenderTargetTexture === true) return '';
-  return `${t.minFilter} ${t.magFilter} ${t.wrapS} ${t.wrapT} ${f.wrapR ?? 0} ${t.anisotropy} ${t.flipY} ${t.colorSpace}`;
+  if ((f.isDataTexture !== true && f.isDataArrayTexture !== true && f.isData3DTexture !== true) || f.isRenderTargetTexture === true) return null;
+  return { minFilter: t.minFilter, magFilter: t.magFilter, wrapS: t.wrapS, wrapT: t.wrapT, wrapR: f.wrapR ?? 0, anisotropy: t.anisotropy, flipY: t.flipY, colorSpace: t.colorSpace };
+}
+
+function sameDataSampler(t: THREE.Texture, was: DataSampler): boolean {
+  const f = t as { isDataTexture?: boolean; isDataArrayTexture?: boolean; isData3DTexture?: boolean; isRenderTargetTexture?: boolean; wrapR?: number };
+  if ((f.isDataTexture !== true && f.isDataArrayTexture !== true && f.isData3DTexture !== true) || f.isRenderTargetTexture === true) return false;
+  return (
+    t.minFilter === was.minFilter &&
+    t.magFilter === was.magFilter &&
+    t.wrapS === was.wrapS &&
+    t.wrapT === was.wrapT &&
+    (f.wrapR ?? 0) === was.wrapR &&
+    t.anisotropy === was.anisotropy &&
+    t.flipY === was.flipY &&
+    t.colorSpace === was.colorSpace
+  );
 }
 
 /**
  * New contents of a texture of plain data (the wind's map, baked again as it changes) are sent into the one there is:
  * whether that was all, and what binds it stands.
  */
-function sentInPlace(t: THREE.Texture, was: string, renderer: object): boolean {
+function sentInPlace(t: THREE.Texture, was: DataSampler | null, renderer: object): boolean {
   const textures = (renderer as { _textures?: HeldTextures | null })._textures;
-  if (was === '' || textures == null || readAs(t) !== was || !textures.has(t)) return false;
+  if (was === null || textures == null || !sameDataSampler(t, was) || !textures.has(t)) return false;
   const { initialized, generation } = textures.get(t);
   return initialized === true && generation !== undefined && textures.updateTexture(t) === generation;
 }
@@ -252,7 +280,7 @@ function readsOf(n: InputNode, ofTextures: ReadonlySet<unknown>): 'place' | 'com
 /** The uniform a node's update gives its value to (undefined: not known). */
 const givesTo = (n: InputNode): InputNode | undefined => (n.isUniformNode === true ? n : (n.uniformNode ?? n.node));
 
-const floatsOf = (uniforms: readonly InputUniform[]): number => uniforms.reduce((n, u) => n + FLOATS[u.kind], 0);
+const floatsOf = (uniforms: readonly InputUniform[]): number => uniforms.reduce((n, u) => n + u.floats, 0);
 
 /** What the draws of a built program are given of their own (null: it reads what cannot be compared). */
 export function programInputs(state: ProgramState): Inputs | null {
@@ -293,7 +321,7 @@ export function programInputs(state: ProgramState): Inputs | null {
     return writes === undefined || own.has(writes) || !shared.has(writes);
   });
   const forObjects = new Set(runs);
-  const uniforms = [...own].map(([node, kind]) => ({ node, kind }));
+  const uniforms = [...own].map(([node, kind]) => ({ node, kind, floats: KIND_FLOATS[kind]! }));
   const ofTextures = new Set([...textures].flatMap((t) => [(t as TextureUniforms)._matrixUniform, (t as TextureUniforms)._flipYUniform]));
   const reading = (what: ReturnType<typeof readsOf>): InputNode[] => runs.filter((n) => readsOf(n, ofTextures) === what);
   const byPlace = new Set(reading('place').map(givesTo));
@@ -323,18 +351,34 @@ function take(values: Float64Array, at: number, kind: Kind, v: Value | null | un
     values[at] = n;
     return true;
   }
-  if (kind === 'm3' || kind === 'm4') {
+  if (kind === K_M3) {
     const e = v.elements;
-    let changed = false;
-    for (let i = 0; i < FLOATS[kind]; i += 1) {
-      if (values[at + i] === e[i]) continue;
-      values[at + i] = e[i]!;
-      changed = true;
-    }
-    return changed;
+    if (
+      values[at] === e[0] && values[at + 1] === e[1] && values[at + 2] === e[2] &&
+      values[at + 3] === e[3] && values[at + 4] === e[4] && values[at + 5] === e[5] &&
+      values[at + 6] === e[6] && values[at + 7] === e[7] && values[at + 8] === e[8]
+    ) return false;
+    values[at] = e[0]!; values[at + 1] = e[1]!; values[at + 2] = e[2]!;
+    values[at + 3] = e[3]!; values[at + 4] = e[4]!; values[at + 5] = e[5]!;
+    values[at + 6] = e[6]!; values[at + 7] = e[7]!; values[at + 8] = e[8]!;
+    return true;
   }
-  const rgb = kind === 'rgb';
-  const n = FLOATS[kind];
+  if (kind === K_M4) {
+    const e = v.elements;
+    if (
+      values[at] === e[0] && values[at + 1] === e[1] && values[at + 2] === e[2] && values[at + 3] === e[3] &&
+      values[at + 4] === e[4] && values[at + 5] === e[5] && values[at + 6] === e[6] && values[at + 7] === e[7] &&
+      values[at + 8] === e[8] && values[at + 9] === e[9] && values[at + 10] === e[10] && values[at + 11] === e[11] &&
+      values[at + 12] === e[12] && values[at + 13] === e[13] && values[at + 14] === e[14] && values[at + 15] === e[15]
+    ) return false;
+    values[at] = e[0]!; values[at + 1] = e[1]!; values[at + 2] = e[2]!; values[at + 3] = e[3]!;
+    values[at + 4] = e[4]!; values[at + 5] = e[5]!; values[at + 6] = e[6]!; values[at + 7] = e[7]!;
+    values[at + 8] = e[8]!; values[at + 9] = e[9]!; values[at + 10] = e[10]!; values[at + 11] = e[11]!;
+    values[at + 12] = e[12]!; values[at + 13] = e[13]!; values[at + 14] = e[14]!; values[at + 15] = e[15]!;
+    return true;
+  }
+  const rgb = kind === K_RGB;
+  const n = KIND_FLOATS[kind];
   const a = rgb ? v.r : v.x;
   const b = rgb ? v.g : v.y;
   const c = n < 3 ? 0 : rgb ? v.b : v.z;
@@ -356,7 +400,7 @@ function newGiven(floats: number, { textures, buffers }: Binds): Given {
     textures: textures.map(() => null),
     records: textures.map(() => ({ count: 0, exchanges: 0, look: undefined })),
     loose: textures.map(() => false),
-    readAs: textures.map(() => ''),
+    readAs: textures.map(() => null),
     // The textures' versions, their disposals, then the buffers' versions.
     versions: new Float64Array(textures.length * 2 + buffers.length).fill(Number.NaN),
     buffers: buffers.map(() => null),
@@ -394,8 +438,17 @@ function takeAll(uniforms: readonly InputUniform[], values: Float64Array): boole
   let at = 0;
   for (let i = 0; i < uniforms.length; i += 1) {
     const u = uniforms[i]!;
+    if (u.kind === K_NUMBER) {
+      const n = Number(u.node.value);
+      if (values[at] !== n) {
+        values[at] = n;
+        changed = true;
+      }
+      at += 1;
+      continue;
+    }
     if (take(values, at, u.kind, u.node.value as Value)) changed = true;
-    at += FLOATS[u.kind];
+    at += u.floats;
   }
   return changed;
 }
@@ -412,49 +465,66 @@ function changedBinds(p: Binds, g: Given, d: InputsDraw): boolean {
   let changed = false;
   const { versions } = g;
   const { attributes } = d._geometries;
-  const n = p.textures.length;
+  const textures = p.textures;
+  const gTextures = g.textures;
+  const gRecords = g.records;
+  const gLoose = g.loose;
+  const n = textures.length;
+  let vi = 0;
   for (let i = 0; i < n; i += 1) {
-    const t = p.textures[i]!.value;
-    if (g.textures[i] !== t) {
-      g.textures[i] = t;
-      g.records[i] = textureRecord(t);
-      g.readAs[i] = readAs(t);
-      g.loose[i] = !settled(t);
+    const t = textures[i]!.value;
+    if (gTextures[i] === t && !gLoose[i]!) {
+      const rec = gRecords[i]!;
+      if (versions[vi + 1] === rec.count && versions[vi] === t.version - rec.exchanges) {
+        vi += 2;
+        continue;
+      }
+    }
+    if (gTextures[i] !== t) {
+      gTextures[i] = t;
+      gRecords[i] = textureRecord(t);
+      g.readAs[i] = dataSamplerOf(t);
+      gLoose[i] = !settled(t);
       changed = true;
     }
-    const record = g.records[i]!;
+    const record = gRecords[i]!;
     const version = boundVersion(t, record);
-    if (versions[i * 2 + 1] !== record.count) {
-      versions[i * 2] = version;
-      versions[i * 2 + 1] = record.count;
+    if (versions[vi + 1] !== record.count) {
+      versions[vi] = version;
+      versions[vi + 1] = record.count;
       changed = true;
-    } else if (versions[i * 2] !== version) {
-      versions[i * 2] = version;
-      g.loose[i] = !settled(t);
+    } else if (versions[vi] !== version) {
+      versions[vi] = version;
+      gLoose[i] = !settled(t);
       if (!sentInPlace(t, g.readAs[i]!, d.renderer)) {
-        g.readAs[i] = readAs(t);
+        g.readAs[i] = dataSamplerOf(t);
         changed = true;
       }
     }
-    if (g.loose[i]!) changed = true;
+    if (gLoose[i]!) changed = true;
+    vi += 2;
   }
-  for (let i = 0; i < p.buffers.length; i += 1) {
-    const b = p.buffers[i]!.value;
-    if (g.buffers[i] !== b) {
-      g.buffers[i] = b;
+  const buffers = p.buffers;
+  if (buffers.length === 0) return changed;
+  const gBuffers = g.buffers;
+  const bufBase = n * 2;
+  for (let i = 0; i < buffers.length; i += 1) {
+    const b = buffers[i]!.value;
+    if (gBuffers[i] !== b) {
+      gBuffers[i] = b;
       changed = true;
-    } else if (versions[n * 2 + i] !== b.version || sentAlways(b)) {
+    } else if (versions[bufBase + i] !== b.version || sentAlways(b)) {
       // New contents of the same buffer: sent once for all who read it, and nothing to bind again.
       sendWritten(attributes, b);
     }
-    versions[n * 2 + i] = b.version;
+    versions[bufBase + i] = b.version;
   }
   const disposed = attributes.disposeVersion;
   if (g.disposed !== disposed) {
     g.disposed = disposed;
     // Something was disposed somewhere, as with every piece that leaves a level: it matters to a draw only where it was
     // a buffer of its own (its vertex buffers three's compare looks for).
-    for (let i = 0; i < p.buffers.length; i += 1) if (!attributes.has(p.buffers[i]!.value)) changed = true;
+    for (let i = 0; i < buffers.length; i += 1) if (!attributes.has(buffers[i]!.value)) changed = true;
   }
   return changed;
 }
@@ -541,6 +611,14 @@ export class CommonInputs {
     return this.valuesAt !== at || (this.renderId !== renderId && this.inputs.commonTextures.length > 0);
   }
 
+  isCurrent(renderId: number, at: number): boolean {
+    return this.renderId === renderId && this.valuesAt === at;
+  }
+
+  get currentStamp(): number {
+    return this.changes;
+  }
+
   /**
    * A number that is another one once a texture or a buffer they are given alike is another. `d`: any draw of them;
    * `frame` aimed at it (null: the material is not {@link due}). What they bind is looked at once a render.
@@ -548,12 +626,15 @@ export class CommonInputs {
   stamp(d: InputsDraw, frame: AimedFrame | null, renderId: number, at: number): number {
     if (frame !== null && this.valuesAt !== at) {
       this.valuesAt = at;
-      run(this.inputs.common, frame);
-      if (takeAll(this.inputs.commonUniforms, this.given.values)) this.valueStamp += 1;
-    } else if (frame !== null && this.renderId !== renderId) run(this.inputs.commonTextures, frame);
+      const { common, commonUniforms } = this.inputs;
+      if (common.length > 0) run(common, frame);
+      if (commonUniforms.length > 0 && takeAll(commonUniforms, this.given.values)) this.valueStamp += 1;
+    } else if (frame !== null && this.renderId !== renderId && this.inputs.commonTextures.length > 0) {
+      run(this.inputs.commonTextures, frame);
+    }
     if (this.renderId !== renderId) {
       this.renderId = renderId;
-      if (changedBinds(this.binds, this.given, d)) this.changes += 1;
+      if ((this.binds.textures.length > 0 || this.binds.buffers.length > 0) && changedBinds(this.binds, this.given, d)) this.changes += 1;
     }
     return this.changes;
   }

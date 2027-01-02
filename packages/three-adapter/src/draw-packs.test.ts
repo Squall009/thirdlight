@@ -1090,4 +1090,29 @@ describe('draw packs', () => {
     near.visible = false;
     expect(frame(a, b)).toEqual([b]);
   });
+
+  it('uploads sparse dirty chunks separately instead of spanning unchanged packs across a page', () => {
+    const writes: [number, number][] = [];
+    const queue = (card.r.backend as unknown as { device: { queue: { writeBuffer: (b: Buffer, at: number, from: Uint32Array, first: number, n: number) => void } } }).device.queue;
+    const orig = queue.writeBuffer;
+    queue.writeBuffer = (b, at, from, first, n) => {
+      writes.push([at, n]);
+      orig(b, at, from, first, n);
+    };
+    const mats = Array.from({ length: 4 }, (_, i) => new THREE.MeshStandardMaterial({ color: i + 1 }));
+    const keep = mats.map((m) => still(m));
+    const drop = [still(mats[0]!), still(mats[3]!)];
+    const all = [...keep, ...drop];
+    settle(...all);
+    // Warm one steady frame with everything shown.
+    frame(...all);
+    writes.length = 0;
+    // Omit one draw from the first pack and one from the last pack (separated by > 2 chunks of 64 draws).
+    frame(...keep);
+    expect(writes.length).toBe(2);
+    for (const [, n] of writes) expect(n).toBeLessThan(64 * 5);
+    // Restoring both should also upload them accurately.
+    frame(...all);
+    expect(recorded()).toHaveLength(all.length);
+  });
 });

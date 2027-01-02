@@ -62,7 +62,16 @@ export interface BoundGroup {
 
 /** Whether each of `groups` is the one that was recorded. */
 export function groupsHold(groups: readonly BoundGroup[]): boolean {
-  for (let i = 0; i < groups.length; i += 1) if (groups[i]!.data.group !== groups[i]!.group) return false;
+  const n = groups.length;
+  if (n === 0) return true;
+  if (n === 1) {
+    const g = groups[0]!;
+    return g.data.group === g.group;
+  }
+  for (let i = 0; i < n; i += 1) {
+    const g = groups[i]!;
+    if (g.data.group !== g.group) return false;
+  }
   return true;
 }
 

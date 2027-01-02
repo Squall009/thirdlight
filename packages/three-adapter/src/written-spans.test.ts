@@ -50,6 +50,19 @@ describe('the spans written of a buffer', () => {
     for (const at of [0, 1000, 2000, 50_000, 60_000, 60_499]) expect(covered.some(([from, to]) => from! <= at && to! >= at + 4)).toBe(true);
   });
 
+  it('sorts and coalesces out-of-order and alternating-half marks', () => {
+    const a = attribute();
+    const s = new WrittenSpans(32);
+    s.mark(5000, 16);
+    s.mark(100, 16);
+    s.mark(5024, 16);
+    s.mark(120, 16);
+    s.mark(9000, 8);
+    s.mark(88, 20);
+    expect(s.flush(a)).toBe(true);
+    expect(rangesOf(a)).toEqual([[88, 136], [5000, 5040], [9000, 9008]]);
+  });
+
   it('sorts and merges out-of-order and interleaved two-half writes before flushing', () => {
     const a = attribute();
     const s = new WrittenSpans(100);
@@ -63,5 +76,6 @@ describe('the spans written of a buffer', () => {
     s.mark(100, 120);
     expect(s.flush(a)).toBe(true);
     expect(rangesOf(a)).toEqual([[0, 1150], [50_000, 51_150]]);
+
   });
 });

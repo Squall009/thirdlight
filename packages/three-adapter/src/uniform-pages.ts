@@ -24,7 +24,7 @@ const UNITS = 1024;
 /** A larger block keeps a buffer of its own. */
 const MOST_BYTES = 16384;
 /** Pieces with no more than this between them go up as one: a call costs more than the bytes. */
-const JOINED_UNITS = 32;
+const JOINED_UNITS = 4;
 /** WebGPU's `GPUBufferUsage.UNIFORM | COPY_DST`. */
 const USAGE = 0x40 | 0x08;
 
@@ -81,6 +81,7 @@ class Page {
   readonly bytes = new Uint8Array(this.copy.buffer);
   readonly buffer: GpuBuffer;
   blocks = 0;
+  dirty = false;
   /** The units written since they were sent, and the first and the last of them. */
   private readonly written = new Uint8Array(UNITS);
   private from = UNITS;
@@ -149,6 +150,7 @@ class Place {
 
 class UniformPages {
   private readonly pages: Page[] = [];
+  private readonly dirtyPages: Page[] = [];
   private readonly gone: Place[] = [];
   private made = 0;
   private written = 0;
@@ -207,14 +209,24 @@ class UniformPages {
     page.blocks += 1;
     page.bytes.fill(0, at * UNIT, (at + units) * UNIT);
     page.mark(at, units);
+    this.markDirty(page);
     return new Place(this, page, at, units, size);
   }
 
   write({ page, at, units }: Place, data: ArrayBufferView): void {
     if (data instanceof Float32Array) page.copy.set(data, (at * UNIT) / 4);
+    else if (data instanceof Uint8Array) page.bytes.set(data, at * UNIT);
     else page.bytes.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), at * UNIT);
     page.mark(at, units);
+    this.markDirty(page);
     this.written += 1;
+  }
+
+  private markDirty(page: Page): void {
+    if (!page.dirty) {
+      page.dirty = true;
+      this.dirtyPages.push(page);
+    }
   }
 
   letGo(place: Place): void {
@@ -226,7 +238,15 @@ class UniformPages {
   }
 
   private send(): void {
-    for (let i = 0; i < this.pages.length; i += 1) this.sent += this.pages[i]!.send(this.device.queue);
+    const { dirtyPages } = this;
+    if (dirtyPages.length === 0) return;
+    const { queue } = this.device;
+    for (let i = 0; i < dirtyPages.length; i += 1) {
+      const page = dirtyPages[i]!;
+      page.dirty = false;
+      this.sent += page.send(queue);
+    }
+    dirtyPages.length = 0;
   }
 
   private free(): void {

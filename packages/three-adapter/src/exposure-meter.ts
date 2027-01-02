@@ -194,32 +194,39 @@ export class ExposureMeter {
     const enc = device.createCommandEncoder();
     enc.copyTextureToBuffer({ texture: tex, origin: { x: 0, y: 0, z: 0 } }, { buffer: buf, bytesPerRow }, { width: METER_WIDTH, height: METER_HEIGHT });
     device.queue.submit([enc.finish()]);
-    readbackOwner('exposure', () => buf.mapAsync(GPU_MAP_READ, 0, size)).then(
-      () => {
-        const mapped = new Float32Array(buf.getMappedRange(0, size));
-        if (bytesPerRow === rowBytes) this.pixels.set(mapped.subarray(0, this.pixels.length));
-        else {
-          const rowFloats = rowBytes / 4;
-          const strideFloats = bytesPerRow / 4;
-          for (let y = 0; y < METER_HEIGHT; y += 1) {
-            this.pixels.set(mapped.subarray(y * strideFloats, y * strideFloats + rowFloats), y * rowFloats);
-          }
-        }
-        buf.unmap();
-        this.busy = false;
-        if (this.disposed) {
-          buf.destroy();
-          return;
-        }
-        this.latest = this.pixels;
-        this.readings += 1;
-      },
-      () => {
+    queueMicrotask(() => {
+      if (this.disposed || this.readBuf !== buf) {
         this.busy = false;
         buf.destroy();
-        if (this.readBuf === buf) this.readBuf = null;
-      },
-    );
+        return;
+      }
+      readbackOwner('exposure', () => buf.mapAsync(GPU_MAP_READ, 0, size)).then(
+        () => {
+          const mapped = new Float32Array(buf.getMappedRange(0, size));
+          if (bytesPerRow === rowBytes) this.pixels.set(mapped.subarray(0, this.pixels.length));
+          else {
+            const rowFloats = rowBytes / 4;
+            const strideFloats = bytesPerRow / 4;
+            for (let y = 0; y < METER_HEIGHT; y += 1) {
+              this.pixels.set(mapped.subarray(y * strideFloats, y * strideFloats + rowFloats), y * rowFloats);
+            }
+          }
+          buf.unmap();
+          this.busy = false;
+          if (this.disposed) {
+            buf.destroy();
+            return;
+          }
+          this.latest = this.pixels;
+          this.readings += 1;
+        },
+        () => {
+          this.busy = false;
+          buf.destroy();
+          if (this.readBuf === buf) this.readBuf = null;
+        },
+      );
+    });
     return true;
   }
 

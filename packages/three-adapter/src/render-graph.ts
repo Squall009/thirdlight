@@ -676,10 +676,12 @@ export class RenderGraph {
     this.world.update();
     this.written.placed = 0;
     const n = this.world.changedCount;
+    const before = this.entityMoved.before;
+    const hasBefore = before.length > 0;
     for (let k = 0; k < n; k += 1) {
       const node = this.nodes.get(this.world.changedId(k));
       if (node === undefined) continue;
-      if (node.placed) for (const moves of this.entityMoved.before) moves(node.entityId);
+      if (node.placed && hasBefore) for (let bi = 0; bi < before.length; bi += 1) before[bi]!(node.entityId);
       node.placed = true;
       this.place(node, this.world.changedRow(k));
     }
@@ -1216,13 +1218,22 @@ export class RenderGraph {
 
   private place(node: EntityNode, i = this.world.indexOf(node.entityId)): void {
     if (i === undefined) return;
-    node.matrix.fromArray(this.world.world, i * 16);
-    node.matrixWorld.copy(node.matrix);
-    for (const moved of this.entityMoved.after) moved(node.entityId);
+    const src = this.world.world;
+    const base = i * 16;
+    const m = node.matrix.elements;
+    const mw = node.matrixWorld.elements;
+    m[0] = mw[0] = src[base]!; m[1] = mw[1] = src[base + 1]!; m[2] = mw[2] = src[base + 2]!; m[3] = mw[3] = src[base + 3]!;
+    m[4] = mw[4] = src[base + 4]!; m[5] = mw[5] = src[base + 5]!; m[6] = mw[6] = src[base + 6]!; m[7] = mw[7] = src[base + 7]!;
+    m[8] = mw[8] = src[base + 8]!; m[9] = mw[9] = src[base + 9]!; m[10] = mw[10] = src[base + 10]!; m[11] = mw[11] = src[base + 11]!;
+    m[12] = mw[12] = src[base + 12]!; m[13] = mw[13] = src[base + 13]!; m[14] = mw[14] = src[base + 14]!; m[15] = mw[15] = src[base + 15]!;
+    const after = this.entityMoved.after;
+    if (after.length > 0) for (let ai = 0; ai < after.length; ai += 1) after[ai]!(node.entityId);
     this.surfaces?.placed(node.entityId);
     const h = node.holds;
     if (h === undefined) return;
-    for (const p of h.parts) {
+    const parts = h.parts;
+    for (let pi = 0; pi < parts.length; pi += 1) {
+      const p = parts[pi]!;
       if (p.offset === null) continue;
       p.object.matrixWorld.multiplyMatrices(node.matrixWorld, p.offset);
       this.written.placed += 1;
@@ -1232,7 +1243,9 @@ export class RenderGraph {
       tellPlaced(p, this.membership);
       this.noteStatic(p.object, true);
     }
-    for (const sw of h.switches) {
+    const switches = h.switches;
+    for (let si = 0; si < switches.length; si += 1) {
+      const sw = switches[si]!;
       if (sw.offset === null) continue;
       sw.lod.matrixWorld.multiplyMatrices(node.matrixWorld, sw.offset);
       this.movedSwitches.add(sw);

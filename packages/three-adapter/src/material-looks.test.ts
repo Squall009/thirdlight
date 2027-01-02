@@ -99,7 +99,7 @@ describe('the look at a material, in turns of three frames', () => {
     const other = new THREE.Texture();
     materialLookOf(new THREE.MeshStandardMaterial({ map: other }));
     other.dispose();
-    expect(looks(1)).toBe(once);
+    expect(looks(1)).toBe(0);
     expect(looks(9)).toBe(3 * once);
   });
 
@@ -147,5 +147,32 @@ describe('the look at a material, in turns of three frames', () => {
     materialStamp(materialLookOf(other), renderer, 0);
     tex.dispose();
     expect(materialStamp(materialLookOf(m), renderer, 0)).not.toBe(was);
+  });
+
+  it('skips polling a textured material off its turn when an unrelated texture is disposed', () => {
+    const ownTex = new THREE.Texture();
+    const m = inTurns(new THREE.MeshStandardMaterial({ map: ownTex }));
+    let reads = 0;
+    Object.defineProperty(m, 'roughness', { get: () => ((reads += 1), 1) });
+    for (let i = 0; i <= RESTLESS_FRAMES + 3; i += 1) frame(m);
+    // Advance until m was just polled on its turn, then verify the next two frames skip polling even after an unrelated dispose.
+    let guard = 0;
+    while (guard < 6) {
+      reads = 0;
+      frame(m);
+      if (reads > 0) break;
+      guard += 1;
+    }
+    expect(reads).toBeGreaterThan(0);
+    const other = new THREE.Texture();
+    materialLookOf(new THREE.MeshStandardMaterial({ map: other }));
+    other.dispose();
+    reads = 0;
+    frame(m);
+    expect(reads).toBe(0);
+    // Disposing m's own texture must poll immediately off-turn and bump its stamp.
+    const was = materialStamp(materialLookOf(m), renderer, 0);
+    ownTex.dispose();
+    expect(frame(m)).not.toBe(was);
   });
 });

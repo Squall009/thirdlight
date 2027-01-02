@@ -22,7 +22,6 @@ import { castsForMany, castsWithin } from './shadow-casters';
 
 /** In every how many looks each is asked what hardly ever changes (later once, when it takes another's place in the list). */
 export const QUIET_TURNS = 8;
-const PLANES = 6;
 
 type Drawn = THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; boundingSphere?: THREE.Sphere | null };
 
@@ -34,6 +33,9 @@ const liesWithinBounds = (o: Drawn): boolean =>
 
 const canBeKept = (o: Drawn): boolean =>
   o.isMesh === true && o.children.length === 0 && !o.matrixAutoUpdate && !o.matrixWorldAutoUpdate && (!o.frustumCulled || liesWithinBounds(o));
+
+const stillKept = (o: Drawn): boolean =>
+  o.children.length === 0 && !o.matrixAutoUpdate && !o.matrixWorldAutoUpdate && (!o.frustumCulled || (movesAreTold(o) && o.boundingSphere === undefined && !isInstanced(o.geometry) && !castsForMany(o)));
 
 /** The bounds of a geometry some of those kept draw, as they were last seen. */
 interface Bounds {
@@ -115,25 +117,52 @@ export class QuietChildren implements ObjectReader {
    * kept no longer, and goes to `again` with its place among the children: it is to be asked as the walk would have.
    */
   look(planes: Float64Array, see: (o: THREE.Object3D) => void, again: (o: THREE.Object3D, place: number) => void): void {
-    const { objects, seen } = this;
-    this.turn = (this.turn + 1) % QUIET_TURNS;
+    const { objects, seen, bounds, among, moved, spheres } = this;
+    const turn = (this.turn + 1) & (QUIET_TURNS - 1);
+    this.turn = turn;
     this.lookAtBounds();
+    const p0 = planes[0]!, p1 = planes[1]!, p2 = planes[2]!, p3 = planes[3]!;
+    const p4 = planes[4]!, p5 = planes[5]!, p6 = planes[6]!, p7 = planes[7]!;
+    const p8 = planes[8]!, p9 = planes[9]!, p10 = planes[10]!, p11 = planes[11]!;
+    const p12 = planes[12]!, p13 = planes[13]!, p14 = planes[14]!, p15 = planes[15]!;
+    const p16 = planes[16]!, p17 = planes[17]!, p18 = planes[18]!, p19 = planes[19]!;
+    const p20 = planes[20]!, p21 = planes[21]!, p22 = planes[22]!, p23 = planes[23]!;
     // (One that leaves has the last one put in its place: from the last on, none is passed over.)
     for (let i = objects.length - 1; i >= 0; i -= 1) {
       const o = objects[i]!;
-      const due = i % QUIET_TURNS === this.turn;
-      if (!o.visible && !due) {
+      const vis = o.visible;
+      const due = (i & (QUIET_TURNS - 1)) === turn;
+      if (!vis && !due) {
         seen[i] = false;
         continue;
       }
-      const b = this.bounds[i]!;
-      const inView = o.visible && (!o.frustumCulled || b === null || this.meets(i, b, planes));
+      const b = bounds[i]!;
+      let inView = false;
+      if (vis) {
+        if (!o.frustumCulled || b === null) {
+          inView = true;
+        } else {
+          if (moved[i]!) this.place(i, b);
+          const p = i * 4;
+          const x = spheres[p]!;
+          const y = spheres[p + 1]!;
+          const z = spheres[p + 2]!;
+          const r = -spheres[p + 3]!;
+          inView =
+            p0 * x + p1 * y + p2 * z + p3 >= r &&
+            p4 * x + p5 * y + p6 * z + p7 >= r &&
+            p8 * x + p9 * y + p10 * z + p11 >= r &&
+            p12 * x + p13 * y + p14 * z + p15 >= r &&
+            p16 * x + p17 * y + p18 * z + p19 >= r &&
+            p20 * x + p21 * y + p22 * z + p23 >= r;
+        }
+      }
       const other = b === null ? o.frustumCulled : o.geometry !== b.geometry;
       // (A draw is recorded after it was seen.)
-      if (other || (due && !canBeKept(o)) || ((inView || seen[i]!) && this.recorded(o))) {
-        const { place } = this.among[i]!;
+      if (other || (due && !stillKept(o)) || ((inView || seen[i]!) && this.recorded(o))) {
+        const { place } = among[i]!;
         this.leave(i);
-        if (o.visible) again(o, place);
+        if (vis) again(o, place);
         continue;
       }
       seen[i] = inView;
@@ -143,22 +172,22 @@ export class QuietChildren implements ObjectReader {
 
   /** Those of them that are shown and cast go to `casters`, and where each is to `places` (x, y, z, r; r infinite: not known). */
   castersTo(casters: THREE.Object3D[], places: number[] | null = null): void {
-    const { objects } = this;
-    for (let i = 0; i < objects.length; i += 1) {
+    const { objects, bounds, moved, spheres } = this;
+    const len = objects.length;
+    for (let i = 0; i < len; i += 1) {
       const o = objects[i]!;
       if (!o.visible || !o.castShadow) continue;
       casters.push(o);
       if (places === null) continue;
-      const b = this.bounds[i]!;
+      const b = bounds[i]!;
       if (b === null || !o.frustumCulled || o.geometry !== b.geometry) {
         const s = castsWithin(o, _sphere);
         if (s === null) places.push(0, 0, 0, Number.POSITIVE_INFINITY);
         else places.push(s.center.x, s.center.y, s.center.z, s.radius);
         continue;
       }
-      if (this.moved[i]!) this.place(i, b);
+      if (moved[i]!) this.place(i, b);
       const p = i * 4;
-      const { spheres } = this;
       places.push(spheres[p]!, spheres[p + 1]!, spheres[p + 2]!, spheres[p + 3]!);
     }
   }
@@ -168,30 +197,28 @@ export class QuietChildren implements ObjectReader {
     for (let i = this.objects.length - 1; i >= 0; i -= 1) this.leave(i);
   }
 
-  private meets(i: number, b: Bounds, planes: Float64Array): boolean {
-    if (this.moved[i]!) this.place(i, b);
-    const { spheres } = this;
-    const p = i * 4;
-    const x = spheres[p]!;
-    const y = spheres[p + 1]!;
-    const z = spheres[p + 2]!;
-    const r = -spheres[p + 3]!;
-    for (let k = 0; k < PLANES * 4; k += 4) if (planes[k]! * x + planes[k + 1]! * y + planes[k + 2]! * z + planes[k + 3]! < r) return false;
-    return true;
-  }
-
   private place(i: number, b: Bounds): void {
-    _sphere.center.set(b.x, b.y, b.z);
-    _sphere.radius = b.r;
-    const { center: c, radius } = _sphere.applyMatrix4(this.objects[i]!.matrixWorld);
-    if (Number.isFinite(radius + c.x + c.y + c.z)) {
-      this.spheres[i * 4] = c.x;
-      this.spheres[i * 4 + 1] = c.y;
-      this.spheres[i * 4 + 2] = c.z;
-      this.spheres[i * 4 + 3] = radius;
+    const e = this.objects[i]!.matrixWorld.elements;
+    const e0 = e[0]!, e1 = e[1]!, e2 = e[2]!;
+    const e4 = e[4]!, e5 = e[5]!, e6 = e[6]!;
+    const e8 = e[8]!, e9 = e[9]!, e10 = e[10]!;
+    const bx = b.x, by = b.y, bz = b.z;
+    const cx = e0 * bx + e4 * by + e8 * bz + e[12]!;
+    const cy = e1 * bx + e5 * by + e9 * bz + e[13]!;
+    const cz = e2 * bx + e6 * by + e10 * bz + e[14]!;
+    const radius = b.r * Math.sqrt(Math.max(e0 * e0 + e1 * e1 + e2 * e2, e4 * e4 + e5 * e5 + e6 * e6, e8 * e8 + e9 * e9 + e10 * e10));
+    const p = i * 4;
+    const { spheres } = this;
+    if (Number.isFinite(radius + cx + cy + cz)) {
+      spheres[p] = cx;
+      spheres[p + 1] = cy;
+      spheres[p + 2] = cz;
+      spheres[p + 3] = radius;
     } else {
-      this.spheres.fill(0, i * 4, i * 4 + 3);
-      this.spheres[i * 4 + 3] = Number.POSITIVE_INFINITY;
+      spheres[p] = 0;
+      spheres[p + 1] = 0;
+      spheres[p + 2] = 0;
+      spheres[p + 3] = Number.POSITIVE_INFINITY;
     }
     this.moved[i] = false;
   }

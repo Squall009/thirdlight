@@ -292,27 +292,34 @@ export class VolumeLampLists {
     this.timing = true;
     const r = read;
     const wasFull = full;
-    r.mapAsync(GPU_MAP_READ).then(
-      () => {
-        const t = new BigUint64Array(r.getMappedRange().slice(0));
-        r.unmap();
+    queueMicrotask(() => {
+      if (this.disposed) {
         this.timing = false;
-        if (this.disposed) {
-          r.destroy();
-          return;
-        }
-        const ms = Number(t[1]! - t[0]!) / 1e6;
-        if (!(ms > 0)) return;
-        s.lastMs = ms;
-        s.timed++;
-        if (wasFull) s.lastFullMs = ms;
-      },
-      () => {
         r.destroy();
-        if (this.readStamps === r) this.readStamps = null;
-        this.timing = false;
-      },
-    );
+        return;
+      }
+      r.mapAsync(GPU_MAP_READ).then(
+        () => {
+          const t = new BigUint64Array(r.getMappedRange().slice(0));
+          r.unmap();
+          this.timing = false;
+          if (this.disposed) {
+            r.destroy();
+            return;
+          }
+          const ms = Number(t[1]! - t[0]!) / 1e6;
+          if (!(ms > 0)) return;
+          s.lastMs = ms;
+          s.timed++;
+          if (wasFull) s.lastFullMs = ms;
+        },
+        () => {
+          r.destroy();
+          if (this.readStamps === r) this.readStamps = null;
+          this.timing = false;
+        },
+      );
+    });
   }
 
   /** After a build, every slot's list summed in compute and read back (one reading at a time; the next frame's otherwise). */
@@ -345,23 +352,30 @@ export class VolumeLampLists {
     const read = (this.readCounts ??= d.createBuffer({ size: VOLUME_LAMP_LIST_STAT_WORDS * 4, usage: GPU_MAP_READ | GPU_BUFFER_USAGE.COPY_DST, label: 'voxel light volume lamp list counts read' }));
     enc.copyBufferToBuffer(this.counts, 0, read, 0, VOLUME_LAMP_LIST_STAT_WORDS * 4);
     d.queue.submit([enc.finish()]);
-    read.mapAsync(GPU_MAP_READ).then(
-      () => {
-        const c = new Uint32Array(read.getMappedRange().slice(0));
-        read.unmap();
+    queueMicrotask(() => {
+      if (this.disposed) {
         this.counting = false;
-        if (this.disposed) {
-          read.destroy();
-          return;
-        }
-        this.lastCounts = { bricksLit: c[0]!, listed: c[1]!, mostReaching: c[2]!, bricksOver: c[3]!, lampsDropped: c[4]!, lampsNegligible: c[5]! };
-      },
-      () => {
         read.destroy();
-        if (this.readCounts === read) this.readCounts = null;
-        this.counting = false;
-      },
-    );
+        return;
+      }
+      read.mapAsync(GPU_MAP_READ).then(
+        () => {
+          const c = new Uint32Array(read.getMappedRange().slice(0));
+          read.unmap();
+          this.counting = false;
+          if (this.disposed) {
+            read.destroy();
+            return;
+          }
+          this.lastCounts = { bricksLit: c[0]!, listed: c[1]!, mostReaching: c[2]!, bricksOver: c[3]!, lampsDropped: c[4]!, lampsNegligible: c[5]! };
+        },
+        () => {
+          read.destroy();
+          if (this.readCounts === read) this.readCounts = null;
+          this.counting = false;
+        },
+      );
+    });
   }
 
   /** Slots' lists read back (each: the count listed, the count reaching, the entries listed). */
