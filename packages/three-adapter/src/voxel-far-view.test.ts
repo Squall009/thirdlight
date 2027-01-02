@@ -28,6 +28,7 @@ import { FAR_NODE_ATTRIBUTE } from './voxel-far-bricks';
 import { FAR_NODE_FLOATS, FAR_NODE_HI_FLOAT, FAR_NODE_LO_FLOAT, FAR_NODE_PAGE_FLOAT, unpackFarBoxCorner } from './voxel-far-cull';
 import { VoxelFarView, type VoxelFarViewOptions } from './voxel-far-mesh';
 import { FAR_TRIM_REST_FRAMES } from './voxel-far-trim';
+import type { VoxelSlotValues } from './voxel-material-pool';
 import type { VoxelGridRenderer, VoxelShaderGrids } from './voxel-grid-store';
 import { createVoxelSurface } from './voxel-surface';
 import { FarBrickAtlas } from './voxel-far-bricks';
@@ -950,5 +951,44 @@ describe('the far bricks before the first palette', () => {
     atlas.add(r, node.bricks!, { palette, glow: emptyGlow, glowing: false });
     expect(r.writes - again).toBeLessThanOrEqual(3 * 4);
     atlas.dispose();
+  });
+
+  it('stays settled across mip-only surface updates and skips recolour when no palette word changed', async () => {
+    const r = recorder();
+    const v = view(r, looks);
+    const surface = (v as unknown as { opts: { surface: { farColourUploads?: number; setTextures: (a: Record<string, THREE.Texture> | null, fn: (m: number) => VoxelSlotValues | null, mats?: readonly number[] | null) => void; setLooks: (fn: (m: number) => { colour: number; pattern: number }) => number } } }).opts.surface;
+    const h = v as unknown as PaletteHooks & { palette: { stale: boolean; drawnAt: number; busy: boolean; update: (renderer: unknown) => Promise<Uint8Array> }; recolour: { start: (...args: unknown[]) => void } };
+    v.apply({ added: [brickNode(0)], removed: [] });
+    const arr = new THREE.DataArrayTexture(new Uint8Array(4 * 4 * 4), 4, 4, 1);
+    surface.setTextures({ albedo: arr }, () => ({ layers: { albedo: [0, 0, 0], normal: [-1, -1, -1], orm: [-1, -1, -1] }, quarter: [-1, -1, -1], means: [[1, 1, 1], null, null], ormMeans: [null, null, null] }), [1]);
+    h.palette.drawnAt = surface.farColourUploads ?? 0;
+    expect(h.palette.stale).toBe(false);
+
+    // Mip-only update leaves palette fresh.
+    surface.setTextures({ albedo: arr }, () => ({ layers: { albedo: [1024, 1024, 1024], normal: [-1, -1, -1], orm: [-1, -1, -1] }, quarter: [-1, -1, -1], means: [[1, 1, 1], null, null], ormMeans: [null, null, null] }), [1]);
+    expect(h.palette.stale).toBe(false);
+
+    // Wall mean change and setLooks mark palette stale.
+    surface.setTextures({ albedo: arr }, () => ({ layers: { albedo: [1024, 1024, 1024], normal: [-1, -1, -1], orm: [-1, -1, -1] }, quarter: [-1, -1, -1], means: [[0.5, 0.5, 0.5], null, null], ormMeans: [null, null, null] }), [1]);
+    expect(h.palette.stale).toBe(true);
+    h.palette.drawnAt = surface.farColourUploads ?? 0;
+    expect(h.palette.stale).toBe(false);
+    surface.setLooks(() => ({ colour: 0x336699, pattern: 0 }));
+    expect(h.palette.stale).toBe(true);
+
+    // All-zero palette diff skips recolour.start completely.
+    firstPalette(v);
+    let started = 0;
+    const origStart = h.recolour.start.bind(h.recolour);
+    h.recolour.start = () => { started += 1; };
+    const origUpdate = h.palette.update.bind(h.palette);
+    h.palette.update = async () => new Uint8Array(FAR_PALETTE_WORDS);
+    await h.refreshPalette(h.palette);
+    expect(started).toBe(0);
+    h.recolour.start = origStart;
+    h.palette.update = origUpdate;
+
+    arr.dispose();
+    v.dispose();
   });
 });

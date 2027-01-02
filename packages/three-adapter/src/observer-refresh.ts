@@ -30,6 +30,8 @@ export const NO_FIXED_NODES_KEY = '_tlNoFixedNodes';
 export interface FixedNodesTracker {
   /** Returns true (and updates `state`) when any tracked custom node input for `object` as `camera` draws it changed since the last refresh. */
   changed(object: THREE.Object3D, state: unknown[], camera: THREE.Camera): boolean;
+  /** Optional check for kept draws and render bundles, which upload in-place storage buffer writes without rebinding. */
+  keptChanged?(object: THREE.Object3D, state: unknown[], camera: THREE.Camera): boolean;
 }
 
 /** What an observer's `needsRefresh` is asked about: one render object (an object drawn by a camera). */

@@ -49,19 +49,21 @@ export class VoxelPieceTint {
   constructor(
     private readonly colour: (m: N) => N,
     private readonly tableVersion: () => number = () => 0,
+    private readonly tableBufferVersion: () => number = tableVersion,
   ) {
+    const check = (object: THREE.Object3D, state: unknown[], tableVer: number): boolean => {
+      const v0 = this.version;
+      const v2 = object.userData[DECAL_LAYERS_KEY];
+      if (state.length === 3 && state[0] === v0 && state[1] === tableVer && state[2] === v2) return false;
+      state[0] = v0;
+      state[1] = tableVer;
+      state[2] = v2;
+      state.length = 3;
+      return true;
+    };
     this.fixedTracker = {
-      changed: (object, state) => {
-        const v0 = this.version;
-        const v1 = this.tableVersion();
-        const v2 = object.userData[DECAL_LAYERS_KEY];
-        if (state.length === 3 && state[0] === v0 && state[1] === v1 && state[2] === v2) return false;
-        state[0] = v0;
-        state[1] = v1;
-        state[2] = v2;
-        state.length = 3;
-        return true;
-      },
+      changed: (object, state) => check(object, state, this.tableVersion()),
+      keptChanged: (object, state) => check(object, state, this.tableBufferVersion()),
     };
   }
 
