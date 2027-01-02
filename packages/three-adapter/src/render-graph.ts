@@ -91,6 +91,60 @@ function setAuto(o: THREE.Object3D, matrix: boolean, world: boolean): void {
   o.matrixWorldAutoUpdate = world;
 }
 
+function isIdentityOffset(m: THREE.Matrix4): boolean {
+  const e = m.elements;
+  return (
+    e[0] === 1 && e[1] === 0 && e[2] === 0 && e[3] === 0 &&
+    e[4] === 0 && e[5] === 1 && e[6] === 0 && e[7] === 0 &&
+    e[8] === 0 && e[9] === 0 && e[10] === 1 && e[11] === 0 &&
+    e[12] === 0 && e[13] === 0 && e[14] === 0 && e[15] === 1
+  );
+}
+
+function copyMatrix16(src: readonly number[], dst: number[]): void {
+  dst[0] = src[0]!; dst[1] = src[1]!; dst[2] = src[2]!; dst[3] = src[3]!;
+  dst[4] = src[4]!; dst[5] = src[5]!; dst[6] = src[6]!; dst[7] = src[7]!;
+  dst[8] = src[8]!; dst[9] = src[9]!; dst[10] = src[10]!; dst[11] = src[11]!;
+  dst[12] = src[12]!; dst[13] = src[13]!; dst[14] = src[14]!; dst[15] = src[15]!;
+}
+
+function mulWorldOffset(a: readonly number[], b: readonly number[], out: number[]): void {
+  const a00 = a[0]!, a01 = a[4]!, a02 = a[8]!, a03 = a[12]!;
+  const a10 = a[1]!, a11 = a[5]!, a12 = a[9]!, a13 = a[13]!;
+  const a20 = a[2]!, a21 = a[6]!, a22 = a[10]!, a23 = a[14]!;
+  if (a[3] === 0 && a[7] === 0 && a[11] === 0 && a[15] === 1 && b[3] === 0 && b[7] === 0 && b[11] === 0 && b[15] === 1) {
+    let b0 = b[0]!, b1 = b[1]!, b2 = b[2]!;
+    out[0] = a00 * b0 + a01 * b1 + a02 * b2;
+    out[1] = a10 * b0 + a11 * b1 + a12 * b2;
+    out[2] = a20 * b0 + a21 * b1 + a22 * b2;
+    out[3] = 0;
+    b0 = b[4]!; b1 = b[5]!; b2 = b[6]!;
+    out[4] = a00 * b0 + a01 * b1 + a02 * b2;
+    out[5] = a10 * b0 + a11 * b1 + a12 * b2;
+    out[6] = a20 * b0 + a21 * b1 + a22 * b2;
+    out[7] = 0;
+    b0 = b[8]!; b1 = b[9]!; b2 = b[10]!;
+    out[8] = a00 * b0 + a01 * b1 + a02 * b2;
+    out[9] = a10 * b0 + a11 * b1 + a12 * b2;
+    out[10] = a20 * b0 + a21 * b1 + a22 * b2;
+    out[11] = 0;
+    b0 = b[12]!; b1 = b[13]!; b2 = b[14]!;
+    out[12] = a00 * b0 + a01 * b1 + a02 * b2 + a03;
+    out[13] = a10 * b0 + a11 * b1 + a12 * b2 + a13;
+    out[14] = a20 * b0 + a21 * b1 + a22 * b2 + a23;
+    out[15] = 1;
+    return;
+  }
+  const a30 = a[3]!, a31 = a[7]!, a32 = a[11]!, a33 = a[15]!;
+  for (let c = 0; c < 16; c += 4) {
+    const b0 = b[c]!, b1 = b[c + 1]!, b2 = b[c + 2]!, b3 = b[c + 3]!;
+    out[c] = a00 * b0 + a01 * b1 + a02 * b2 + a03 * b3;
+    out[c + 1] = a10 * b0 + a11 * b1 + a12 * b2 + a13 * b3;
+    out[c + 2] = a20 * b0 + a21 * b1 + a22 * b2 + a23 * b3;
+    out[c + 3] = a30 * b0 + a31 * b1 + a32 * b2 + a33 * b3;
+  }
+}
+
 interface Part {
   readonly object: THREE.Object3D;
   /** The subtree it came from (the object added to the node, or listed loose; or added later below one). */
@@ -99,6 +153,7 @@ interface Part {
   readonly root: THREE.Object3D;
   /** Its offset from the entity (null: animated, it follows its logical parent; or loose, placed by its owner). */
   readonly offset: THREE.Matrix4 | null;
+  readonly offsetIdentity: boolean;
   /** The LOD levels it belongs to: it is in the scene only while each of them is the one drawn. */
   readonly gates: readonly Gate[];
   /** In the scene now. */
@@ -135,6 +190,7 @@ interface LodSwitch {
   readonly root: THREE.Object3D;
   /** The LOD's offset from the entity (null: its matrixWorld is kept right by the hierarchy or its owner). */
   readonly offset: THREE.Matrix4 | null;
+  readonly offsetIdentity: boolean;
   /** The model's node scales its switch distances already hold ({@link LOD_MODEL_SCALE_KEY}; 1: none recorded). */
   readonly modelScale: number;
   /** The entity it is drawn for (null: a loose object's). */
@@ -1015,7 +1071,8 @@ export class RenderGraph {
       const lod = o as THREE.LOD;
       if (lod.isLOD === true) {
         const ms = lod.userData[LOD_MODEL_SCALE_KEY] as unknown;
-        const sw: LodSwitch = { lod, owner: sub, root, offset: baked ? offsetOf(lod) : null, modelScale: typeof ms === 'number' && ms > 0 ? ms : 1, entityId: node?.entityId ?? null, kept: null, active: -1, due: 0, dueOut: 0, parts: [] };
+        const swOffset = baked ? offsetOf(lod) : null;
+        const sw: LodSwitch = { lod, owner: sub, root, offset: swOffset, offsetIdentity: swOffset !== null && isIdentityOffset(swOffset), modelScale: typeof ms === 'number' && ms > 0 ? ms : 1, entityId: node?.entityId ?? null, kept: null, active: -1, due: 0, dueOut: 0, parts: [] };
         h.switches.push(sw);
         this.switches.add(sw);
         this.movedSwitches.add(sw);
@@ -1037,7 +1094,7 @@ export class RenderGraph {
       let above = hiddenAbove;
       if (node !== null) for (let n: THREE.Object3D | null = o.parent; n !== null && n !== sub.parent && n !== node; n = n.parent) if (!n.visible) above = true;
       const surface = !above && (o as THREE.Mesh).isMesh === true && gates.every((g) => g.level === 0);
-      const part: Part = { object: o, owner: sub, root, offset, gates, listed: false, hidden: node !== null && (o as THREE.Light).isLight !== true && this.hidden.has(node.entityId), cut: node !== null && this.cutIds.has(node.entityId), fade: node !== null ? (this.fadeIds.get(node.entityId) ?? 0) : 0, fading: false, hiddenAbove: above, matrixAutoUpdate: o.matrixAutoUpdate, matrixWorldAutoUpdate: o.matrixWorldAutoUpdate, posed, surface, hears: null };
+      const part: Part = { object: o, owner: sub, root, offset, offsetIdentity: offset !== null && isIdentityOffset(offset), gates, listed: false, hidden: node !== null && (o as THREE.Light).isLight !== true && this.hidden.has(node.entityId), cut: node !== null && this.cutIds.has(node.entityId), fade: node !== null ? (this.fadeIds.get(node.entityId) ?? 0) : 0, fading: false, hiddenAbove: above, matrixAutoUpdate: o.matrixAutoUpdate, matrixWorldAutoUpdate: o.matrixWorldAutoUpdate, posed, surface, hears: null };
       // Placed (static, loose) or posed by its hierarchy (animated): either way the scene's own matrix walks
       // (the renderer's, the batcher's, the texture streamer's) have nothing to compose for it. A posed part
       // left to them was composed again on every walk (a village-sized level with ~170 character parts: 1–2 walks a frame).
@@ -1206,20 +1263,24 @@ export class RenderGraph {
     const parts = h.parts;
     for (let pi = 0; pi < parts.length; pi += 1) {
       const p = parts[pi]!;
-      if (p.offset === null) continue;
-      p.object.matrixWorld.multiplyMatrices(node.matrixWorld, p.offset);
+      const off = p.offset;
+      if (off === null) continue;
+      if (p.offsetIdentity) copyMatrix16(mw, p.object.matrixWorld.elements);
+      else mulWorldOffset(mw, off.elements, p.object.matrixWorld.elements);
       this.placedNow += 1;
       if (p.fading) this.fader?.show(p.object, p.fade);
       if (p.surface) this.surfaces?.moved(p.object);
       if (!p.listed) continue;
       tellPlaced(p, this.membership);
-      this.noteStatic(p.object, true);
+      if (this.staticChanged !== null) this.noteStatic(p.object, true);
     }
     const switches = h.switches;
     for (let si = 0; si < switches.length; si += 1) {
       const sw = switches[si]!;
-      if (sw.offset === null) continue;
-      sw.lod.matrixWorld.multiplyMatrices(node.matrixWorld, sw.offset);
+      const off = sw.offset;
+      if (off === null) continue;
+      if (sw.offsetIdentity) copyMatrix16(mw, sw.lod.matrixWorld.elements);
+      else mulWorldOffset(mw, off.elements, sw.lod.matrixWorld.elements);
       this.movedSwitches.add(sw);
     }
   }

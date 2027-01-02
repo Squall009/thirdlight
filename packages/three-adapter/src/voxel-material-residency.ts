@@ -357,26 +357,46 @@ export function materialDistances(eye: readonly number[], velocity: readonly num
         dz -= sz * t;
       }
       const d2 = dx * dx + dy * dy + dz * dz;
-      const d = radius > 0 && d2 <= radius * radius ? 0 : Math.max(0, Math.sqrt(d2) - radius);
-      for (let i = 0; i < mats.length; i++) {
+      const mLen = mats.length;
+      let maxNeed = 0;
+      for (let i = 0; i < mLen; i++) {
         const m = mats[i]!;
-        if (m >= metLen) {
-          near.grow(m);
-          met = near.met;
-          metres = near.metres;
-          metLen = met.length;
+        if (m >= metLen || met[m] !== pass) {
+          maxNeed = Infinity;
+          break;
         }
-        if (met[m] !== pass) {
-          met[m] = pass;
-          order.push(m);
-        } else if (!(d < metres[m]!)) continue;
-        metres[m] = d;
-        of[m] = u;
+        const cur = metres[m]!;
+        if (cur > maxNeed) maxNeed = cur;
+      }
+      const needNear = maxNeed === Infinity || (mLen > 0 && maxNeed + radius > 0 && d2 < (maxNeed + radius) * (maxNeed + radius));
+      let d = -1;
+      if (needNear) {
+        d = radius > 0 && d2 <= radius * radius ? 0 : Math.max(0, Math.sqrt(d2) - radius);
+        for (let i = 0; i < mLen; i++) {
+          const m = mats[i]!;
+          if (m >= metLen) {
+            near.grow(m);
+            met = near.met;
+            metres = near.metres;
+            metLen = met.length;
+          }
+          if (met[m] !== pass) {
+            met[m] = pass;
+            order.push(m);
+          } else if (!(d < metres[m]!)) continue;
+          metres[m] = d;
+          of[m] = u;
+        }
       }
       if (ahead !== null && closeLimit > 0) {
         let ball: number;
         if (samePath) {
-          ball = d;
+          if (d >= 0) {
+            ball = d;
+          } else {
+            const cLim = closeLimit + radius;
+            ball = cLim <= 0 || d2 >= cLim * cLim ? closeLimit : radius > 0 && d2 <= radius * radius ? 0 : Math.max(0, Math.sqrt(d2) - radius);
+          }
         } else {
           let ax = dx0;
           let ay = dy0;
