@@ -153,29 +153,52 @@ const PLACE_COLUMN = PLACE_FLOATS / 4;
  * that went further, squared. `e` holds how it is placed from `from` on: its axes and its place, `column` numbers each.
  */
 function partStep(e: ArrayLike<number>, from: number, column: number, was: Float64Array, at: number, arm: number): number {
-  let far = 0;
-  for (let i = 0; i < 3; i += 1) far += (e[from + 3 * column + i]! - was[at + i]!) ** 2;
+  const p = from + 3 * column;
+  const dx = e[p]! - was[at]!;
+  const dy = e[p + 1]! - was[at + 1]!;
+  const dz = e[p + 2]! - was[at + 2]!;
+  let far = dx * dx + dy * dy + dz * dz;
+  const armSq = arm * arm;
   // A turn moves at least one of two axes by most of what it moves any point; they are as long as the part is scaled.
-  for (let axis = 0; axis < 2; axis += 1) {
-    let turn = 0;
-    let long = 0;
-    for (let i = 0; i < 3; i += 1) {
-      const v = e[from + axis * column + i]!;
-      turn += (v - was[at + 3 + axis * 3 + i]!) ** 2;
-      long += v * v;
-    }
-    if (long > 0) far = Math.max(far, (turn * arm * arm) / long);
+  const a0x = e[from]!;
+  const a0y = e[from + 1]!;
+  const a0z = e[from + 2]!;
+  const t0x = a0x - was[at + 3]!;
+  const t0y = a0y - was[at + 4]!;
+  const t0z = a0z - was[at + 5]!;
+  const long0 = a0x * a0x + a0y * a0y + a0z * a0z;
+  if (long0 > 0) {
+    const s0 = ((t0x * t0x + t0y * t0y + t0z * t0z) * armSq) / long0;
+    if (s0 > far) far = s0;
+  }
+  const f1 = from + column;
+  const a1x = e[f1]!;
+  const a1y = e[f1 + 1]!;
+  const a1z = e[f1 + 2]!;
+  const t1x = a1x - was[at + 6]!;
+  const t1y = a1y - was[at + 7]!;
+  const t1z = a1z - was[at + 8]!;
+  const long1 = a1x * a1x + a1y * a1y + a1z * a1z;
+  if (long1 > 0) {
+    const s1 = ((t1x * t1x + t1y * t1y + t1z * t1z) * armSq) / long1;
+    if (s1 > far) far = s1;
   }
   return far;
 }
 
 /** Keep how a part is placed ({@link partStep}'s `e`) in `into`, from `at` on. */
 function keepPart(e: ArrayLike<number>, from: number, column: number, into: Float64Array, at: number): void {
-  for (let i = 0; i < 3; i += 1) {
-    into[at + i] = e[from + 3 * column + i]!;
-    into[at + 3 + i] = e[from + i]!;
-    into[at + 6 + i] = e[from + column + i]!;
-  }
+  const f1 = from + column;
+  const p = from + 3 * column;
+  into[at] = e[p]!;
+  into[at + 1] = e[p + 1]!;
+  into[at + 2] = e[p + 2]!;
+  into[at + 3] = e[from]!;
+  into[at + 4] = e[from + 1]!;
+  into[at + 5] = e[from + 2]!;
+  into[at + 6] = e[f1]!;
+  into[at + 7] = e[f1 + 1]!;
+  into[at + 8] = e[f1 + 2]!;
 }
 
 /**
@@ -423,11 +446,18 @@ export class SceneMovers implements BatchMembership, StandingCasters {
   }
 
   stirs(o: THREE.Object3D): void {
-    const lod = o.userData[LOD_OWNER_KEY] as THREE.Object3D | undefined;
-    for (const t of [this.tracked.get(o)?.told, lod === undefined ? undefined : this.levelled.get(lod)]) {
-      if (t === undefined || t === null) continue;
+    const t = this.tracked.get(o)?.told;
+    if (t !== undefined && t !== null) {
       t.rest = restAfter(this.frame - t.frame, t.rest);
       t.frame = this.frame;
+    }
+    const lod = o.userData[LOD_OWNER_KEY] as THREE.Object3D | undefined;
+    if (lod !== undefined) {
+      const lt = this.levelled.get(lod);
+      if (lt !== undefined) {
+        lt.rest = restAfter(this.frame - lt.frame, lt.rest);
+        lt.frame = this.frame;
+      }
     }
   }
 
@@ -489,18 +519,32 @@ export class SceneMovers implements BatchMembership, StandingCasters {
     }
     const { was } = last;
     const joints = last.joints!;
-    if (far === 0) {
-      const arm = JOINT_REACH * radius;
-      for (let i = 0; i < joints.length; i += 1) {
-        const k = joints[i]!;
-        far = Math.max(far, posed !== null ? partStep(posed.places, posed.from[k]!, PLACE_COLUMN, was, i * PART_NUMBERS, arm) : partStep(skeleton.bones[k]!.matrixWorld.elements, 0, MATRIX_COLUMN, was, i * PART_NUMBERS, arm));
+    if (posed !== null) {
+      const { places, from } = posed;
+      if (far === 0) {
+        const arm = JOINT_REACH * radius;
+        for (let i = 0; i < joints.length; i += 1) {
+          const step = partStep(places, from[joints[i]!]!, PLACE_COLUMN, was, i * PART_NUMBERS, arm);
+          if (step > far) far = step;
+        }
       }
-    }
-    if (far <= MOVED_M * MOVED_M) return 0;
-    for (let i = 0; i < joints.length; i += 1) {
-      const k = joints[i]!;
-      if (posed !== null) keepPart(posed.places, posed.from[k]!, PLACE_COLUMN, was, i * PART_NUMBERS);
-      else keepPart(skeleton.bones[k]!.matrixWorld.elements, 0, MATRIX_COLUMN, was, i * PART_NUMBERS);
+      if (far <= MOVED_M * MOVED_M) return 0;
+      for (let i = 0; i < joints.length; i += 1) {
+        keepPart(places, from[joints[i]!]!, PLACE_COLUMN, was, i * PART_NUMBERS);
+      }
+    } else {
+      const { bones } = skeleton;
+      if (far === 0) {
+        const arm = JOINT_REACH * radius;
+        for (let i = 0; i < joints.length; i += 1) {
+          const step = partStep(bones[joints[i]!]!.matrixWorld.elements, 0, MATRIX_COLUMN, was, i * PART_NUMBERS, arm);
+          if (step > far) far = step;
+        }
+      }
+      if (far <= MOVED_M * MOVED_M) return 0;
+      for (let i = 0; i < joints.length; i += 1) {
+        keepPart(bones[joints[i]!]!.matrixWorld.elements, 0, MATRIX_COLUMN, was, i * PART_NUMBERS);
+      }
     }
     return Math.sqrt(far);
   }

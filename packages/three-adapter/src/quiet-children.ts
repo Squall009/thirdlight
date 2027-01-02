@@ -22,7 +22,6 @@ import { castsForMany, castsWithin } from './shadow-casters';
 
 /** In every how many looks each is asked what hardly ever changes (later once, when it takes another's place in the list). */
 export const QUIET_TURNS = 8;
-const PLANES = 6;
 
 type Drawn = THREE.Mesh & { isSkinnedMesh?: boolean; isInstancedMesh?: boolean; boundingSphere?: THREE.Sphere | null };
 
@@ -34,6 +33,9 @@ const liesWithinBounds = (o: Drawn): boolean =>
 
 const canBeKept = (o: Drawn): boolean =>
   o.isMesh === true && o.children.length === 0 && !o.matrixAutoUpdate && !o.matrixWorldAutoUpdate && (!o.frustumCulled || liesWithinBounds(o));
+
+const stillKept = (o: Drawn): boolean =>
+  o.children.length === 0 && !o.matrixAutoUpdate && !o.matrixWorldAutoUpdate && (!o.frustumCulled || (movesAreTold(o) && o.boundingSphere === undefined && !isInstanced(o.geometry) && !castsForMany(o)));
 
 /** The bounds of a geometry some of those kept draw, as they were last seen. */
 interface Bounds {
@@ -115,7 +117,7 @@ export class QuietChildren implements ObjectReader {
    * kept no longer, and goes to `again` with its place among the children: it is to be asked as the walk would have.
    */
   look(planes: Float64Array, see: (o: THREE.Object3D) => void, again: (o: THREE.Object3D, place: number) => void): void {
-    const { objects, seen } = this;
+    const { objects, seen, bounds, among } = this;
     this.turn = (this.turn + 1) % QUIET_TURNS;
     this.lookAtBounds();
     // (One that leaves has the last one put in its place: from the last on, none is passed over.)
@@ -126,12 +128,12 @@ export class QuietChildren implements ObjectReader {
         seen[i] = false;
         continue;
       }
-      const b = this.bounds[i]!;
+      const b = bounds[i]!;
       const inView = o.visible && (!o.frustumCulled || b === null || this.meets(i, b, planes));
       const other = b === null ? o.frustumCulled : o.geometry !== b.geometry;
       // (A draw is recorded after it was seen.)
-      if (other || (due && !canBeKept(o)) || ((inView || seen[i]!) && this.recorded(o))) {
-        const { place } = this.among[i]!;
+      if (other || (due && !stillKept(o)) || ((inView || seen[i]!) && this.recorded(o))) {
+        const { place } = among[i]!;
         this.leave(i);
         if (o.visible) again(o, place);
         continue;
@@ -176,7 +178,12 @@ export class QuietChildren implements ObjectReader {
     const y = spheres[p + 1]!;
     const z = spheres[p + 2]!;
     const r = -spheres[p + 3]!;
-    for (let k = 0; k < PLANES * 4; k += 4) if (planes[k]! * x + planes[k + 1]! * y + planes[k + 2]! * z + planes[k + 3]! < r) return false;
+    if (planes[0]! * x + planes[1]! * y + planes[2]! * z + planes[3]! < r) return false;
+    if (planes[4]! * x + planes[5]! * y + planes[6]! * z + planes[7]! < r) return false;
+    if (planes[8]! * x + planes[9]! * y + planes[10]! * z + planes[11]! < r) return false;
+    if (planes[12]! * x + planes[13]! * y + planes[14]! * z + planes[15]! < r) return false;
+    if (planes[16]! * x + planes[17]! * y + planes[18]! * z + planes[19]! < r) return false;
+    if (planes[20]! * x + planes[21]! * y + planes[22]! * z + planes[23]! < r) return false;
     return true;
   }
 

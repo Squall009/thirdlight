@@ -224,7 +224,7 @@ interface RuleDraws {
   /** A point source's rule as rows of the scene's culled-instance table (WebGPU; its rings are not drawn then). */
   rows: CoverRows | null;
   /** From where, in which frame, and after how many changes the chunks a rule drawn from rows reaches were last gone through (null: not yet). */
-  asked: { readonly eyes: readonly (readonly [number, number])[]; readonly frame: number; readonly changes: number } | null;
+  asked: { readonly eyes: [number, number][]; frame: number; changes: number } | null;
 }
 
 interface SourceBase {
@@ -371,6 +371,7 @@ export class CoverGpu {
   private readonly rowSlice = new CoverFrameSlice();
   /** The farthest a source's cover may reach (its world's cover reach; null: its rules' own distance). */
   private reachOf: (id: string) => number | null = () => null;
+  private readonly eyeScratch: [number, number][] = [];
 
   constructor(private readonly deps: CoverGpuDeps) {
     installCoverPlacement();
@@ -511,15 +512,23 @@ export class CoverGpu {
     // The eye in the source's frame (turned back by its yaw): its chunks and reach are measured there.
     const c = Math.cos(src.yaw);
     const sn = Math.sin(src.yaw);
-    const eyes: [number, number][] = [];
-    for (let i = 0; i < view.eyeCount; i += 1) {
+    const eyeCount = view.eyeCount;
+    const eyes = this.eyeScratch;
+    eyes.length = eyeCount;
+    for (let i = 0; i < eyeCount; i += 1) {
       const dx0 = view.eyes[i * EYE]! - o[0];
       const dz0 = view.eyes[i * EYE + 2]! - o[2];
-      const [ex, ez] = [c * dx0 - sn * dz0, sn * dx0 + c * dz0];
-      eyes.push([ex, ez]);
+      const ex = c * dx0 - sn * dz0;
+      const ez = sn * dx0 + c * dz0;
+      let slot = eyes[i];
+      if (slot === undefined) eyes[i] = slot = [ex, ez];
+      else {
+        slot[0] = ex;
+        slot[1] = ez;
+      }
       src.eyes.put(i, ex, 0, ez);
     }
-    src.eyes.count(eyes.length);
+    src.eyes.count(eyeCount);
     for (const rd of src.draws!) {
       let atlas = src.atlases.get(rd.rule.id);
       if (atlas === undefined) {
@@ -545,33 +554,71 @@ export class CoverGpu {
         atlas.forget(this.frame);
         points.value = atlas.texture;
       }
-      if (rows && !this.goesThrough(rd, src, eyes)) continue;
+      if (rows && !this.goesThrough(rd, src, eyes, eyeCount)) continue;
       // The chunks the rule's reach meets: their sets asked for (again where their ground changed).
       const asks = rows ? reach + ASKS_AHEAD_M : reach;
+      const asksSq = asks * asks;
       const near: { e: ReturnType<CoverPointAtlas['entry']>; dmin: number; dmax: number }[] = [];
-      for (const [cx, cz] of chunksNear(eyes, asks, W, D)) {
-        if (!src.chunks.has(`${cx},${cz}`)) continue;
-        // From the eye nearest to it, as its points are drawn.
-        let dmin = Infinity;
-        let dmax = Infinity;
-        for (const [ex, ez] of eyes) {
-          const dx = Math.max(cx * W - ex, 0, ex - (cx + 1) * W);
-          const dz = Math.max(cz * D - ez, 0, ez - (cz + 1) * D);
-          dmin = Math.min(dmin, Math.hypot(dx, dz));
-          const fx = Math.max(Math.abs(cx * W - ex), Math.abs((cx + 1) * W - ex));
-          const fz = Math.max(Math.abs(cz * D - ez), Math.abs((cz + 1) * D - ez));
-          dmax = Math.min(dmax, Math.hypot(fx, fz));
+      for (let i = 0; i < eyeCount; i += 1) {
+        const ex0 = eyes[i]![0];
+        const ez0 = eyes[i]![1];
+        const czMin = Math.floor((ez0 - asks) / D);
+        const czMax = Math.floor((ez0 + asks) / D);
+        const cxMin = Math.floor((ex0 - asks) / W);
+        const cxMax = Math.floor((ex0 + asks) / W);
+        for (let cz = czMin; cz <= czMax; cz += 1) {
+          const z0 = cz * D;
+          const z1 = z0 + D;
+          for (let cx = cxMin; cx <= cxMax; cx += 1) {
+            let listed = false;
+            for (let k = 0; k < i; k += 1) {
+              const exk = eyes[k]![0];
+              const ezk = eyes[k]![1];
+              if (
+                cx >= Math.floor((exk - asks) / W) &&
+                cx <= Math.floor((exk + asks) / W) &&
+                cz >= Math.floor((ezk - asks) / D) &&
+                cz <= Math.floor((ezk + asks) / D)
+              ) {
+                listed = true;
+                break;
+              }
+            }
+            if (listed) continue;
+            const x0 = cx * W;
+            const x1 = x0 + W;
+            let dminSq = Infinity;
+            for (let k = 0; k < eyeCount; k += 1) {
+              const ex = eyes[k]![0];
+              const ez = eyes[k]![1];
+              const dx = ex < x0 ? x0 - ex : ex > x1 ? ex - x1 : 0;
+              const dz = ez < z0 ? z0 - ez : ez > z1 ? ez - z1 : 0;
+              const dSq = dx * dx + dz * dz;
+              if (dSq < dminSq) dminSq = dSq;
+            }
+            if (dminSq >= asksSq) continue;
+            const key = `${cx},${cz}`;
+            if (!src.chunks.has(key)) continue;
+            const e = atlas.entry(cx, cz, this.frame, key);
+            if (e.stale && !e.asked) this.askPoints(src, rd.rule, atlas, e);
+            if (rows || e.set === null || e.set.count === 0) continue;
+            let dmax = Infinity;
+            for (let k = 0; k < eyeCount; k += 1) {
+              const ex = eyes[k]![0];
+              const ez = eyes[k]![1];
+              const fx = Math.max(Math.abs(x0 - ex), Math.abs(x1 - ex));
+              const fz = Math.max(Math.abs(z0 - ez), Math.abs(z1 - ez));
+              const f = Math.hypot(fx, fz);
+              if (f < dmax) dmax = f;
+            }
+            // Culled by its box (the points' heights and the copies' rise over them), its centre where the source stands.
+            const half = (e.set.high - e.set.low + rise) / 2;
+            const lx = (cx + 0.5) * W;
+            const lz = (cz + 0.5) * D;
+            if (view.side(o[0] + c * lx + sn * lz, o[1] + (e.set.low + e.set.high + rise) / 2, o[2] - sn * lx + c * lz, Math.sqrt((W * W + D * D) / 4 + half * half)) === SphereSide.Outside) continue;
+            near.push({ e, dmin: Math.sqrt(dminSq), dmax });
+          }
         }
-        if (dmin >= asks) continue;
-        const e = atlas.entry(cx, cz, this.frame);
-        if (e.stale && !e.asked) this.askPoints(src, rd.rule, atlas, e);
-        if (rows || e.set === null || e.set.count === 0) continue;
-        // Culled by its box (the points' heights and the copies' rise over them), its centre where the source stands.
-        const half = (e.set.high - e.set.low + rise) / 2;
-        const lx = (cx + 0.5) * W;
-        const lz = (cz + 0.5) * D;
-        if (view.side(o[0] + c * lx + sn * lz, o[1] + (e.set.low + e.set.high + rise) / 2, o[2] - sn * lx + c * lz, Math.sqrt((W * W + D * D) / 4 + half * half)) === SphereSide.Outside) continue;
-        near.push({ e, dmin, dmax });
       }
       if (rows) continue;
       rd.plan.rings.forEach((ring, k) => {
@@ -593,11 +640,38 @@ export class CoverGpu {
    * Whether the chunks a rule drawn from rows reaches are gone through in this frame: the eyes (in the source's frame)
    * went on since the last time, something changed, or it was a while ago (what nobody asks for is forgotten).
    */
-  private goesThrough(rd: RuleDraws, src: PointSource, eyes: readonly (readonly [number, number])[]): boolean {
+  private goesThrough(rd: RuleDraws, src: PointSource, eyes: readonly (readonly [number, number])[], eyeCount: number): boolean {
     const last = rd.asked;
-    const near = (a: readonly [number, number], b: readonly [number, number]): boolean => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 < ASKS_AHEAD_M ** 2;
-    if (last !== null && last.changes === src.changes && this.frame - last.frame < ASKS_EVERY_FRAMES && last.eyes.length === eyes.length && last.eyes.every((e, i) => near(e, eyes[i]!))) return false;
-    rd.asked = { eyes, frame: this.frame, changes: src.changes };
+    if (last !== null && last.changes === src.changes && this.frame - last.frame < ASKS_EVERY_FRAMES && last.eyes.length === eyeCount) {
+      const maxSq = ASKS_AHEAD_M * ASKS_AHEAD_M;
+      let same = true;
+      for (let i = 0; i < eyeCount; i += 1) {
+        const dx = last.eyes[i]![0] - eyes[i]![0];
+        const dz = last.eyes[i]![1] - eyes[i]![1];
+        if (dx * dx + dz * dz >= maxSq) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return false;
+    }
+    if (last === null) {
+      const copy: [number, number][] = new Array(eyeCount);
+      for (let i = 0; i < eyeCount; i += 1) copy[i] = [eyes[i]![0], eyes[i]![1]];
+      rd.asked = { eyes: copy, frame: this.frame, changes: src.changes };
+    } else {
+      last.eyes.length = eyeCount;
+      for (let i = 0; i < eyeCount; i += 1) {
+        const slot = last.eyes[i];
+        if (slot === undefined) last.eyes[i] = [eyes[i]![0], eyes[i]![1]];
+        else {
+          slot[0] = eyes[i]![0];
+          slot[1] = eyes[i]![1];
+        }
+      }
+      last.frame = this.frame;
+      last.changes = src.changes;
+    }
     return true;
   }
 
