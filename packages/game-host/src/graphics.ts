@@ -93,11 +93,23 @@ export interface GraphicsObservation {
 
 const keyOf = (namespace: string): string => `${namespace}:graphics`;
 
-/** The record of an earlier run (without one, or with a damaged one: nothing chosen). */
+/** Legacy quality choice written before the dedicated `graphics` record existed. */
+function legacyQuality(storage: SaveStorage | undefined, namespace: string): string | null {
+  try {
+    const text = storage?.get(`${namespace}:shell-settings`) ?? null;
+    const raw: unknown = text !== null && text.length <= SAVE_MAX_BYTES ? JSON.parse(text) : null;
+    return isPlainObject(raw) && typeof raw['quality'] === 'string' ? raw['quality'] : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The record of an earlier run (without one, falls back to legacy shell-settings quality; damaged: nothing chosen). */
 export function keptGraphics(storage: SaveStorage | undefined, namespace: string): GraphicsRecord {
   try {
     const text = storage?.get(keyOf(namespace)) ?? null;
-    const raw: unknown = text !== null && text.length <= SAVE_MAX_BYTES ? JSON.parse(text) : null;
+    if (text === null) return { quality: legacyQuality(storage, namespace), set: NO_GRAPHICS_CHOICES };
+    const raw: unknown = text.length <= SAVE_MAX_BYTES ? JSON.parse(text) : null;
     if (isPlainObject(raw)) return { quality: typeof raw['quality'] === 'string' ? raw['quality'] : null, set: graphicsChoicesOf(raw['set']) };
   } catch {
     // A damaged record: as if there were none.

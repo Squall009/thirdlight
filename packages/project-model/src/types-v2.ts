@@ -206,8 +206,10 @@ export interface ColliderComponent {
   camera?: ColliderCameraMode;
   /** Whether those who notice others (`senses`) see through it (absent: they do not). */
   sight?: ColliderSightMode;
-  /** How much of a sound is gone behind it, 0 (a fence) to 1 (absent: a closed door, 0.5; acoustics.ts). */
+  /** How much of a sound is gone behind it, 0 (a fence) to 1 (absent: by size or 0.5 for a closed door; acoustics.ts). */
   muffle?: number;
+  /** How well it throws sound back, 0 (soft) to 1 (bright; absent: 0.4; ignored when muffle is 0). */
+  echo?: number;
 }
 
 /**

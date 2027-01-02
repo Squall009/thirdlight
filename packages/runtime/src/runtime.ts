@@ -459,7 +459,7 @@ export class RuntimeInstance implements Runtime {
     }, args.spriteSheets);
     this.animators.add(args.initialEntities);
     // The audio intent log (clip lengths from the snapshot's recorded durations).
-    this.sound = new RuntimeSound(new AudioMixer(this.sim.hz, args.audioDurations, () => this.sim.stepIndex), args.settings, { sim: this.sim, players: this.players, drawn: this, voxels: () => this.entities.voxels.api, colliderOf: (id) => this.chars.colliders.colliderOf(id) });
+    this.sound = new RuntimeSound(new AudioMixer(this.sim.hz, args.audioDurations, () => this.sim.stepIndex), args.settings, { sim: this.sim, players: this.players, drawn: this, voxels: () => this.entities.voxels.api, colliderOf: (id) => this.chars.colliders.colliderOf(id), soundColliderOf: (id) => this.chars.colliders.soundColliderOf(id) });
     // The views and the start set's shots.
     this.views = new RuntimeViews(this.sim.hz, args.viewLens, {
       worldOf: (id, position, rotation) => this.sim.worldTransformOf(id, position, rotation),

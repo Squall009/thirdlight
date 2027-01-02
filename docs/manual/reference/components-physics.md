@@ -60,7 +60,8 @@ A solid shape the player stands on and bumps into (a box, a sphere, a capsule, a
 | `layers` | list of string, identifier, 1–32 chars, 1–16 items, distinct |  |  | **Collision layers.** The collision layers it is in (3D; absent: "default"). Script queries filter by layer; name layers in the project's collision layers. (scripts read) |
 | `camera` | enum: `stop`, `pass` |  |  | **Follow camera.** What a follow camera does when this comes between it and its target: stops in front of it, or looks past it and stays where it is. Absent: it looks past people, animals and loose objects (a physics body) and stops at everything else. (scripts read; choices: `stop` = Stops in front, `pass` = Looks past) |
 | `sight` | enum: `stop`, `pass` |  |  | **Eyes.** Whether those who notice others (Senses) see through it: a pane of glass, a fence, a net. Absent: it hides who is behind it. (scripts read; choices: `stop` = Stop at it, `pass` = See through it) |
-| `muffle` | number |  | 0 – 1, step 0.05 | **Muffles sound.** How much of a sound is gone behind it: 0 a fence, 1 nothing comes through. Absent: 0.5, a closed door. (scripts read) |
+| `muffle` | number |  | 0 – 1, step 0.05 | **Muffles sound.** Share of sound lost behind it (0 fence, 1 silent; absent: by size or 0.5). (scripts read) |
+| `echo` | number |  | 0 – 1, step 0.05 | **Echo.** Echo (0 soft, 1 bright; absent: 0.4). (scripts read) |
 
 Scene-view handles:
 
