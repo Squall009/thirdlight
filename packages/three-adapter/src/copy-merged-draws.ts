@@ -815,30 +815,44 @@ export class CopyMergedGroup {
    * when most of what it names rests.
    */
   listFirst(opts: CopyMergedCollectOptions, filter: ((row: CopyRow, pass: CopyMergedPass) => boolean) | undefined): void {
+    if (!opts.ran) {
+      this.inView = 0;
+      return;
+    }
     const { memberList: members } = this;
+    const mLen = members.length;
     const list = this.offsets.first;
     const stride = opts.argsStride * 4;
     const pooled = opts.argsPooled * 4;
-    const ran = opts.ran;
     const hasFilter = filter !== undefined;
     let inView = 0;
     let holds = true;
-    for (let m = 0; m < members.length; m += 1) {
-      const row = members[m]!;
-      // (One this frame lists for other passes alone would be drawn from its place.)
-      if (row.row < 0) continue;
-      const wanted = ran && row.cap > 0 && row.copies >= 0 && !row.otherOnly && row.firstPass && (!hasFilter || filter(row, 'first'));
-      if (wanted) inView += 1;
-      holds &&= row.namedAt === (wanted ? row.row * stride + pooled : -1);
+    if (!hasFilter) {
+      for (let m = 0; m < mLen; m += 1) {
+        const row = members[m]!;
+        if (row.row < 0) continue;
+        const wanted = row.cap > 0 && row.copies >= 0 && !row.otherOnly && row.firstPass;
+        if (wanted) inView += 1;
+        holds &&= row.namedAt === (wanted ? row.row * stride + pooled : -1);
+      }
+    } else {
+      for (let m = 0; m < mLen; m += 1) {
+        const row = members[m]!;
+        // (One this frame lists for other passes alone would be drawn from its place.)
+        if (row.row < 0) continue;
+        const wanted = row.cap > 0 && row.copies >= 0 && !row.otherOnly && row.firstPass && filter(row, 'first');
+        if (wanted) inView += 1;
+        holds &&= row.namedAt === (wanted ? row.row * stride + pooled : -1);
+      }
     }
     this.inView = inView;
     const keeps = list.length - inView <= Math.max(RESTING_LEAST, inView);
     if (inView === 0 || (holds && keeps)) return;
     list.length = 0;
-    for (let m = 0; m < members.length; m += 1) {
+    for (let m = 0; m < mLen; m += 1) {
       const row = members[m]!;
       const named = row.row >= 0
-        ? ran && row.cap > 0 && row.copies >= 0 && !row.otherOnly && row.firstPass && (!hasFilter || filter(row, 'first'))
+        ? row.cap > 0 && row.copies >= 0 && !row.otherOnly && row.firstPass && (!hasFilter || filter(row, 'first'))
         : keeps && row.place >= 0 && row.namedAt >= 0;
       row.namedAt = named ? row.place * stride + pooled : -1;
       if (named) list.push(row.namedAt);
@@ -1048,9 +1062,9 @@ export class CopyMergedDraws {
     if (this.mergedPath !== 'first-instance') return;
     if (pass === 'second') {
       const hidden = this.secondHideGroups;
-      for (let g = 0; g < hidden.length; g += 1) {
+      for (let g = 0, gLen = hidden.length; g < gLen; g += 1) {
         const members = hidden[g]!.memberList;
-        for (let m = 0; m < members.length; m += 1) {
+        for (let m = 0, mLen = members.length; m < mLen; m += 1) {
           const mesh = members[m]!.mesh;
           if (mesh.visible && mesh.children.length === 0) {
             mesh.visible = false;
@@ -1064,9 +1078,9 @@ export class CopyMergedDraws {
     const opts = this.passOpts.first;
     if (opts === undefined) return;
     const hidden = this.firstHideGroups;
-    for (let g = 0; g < hidden.length; g += 1) {
+    for (let g = 0, gLen = hidden.length; g < gLen; g += 1) {
       const members = hidden[g]!.memberList;
-      for (let m = 0; m < members.length; m += 1) {
+      for (let m = 0, mLen = members.length; m < mLen; m += 1) {
         const mesh = members[m]!.mesh;
         if (mesh.visible && mesh.children.length === 0) {
           mesh.visible = false;

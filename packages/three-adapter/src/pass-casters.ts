@@ -205,8 +205,12 @@ export class PassCasters implements CastersOfPass, PickedCopies {
 
   choose(_camera: THREE.Camera, planes: Float64Array, meets: CasterRegionTest | null, takes: MemberTest | null, known: KnownSlots | null = null): number {
     const { batch, picked } = this;
-    const spheres = batch.slotSpheres();
     const count = batch.count;
+    if (count === 0) {
+      this.chosen = 0;
+      return 0;
+    }
+    const spheres = batch.slotSpheres();
     const heldAt = known !== null ? known.heldAt : null;
     const first = known !== null ? known.first : 0;
     const losses = known !== null ? known.losses : 0;
@@ -217,6 +221,42 @@ export class PassCasters implements CastersOfPass, PickedCopies {
     const p16 = planes[16]!, p17 = planes[17]!, p18 = planes[18]!, p19 = planes[19]!;
     const p20 = planes[20]!, p21 = planes[21]!, p22 = planes[22]!, p23 = planes[23]!;
     let n = 0;
+    if (meets === null && takes === null) {
+      if (heldAt === null) {
+        for (let i = 0; i < count; i += 1) {
+          const base = i * 4;
+          const x = spheres[base]!, y = spheres[base + 1]!, z = spheres[base + 2]!, nr = -spheres[base + 3]!;
+          if (
+            p0 * x + p1 * y + p2 * z + p3 < nr ||
+            p4 * x + p5 * y + p6 * z + p7 < nr ||
+            p8 * x + p9 * y + p10 * z + p11 < nr ||
+            p12 * x + p13 * y + p14 * z + p15 < nr ||
+            p16 * x + p17 * y + p18 * z + p19 < nr ||
+            p20 * x + p21 * y + p22 * z + p23 < nr
+          ) continue;
+          picked[n] = i;
+          n += 1;
+        }
+      } else {
+        for (let i = 0; i < count; i += 1) {
+          if (heldAt[first + i] === losses) continue;
+          const base = i * 4;
+          const x = spheres[base]!, y = spheres[base + 1]!, z = spheres[base + 2]!, nr = -spheres[base + 3]!;
+          if (
+            p0 * x + p1 * y + p2 * z + p3 < nr ||
+            p4 * x + p5 * y + p6 * z + p7 < nr ||
+            p8 * x + p9 * y + p10 * z + p11 < nr ||
+            p12 * x + p13 * y + p14 * z + p15 < nr ||
+            p16 * x + p17 * y + p18 * z + p19 < nr ||
+            p20 * x + p21 * y + p22 * z + p23 < nr
+          ) continue;
+          picked[n] = i;
+          n += 1;
+        }
+      }
+      this.chosen = n;
+      return n;
+    }
     for (let i = 0; i < count; i += 1) {
       if (heldAt !== null && heldAt[first + i] === losses) continue;
       const base = i * 4;

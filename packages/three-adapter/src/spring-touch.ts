@@ -448,15 +448,18 @@ export class SpringTouch {
       const l = links[n]!;
       const a = l.a * 3, b = l.b * 3;
       let dx = x[b]! - x[a]!, dy = x[b + 1]! - x[a + 1]!, dz = x[b + 2]! - x[a + 2]!;
-      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (d < 1e-9) continue;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < 1e-18) continue;
       const rest = l.rest * this.scale;
-      const want = Math.min(rest * LINK_MOST, Math.max(rest * LINK_LEAST, d));
-      if (want !== d) {
+      const lo = rest * LINK_LEAST, hi = rest * LINK_MOST;
+      if (d2 < lo * lo || d2 > hi * hi) {
+        const d = Math.sqrt(d2);
+        const want = d < lo ? lo : hi;
         const go = (0.5 * (want - d)) / d;
         x[a]! -= dx * go; x[a + 1]! -= dy * go; x[a + 2]! -= dz * go;
         x[b]! += dx * go; x[b + 1]! += dy * go; x[b + 2]! += dz * go;
-        dx *= want / d; dy *= want / d; dz *= want / d;
+        const k = want / d;
+        dx *= k; dy *= k; dz *= k;
       }
       const rx = rail[n * 3]!, ry = rail[n * 3 + 1]!, rz = rail[n * 3 + 2]!;
       const apart = rx * rx + ry * ry + rz * rz, along = dx * rx + dy * ry + dz * rz;
@@ -472,15 +475,16 @@ export class SpringTouch {
   private together({ at, length }: TouchStrip): void {
     const { x } = this;
     const r = at * 3;
+    const rx = x[r]!, ry = x[r + 1]!, rz = x[r + 2]!;
     let reach = 0;
     for (let k = 0; k < length.length; k += 1) {
       const i = r + (k + 1) * 3;
       reach += length[k]!;
-      const dx = x[i]! - x[r]!, dy = x[i + 1]! - x[r + 1]!, dz = x[i + 2]! - x[r + 2]!;
-      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if (d <= reach) continue;
-      const less = reach / d;
-      x[i] = x[r]! + dx * less; x[i + 1] = x[r + 1]! + dy * less; x[i + 2] = x[r + 2]! + dz * less;
+      const dx = x[i]! - rx, dy = x[i + 1]! - ry, dz = x[i + 2]! - rz;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 <= reach * reach) continue;
+      const less = reach / Math.sqrt(d2);
+      x[i] = rx + dx * less; x[i + 1] = ry + dy * less; x[i + 2] = rz + dz * less;
     }
     for (let k = 0; k < length.length; k += 1) {
       const o = r + k * 3, i = o + 3;
