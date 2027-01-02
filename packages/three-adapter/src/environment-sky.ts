@@ -147,7 +147,7 @@ export class EnvironmentSky {
     this.scene = d.scene;
     this.own = d.scene.background;
     this.domes = new Domes(d.scene, d.drift);
-    this.images = new SkyImages({ renderer: d.renderer, loadTexture: d.loadTexture, arrived: () => d.onChange?.() });
+    this.images = new SkyImages({ renderer: d.renderer, loadTexture: d.loadTexture, arrived: () => d.onChange?.(), ...(d.ahead !== undefined ? { turns: d.ahead.turns } : {}) });
     this.light = new SkyLight({ renderer: d.renderer, scene: d.scene, drift: d.drift, ...(d.ahead !== undefined ? { turns: d.ahead.turns, toCome: () => d.ahead!.toCome() } : {}) });
   }
 
