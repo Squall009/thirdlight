@@ -245,7 +245,7 @@ class Listed implements MoveHearer {
 
   constructor(
     readonly o: THREE.Object3D,
-    private readonly of: SceneMovers,
+    readonly of: SceneMovers,
   ) {}
 
   moved(): void {
@@ -253,8 +253,13 @@ class Listed implements MoveHearer {
   }
 }
 
+interface TrackedMesh extends THREE.Object3D {
+  _tlMover?: Listed;
+}
+
 export class SceneMovers implements BatchMembership, StandingCasters {
   private readonly tracked = new Map<THREE.Object3D, Listed>();
+  private shared = false;
   /** The listed meshes posed every frame, whether they move or not. */
   private readonly posed = new Set<Listed>();
   /** Where each of those was when it last moved: a skeleton's joints that are looked at, or the mesh itself. */
@@ -284,29 +289,45 @@ export class SceneMovers implements BatchMembership, StandingCasters {
   /** `statics`: what the key light's kept maps hear (null: there are none). */
   constructor(private readonly statics: Pick<StaticShadowRevision, 'strayed' | 'relevelled'> | null = null) {}
 
+  private listedOf(o: THREE.Object3D): Listed | undefined {
+    const l = (o as TrackedMesh)._tlMover;
+    if (l !== undefined && l.of === this) return l;
+    return this.shared ? this.tracked.get(o) : undefined;
+  }
+
   listed(o: THREE.Object3D): void {
     const m = o as THREE.Mesh;
     if (m.isMesh !== true || (m as THREE.InstancedMesh).isInstancedMesh === true) return;
-    let l = this.tracked.get(o);
-    if (l === undefined) this.tracked.set(o, (l = new Listed(o, this)));
+    let l = this.listedOf(o);
+    if (l === undefined) {
+      l = new Listed(o, this);
+      this.tracked.set(o, l);
+      const prev = (o as TrackedMesh)._tlMover;
+      if (prev !== undefined && prev.of !== this) {
+        this.shared = true;
+        prev.of.shared = true;
+      }
+      (o as TrackedMesh)._tlMover = l;
+    }
     this.isPosed(l);
     this.noteMover(l, true, true);
   }
 
   unlisted(o: THREE.Object3D, byLevel = false): void {
-    const l = this.tracked.get(o);
+    const l = this.listedOf(o);
     if (l === undefined) return;
     this.tracked.delete(o);
+    if ((o as TrackedMesh)._tlMover === l) (o as TrackedMesh)._tlMover = undefined;
     this.noteMover(l, false, false, byLevel);
     this.posed.delete(l);
   }
 
   moved(o: THREE.Object3D): void {
-    this.tracked.get(o)?.moved();
+    this.listedOf(o)?.moved();
   }
 
   hears(o: THREE.Object3D, into: MoveHearer[]): void {
-    const l = this.tracked.get(o);
+    const l = this.listedOf(o);
     if (l !== undefined) into.push(l);
   }
 
@@ -348,7 +369,7 @@ export class SceneMovers implements BatchMembership, StandingCasters {
       root.traverse((o) => {
         if (!o.castShadow || (o as THREE.Mesh).isMesh !== true) return;
         // A draw of many objects that does not say where they are: anywhere.
-        if (!(this.tracked.has(o) && placeSphere(o)) && castsWithin(o, _sphere) === null) _sphere.set(_origin, Infinity);
+        if (!(this.listedOf(o) !== undefined && placeSphere(o)) && castsWithin(o, _sphere) === null) _sphere.set(_origin, Infinity);
         this.noteSphere(this.shownFrame);
       });
     }
@@ -365,7 +386,7 @@ export class SceneMovers implements BatchMembership, StandingCasters {
    * went where: {@link noteMoved}.) Its wind, and what else depends on how near an eye is to it, is asked by these.
    */
   rebound(o: THREE.Object3D): void {
-    const told = this.tracked.get(o)?.told ?? null;
+    const told = this.listedOf(o)?.told ?? null;
     if (told === null || !placeSphere(o)) return;
     told.x = _sphere.center.x;
     told.y = _sphere.center.y;
@@ -397,7 +418,10 @@ export class SceneMovers implements BatchMembership, StandingCasters {
    * and nothing else changes its shadow either (0: it moves, moved just now, or is not known here).
    */
   standsSince(o: THREE.Object3D): number {
-    const t = this.tracked.get(o)?.told ?? null;
+    return this.standsListed(o, this.listedOf(o)?.told ?? null);
+  }
+
+  private standsListed(o: THREE.Object3D, t: Told | null): number {
     // (What moved just now is asked for by every map that draws it: whatever else became of it is looked at once it rests.)
     if (t === null || this.frame - t.frame < t.rest) return 0;
     if (t.lookedAt === 0 || this.frame - t.lookedAt >= LOOKS_APART) this.lookAt(o, t);
@@ -424,8 +448,8 @@ export class SceneMovers implements BatchMembership, StandingCasters {
     if (within === 0) return false;
     if (within === null || this.eyes === null) return true;
     if (t.swaysAt === this.frame) return t.sways!;
-    const away = Math.sqrt(nearestSq(this.eyes, t.x, t.y, t.z)) - t.radius;
-    const sways = away < Math.max(within, INTERACTION_REACH_M) + (t.sways === true ? SWAY_BAND_M : 0);
+    const lim = Math.max(within, INTERACTION_REACH_M) + (t.sways === true ? SWAY_BAND_M : 0) + t.radius;
+    const sways = lim > 0 && nearestSq(this.eyes, t.x, t.y, t.z) < lim * lim;
     if (t.sways !== null && sways !== t.sways) {
       if (sways) t.rest = restAfter(this.frame - t.frame, t.rest);
       t.frame = this.frame;
@@ -438,7 +462,8 @@ export class SceneMovers implements BatchMembership, StandingCasters {
   stands(o: THREE.Object3D): boolean {
     // A draw of many objects tells the static maps of them itself.
     if (castsForMany(o)) return false;
-    if (this.tracked.has(o)) return this.standsSince(o) !== 0;
+    const l = this.listedOf(o);
+    if (l !== undefined) return this.standsListed(o, l.told) !== 0;
     // It left the scene for another level of detail of its thing, which casts nearly the same.
     const lod = o.userData[LOD_OWNER_KEY] as THREE.Object3D | undefined;
     const thing = lod === undefined ? undefined : this.levelled.get(lod);
@@ -446,7 +471,7 @@ export class SceneMovers implements BatchMembership, StandingCasters {
   }
 
   stirs(o: THREE.Object3D): void {
-    const t = this.tracked.get(o)?.told;
+    const t = this.listedOf(o)?.told;
     if (t !== undefined && t !== null) {
       t.rest = restAfter(this.frame - t.frame, t.rest);
       t.frame = this.frame;
@@ -468,7 +493,7 @@ export class SceneMovers implements BatchMembership, StandingCasters {
 
   /** What the mesh `o` draws or wears was changed where it stands: it casts otherwise from now on. */
   changedInPlace(o: THREE.Object3D): void {
-    if (!this.tracked.has(o) || isStaticCaster(o)) return;
+    if (this.listedOf(o) === undefined || isStaticCaster(o)) return;
     this.stirs(o);
     this.statics?.strayed(o);
   }

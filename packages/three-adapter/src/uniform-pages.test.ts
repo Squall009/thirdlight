@@ -187,4 +187,118 @@ describe('the uniforms of all draws in pages', () => {
     expect(r).toEqual({ buffer: c.made[0] });
     expect(c.read(r!)[16383]).toBe(2);
   });
+
+  it('upload only the dirty 256-byte unit for a multi-unit UniformsGroup when one uniform changes', () => {
+    const c = card();
+    installUniformPages(c);
+    const group = new Group('multi');
+    const uniforms: Array<{ value: number; offset: number; index: number; itemSize: number; boundary: number; getType: () => string }> = [];
+    for (let i = 0; i < 2048; i += 1) {
+      const u = Object.assign(new NumberUniform(`n${i}`, 3), { offset: i, index: i, itemSize: 1, boundary: 4, getType: () => 'float' });
+      group.addUniform(u);
+      uniforms.push(u);
+    }
+    const writes: Array<{ at: number; count: number }> = [];
+    const origWrite = c.queue.writeBuffer;
+    c.queue.writeBuffer = (to, at, data, from = 0, count = data.length - from) => {
+      writes.push({ at, count });
+      origWrite(to, at, data, from, count);
+    };
+    c.backend.createUniformBuffer(group);
+    expect(group.update()).toBe(true);
+    expect(group.updateRanges.length).toBe(0);
+    c.backend.updateBinding(group);
+    c.queue.submit([]);
+    writes.length = 0;
+
+    // Change only the final uniform in unit 31 (offset 2047).
+    uniforms[2047]!.value = 99;
+    expect(group.update()).toBe(true);
+    expect(group.updateRanges.length).toBe(0);
+    c.backend.updateBinding(group);
+    c.queue.submit([]);
+    expect(writes).toEqual([{ at: 31 * UNIT, count: UNIT / 4 }]);
+    const [r] = c.bind(group);
+    const vals = c.read(r!);
+    expect(vals[0]).toBe(3);
+    expect(vals[2046]).toBe(3);
+    expect(vals[2047]).toBe(99);
+  });
+
+  it('upload both units when a dirty uniform spans a 256-byte boundary, and fall back to whole upload without ranges', () => {
+    const c = card();
+    installUniformPages(c);
+    const group = new Group('spanning');
+    for (let i = 0; i < 128; i += 1) {
+      group.addUniform(Object.assign(new NumberUniform(`s${i}`, 5), { offset: i, index: i, itemSize: 1, boundary: 4, getType: () => 'float' }));
+    }
+    const writes: Array<{ at: number; count: number }> = [];
+    const origWrite = c.queue.writeBuffer;
+    c.queue.writeBuffer = (to, at, data, from = 0, count = data.length - from) => {
+      writes.push({ at, count });
+      origWrite(to, at, data, from, count);
+    };
+    c.backend.createUniformBuffer(group);
+    // Initial write seeds the whole 2-unit block (512 bytes).
+    group.buffer.fill(5);
+    c.backend.updateBinding(group);
+    c.queue.submit([]);
+    writes.length = 0;
+
+    // Mutate across the unit 0 / unit 1 boundary (offset 62, itemSize 4 -> units 0 and 1).
+    const span = { offset: 62, itemSize: 4 };
+    group.buffer[62] = 11;
+    group.buffer[65] = 22;
+    (group as unknown as { addUniformUpdateRange(u: { offset: number; itemSize: number }): void }).addUniformUpdateRange(span);
+    c.backend.updateBinding(group);
+    c.queue.submit([]);
+    expect(writes).toEqual([{ at: 0, count: (2 * UNIT) / 4 }]);
+    const [r] = c.bind(group);
+    const vals = c.read(r!);
+    expect([vals[62], vals[65]]).toEqual([11, 22]);
+
+    // Mutate buffer directly without reporting ranges -> falls back to whole upload.
+    writes.length = 0;
+    group.buffer[127] = 77;
+    c.backend.updateBinding(group);
+    c.queue.submit([]);
+    expect(writes).toEqual([{ at: 0, count: (2 * UNIT) / 4 }]);
+    expect(c.read(r!)[127]).toBe(77);
+  });
+
+  it('skip unchanged re-writes and upload only the dirty 256-byte unit for a multi-unit non-UniformsGroup block', () => {
+    const c = card();
+    installUniformPages(c);
+    const b = block(2048, 3);
+    const writes: Array<{ at: number; count: number }> = [];
+    const origWrite = c.queue.writeBuffer;
+    c.queue.writeBuffer = (to, at, data, from = 0, count = data.length - from) => {
+      writes.push({ at, count });
+      origWrite(to, at, data, from, count);
+    };
+    c.backend.createUniformBuffer(b);
+    c.backend.updateBinding(b);
+    c.queue.submit([]);
+    expect(uniformPageCounts(c)).toMatchObject({ written: 1, sent: 1 });
+    c.log.length = 0;
+    writes.length = 0;
+
+    // Identical re-write on a non-UniformsGroup multi-unit block sends nothing.
+    c.backend.updateBinding(b);
+    c.queue.submit([]);
+    expect(c.log).toEqual(['submit']);
+    expect(writes).toEqual([]);
+    expect(uniformPageCounts(c)).toMatchObject({ written: 1, sent: 1 });
+
+    // Changing one float in the 32nd (last) unit uploads only unit 31.
+    (b.buffer as Float32Array)[2047] = 99;
+    c.backend.updateBinding(b);
+    c.queue.submit([]);
+    expect(writes).toEqual([{ at: 31 * UNIT, count: UNIT / 4 }]);
+    const [r] = c.bind(b);
+    const vals = c.read(r!);
+    expect(vals[0]).toBe(3);
+    expect(vals[2046]).toBe(3);
+    expect(vals[2047]).toBe(99);
+  });
 });

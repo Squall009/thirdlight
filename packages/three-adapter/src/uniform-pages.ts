@@ -20,6 +20,8 @@ export const UNIFORM_PAGES_URL_PARAM = 'uniformPages';
 
 /** Where a block may begin (WebGPU's default `minUniformBufferOffsetAlignment`, which three asks no other of). */
 const UNIT = 256;
+const UNIT_WORDS = UNIT >>> 2;
+const UNIT_DOUBLES = UNIT >>> 3;
 const UNITS = 1024;
 /** A larger block keeps a buffer of its own. */
 const MOST_BYTES = 16384;
@@ -51,7 +53,7 @@ interface GpuDevice {
 interface UniformBinding {
   readonly byteLength: number;
   readonly buffer: ArrayBufferView;
-  addUniformUpdateRange?: (uniform: never) => void;
+  addUniformUpdateRange?: (uniform: { readonly offset?: number; readonly itemSize?: number }) => void;
 }
 
 /** What is used of three's WebGPU backend: it has no public way in. */
@@ -78,6 +80,7 @@ export interface UniformPageCounts {
 class Page {
   readonly places = new RangeAllocator(UNITS);
   readonly copy = new Float32Array((UNITS * UNIT) / 4);
+  readonly doubles = new Float64Array(this.copy.buffer);
   readonly bytes = new Uint8Array(this.copy.buffer);
   readonly buffer: GpuBuffer;
   blocks = 0;
@@ -96,6 +99,12 @@ class Page {
     this.written.fill(1, at, at + units);
     if (at < this.from) this.from = at;
     if (at + units > this.to) this.to = at + units;
+  }
+
+  markUnit(at: number): void {
+    this.written[at] = 1;
+    if (at < this.from) this.from = at;
+    if (at + 1 > this.to) this.to = at + 1;
   }
 
   /** Send what was written: the number of calls. */
@@ -126,6 +135,14 @@ class Page {
 /** A block's place in a page: it stands where three keeps the block's buffer. */
 class Place {
   private gone = false;
+  seeded = false;
+  tracksRanges = false;
+  dirtyLo = 0;
+  dirtyHi = 0;
+  private srcBuf: ArrayBufferLike | null = null;
+  private srcOff = -1;
+  private srcLen = -1;
+  private srcDoubles: Float64Array | null = null;
 
   constructor(
     private readonly owner: UniformPages,
@@ -134,6 +151,34 @@ class Place {
     readonly units: number,
     readonly size: number,
   ) {}
+
+  /** A cached 64-bit view of `data` for multi-unit non-UniformsGroup diffing (null: unaligned). */
+  doublesOf(data: ArrayBufferView): Float64Array | null {
+    const { byteOffset, byteLength } = data;
+    if ((byteOffset & 7) !== 0 || (byteLength & 7) !== 0) return null;
+    if (data.buffer !== this.srcBuf || byteOffset !== this.srcOff || byteLength !== this.srcLen) {
+      this.srcBuf = data.buffer;
+      this.srcOff = byteOffset;
+      this.srcLen = byteLength;
+      this.srcDoubles = data instanceof Float64Array ? data : new Float64Array(data.buffer, byteOffset, byteLength >>> 3);
+    }
+    return this.srcDoubles;
+  }
+
+  /** Note the 256-byte units touched by a uniform at `offset` spanning `itemSize` floats. */
+  markUniform(offset: number | undefined, itemSize: number | undefined): void {
+    if (typeof offset !== 'number' || typeof itemSize !== 'number' || itemSize <= 0) {
+      this.dirtyLo = -1;
+      this.dirtyHi = -1;
+      return;
+    }
+    const u0 = offset >>> 6;
+    const u1 = Math.min(this.units - 1, (offset + itemSize - 1) >>> 6);
+    for (let u = u0; u <= u1; u += 1) {
+      if (u < 32) this.dirtyLo |= 1 << u;
+      else this.dirtyHi |= 1 << (u - 32);
+    }
+  }
 
   /** What a bind group takes of it. */
   resource(): { buffer: GpuBuffer; offset: number; size: number } {
@@ -213,11 +258,91 @@ class UniformPages {
     return new Place(this, page, at, units, size);
   }
 
-  write({ page, at, units }: Place, data: ArrayBufferView): void {
-    if (data instanceof Float32Array) page.copy.set(data, (at * UNIT) / 4);
+  write(place: Place, data: ArrayBufferView): void {
+    const { page, at, units } = place;
+    if (place.seeded && place.tracksRanges) {
+      const lo = place.dirtyLo;
+      const hi = place.dirtyHi;
+      place.dirtyLo = 0;
+      place.dirtyHi = 0;
+      if ((lo | hi) !== 0 && data instanceof Float32Array) {
+        const limit = hi === 0 ? Math.min(units, 32) : units;
+        let u = lo === 0 ? 32 : 0;
+        while (u < limit) {
+          const isDirty = u < 32 ? ((lo >>> u) & 1) !== 0 : ((hi >>> (u - 32)) & 1) !== 0;
+          if (!isDirty) {
+            u += 1;
+            continue;
+          }
+          const start = u;
+          u += 1;
+          while (u < limit && (u < 32 ? ((lo >>> u) & 1) !== 0 : ((hi >>> (u - 32)) & 1) !== 0)) u += 1;
+          if (start === 0 && u === units) {
+            page.copy.set(data, at * UNIT_WORDS);
+            page.mark(at, units);
+          } else {
+            const s0 = start * UNIT_WORDS;
+            const s1 = Math.min(data.length, u * UNIT_WORDS);
+            if (s0 < s1) {
+              page.copy.set(data.subarray(s0, s1), (at + start) * UNIT_WORDS);
+              page.mark(at + start, u - start);
+            }
+          }
+        }
+        this.markDirty(page);
+        this.written += 1;
+        return;
+      }
+    } else if (place.seeded && !place.tracksRanges && units >= 2) {
+      const src = place.doublesOf(data);
+      if (src !== null) {
+        const { doubles } = page;
+        const totalDoubles = src.length;
+        let dirty = false;
+        for (let u = 0; u < units; u += 1) {
+          const baseSrc = u * UNIT_DOUBLES;
+          if (baseSrc >= totalDoubles) break;
+          const baseDst = (at + u) * UNIT_DOUBLES;
+          const len = Math.min(UNIT_DOUBLES, totalDoubles - baseSrc);
+          const unrolled = len & ~3;
+          let k = 0;
+          let diffAt = -1;
+          for (; k < unrolled; k += 4) {
+            const d = baseDst + k;
+            const s = baseSrc + k;
+            if (doubles[d] !== src[s] || doubles[d + 1] !== src[s + 1] || doubles[d + 2] !== src[s + 2] || doubles[d + 3] !== src[s + 3]) {
+              diffAt = k;
+              break;
+            }
+          }
+          if (diffAt < 0) {
+            for (; k < len; k += 1) {
+              if (doubles[baseDst + k] !== src[baseSrc + k]) {
+                diffAt = k;
+                break;
+              }
+            }
+          }
+          if (diffAt >= 0) {
+            for (let j = diffAt; j < len; j += 1) doubles[baseDst + j] = src[baseSrc + j]!;
+            page.markUnit(at + u);
+            dirty = true;
+          }
+        }
+        if (!dirty) return;
+        this.markDirty(page);
+        this.written += 1;
+        return;
+      }
+    }
+    place.seeded = true;
+    place.dirtyLo = 0;
+    place.dirtyHi = 0;
+    if (data instanceof Float32Array) page.copy.set(data, at * UNIT_WORDS);
     else if (data instanceof Uint8Array) page.bytes.set(data, at * UNIT);
     else page.bytes.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), at * UNIT);
-    page.mark(at, units);
+    if (units === 1) page.markUnit(at);
+    else page.mark(at, units);
     this.markDirty(page);
     this.written += 1;
   }
@@ -303,8 +428,16 @@ export function installUniformPages(renderer: { readonly backend?: unknown }): v
       createUniformBuffer.call(this, binding);
       return;
     }
-    data.buffer = pagesFor(device).take(size);
-    if (binding.addUniformUpdateRange !== undefined) binding.addUniformUpdateRange = noRange;
+    const place = pagesFor(device).take(size);
+    data.buffer = place;
+    if (binding.addUniformUpdateRange !== undefined) {
+      if (place.units > 1) {
+        place.tracksRanges = true;
+        binding.addUniformUpdateRange = (u) => place.markUniform(u.offset, u.itemSize);
+      } else {
+        binding.addUniformUpdateRange = noRange;
+      }
+    }
   };
   backend.updateBinding = function updatePlace(this: BackendParts, binding): void {
     const { buffer } = this.get(binding);
