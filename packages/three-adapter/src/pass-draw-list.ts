@@ -40,6 +40,7 @@ type Drawable = THREE.Object3D & {
 };
 
 const NONE: THREE.Object3D[] = [];
+const EMPTY_SET: ReadonlySet<THREE.Object3D> = new Set();
 
 type CasterTest = (o: THREE.Object3D) => boolean;
 
@@ -268,10 +269,18 @@ export class PassDrawList {
     const see = (o: THREE.Object3D): void => {
       if (o.visible && (drawn === null || drawn(o)) && otherwise?.take(o) !== true) handed.push(o);
     };
-    const also = new Set(shown);
-    for (let i = 0; i < restFrom; i += 1) if (!also.has(casters[i]!)) see(casters[i]!);
+    const hasAlso = shown.length > 0;
+    const also = hasAlso ? new Set(shown) : EMPTY_SET;
+    if (hasAlso) {
+      for (let i = 0; i < restFrom; i += 1) {
+        const o = casters[i]!;
+        if (!also.has(o)) see(o);
+      }
+    } else {
+      for (let i = 0; i < restFrom; i += 1) see(casters[i]!);
+    }
     this.eachResting(meets, also, see);
-    for (const o of shown) if (visibleAbove(o)) see(o);
+    if (hasAlso) for (let i = 0; i < shown.length; i += 1) { const o = shown[i]!; if (visibleAbove(o)) see(o); }
     this.membersNow()?.eachCasting(meets, see);
     const under = otherwise?.listed() ?? null;
     if (under !== null) handed.push(under);
@@ -303,17 +312,18 @@ export class PassDrawList {
     const { casters, restFrom, resting, restingPlaces: places } = this;
     resting.length = places.length = 0;
     if (meets !== null) this.rests?.castersTo(resting, places);
+    const hasAlso = also.size > 0;
     let at = 0;
     for (let i = restFrom; i < casters.length; i += 1) {
       const o = casters[i]!;
       // (What was hidden as the scene was walked and is shown for this render is there as well.)
-      while (at < resting.length && resting[at] !== o && also.has(resting[at]!)) at += 1;
+      if (hasAlso) while (at < resting.length && resting[at] !== o && also.has(resting[at]!)) at += 1;
       if (resting[at] === o) {
         const p = at * 4;
         at += 1;
         if (!meets!(sphereAt(places[p]!, places[p + 1]!, places[p + 2]!, places[p + 3]!))) continue;
       }
-      if (!also.has(o)) see(o);
+      if (!hasAlso || !also.has(o)) see(o);
     }
   }
 
@@ -492,7 +502,19 @@ export class PassDrawList {
   }
 
   private handVisible(from: readonly THREE.Object3D[], otherwise: CastOtherwise | null = null): void {
-    for (let i = 0; i < from.length; i += 1) if (from[i]!.visible && otherwise?.take(from[i]!) !== true) this.handed.push(from[i]!);
+    const handed = this.handed;
+    const len = from.length;
+    if (otherwise === null) {
+      for (let i = 0; i < len; i += 1) {
+        const o = from[i]!;
+        if (o.visible) handed.push(o);
+      }
+    } else {
+      for (let i = 0; i < len; i += 1) {
+        const o = from[i]!;
+        if (o.visible && !otherwise.take(o)) handed.push(o);
+      }
+    }
   }
 
   private nearTo(region: THREE.Sphere): NearCasters {
@@ -501,36 +523,41 @@ export class PassDrawList {
     this.regions += 1;
     near.region = region;
     near.unmarked = null;
-    const { casters, places } = this;
+    const { casters, places, looks } = this;
     const { x, y, z } = region.center;
+    const radius = region.radius;
+    const len = casters.length;
+    const standing = near.standing;
+    const moving = near.moving;
     this.testRegion = region;
     let steady = 0;
     try {
-      for (let i = 0; i < casters.length; i += 1) {
+      for (let i = 0; i < len; i += 1) {
         const p = i * 4;
         const dx = places[p]! - x;
         const dy = places[p + 1]! - y;
         const dz = places[p + 2]! - z;
-        const r = places[p + 3]! + region.radius;
+        const r = places[p + 3]! + radius;
         if (dx * dx + dy * dy + dz * dz > r * r) continue;
         const o = casters[i]!;
         if (!o.visible) continue;
         if (casterMeetsRegion(o, this.meetsTestRegion, _sphere, region) === false) continue;
         const since = this.lookAt(i, o);
-        if (since === MOVES) near.moving.push(o);
+        if (since === MOVES) moving.push(o);
         else {
-          near.standing.push(o);
-          steady = (steady + this.looks[i]!) | 0;
+          standing.push(o);
+          steady = (steady + looks[i]!) | 0;
         }
       }
     } finally {
       this.testRegion = null;
     }
-    near.single = near.standing.length;
-    if (this.batches !== null) steady = (steady + this.batches.near(region, near.standing, near.moving, near.mixed)) | 0;
+    near.single = standing.length;
+    if (this.batches !== null) steady = (steady + this.batches.near(region, standing, moving, near.mixed)) | 0;
     // What is handed on whole is looked at too: a caster below it that stands is one of its render's.
-    for (const w of this.whole) {
-      this.eachBelow(w, (o) => {
+    const whole = this.whole;
+    for (let wi = 0, wLen = whole.length; wi < wLen; wi += 1) {
+      this.eachBelow(whole[wi]!, (o) => {
         if (this.stands(o)) steady = (steady + lookOf(o, this.standsSince(o))) | 0;
       });
     }
@@ -601,19 +628,24 @@ export class PassDrawList {
     const g = o.geometry;
     if (g.boundingSphere === null) g.computeBoundingSphere();
     const { center: c, radius } = g.boundingSphere!;
+    const cx = c.x;
+    const cy = c.y;
+    const cz = c.z;
     const e = o.matrixWorld.elements;
-    const x = e[0]! * c.x + e[4]! * c.y + e[8]! * c.z + e[12]!;
-    const y = e[1]! * c.x + e[5]! * c.y + e[9]! * c.z + e[13]!;
-    const z = e[2]! * c.x + e[6]! * c.y + e[10]! * c.z + e[14]!;
-    const r = radius * Math.sqrt(Math.max(
-      e[0]! * e[0]! + e[1]! * e[1]! + e[2]! * e[2]!,
-      e[4]! * e[4]! + e[5]! * e[5]! + e[6]! * e[6]!,
-      e[8]! * e[8]! + e[9]! * e[9]! + e[10]! * e[10]!,
-    ));
+    const e0 = e[0]!, e1 = e[1]!, e2 = e[2]!;
+    const e4 = e[4]!, e5 = e[5]!, e6 = e[6]!;
+    const e8 = e[8]!, e9 = e[9]!, e10 = e[10]!;
+    const x = e0 * cx + e4 * cy + e8 * cz + e[12]!;
+    const y = e1 * cx + e5 * cy + e9 * cz + e[13]!;
+    const z = e2 * cx + e6 * cy + e10 * cz + e[14]!;
+    const nr = -radius * Math.sqrt(Math.max(e0 * e0 + e1 * e1 + e2 * e2, e4 * e4 + e5 * e5 + e6 * e6, e8 * e8 + e9 * e9 + e10 * e10));
     const p = this.planes;
-    for (let k = 0; k < PLANES * 4; k += 4) {
-      if (p[k]! * x + p[k + 1]! * y + p[k + 2]! * z + p[k + 3]! < -r) return true;
-    }
+    if (p[0]! * x + p[1]! * y + p[2]! * z + p[3]! < nr) return true;
+    if (p[4]! * x + p[5]! * y + p[6]! * z + p[7]! < nr) return true;
+    if (p[8]! * x + p[9]! * y + p[10]! * z + p[11]! < nr) return true;
+    if (p[12]! * x + p[13]! * y + p[14]! * z + p[15]! < nr) return true;
+    if (p[16]! * x + p[17]! * y + p[18]! * z + p[19]! < nr) return true;
+    if (p[20]! * x + p[21]! * y + p[22]! * z + p[23]! < nr) return true;
     return false;
   }
 }

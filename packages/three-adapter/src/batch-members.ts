@@ -54,7 +54,9 @@ interface Entry {
 
 /** Whether the `i`-th `n` numbers of `a` are the `k`-th of `b`. */
 function sameNumbers(a: Float32Array, i: number, b: Float32Array, k: number, n: number): boolean {
-  for (let c = 0; c < n; c += 1) if (a[i * n + c] !== b[k * n + c]) return false;
+  const ia = i * n;
+  const ib = k * n;
+  for (let c = 0; c < n; c += 1) if (a[ia + c] !== b[ib + c]) return false;
   return true;
 }
 
@@ -145,11 +147,21 @@ export class BatchMembers implements ViewCullable, SideBySide {
     this.leave(this.from[at]!, this.from[at]! + this.counts[at]!);
     const last = this.entries.length - 1;
     if (at !== last) {
-      this.entries[at] = this.entries[last]!;
-      this.entries[at]!.at = at;
-      for (const list of [this.meshes, this.casts, this.statics, this.from, this.counts] as unknown[][]) list[at] = list[last];
+      const moved = this.entries[last]!;
+      this.entries[at] = moved;
+      moved.at = at;
+      this.meshes[at] = this.meshes[last]!;
+      this.casts[at] = this.casts[last]!;
+      this.statics[at] = this.statics[last]!;
+      this.from[at] = this.from[last]!;
+      this.counts[at] = this.counts[last]!;
     }
-    for (const list of [this.entries, this.meshes, this.casts, this.statics, this.from, this.counts]) list.pop();
+    this.entries.pop();
+    this.meshes.pop();
+    this.casts.pop();
+    this.statics.pop();
+    this.from.pop();
+    this.counts.pop();
     entry.at = -1;
   }
 
@@ -178,11 +190,15 @@ export class BatchMembers implements ViewCullable, SideBySide {
     }
     this.inView.look(view, this.turned);
     let some = false;
-    for (const e of this.disordered) {
+    const disordered = this.disordered;
+    const seen = this.inView.seen;
+    const from = this.from;
+    for (let i = 0, len = disordered.length; i < len; i += 1) {
+      const e = disordered[i]!;
       e.disordered = false;
-      if (e.at >= 0 && e.batch.arrange(view, this.inView.seen, this.from[e.at]!)) some = true;
+      if (e.at >= 0 && e.batch.arrange(view, seen, from[e.at]!)) some = true;
     }
-    this.disordered.length = 0;
+    disordered.length = 0;
     view.settled = view.stamp;
     return some;
   }
@@ -259,12 +275,13 @@ export class BatchMembers implements ViewCullable, SideBySide {
     slots.lackedAt = this.lackedAt;
     slots.losses = losses;
     slots.gains = gains;
-    for (let b = 0; b < meshes.length; b += 1) {
+    const byMember = over.byMember;
+    for (let b = 0, len = meshes.length; b < len; b += 1) {
       if (!casts[b]! || counts[b] === 0) continue;
       const mesh = meshes[b]!;
       const first = from[b]!;
       // (One caster to both maps.)
-      if (statics[b]! || !over.byMember) {
+      if (statics[b]! || !byMember) {
         if (heldAt[first] === losses) continue;
         if (over.holdsWhole(mesh)) heldAt[first] = losses;
         else if (over.walked(mesh)) see(mesh);
@@ -280,10 +297,10 @@ export class BatchMembers implements ViewCullable, SideBySide {
 
   /** Whether the kept map lacks a member in one of the rows `from` to `to` that lies where the map over it is read. All of them are looked at: who draws the batch asks no more of those it holds. */
   private lacksSome(over: CastersOver, from: number, to: number, losses: number, gains: number): boolean {
-    const { members, heldAt, lackedAt } = this;
+    const { members, heldAt, lackedAt, spheres } = this;
     let some = false;
-    for (let i = from; i < to; i += 1) {
-      if (heldAt[i] === losses || !over.meetsView(this.sphereOf(i))) continue;
+    for (let i = from, p = from << 2; i < to; i += 1, p += 4) {
+      if (heldAt[i] === losses || !over.meetsView(sphereAt(spheres[p]!, spheres[p + 1]!, spheres[p + 2]!, spheres[p + 3]!))) continue;
       const o = members[i];
       if (o === undefined) continue;
       if (lackedAt[i] !== gains) {
@@ -359,13 +376,12 @@ export class BatchMembers implements ViewCullable, SideBySide {
   /** The next row from `i` on, before `to`, whose sphere meets the sphere at `(x, y, z)` with `radius` (`to`: none does; one nobody is in never does). */
   private nextIn(x: number, y: number, z: number, radius: number, i: number, to: number): number {
     const { spheres } = this;
-    for (; i < to; i += 1) {
-      const p = i * SPHERE_NUMBERS;
+    for (let p = i << 2, endP = to << 2; p < endP; p += 4) {
       const dx = spheres[p]! - x;
       const dy = spheres[p + 1]! - y;
       const dz = spheres[p + 2]! - z;
       const r = spheres[p + 3]! + radius;
-      if (dx * dx + dy * dy + dz * dz <= r * r) return i;
+      if (dx * dx + dy * dy + dz * dz <= r * r) return p >> 2;
     }
     return to;
   }
