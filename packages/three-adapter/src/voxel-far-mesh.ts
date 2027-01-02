@@ -63,7 +63,7 @@ import { FarBrickPalette, type FarLooks, type FarPaletteRenderer } from './voxel
 import { FarRecolourQueue, holdsChangedLook, type FarPaletteState } from './voxel-far-recolour';
 import { FarStagedChanges, type FarStagedNode } from './voxel-far-staging';
 import { FarCover, farClipPosition } from './voxel-far-common';
-import { FarFeedback, farFeedbackMismatch, FarRegionOwners, type FarFeedbackRenderer, type FarFeedbackResult } from './voxel-far-feedback';
+import { FAR_FEEDBACK_MIN_MS, FAR_FEEDBACK_PIXEL_STEP, FarFeedback, farFeedbackMismatch, FarRegionOwners, type FarFeedbackRenderer, type FarFeedbackResult } from './voxel-far-feedback';
 import { FarFineShade, type FarFineTexture } from './voxel-far-fine-shade';
 import { FarLiquidView, type FarFluidLooks } from './voxel-far-liquid';
 import { FarSeaView } from './voxel-far-sea';
@@ -132,6 +132,8 @@ export interface VoxelFarViewOptions {
    * field's selection); absent, or without the visibility pass, none are made.
    */
   readonly onSeen?: (seen: FarSeenWire) => void;
+  /** Minimum milliseconds between visibility feedback rounds (default {@link FAR_FEEDBACK_MIN_MS}). */
+  readonly feedbackMinMs?: number;
   /** What fine bricks' hits read of the texture sets (default `full`; voxel-far-fine-shade.ts). */
   readonly fineTexture?: FarFineTexture;
   /** The liquids' far water programs (the page's liquid looks, near and far alike; absent: no far water is drawn). */
@@ -628,7 +630,7 @@ export class VoxelFarView {
       this.vis.root.visible = !this.rings.all;
       this.root.add(this.vis.shade);
       if (this.opts.onSeen !== undefined) {
-        const feedback = (this.feedback = new FarFeedback((r) => this.seenRound(r), (brick) => this.textures!.hitRegion(brick)));
+        const feedback = (this.feedback = new FarFeedback((r) => this.seenRound(r), (brick) => this.textures!.hitRegion(brick), FAR_FEEDBACK_PIXEL_STEP, this.opts.feedbackMinMs ?? FAR_FEEDBACK_MIN_MS));
         const atlas = this.atlas!;
         this.vis.onPass = (r, target, of) => feedback.frame(r as unknown as FarFeedbackRenderer, target, { dims: atlas.distance.regionDims, version: this.owners.version, farSeq: this.farSeq, regionOf: (b) => atlas.regionOfHit(b) }, of);
       }

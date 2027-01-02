@@ -85,6 +85,52 @@ describe('a draw into a target of its own', () => {
     meter.dispose();
   });
 
+  it('reuses a single WebGPU readback buffer across paced exposure readings', async () => {
+    const scene = scenePass();
+    const { renderer } = recordingRenderer(scene.target, scene.mrt);
+    let created = 0;
+    let destroyed = 0;
+    const raw = new Float32Array(2048 / 4);
+    const gpuTex = {};
+    const gpu = Object.assign(renderer, {
+      backend: {
+        isWebGPUBackend: true,
+        get: () => ({ texture: gpuTex }),
+        device: {
+          createBuffer: () => {
+            created += 1;
+            return {
+              mapAsync: () => Promise.resolve(),
+              getMappedRange: () => raw.buffer,
+              unmap: () => undefined,
+              destroy: () => {
+                destroyed += 1;
+              },
+            };
+          },
+          createCommandEncoder: () => ({
+            copyTextureToBuffer: () => undefined,
+            finish: () => ({}),
+          }),
+          queue: { submit: () => undefined },
+        },
+      },
+    });
+    const meter = new ExposureMeter();
+    meter.measure(gpu, { scene: new THREE.Texture(), background: null });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(created).toBe(1);
+    expect(destroyed).toBe(0);
+    expect(meter.readings).toBe(1);
+    // Immediate call within 50 ms is skipped.
+    meter.measure(gpu, { scene: new THREE.Texture(), background: null });
+    expect(created).toBe(1);
+    expect(meter.readings).toBe(1);
+    meter.dispose();
+    expect(destroyed).toBe(1);
+  });
+
   it('gives a draw its own outputs, layer and level, and puts back the target, face, level and outputs found, also when the draw throws', () => {
     const before = new THREE.RenderTarget(8, 8);
     const { renderer, state, drawn } = recordingRenderer(before, 'scene outputs');

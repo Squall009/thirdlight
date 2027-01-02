@@ -13,8 +13,10 @@ import { GPU_BUFFER_USAGE as USAGE, type GpuBuffer, type GpuEncoder, type Tracer
 
 export class GpuResolve {
   private readonly params: GpuBuffer;
+  private readonly paramWords = new Uint32Array(4);
   readonly table: GrowingGpuBuffer;
   private out: GpuBuffer | null = null;
+  private bind: { group: unknown; table: GpuBuffer; hits: GpuBuffer; out: GpuBuffer } | null = null;
 
   private constructor(private readonly device: TracerDevice, private readonly pipeline: ComputePipeline) {
     this.params = device.createBuffer({ size: 16, usage: USAGE.UNIFORM | USAGE.COPY_DST, label: 'resolve params' });
@@ -39,19 +41,27 @@ export class GpuResolve {
       this.out?.destroy();
       this.out = this.device.createBuffer({ size: bytes, usage: USAGE.STORAGE | USAGE.COPY_SRC, label: 'resolve texels' });
     }
-    this.device.queue.writeBuffer(this.params, 0, new Uint32Array([count, 0, 0, 0]));
-    const bind = this.device.createBindGroup({
-      layout: this.pipeline.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: this.params } },
-        { binding: 1, resource: { buffer: table } },
-        { binding: 2, resource: { buffer: hits } },
-        { binding: 3, resource: { buffer: this.out } },
-      ],
-    });
+    this.paramWords[0] = count;
+    this.device.queue.writeBuffer(this.params, 0, this.paramWords);
+    if (this.bind === null || this.bind.table !== table || this.bind.hits !== hits || this.bind.out !== this.out) {
+      this.bind = {
+        table,
+        hits,
+        out: this.out,
+        group: this.device.createBindGroup({
+          layout: this.pipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: this.params } },
+            { binding: 1, resource: { buffer: table } },
+            { binding: 2, resource: { buffer: hits } },
+            { binding: 3, resource: { buffer: this.out } },
+          ],
+        }),
+      };
+    }
     const p = encoder.beginComputePass(pass);
     p.setPipeline(this.pipeline);
-    p.setBindGroup(0, bind);
+    p.setBindGroup(0, this.bind.group);
     p.dispatchWorkgroups(Math.ceil(count / RESOLVE_WORKGROUP));
     p.end();
   }
@@ -76,5 +86,6 @@ export class GpuResolve {
     this.table.dispose();
     this.out?.destroy();
     this.out = null;
+    this.bind = null;
   }
 }
