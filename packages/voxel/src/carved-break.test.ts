@@ -164,14 +164,14 @@ describe('the steel bars in a break', () => {
 });
 
 describe('the ground beside a break', () => {
-  it('closes onto what stands of a wall, and lies flat where a break left next to nothing of it', () => {
+  it('stays flat against an intact slab and softens where a break cuts the slab below ground', () => {
     // Ground up to LO, the wall on a slab in it, its foot nearly gone in the middle.
     const s = wall((x, y) => (y < LO + 2 && x > 12 && x < 20 ? 2 : SHAPE_FULL));
     for (let x = 0; x < EDGE; x++) for (let z = 0; z < EDGE; z++) for (let y = 0; y < LO; y++) s.setVoxel(x, y, z, { material: 8, role: VOXEL_ROLE.terrain, shape: SHAPE_FULL, wetness: 0 });
     for (let x = LO; x < HI; x++) for (let z = 4; z <= Z; z++) s.setVoxel(x, LO - 1, z, { material: CONCRETE, role: VOXEL_ROLE.floor, shape: SHAPE_FULL, wetness: 0 });
     /** How high the ground stands (cells over LO) in front of the wall's columns from `x0` to `x1`. */
-    const rise = (edge: DamageEdge, x0: number, x1: number): number => {
-      const { vertices, vertexCount } = whole(s, table(edge)).ground;
+    const rise = (store: PaletteStore, edge: DamageEdge, x0: number, x1: number): number => {
+      const { vertices, vertexCount } = whole(store, table(edge)).ground;
       const view = new DataView(vertices.buffer, vertices.byteOffset, vertices.byteLength);
       let top = -Infinity;
       for (let v = 0; v < vertexCount; v++) {
@@ -180,9 +180,25 @@ describe('the ground beside a break', () => {
       }
       return top;
     };
-    expect(rise('square', 15, 17)).toBeGreaterThan(0.2);
-    expect(rise('ragged', 15, 17)).toBeLessThan(0.1);
-    expect(rise('ragged', 23, 25)).toBe(rise('square', 23, 25));
+    // With the slab at LO - 1 intact, the ground stays flat at LO right up to the wall face so no swell or slit forms.
+    expect(rise(s, 'square', 15, 17)).toBeLessThan(0.01);
+    expect(rise(s, 'ragged', 15, 17)).toBeLessThan(0.01);
+    expect(rise(s, 'ragged', 23, 25)).toBe(rise(s, 'square', 23, 25));
+
+    // When the slab itself is broken away at LO - 1, ragged cuts it open via bodyOf so the ground drops back instead of pinning at LO.
+    for (let x = 13; x < 20; x++) s.setVoxel(x, LO - 1, Z, { material: CONCRETE, role: VOXEL_ROLE.floor, shape: 2, wetness: 0 });
+    const pinnedAt = (edge: DamageEdge): number => {
+      const { vertices, vertexCount } = whole(s, table(edge)).ground;
+      const view = new DataView(vertices.buffer, vertices.byteOffset, vertices.byteLength);
+      let n = 0;
+      for (let v = 0; v < vertexCount; v++) {
+        const at = [0, 1, 2].map((a) => view.getUint16(v * SURFACE_VERTEX_BYTES + a * 2, true) / STEPS - 1);
+        if (at[0]! >= 15 && at[0]! <= 17 && Math.abs(at[2]! - (Z + 1)) < 1e-3 && Math.abs(at[1]! - LO) < 1e-3) n++;
+      }
+      return n;
+    };
+    expect(pinnedAt('square')).toBeGreaterThan(0);
+    expect(pinnedAt('ragged')).toBe(0);
   });
 });
 
