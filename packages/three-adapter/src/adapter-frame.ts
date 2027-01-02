@@ -21,7 +21,7 @@ import { seenFrustum } from './aimed-camera';
 import { batchMembersOf } from './batch-members';
 import type { AutoBatcher } from './batching';
 import { buildPacerOf } from './build-pacer';
-import { drawWithAsyncPipelines, setPrecompileSyncBuild } from './node-builds';
+import { drawWithAsyncPipelines, setPrecompileSyncBuild, type AsyncPipelineOptions } from './node-builds';
 import { dedupedSceneCasters, dedupedSceneDrawables } from './program-warmer';
 import type { AdapterEffects } from './adapter-effects';
 import type { AdapterParts } from './adapter-parts';
@@ -161,7 +161,7 @@ export class AdapterFrame {
   private pendingPipelines = 0;
   private syncCompileJob: Precompile | null = null;
   /** While a frame is drawn that programs are built beside: the pipelines it began, and whether shadows wait for theirs too. */
-  private live: { readonly pending: Promise<void>[]; readonly shadows: boolean } | null = null;
+  private live: (AsyncPipelineOptions & { readonly pending: Promise<void>[] }) | null = null;
   private beside: { readonly of: readonly ScenePicture[]; readonly list: PictureBeside[] } = { of: [], list: [] };
   /** Since when the first picture waits for its stored copies and its effects alone. */
   private passesSince: number | null = null;
@@ -505,7 +505,16 @@ export class AdapterFrame {
       if (!force) p.precompile.presented();
       // A capture shows the look as it is now, not the one the frames go on with until the next is ready.
       else p.environment.renderer?.atOnce();
-      this.live = force || !webgpu ? null : { pending, shadows: this.drawn };
+      const deferShadow = this.drawn
+        ? (object: THREE.Object3D, done: () => void): void => {
+            p.precompile.wantShadows([[object]], true, () => {
+              done();
+              if (!p.state.disposed) p.opts.onChange?.();
+            });
+            if (!p.state.disposed) p.opts.onChange?.();
+          }
+        : undefined;
+      this.live = force || !webgpu ? null : { pending, shadows: this.drawn, ...(deferShadow !== undefined ? { deferShadow } : {}) };
       try {
         return this.drawLive(renderer, camera, () => this.present(renderer, camera, probing, frameStart, renderStart));
       } finally {
@@ -672,7 +681,7 @@ export class AdapterFrame {
     P.end(FS.cull);
     // The local lights' lists for these cameras (after the rooms' walk: a light in a room no portal shows is left out).
     P.begin(FS.lights);
-    p.clusters.frame(renderer as unknown as Parameters<typeof p.clusters.frame>[0], p.pictures.cameras);
+    p.clusters.frame(renderer as unknown as Parameters<typeof p.clusters.frame>[0], p.pictures.cameras, false);
     P.end(FS.lights);
   }
 
@@ -889,7 +898,11 @@ export class AdapterFrame {
     // A capture during a precompile draws with the renderer's own target and outputs (the compile holds the pass's).
     const job = p.precompile.job();
     const draw = (): void => {
-      const whole = (): void => putBackOnThrow(renderer as unknown as OwnTargetRenderer, p.scene, () => this.drawPictures(renderer));
+      const whole = (): void =>
+        putBackOnThrow(renderer as unknown as OwnTargetRenderer, p.scene, () => {
+          p.clusters.drawShadows(renderer as unknown as Parameters<typeof p.clusters.drawShadows>[0], camera);
+          this.drawPictures(renderer);
+        });
       if (job !== null) job.aside(whole);
       else whole();
     };

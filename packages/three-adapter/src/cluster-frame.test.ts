@@ -274,4 +274,32 @@ describe('what no lamp needs any more', () => {
     s.add('lamp', LAMP);
     expect(s.object()).toBe(before);
   });
+
+  it('defers shadow atlas draw when frame is called with drawAtlas=false until drawShadows is called', () => {
+    const { renderer, renders } = recordingRenderer();
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(70, 16 / 9, 0.1, 200);
+    camera.position.set(0, 2, 10);
+    camera.updateMatrixWorld(true);
+    const lights = createSceneLights({ scene, resources: {} as never, loadCookie: null, bakedLight: () => false, place: (_id, l) => void scene.add(l), shadingChanged: () => undefined, tagBits: new Map(), staticShadows: null });
+    const docs = new Map<string, EntityDoc>();
+    const hidden = new Set<string>();
+    const clusters = new AdapterClusters({
+      scene, lights, docs, hidden: () => hidden, roomSeen: () => true, bakedLight: () => false, sceneNames: () => ['test'], canvas: null,
+      graph: { worldMatrixOf: (_id, out) => (out.makeTranslation(0, 3, 0), true), node: () => undefined },
+      shadingChanged: () => undefined,
+      movers: () => ({ changed: [], changedBy: [], shown: [], moved: [], movedBy: [], still: [], relevelled: [] }), staticRevision: () => 0, drawAgain: () => undefined,
+    });
+    const e = { id: 'spot1', components: { light: { type: 'spot', color: '#ffffff', intensity: 10, range: 12, castShadow: true } } };
+    docs.set('spot1', e as unknown as EntityDoc);
+    lights.realize(e);
+    lights.select(() => 0, hidden);
+    clusters.syncLight();
+    scene.updateMatrixWorld(true);
+    renders.length = 0;
+    clusters.frame(renderer as never, [camera], false);
+    expect(renders).toHaveLength(0);
+    clusters.drawShadows(renderer as never, camera);
+    expect(renders.length).toBeGreaterThan(0);
+  });
 });

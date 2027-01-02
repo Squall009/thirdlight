@@ -210,6 +210,7 @@ class AtlasTarget {
    * record points into it.
    */
   needsWipe = true;
+  private wipeWarmed = false;
   /** The views whose standing casters the last frame that drew drew apart, and those of which it drew the part that changed alone. */
   layersDrawn = 0;
   patchesDrawn = 0;
@@ -253,6 +254,10 @@ class AtlasTarget {
       scene.overrideMaterial = withPlainShadow(this.shadowNode.getShadowMaterial());
       renderer.setRenderObjectFunction(this.casters(renderer));
       this.standIn.shadow.camera = camera;
+      if (this.needsWipe && !this.wipeWarmed) {
+        this.wipeWarmed = true;
+        drawIntoOwnTarget(renderer, this.oneTexel(), () => renderer.render(this.wipe.scene, camera));
+      }
       drawIntoOwnTarget(renderer, this.oneTexel(), () => renderer.render(scene, camera));
     } finally {
       RendererUtils.restoreRendererAndSceneState(renderer, scene, state);
@@ -963,6 +968,17 @@ export class AdapterShadowAtlas {
     if (this.gpu === null || (this.drawCount === 0 && !this.gpu.needsWipe) || isPreCompiling(renderer)) return;
     this.gpu.draw(renderer, scene, view, this.draws, this.drawCount, this.d.standsSince);
     this.drawCount = 0;
+  }
+
+  /** Ready the atlas target for {@link warmCasters} before the first lamp asks for a tile (scenes with shadowed lamps). */
+  readyForWarm(renderer: AtlasRenderer): void {
+    if (this.gpuRenderer !== renderer) this.dropGpu();
+    const reversed = renderer.reversedDepthBuffer === true;
+    if (this.gpu === null || this.gpu.reversed !== reversed) {
+      this.gpu?.dispose();
+      this.gpu = new AtlasTarget(this.plan.side, reversed);
+      this.gpuRenderer = renderer;
+    }
   }
 
   /**
