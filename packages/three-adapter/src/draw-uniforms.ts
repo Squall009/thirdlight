@@ -20,6 +20,7 @@ export interface UniformsBinding {
 /** The bindings of a draw that hold uniforms: those of its own, and those it shares with all draws of a render. */
 export interface DrawUniforms {
   readonly own: readonly UniformsBinding[];
+  readonly ownValues?: readonly SharedValues[];
   readonly shared: readonly SharedValues[];
 }
 
@@ -27,6 +28,7 @@ export interface DrawUniforms {
 interface GroupUniform {
   readonly offset: number;
   readonly nodeUniform?: { readonly node?: Valued };
+  getType?(): string;
   readonly [kind: `is${string}Uniform`]: boolean | undefined;
 }
 
@@ -38,13 +40,22 @@ interface Valued {
 interface UniformsGroup {
   readonly uniforms?: readonly GroupUniform[];
   /** What the buffer was given, as numbers of the page. */
-  readonly values: readonly unknown[];
+  readonly values: unknown[];
+  readonly buffer?: Float32Array;
+  addUniformUpdateRange?(uniform: GroupUniform): void;
   updateByType(uniform: GroupUniform): boolean;
 }
 
 /** How a value is compared with what the buffer was given: a number, a vector's or a colour's parts, a matrix's rows. */
 const KINDS = ['isNumberUniform', 'isVector2Uniform', 'isVector3Uniform', 'isVector4Uniform', 'isColorUniform', 'isMatrix3Uniform', 'isMatrix4Uniform'] as const;
 const [NUMBER, XY, XYZ, XYZW, RGB, MATRIX3] = [0, 1, 2, 3, 4, 5];
+const [FLOAT_BUF, INT_BUF, UINT_BUF] = [0, 1, 2];
+
+function bufKindOf(type: string | undefined): number {
+  if (type === 'int' || type === 'ivec2' || type === 'ivec3' || type === 'ivec4') return INT_BUF;
+  if (type === 'uint' || type === 'uvec2' || type === 'uvec3' || type === 'uvec4') return UINT_BUF;
+  return FLOAT_BUF;
+}
 
 type Vector = { readonly x: number; readonly y: number; readonly z: number; readonly w: number };
 type Colour = { readonly r: number; readonly g: number; readonly b: number };
@@ -77,7 +88,11 @@ export class SharedValues {
   /** (Null: something three compares in another way is among them.) */
   private readonly nodes: Valued[] | null = [];
   private readonly kinds: number[] = [];
+  private readonly bufKinds: number[] = [];
   private readonly at: number[] = [];
+  private bufferRef: ArrayBufferLike | null = null;
+  private intBuf: Int32Array | null = null;
+  private uintBuf: Uint32Array | null = null;
 
   constructor(readonly binding: UniformsBinding) {
     const { uniforms } = binding as unknown as UniformsGroup;
@@ -90,19 +105,125 @@ export class SharedValues {
       }
       this.nodes!.push(node);
       this.kinds.push(kind);
+      this.bufKinds.push(bufKindOf(u!.getType?.()));
       this.at.push(u!.offset);
     }
   }
 
+  private viewFor(buf: Float32Array, bufKind: number): Float32Array | Int32Array | Uint32Array {
+    if (bufKind === FLOAT_BUF) return buf;
+    if (buf.buffer !== this.bufferRef) {
+      this.bufferRef = buf.buffer;
+      this.intBuf = null;
+      this.uintBuf = null;
+    }
+    if (bufKind === INT_BUF) return (this.intBuf ??= new Int32Array(buf.buffer));
+    return (this.uintBuf ??= new Uint32Array(buf.buffer));
+  }
+
   /** The buffer is given what is another now; whether something was. */
   update(): boolean {
-    const { nodes, kinds, at, binding } = this;
+    const { nodes, kinds, bufKinds, at, binding } = this;
     if (nodes === null) return binding.update();
     const group = binding as unknown as UniformsGroup;
     const { values } = group;
+    const uniforms = group.uniforms!;
+    const buf = group.buffer;
+    const canDirect = buf !== undefined && typeof group.addUniformUpdateRange === 'function';
     let changed = false;
     for (let i = 0; i < nodes.length; i += 1) {
-      if (!stands(kinds[i]!, nodes[i]!.value, values, at[i]!) && group.updateByType(group.uniforms![i]!)) changed = true;
+      const kind = kinds[i]!;
+      const o = at[i]!;
+      const v = nodes[i]!.value;
+      if (!canDirect) {
+        if (!stands(kind, v, values, o) && group.updateByType(uniforms[i]!)) changed = true;
+        continue;
+      }
+      if (v === null || v === undefined) {
+        if (group.updateByType(uniforms[i]!)) changed = true;
+        continue;
+      }
+      if (kind === NUMBER) {
+        if (values[o] !== v) {
+          const b = this.viewFor(buf, bufKinds[i]!);
+          b[o] = values[o] = v as number;
+          group.addUniformUpdateRange!(uniforms[i]!);
+          changed = true;
+        }
+      } else if (kind === XY) {
+        const vec = v as Vector;
+        if (values[o] !== vec.x || values[o + 1] !== vec.y) {
+          const b = this.viewFor(buf, bufKinds[i]!);
+          b[o] = values[o] = vec.x;
+          b[o + 1] = values[o + 1] = vec.y;
+          group.addUniformUpdateRange!(uniforms[i]!);
+          changed = true;
+        }
+      } else if (kind === XYZ) {
+        const vec = v as Vector;
+        if (values[o] !== vec.x || values[o + 1] !== vec.y || values[o + 2] !== vec.z) {
+          const b = this.viewFor(buf, bufKinds[i]!);
+          b[o] = values[o] = vec.x;
+          b[o + 1] = values[o + 1] = vec.y;
+          b[o + 2] = values[o + 2] = vec.z;
+          group.addUniformUpdateRange!(uniforms[i]!);
+          changed = true;
+        }
+      } else if (kind === XYZW) {
+        const vec = v as Vector;
+        if (values[o] !== vec.x || values[o + 1] !== vec.y || values[o + 2] !== vec.z || values[o + 3] !== vec.w) {
+          const b = this.viewFor(buf, bufKinds[i]!);
+          b[o] = values[o] = vec.x;
+          b[o + 1] = values[o + 1] = vec.y;
+          b[o + 2] = values[o + 2] = vec.z;
+          b[o + 3] = values[o + 3] = vec.w;
+          group.addUniformUpdateRange!(uniforms[i]!);
+          changed = true;
+        }
+      } else if (kind === RGB) {
+        const c = v as Colour;
+        if (values[o] !== c.r || values[o + 1] !== c.g || values[o + 2] !== c.b) {
+          buf[o] = values[o] = c.r;
+          buf[o + 1] = values[o + 1] = c.g;
+          buf[o + 2] = values[o + 2] = c.b;
+          group.addUniformUpdateRange!(uniforms[i]!);
+          changed = true;
+        }
+      } else if (kind === MATRIX3) {
+        const e = (v as { readonly elements: ArrayLike<number> }).elements;
+        if (
+          values[o] !== e[0] || values[o + 1] !== e[1] || values[o + 2] !== e[2] ||
+          values[o + 4] !== e[3] || values[o + 5] !== e[4] || values[o + 6] !== e[5] ||
+          values[o + 8] !== e[6] || values[o + 9] !== e[7] || values[o + 10] !== e[8]
+        ) {
+          buf[o] = values[o] = e[0]!;
+          buf[o + 1] = values[o + 1] = e[1]!;
+          buf[o + 2] = values[o + 2] = e[2]!;
+          buf[o + 4] = values[o + 4] = e[3]!;
+          buf[o + 5] = values[o + 5] = e[4]!;
+          buf[o + 6] = values[o + 6] = e[5]!;
+          buf[o + 8] = values[o + 8] = e[6]!;
+          buf[o + 9] = values[o + 9] = e[7]!;
+          buf[o + 10] = values[o + 10] = e[8]!;
+          group.addUniformUpdateRange!(uniforms[i]!);
+          changed = true;
+        }
+      } else {
+        const e = (v as { readonly elements: ArrayLike<number> }).elements;
+        let same = true;
+        for (let k = 0; k < 16; k += 1) {
+          if (values[o + k] !== e[k]) {
+            same = false;
+            break;
+          }
+        }
+        if (!same) {
+          buf.set(e, o);
+          for (let k = 0; k < 16; k += 1) values[o + k] = e[k]!;
+          group.addUniformUpdateRange!(uniforms[i]!);
+          changed = true;
+        }
+      }
     }
     return changed;
   }
@@ -125,7 +246,8 @@ interface Sender {
 
 export function uniformsOf(groups: readonly { readonly bindings: readonly unknown[] }[]): DrawUniforms {
   const all = groups.flatMap(({ bindings }) => bindings as readonly UniformsBinding[]).filter((b) => b.isNodeUniformsGroup === true || b.isNodeUniformBuffer === true);
-  return { own: all.filter((b) => !b.groupNode.shared), shared: all.filter((b) => b.groupNode.shared).map(sharedValuesOf) };
+  const own = all.filter((b) => !b.groupNode.shared);
+  return { own, ownValues: own.map((b) => new SharedValues(b)), shared: all.filter((b) => b.groupNode.shared).map(sharedValuesOf) };
 }
 
 function send(b: UniformsBinding, changed: boolean, r: Sender): void {
@@ -134,8 +256,12 @@ function send(b: UniformsBinding, changed: boolean, r: Sender): void {
 }
 
 /** The uniforms of the draw's own are sent if they changed. */
-export function sendOwnUniforms({ own }: DrawUniforms, r: Sender): void {
-  for (let i = 0; i < own.length; i += 1) send(own[i]!, own[i]!.update(), r);
+export function sendOwnUniforms({ own, ownValues }: DrawUniforms, r: Sender): void {
+  if (ownValues !== undefined) {
+    for (let i = 0; i < own.length; i += 1) send(own[i]!, ownValues[i]!.update(), r);
+  } else {
+    for (let i = 0; i < own.length; i += 1) send(own[i]!, own[i]!.update(), r);
+  }
 }
 
 /** Those all draws share are sent, where they were not yet in this render (three's `Bindings.updateSharedForRender`). */
@@ -177,15 +303,16 @@ export function sharedNodeOf(node: object): SharedNode {
  */
 export function runShared(nodes: readonly SharedNode[], aimed: AimedFrame): void {
   const frame = aimed as NotingFrame;
+  const { renderId, frameId } = frame;
   for (let i = 0; i < nodes.length; i += 1) {
     const s = nodes[i]!;
     const { noted } = s;
-    if (noted !== null && s.frame === frame && (s.byFrame ? noted.frameId === frame.frameId : noted.renderId === frame.renderId)) continue;
+    if (noted !== null && s.frame === frame && (s.byFrame ? noted.frameId === frameId : noted.renderId === renderId)) continue;
     frame.updateNode(s.node);
     if (noted !== null && s.frame === frame) continue;
     const found = frame.updateMap.get(s.node);
-    const byRender = found?.renderId === frame.renderId;
-    if (found === undefined || (!byRender && found.frameId !== frame.frameId)) continue;
+    const byRender = found?.renderId === renderId;
+    if (found === undefined || (!byRender && found.frameId !== frameId)) continue;
     s.noted = found;
     s.byFrame = !byRender;
     s.frame = frame;

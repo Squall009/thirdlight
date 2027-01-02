@@ -56,6 +56,111 @@ function room(bytes: number): Uint8Array {
   return new Uint8Array(kept, 0, bytes);
 }
 
+function copyBoxU32(src: Uint32Array, dst: Uint32Array, side: number, row: number, across: number, down: number, deep: number, from: number): void {
+  const line = row * across;
+  const plane = line * side * down;
+  const slice = side * row;
+  let s = from * side * slice;
+  if (across === 1) {
+    for (let rz = 0; rz < deep; rz++) {
+      const rzBase = rz * side * plane;
+      for (let ry = 0; ry < down; ry++) {
+        const ryBase = rzBase + ry * side * line;
+        for (let z = 0; z < side; z++) {
+          dst.set(src.subarray(s, s + slice), ryBase + z * plane);
+          s += slice;
+        }
+      }
+    }
+    return;
+  }
+  for (let rz = 0; rz < deep; rz++) {
+    const rzBase = rz * side * plane;
+    for (let ry = 0; ry < down; ry++) {
+      const ryBase = rzBase + ry * side * line;
+      for (let rx = 0; rx < across; rx++) {
+        const rxBase = ryBase + rx * row;
+        for (let z = 0; z < side; z++) {
+          let d = rxBase + z * plane;
+          for (let y = 0; y < side; y++, d += line) {
+            for (let i = 0; i < row; i++) dst[d + i] = src[s++]!;
+          }
+        }
+      }
+    }
+  }
+}
+
+function copyBoxU16(src: Uint16Array, dst: Uint16Array, side: number, row: number, across: number, down: number, deep: number, from: number): void {
+  const line = row * across;
+  const plane = line * side * down;
+  const slice = side * row;
+  let s = from * side * slice;
+  if (across === 1) {
+    for (let rz = 0; rz < deep; rz++) {
+      const rzBase = rz * side * plane;
+      for (let ry = 0; ry < down; ry++) {
+        const ryBase = rzBase + ry * side * line;
+        for (let z = 0; z < side; z++) {
+          dst.set(src.subarray(s, s + slice), ryBase + z * plane);
+          s += slice;
+        }
+      }
+    }
+    return;
+  }
+  for (let rz = 0; rz < deep; rz++) {
+    const rzBase = rz * side * plane;
+    for (let ry = 0; ry < down; ry++) {
+      const ryBase = rzBase + ry * side * line;
+      for (let rx = 0; rx < across; rx++) {
+        const rxBase = ryBase + rx * row;
+        for (let z = 0; z < side; z++) {
+          let d = rxBase + z * plane;
+          for (let y = 0; y < side; y++, d += line) {
+            for (let i = 0; i < row; i++) dst[d + i] = src[s++]!;
+          }
+        }
+      }
+    }
+  }
+}
+
+function copyBoxU8(src: Uint8Array, dst: Uint8Array, side: number, row: number, across: number, down: number, deep: number, from: number): void {
+  const line = row * across;
+  const plane = line * side * down;
+  const slice = side * row;
+  let s = from * side * slice;
+  if (across === 1) {
+    for (let rz = 0; rz < deep; rz++) {
+      const rzBase = rz * side * plane;
+      for (let ry = 0; ry < down; ry++) {
+        const ryBase = rzBase + ry * side * line;
+        for (let z = 0; z < side; z++) {
+          dst.set(src.subarray(s, s + slice), ryBase + z * plane);
+          s += slice;
+        }
+      }
+    }
+    return;
+  }
+  for (let rz = 0; rz < deep; rz++) {
+    const rzBase = rz * side * plane;
+    for (let ry = 0; ry < down; ry++) {
+      const ryBase = rzBase + ry * side * line;
+      for (let rx = 0; rx < across; rx++) {
+        const rxBase = ryBase + rx * row;
+        for (let z = 0; z < side; z++) {
+          let d = rxBase + z * plane;
+          for (let y = 0; y < side; y++, d += line) {
+            for (let i = 0; i < row; i++) dst[d + i] = src[s++]!;
+          }
+        }
+      }
+    }
+  }
+}
+
 /**
  * The box's texels in its rows' order, from `data` (the regions one after the other, `side`³ texels of `bytes` each):
  * good until the next call.
@@ -67,28 +172,12 @@ export function boxTexels(box: RegionBox, data: Uint8Array, side: number, bytes:
   // Regions one on the other lie as they are.
   if (across === 1 && down === 1) return data.subarray(from * region, (from + n) * region);
   const out = room(n * region);
-  const rowBytes = side * bytes;
-  const words = rowBytes % 4 === 0 && data.byteOffset % 4 === 0;
-  const halves = !words && rowBytes % 2 === 0 && data.byteOffset % 2 === 0;
-  const src = words
-    ? new Uint32Array(data.buffer, data.byteOffset, data.byteLength >> 2)
-    : halves
-      ? new Uint16Array(data.buffer, data.byteOffset, data.byteLength >> 1)
-      : data;
-  const dst = words
-    ? new Uint32Array(out.buffer, 0, out.byteLength >> 2)
-    : halves
-      ? new Uint16Array(out.buffer, 0, out.byteLength >> 1)
-      : out;
-  const row = words ? rowBytes >> 2 : halves ? rowBytes >> 1 : rowBytes;
-  const line = row * across;
-  const plane = line * side * down;
-  let s = from * row * side * side;
-  for (let rz = 0; rz < deep; rz++) for (let ry = 0; ry < down; ry++) for (let rx = 0; rx < across; rx++) {
-    for (let z = 0; z < side; z++) {
-      let d = (rz * side + z) * plane + ry * side * line + rx * row;
-      for (let y = 0; y < side; y++, d += line) for (let i = 0; i < row; i++) dst[d + i] = src[s++]!;
-    }
+  if (bytes === 4 && data.byteOffset % 4 === 0) {
+    copyBoxU32(new Uint32Array(data.buffer, data.byteOffset, data.byteLength >> 2), new Uint32Array(out.buffer, 0, out.byteLength >> 2), side, side, across, down, deep, from);
+  } else if (bytes === 2 && data.byteOffset % 2 === 0) {
+    copyBoxU16(new Uint16Array(data.buffer, data.byteOffset, data.byteLength >> 1), new Uint16Array(out.buffer, 0, out.byteLength >> 1), side, side, across, down, deep, from);
+  } else {
+    copyBoxU8(data, out, side, side * bytes, across, down, deep, from);
   }
   return out;
 }

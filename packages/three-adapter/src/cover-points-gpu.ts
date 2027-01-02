@@ -148,8 +148,7 @@ export class CoverPointAtlas {
   }
 
   /** The entry of chunk (cx, cz), made when first asked for. */
-  entry(cx: number, cz: number, frame: number): PointEntry {
-    const key = `${cx},${cz}`;
+  entry(cx: number, cz: number, frame: number, key = `${cx},${cz}`): PointEntry {
     let e = this.entries.get(key);
     if (e === undefined) this.entries.set(key, (e = { cx, cz, set: null, slots: [], stale: true, asked: false, token: 0, used: frame }));
     e.used = frame;

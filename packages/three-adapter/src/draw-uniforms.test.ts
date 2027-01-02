@@ -99,4 +99,71 @@ describe('the uniforms of a kept draw', () => {
     const b = binding(true, false);
     expect(uniformsOf([{ bindings: [b] }]).shared[0]).toBe(uniformsOf([{ bindings: [b] }]).shared[0]);
   });
+
+  it('directly updates float, int, uint, vector, color, mat3, and mat4 uniforms and skips unchanged ones', () => {
+    const makeGroup = (shared: boolean) => {
+      const buffer = new Float32Array(48);
+      const values: unknown[] = new Array(48).fill(undefined);
+      const updateRanges: object[] = [];
+      const uFloat = { isNumberUniform: true, offset: 0, getType: () => 'float', nodeUniform: { node: { value: 1.5 } } };
+      const uInt = { isNumberUniform: true, offset: 1, getType: () => 'int', nodeUniform: { node: { value: -7 } } };
+      const uUint = { isNumberUniform: true, offset: 2, getType: () => 'uint', nodeUniform: { node: { value: 42 } } };
+      const uVec2 = { isVector2Uniform: true, offset: 4, getType: () => 'vec2', nodeUniform: { node: { value: { x: 1, y: 2 } } } };
+      const uVec3 = { isVector3Uniform: true, offset: 8, getType: () => 'vec3', nodeUniform: { node: { value: { x: 3, y: 4, z: 5 } } } };
+      const uVec4 = { isVector4Uniform: true, offset: 12, getType: () => 'vec4', nodeUniform: { node: { value: { x: 6, y: 7, z: 8, w: 9 } } } };
+      const uColor = { isColorUniform: true, offset: 16, getType: () => 'color', nodeUniform: { node: { value: { r: 0.25, g: 0.5, b: 0.75 } } } };
+      const uMat3 = { isMatrix3Uniform: true, offset: 20, getType: () => 'mat3', nodeUniform: { node: { value: { elements: [1, 2, 3, 4, 5, 6, 7, 8, 9] } } } };
+      const uMat4 = { isMatrix4Uniform: true, offset: 32, getType: () => 'mat4', nodeUniform: { node: { value: { elements: Array.from({ length: 16 }, (_, i) => i + 1) } } } };
+      const uniforms = [uFloat, uInt, uUint, uVec2, uVec3, uVec4, uColor, uMat3, uMat4];
+      const group = {
+        isNodeUniformsGroup: true,
+        groupNode: { shared },
+        uniforms,
+        values,
+        buffer,
+        updateRanges,
+        addUniformUpdateRange(u: object) { updateRanges.push(u); },
+        updateByType() { throw new Error('should not fall back to updateByType'); },
+        update() { throw new Error('should not fall back to binding.update'); },
+        clearUpdateRanges() { updateRanges.length = 0; },
+      };
+      return { group, buffer, updateRanges, uFloat, uInt, uUint, uVec2, uVec3, uVec4, uColor, uMat3, uMat4 };
+    };
+
+    for (const shared of [true, false]) {
+      const g = makeGroup(shared);
+      const u = uniformsOf([{ bindings: [g.group] }]);
+      const sent: object[] = [];
+      const r = { backend: { updateBinding: (b: object) => void sent.push(b) }, _nodes: { updateGroup: () => true } };
+      const sendIt = (): void => {
+        if (shared) sendSharedUniforms(u, r);
+        else sendOwnUniforms(u, r);
+      };
+
+      sendIt();
+      expect(sent).toEqual([g.group]);
+      expect(g.buffer[0]).toBe(1.5);
+      expect(new Int32Array(g.buffer.buffer)[1]).toBe(-7);
+      expect(new Uint32Array(g.buffer.buffer)[2]).toBe(42);
+      expect([...g.buffer.subarray(4, 6)]).toEqual([1, 2]);
+      expect([...g.buffer.subarray(8, 11)]).toEqual([3, 4, 5]);
+      expect([...g.buffer.subarray(12, 16)]).toEqual([6, 7, 8, 9]);
+      expect([...g.buffer.subarray(16, 19)]).toEqual([0.25, 0.5, 0.75]);
+      expect([g.buffer[20], g.buffer[21], g.buffer[22], g.buffer[24], g.buffer[25], g.buffer[26], g.buffer[28], g.buffer[29], g.buffer[30]]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      expect([...g.buffer.subarray(32, 48)]).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
+
+      // No changes: nothing sent.
+      sent.length = 0;
+      sendIt();
+      expect(sent).toEqual([]);
+
+      // Change one element in mat4 and one int.
+      g.uInt.nodeUniform.node.value = -99;
+      g.uMat4.nodeUniform.node.value.elements[15] = 200;
+      sendIt();
+      expect(sent).toEqual([g.group]);
+      expect(new Int32Array(g.buffer.buffer)[1]).toBe(-99);
+      expect(g.buffer[47]).toBe(200);
+    }
+  });
 });

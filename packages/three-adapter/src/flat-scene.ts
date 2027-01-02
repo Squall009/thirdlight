@@ -161,11 +161,13 @@ export class FlatScene {
    */
   look(scene: THREE.Object3D, see: See, whole: (o: THREE.Object3D) => void, rests: PassedBy | null = null, membersApart = false): void {
     const { children } = scene;
+    const len = children.length;
     const { roots, kinds, branches } = this;
-    for (let i = 0; i < children.length; i += 1) {
+    const passedArr = rests !== null ? rests.passed : null;
+    for (let i = 0; i < len; i += 1) {
       const o = children[i]!;
       if (rests !== null) {
-        const passed = rests.passed[i];
+        const passed = passedArr![i];
         if (passed === o) continue;
         // (One that was here at the last walk already is no resting one that came to this place: that is asked of the others.)
         if ((passed !== undefined || roots[i] !== o) && rests.elsewhere(i, o)) {
@@ -197,9 +199,9 @@ export class FlatScene {
     }
     if (rests !== null) {
       rests.at = -1;
-      rests.looked(children.length);
+      rests.looked(len);
     }
-    roots.length = kinds.length = branches.length = children.length;
+    roots.length = kinds.length = branches.length = len;
   }
 
   private take(i: number, o: THREE.Object3D): void {
