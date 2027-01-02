@@ -90,12 +90,17 @@ export class SharedValues {
   private readonly kinds: number[] = [];
   private readonly bufKinds: number[] = [];
   private readonly at: number[] = [];
+  private readonly hasAddRange: boolean;
+  lastNodes: object | null = null;
+  lastGroupVersion = Number.NaN;
   private bufferRef: ArrayBufferLike | null = null;
   private intBuf: Int32Array | null = null;
   private uintBuf: Uint32Array | null = null;
 
   constructor(readonly binding: UniformsBinding) {
-    const { uniforms } = binding as unknown as UniformsGroup;
+    const group = binding as unknown as UniformsGroup;
+    this.hasAddRange = typeof group.addUniformUpdateRange === 'function';
+    const { uniforms } = group;
     for (const u of uniforms ?? [null]) {
       const kind = u === null ? -1 : KINDS.findIndex((is) => u[is] === true);
       const node = u?.nodeUniform?.node;
@@ -129,7 +134,7 @@ export class SharedValues {
     const { values } = group;
     const uniforms = group.uniforms!;
     const buf = group.buffer;
-    const canDirect = buf !== undefined && typeof group.addUniformUpdateRange === 'function';
+    const canDirect = buf !== undefined && this.hasAddRange;
     let changed = false;
     for (let i = 0; i < nodes.length; i += 1) {
       const kind = kinds[i]!;
@@ -145,7 +150,8 @@ export class SharedValues {
       }
       if (kind === NUMBER) {
         if (values[o] !== v) {
-          const b = this.viewFor(buf, bufKinds[i]!);
+          const bk = bufKinds[i]!;
+          const b = bk === FLOAT_BUF ? buf : this.viewFor(buf, bk);
           b[o] = values[o] = v as number;
           group.addUniformUpdateRange!(uniforms[i]!);
           changed = true;
@@ -153,7 +159,8 @@ export class SharedValues {
       } else if (kind === XY) {
         const vec = v as Vector;
         if (values[o] !== vec.x || values[o + 1] !== vec.y) {
-          const b = this.viewFor(buf, bufKinds[i]!);
+          const bk = bufKinds[i]!;
+          const b = bk === FLOAT_BUF ? buf : this.viewFor(buf, bk);
           b[o] = values[o] = vec.x;
           b[o + 1] = values[o + 1] = vec.y;
           group.addUniformUpdateRange!(uniforms[i]!);
@@ -162,7 +169,8 @@ export class SharedValues {
       } else if (kind === XYZ) {
         const vec = v as Vector;
         if (values[o] !== vec.x || values[o + 1] !== vec.y || values[o + 2] !== vec.z) {
-          const b = this.viewFor(buf, bufKinds[i]!);
+          const bk = bufKinds[i]!;
+          const b = bk === FLOAT_BUF ? buf : this.viewFor(buf, bk);
           b[o] = values[o] = vec.x;
           b[o + 1] = values[o + 1] = vec.y;
           b[o + 2] = values[o + 2] = vec.z;
@@ -172,7 +180,8 @@ export class SharedValues {
       } else if (kind === XYZW) {
         const vec = v as Vector;
         if (values[o] !== vec.x || values[o + 1] !== vec.y || values[o + 2] !== vec.z || values[o + 3] !== vec.w) {
-          const b = this.viewFor(buf, bufKinds[i]!);
+          const bk = bufKinds[i]!;
+          const b = bk === FLOAT_BUF ? buf : this.viewFor(buf, bk);
           b[o] = values[o] = vec.x;
           b[o + 1] = values[o + 1] = vec.y;
           b[o + 2] = values[o + 2] = vec.z;
@@ -210,16 +219,28 @@ export class SharedValues {
         }
       } else {
         const e = (v as { readonly elements: ArrayLike<number> }).elements;
-        let same = true;
-        for (let k = 0; k < 16; k += 1) {
-          if (values[o + k] !== e[k]) {
-            same = false;
-            break;
-          }
-        }
-        if (!same) {
-          buf.set(e, o);
-          for (let k = 0; k < 16; k += 1) values[o + k] = e[k]!;
+        if (
+          values[o] !== e[0] || values[o + 1] !== e[1] || values[o + 2] !== e[2] || values[o + 3] !== e[3] ||
+          values[o + 4] !== e[4] || values[o + 5] !== e[5] || values[o + 6] !== e[6] || values[o + 7] !== e[7] ||
+          values[o + 8] !== e[8] || values[o + 9] !== e[9] || values[o + 10] !== e[10] || values[o + 11] !== e[11] ||
+          values[o + 12] !== e[12] || values[o + 13] !== e[13] || values[o + 14] !== e[14] || values[o + 15] !== e[15]
+        ) {
+          buf[o] = values[o] = e[0]!;
+          buf[o + 1] = values[o + 1] = e[1]!;
+          buf[o + 2] = values[o + 2] = e[2]!;
+          buf[o + 3] = values[o + 3] = e[3]!;
+          buf[o + 4] = values[o + 4] = e[4]!;
+          buf[o + 5] = values[o + 5] = e[5]!;
+          buf[o + 6] = values[o + 6] = e[6]!;
+          buf[o + 7] = values[o + 7] = e[7]!;
+          buf[o + 8] = values[o + 8] = e[8]!;
+          buf[o + 9] = values[o + 9] = e[9]!;
+          buf[o + 10] = values[o + 10] = e[10]!;
+          buf[o + 11] = values[o + 11] = e[11]!;
+          buf[o + 12] = values[o + 12] = e[12]!;
+          buf[o + 13] = values[o + 13] = e[13]!;
+          buf[o + 14] = values[o + 14] = e[14]!;
+          buf[o + 15] = values[o + 15] = e[15]!;
           group.addUniformUpdateRange!(uniforms[i]!);
           changed = true;
         }
@@ -266,9 +287,19 @@ export function sendOwnUniforms({ own, ownValues }: DrawUniforms, r: Sender): vo
 
 /** Those all draws share are sent, where they were not yet in this render (three's `Bindings.updateSharedForRender`). */
 export function sendSharedUniforms({ shared }: DrawUniforms, r: Sender): void {
+  const nodes = r._nodes!;
   for (let i = 0; i < shared.length; i += 1) {
-    const { binding } = shared[i]!;
-    if (r._nodes!.updateGroup(binding)) send(binding, shared[i]!.update(), r);
+    const sv = shared[i]!;
+    const { binding } = sv;
+    const gn = binding.groupNode as { readonly shared?: boolean; readonly updateType?: string; readonly version?: number };
+    const ver = gn.updateType !== 'object' ? gn.version : undefined;
+    if (typeof ver === 'number' && sv.lastNodes === nodes && sv.lastGroupVersion === ver) continue;
+    const updated = nodes.updateGroup(binding);
+    if (typeof ver === 'number') {
+      sv.lastNodes = nodes;
+      sv.lastGroupVersion = ver;
+    }
+    if (updated) send(binding, sv.update(), r);
   }
 }
 
