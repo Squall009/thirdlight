@@ -396,15 +396,24 @@ export class ProjectedDecals {
   hits(object: THREE.Object3D): boolean {
     if (this.live === 0) return false;
     const layers = objectDecalLayers(object);
-    if (this.everywhere) return (layers & this.layerUnion) !== 0;
+    if ((layers & this.layerUnion) === 0) return false;
+    if (this.everywhere) return true;
     const reached = object.userData[DECALS_REACH_KEY] as boolean | undefined;
-    if (reached !== undefined) return reached && (layers & this.layerUnion) !== 0;
+    if (reached !== undefined) return reached;
     let known = this.seen.get(object);
     const sphere = boundsOf(object);
     const e = object.matrixWorld.elements;
     if (known !== undefined && known.layers === layers && known.sphere === sphere && (sphere === null || (known.bounds[0] === sphere.radius && known.bounds[1] === sphere.center.x && known.bounds[2] === sphere.center.y && known.bounds[3] === sphere.center.z))) {
-      let same = true;
-      for (let k = 0; k < 16 && same; k++) same = known.matrix[k] === e[k];
+      const km = known.matrix;
+      let same = km[12] === e[12] && km[13] === e[13] && km[14] === e[14];
+      if (same) {
+        for (let k = 0; k < 16; k++) {
+          if (km[k] !== e[k]) {
+            same = false;
+            break;
+          }
+        }
+      }
       if (same) {
         if (known.revision === this.revision) return known.by !== HIT_NONE;
         const update = this.catchUp(known);
@@ -422,14 +431,22 @@ export class ProjectedDecals {
     known.revision = this.revision;
     known.layers = layers;
     known.sphere = sphere;
-    if (sphere !== null) known.bounds.set([sphere.radius, sphere.center.x, sphere.center.y, sphere.center.z]);
-    known.matrix.set(e);
+    if (sphere !== null) {
+      const kb = known.bounds;
+      kb[0] = sphere.radius;
+      kb[1] = sphere.center.x;
+      kb[2] = sphere.center.y;
+      kb[3] = sphere.center.z;
+    }
+    const km = known.matrix;
+    for (let k = 0; k < 16; k++) km[k] = e[k]!;
     known.by = this.test(object, known);
     return known.by !== HIT_NONE;
   }
 
   /** A decal that marks `object`, by its row, as {@link hits} found it last ({@link HIT_ANY}: none in particular): until that one goes or moves, the object stays marked. */
   hitBy(object: THREE.Object3D): number {
+    if (this.live > 0 && (objectDecalLayers(object) & this.layerUnion) === 0) return HIT_NONE;
     return object.userData[DECALS_REACH_KEY] === undefined ? (this.seen.get(object)?.by ?? HIT_ANY) : HIT_ANY;
   }
 
@@ -463,14 +480,26 @@ export class ProjectedDecals {
     if (sphere === null) return HIT_ANY;
     // The decals too large for the coarse grid first, then the grid's (or every decal, for an object too large for it).
     for (const i of this.big) if (meets(this.boxes[i]!, known)) return i;
-    const cells = coarseCells(known.lo, known.hi);
-    if (cells === null) {
+    const h = HIT_KEY_SPAN / 2;
+    const x0 = Math.floor(known.lo[0]! / HIT_CELL) + h;
+    const y0 = Math.floor(known.lo[1]! / HIT_CELL) + h;
+    const z0 = Math.floor(known.lo[2]! / HIT_CELL) + h;
+    const x1 = Math.floor(known.hi[0]! / HIT_CELL) + h;
+    const y1 = Math.floor(known.hi[1]! / HIT_CELL) + h;
+    const z1 = Math.floor(known.hi[2]! / HIT_CELL) + h;
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > HIT_CELLS_MAX) {
       for (let i = 0; i < this.boxes.length; i += 1) if (this.boxes[i] !== undefined && meets(this.boxes[i]!, known)) return i;
       return HIT_NONE;
     }
-    for (const k of cells) {
-      const l = this.coarse.get(k);
-      if (l !== undefined) for (const i of l) if (meets(this.boxes[i]!, known)) return i;
+    for (let x = x0; x <= x1; x++) {
+      const xBase = x * HIT_KEY_SPAN;
+      for (let y = y0; y <= y1; y++) {
+        const xyBase = (xBase + y) * HIT_KEY_SPAN;
+        for (let z = z0; z <= z1; z++) {
+          const l = this.coarse.get(xyBase + z);
+          if (l !== undefined) for (const i of l) if (meets(this.boxes[i]!, known)) return i;
+        }
+      }
     }
     return HIT_NONE;
   }

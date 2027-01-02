@@ -48,10 +48,10 @@ export function disposalsOf(t: THREE.Texture): number {
   return textureRecord(t).count;
 }
 
-/** A texture's look as three compares it: identity, version, disposals, offset, repeat, centre, rotation, matrix. */
-interface TextureSlot {
-  tex: THREE.Texture;
-  record: TextureRecord;
+/** A texture's look cached on its record, polled at most once per frame for all slots and materials sharing it. */
+interface TextureLook {
+  at: number;
+  stamp: number;
   disp: number;
   ver: number;
   ox: number;
@@ -72,41 +72,44 @@ interface TextureSlot {
   m8: number;
 }
 
-function makeTextureSlot(t: THREE.Texture): TextureSlot {
-  const record = textureRecord(t);
-  const e = t.matrix.elements;
-  return {
-    tex: t,
-    record,
-    disp: record.count,
-    ver: boundVersion(t, record),
-    ox: t.offset.x,
-    oy: t.offset.y,
-    rx: t.repeat.x,
-    ry: t.repeat.y,
-    cx: t.center.x,
-    cy: t.center.y,
-    rot: t.rotation,
-    m0: e[0]!,
-    m1: e[1]!,
-    m2: e[2]!,
-    m3: e[3]!,
-    m4: e[4]!,
-    m5: e[5]!,
-    m6: e[6]!,
-    m7: e[7]!,
-    m8: e[8]!,
-  };
+/** A texture's look as compared per slot: identity, shared record, and last seen texture stamp. */
+interface TextureSlot {
+  tex: THREE.Texture;
+  record: TextureRecord;
+  stamp: number;
 }
 
-function pollTextureSlot(slot: TextureSlot, t: THREE.Texture): boolean {
-  let { record } = slot;
-  const sameTex = slot.tex === t;
-  if (!sameTex) {
-    slot.tex = t;
-    record = textureRecord(t);
-    slot.record = record;
+function textureStampAt(t: THREE.Texture, record: TextureRecord, at: number): number {
+  let tl = record.look as TextureLook | undefined;
+  if (tl === undefined) {
+    const e = t.matrix.elements;
+    tl = {
+      at,
+      stamp: 0,
+      disp: record.count,
+      ver: boundVersion(t, record),
+      ox: t.offset.x,
+      oy: t.offset.y,
+      rx: t.repeat.x,
+      ry: t.repeat.y,
+      cx: t.center.x,
+      cy: t.center.y,
+      rot: t.rotation,
+      m0: e[0]!,
+      m1: e[1]!,
+      m2: e[2]!,
+      m3: e[3]!,
+      m4: e[4]!,
+      m5: e[5]!,
+      m6: e[6]!,
+      m7: e[7]!,
+      m8: e[8]!,
+    };
+    record.look = tl;
+    return 0;
   }
+  if (tl.at === at && tl.disp === record.count) return tl.stamp;
+  tl.at = at;
   const disp = record.count;
   const ver = boundVersion(t, record);
   const ox = t.offset.x;
@@ -119,46 +122,64 @@ function pollTextureSlot(slot: TextureSlot, t: THREE.Texture): boolean {
   const e = t.matrix.elements;
   const m0 = e[0]!, m1 = e[1]!, m2 = e[2]!, m3 = e[3]!, m4 = e[4]!, m5 = e[5]!, m6 = e[6]!, m7 = e[7]!, m8 = e[8]!;
   if (
-    sameTex &&
-    slot.ver === ver &&
-    slot.disp === disp &&
-    slot.ox === ox &&
-    slot.oy === oy &&
-    slot.rx === rx &&
-    slot.ry === ry &&
-    slot.cx === cx &&
-    slot.cy === cy &&
-    slot.rot === rot &&
-    slot.m0 === m0 &&
-    slot.m1 === m1 &&
-    slot.m2 === m2 &&
-    slot.m3 === m3 &&
-    slot.m4 === m4 &&
-    slot.m5 === m5 &&
-    slot.m6 === m6 &&
-    slot.m7 === m7 &&
-    slot.m8 === m8
+    tl.ver !== ver ||
+    tl.disp !== disp ||
+    tl.ox !== ox ||
+    tl.oy !== oy ||
+    tl.rx !== rx ||
+    tl.ry !== ry ||
+    tl.cx !== cx ||
+    tl.cy !== cy ||
+    tl.rot !== rot ||
+    tl.m0 !== m0 ||
+    tl.m1 !== m1 ||
+    tl.m2 !== m2 ||
+    tl.m3 !== m3 ||
+    tl.m4 !== m4 ||
+    tl.m5 !== m5 ||
+    tl.m6 !== m6 ||
+    tl.m7 !== m7 ||
+    tl.m8 !== m8
   ) {
-    return false;
+    tl.disp = disp;
+    tl.ver = ver;
+    tl.ox = ox;
+    tl.oy = oy;
+    tl.rx = rx;
+    tl.ry = ry;
+    tl.cx = cx;
+    tl.cy = cy;
+    tl.rot = rot;
+    tl.m0 = m0;
+    tl.m1 = m1;
+    tl.m2 = m2;
+    tl.m3 = m3;
+    tl.m4 = m4;
+    tl.m5 = m5;
+    tl.m6 = m6;
+    tl.m7 = m7;
+    tl.m8 = m8;
+    tl.stamp += 1;
   }
-  slot.disp = disp;
-  slot.ver = ver;
-  slot.ox = ox;
-  slot.oy = oy;
-  slot.rx = rx;
-  slot.ry = ry;
-  slot.cx = cx;
-  slot.cy = cy;
-  slot.rot = rot;
-  slot.m0 = m0;
-  slot.m1 = m1;
-  slot.m2 = m2;
-  slot.m3 = m3;
-  slot.m4 = m4;
-  slot.m5 = m5;
-  slot.m6 = m6;
-  slot.m7 = m7;
-  slot.m8 = m8;
+  return tl.stamp;
+}
+
+function makeTextureSlot(t: THREE.Texture, at: number): TextureSlot {
+  const record = textureRecord(t);
+  return { tex: t, record, stamp: textureStampAt(t, record, at) };
+}
+
+function pollTextureSlot(slot: TextureSlot, t: THREE.Texture, at: number): boolean {
+  if (slot.tex !== t) {
+    const record = textureRecord(t);
+    slot.tex = t;
+    slot.record = record;
+    slot.stamp = textureStampAt(t, record, at);
+    return true;
+  }
+  const stamp = textureStampAt(t, slot.record, at);
+  if (slot.stamp === stamp) return false;
+  slot.stamp = stamp;
   return true;
 }
 
@@ -230,7 +251,7 @@ function isPlainStandardMaterial(m: THREE.Material): m is StandardMaterialFields
   return f.isMeshStandardMaterial === true && f.isMeshPhysicalMaterial !== true;
 }
 
-function makeStandardState(m: StandardMaterialFields): StandardMaterialState {
+function makeStandardState(m: StandardMaterialFields, at: number): StandardMaterialState {
   return {
     alphaTest: m.alphaTest,
     aoMapIntensity: m.aoMapIntensity,
@@ -256,21 +277,21 @@ function makeStandardState(m: StandardMaterialFields): StandardMaterialState {
     envRotY: m.envMapRotation.y,
     envRotZ: m.envMapRotation.z,
     envRotOrder: m.envMapRotation.order,
-    alphaMap: m.alphaMap !== null ? makeTextureSlot(m.alphaMap) : null,
-    aoMap: m.aoMap !== null ? makeTextureSlot(m.aoMap) : null,
-    bumpMap: m.bumpMap !== null ? makeTextureSlot(m.bumpMap) : null,
-    displacementMap: m.displacementMap !== null ? makeTextureSlot(m.displacementMap) : null,
-    emissiveMap: m.emissiveMap !== null ? makeTextureSlot(m.emissiveMap) : null,
-    envMap: m.envMap !== null ? makeTextureSlot(m.envMap) : null,
-    lightMap: m.lightMap !== null ? makeTextureSlot(m.lightMap) : null,
-    map: m.map !== null ? makeTextureSlot(m.map) : null,
-    metalnessMap: m.metalnessMap !== null ? makeTextureSlot(m.metalnessMap) : null,
-    normalMap: m.normalMap !== null ? makeTextureSlot(m.normalMap) : null,
-    roughnessMap: m.roughnessMap !== null ? makeTextureSlot(m.roughnessMap) : null,
+    alphaMap: m.alphaMap !== null ? makeTextureSlot(m.alphaMap, at) : null,
+    aoMap: m.aoMap !== null ? makeTextureSlot(m.aoMap, at) : null,
+    bumpMap: m.bumpMap !== null ? makeTextureSlot(m.bumpMap, at) : null,
+    displacementMap: m.displacementMap !== null ? makeTextureSlot(m.displacementMap, at) : null,
+    emissiveMap: m.emissiveMap !== null ? makeTextureSlot(m.emissiveMap, at) : null,
+    envMap: m.envMap !== null ? makeTextureSlot(m.envMap, at) : null,
+    lightMap: m.lightMap !== null ? makeTextureSlot(m.lightMap, at) : null,
+    map: m.map !== null ? makeTextureSlot(m.map, at) : null,
+    metalnessMap: m.metalnessMap !== null ? makeTextureSlot(m.metalnessMap, at) : null,
+    normalMap: m.normalMap !== null ? makeTextureSlot(m.normalMap, at) : null,
+    roughnessMap: m.roughnessMap !== null ? makeTextureSlot(m.roughnessMap, at) : null,
   };
 }
 
-function pollStandardMaterial(m: StandardMaterialFields, s: StandardMaterialState): boolean {
+function pollStandardMaterial(m: StandardMaterialFields, s: StandardMaterialState, at: number): boolean {
   let changed = false;
   const col = m.color;
   const em = m.emissive;
@@ -330,58 +351,58 @@ function pollStandardMaterial(m: StandardMaterialFields, s: StandardMaterialStat
   }
   if (s.alphaMap !== null || m.alphaMap !== null) {
     if (m.alphaMap === null) { s.alphaMap = null; changed = true; }
-    else if (s.alphaMap === null) { s.alphaMap = makeTextureSlot(m.alphaMap); changed = true; }
-    else if (pollTextureSlot(s.alphaMap, m.alphaMap)) changed = true;
+    else if (s.alphaMap === null) { s.alphaMap = makeTextureSlot(m.alphaMap, at); changed = true; }
+    else if (pollTextureSlot(s.alphaMap, m.alphaMap, at)) changed = true;
   }
   if (s.aoMap !== null || m.aoMap !== null) {
     if (m.aoMap === null) { s.aoMap = null; changed = true; }
-    else if (s.aoMap === null) { s.aoMap = makeTextureSlot(m.aoMap); changed = true; }
-    else if (pollTextureSlot(s.aoMap, m.aoMap)) changed = true;
+    else if (s.aoMap === null) { s.aoMap = makeTextureSlot(m.aoMap, at); changed = true; }
+    else if (pollTextureSlot(s.aoMap, m.aoMap, at)) changed = true;
   }
   if (s.bumpMap !== null || m.bumpMap !== null) {
     if (m.bumpMap === null) { s.bumpMap = null; changed = true; }
-    else if (s.bumpMap === null) { s.bumpMap = makeTextureSlot(m.bumpMap); changed = true; }
-    else if (pollTextureSlot(s.bumpMap, m.bumpMap)) changed = true;
+    else if (s.bumpMap === null) { s.bumpMap = makeTextureSlot(m.bumpMap, at); changed = true; }
+    else if (pollTextureSlot(s.bumpMap, m.bumpMap, at)) changed = true;
   }
   if (s.displacementMap !== null || m.displacementMap !== null) {
     if (m.displacementMap === null) { s.displacementMap = null; changed = true; }
-    else if (s.displacementMap === null) { s.displacementMap = makeTextureSlot(m.displacementMap); changed = true; }
-    else if (pollTextureSlot(s.displacementMap, m.displacementMap)) changed = true;
+    else if (s.displacementMap === null) { s.displacementMap = makeTextureSlot(m.displacementMap, at); changed = true; }
+    else if (pollTextureSlot(s.displacementMap, m.displacementMap, at)) changed = true;
   }
   if (s.emissiveMap !== null || m.emissiveMap !== null) {
     if (m.emissiveMap === null) { s.emissiveMap = null; changed = true; }
-    else if (s.emissiveMap === null) { s.emissiveMap = makeTextureSlot(m.emissiveMap); changed = true; }
-    else if (pollTextureSlot(s.emissiveMap, m.emissiveMap)) changed = true;
+    else if (s.emissiveMap === null) { s.emissiveMap = makeTextureSlot(m.emissiveMap, at); changed = true; }
+    else if (pollTextureSlot(s.emissiveMap, m.emissiveMap, at)) changed = true;
   }
   if (s.envMap !== null || m.envMap !== null) {
     if (m.envMap === null) { s.envMap = null; changed = true; }
-    else if (s.envMap === null) { s.envMap = makeTextureSlot(m.envMap); changed = true; }
-    else if (pollTextureSlot(s.envMap, m.envMap)) changed = true;
+    else if (s.envMap === null) { s.envMap = makeTextureSlot(m.envMap, at); changed = true; }
+    else if (pollTextureSlot(s.envMap, m.envMap, at)) changed = true;
   }
   if (s.lightMap !== null || m.lightMap !== null) {
     if (m.lightMap === null) { s.lightMap = null; changed = true; }
-    else if (s.lightMap === null) { s.lightMap = makeTextureSlot(m.lightMap); changed = true; }
-    else if (pollTextureSlot(s.lightMap, m.lightMap)) changed = true;
+    else if (s.lightMap === null) { s.lightMap = makeTextureSlot(m.lightMap, at); changed = true; }
+    else if (pollTextureSlot(s.lightMap, m.lightMap, at)) changed = true;
   }
   if (s.map !== null || m.map !== null) {
     if (m.map === null) { s.map = null; changed = true; }
-    else if (s.map === null) { s.map = makeTextureSlot(m.map); changed = true; }
-    else if (pollTextureSlot(s.map, m.map)) changed = true;
+    else if (s.map === null) { s.map = makeTextureSlot(m.map, at); changed = true; }
+    else if (pollTextureSlot(s.map, m.map, at)) changed = true;
   }
   if (s.metalnessMap !== null || m.metalnessMap !== null) {
     if (m.metalnessMap === null) { s.metalnessMap = null; changed = true; }
-    else if (s.metalnessMap === null) { s.metalnessMap = makeTextureSlot(m.metalnessMap); changed = true; }
-    else if (pollTextureSlot(s.metalnessMap, m.metalnessMap)) changed = true;
+    else if (s.metalnessMap === null) { s.metalnessMap = makeTextureSlot(m.metalnessMap, at); changed = true; }
+    else if (pollTextureSlot(s.metalnessMap, m.metalnessMap, at)) changed = true;
   }
   if (s.normalMap !== null || m.normalMap !== null) {
     if (m.normalMap === null) { s.normalMap = null; changed = true; }
-    else if (s.normalMap === null) { s.normalMap = makeTextureSlot(m.normalMap); changed = true; }
-    else if (pollTextureSlot(s.normalMap, m.normalMap)) changed = true;
+    else if (s.normalMap === null) { s.normalMap = makeTextureSlot(m.normalMap, at); changed = true; }
+    else if (pollTextureSlot(s.normalMap, m.normalMap, at)) changed = true;
   }
   if (s.roughnessMap !== null || m.roughnessMap !== null) {
     if (m.roughnessMap === null) { s.roughnessMap = null; changed = true; }
-    else if (s.roughnessMap === null) { s.roughnessMap = makeTextureSlot(m.roughnessMap); changed = true; }
-    else if (pollTextureSlot(s.roughnessMap, m.roughnessMap)) changed = true;
+    else if (s.roughnessMap === null) { s.roughnessMap = makeTextureSlot(m.roughnessMap, at); changed = true; }
+    else if (pollTextureSlot(s.roughnessMap, m.roughnessMap, at)) changed = true;
   }
   return changed;
 }
@@ -415,10 +436,10 @@ export const COPIES_KEY = '_tlCopies';
 
 const materialLooks = new WeakMap<THREE.Material, MaterialLook>();
 
-function pushProperty(look: MaterialLook, key: string, v: unknown): void {
+function pushProperty(look: MaterialLook, key: string, v: unknown, at: number): void {
   if ((v as { isTexture?: boolean } | null | undefined)?.isTexture === true) {
     look.texKeys.push(key);
-    look.texSlots.push(makeTextureSlot(v as THREE.Texture));
+    look.texSlots.push(makeTextureSlot(v as THREE.Texture, at));
   } else if (isValueLike(v)) {
     look.valKeys.push(key);
     look.valCopies.push(v.clone());
@@ -434,7 +455,7 @@ export function materialLookOf(m: THREE.Material): MaterialLook {
   if (isPlainStandardMaterial(m)) {
     look = {
       material: m,
-      std: makeStandardState(m),
+      std: makeStandardState(m, Number.NaN),
       primKeys: [],
       primVals: [],
       valKeys: [],
@@ -471,19 +492,19 @@ export function materialLookOf(m: THREE.Material): MaterialLook {
   for (let i = 0; i < MATERIAL_VALUES.length; i += 1) {
     const k = MATERIAL_VALUES[i]!;
     const v = record[k];
-    if (v !== undefined) pushProperty(look, k, v);
+    if (v !== undefined) pushProperty(look, k, v, Number.NaN);
   }
   materialLooks.set(m, look);
   return look;
 }
 
 /** The material's values against its last look: true (and its stamp moved) when one changed. */
-function pollMaterial(look: MaterialLook): boolean {
+function pollMaterial(look: MaterialLook, at: number): boolean {
   let changed = look.version !== look.material.version;
   look.version = look.material.version;
   const std = look.std;
   if (std !== null) {
-    if (pollStandardMaterial(look.material as StandardMaterialFields, std)) changed = true;
+    if (pollStandardMaterial(look.material as StandardMaterialFields, std, at)) changed = true;
     if (changed) look.stamp += 1;
     return changed;
   }
@@ -508,7 +529,7 @@ function pollMaterial(look: MaterialLook): boolean {
     if ((v as { isTexture?: boolean } | null | undefined)?.isTexture === true || isValueLike(v)) {
       primKeys.splice(i, 1);
       primVals.splice(i, 1);
-      pushProperty(look, k, v);
+      pushProperty(look, k, v, at);
     } else {
       primVals[i] = v;
     }
@@ -531,7 +552,7 @@ function pollMaterial(look: MaterialLook): boolean {
     } else {
       valKeys.splice(i, 1);
       valCopies.splice(i, 1);
-      pushProperty(look, k, v);
+      pushProperty(look, k, v, at);
     }
   }
 
@@ -539,13 +560,13 @@ function pollMaterial(look: MaterialLook): boolean {
     const k = texKeys[i]!;
     const v = record[k];
     if ((v as { isTexture?: boolean } | null | undefined)?.isTexture === true) {
-      if (pollTextureSlot(texSlots[i]!, v as THREE.Texture)) changed = true;
+      if (pollTextureSlot(texSlots[i]!, v as THREE.Texture, at)) changed = true;
       continue;
     }
     changed = true;
     texKeys.splice(i, 1);
     texSlots.splice(i, 1);
-    pushProperty(look, k, v);
+    pushProperty(look, k, v, at);
   }
 
   if (changed) look.stamp += 1;
@@ -571,7 +592,7 @@ export function materialStampAt(look: MaterialLook, at: number): number {
     if (copies === undefined ? look.restless > 0 || look.disposals !== disposals || frameTurns.has(look.material.id) : copies !== look.copies) {
       look.copies = copies;
       look.disposals = disposals;
-      look.restless = pollMaterial(look) ? RESTLESS_FRAMES : Math.max(0, look.restless - 1);
+      look.restless = pollMaterial(look, at) ? RESTLESS_FRAMES : Math.max(0, look.restless - 1);
     }
   }
   return look.stamp;

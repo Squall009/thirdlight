@@ -6,6 +6,8 @@ export interface TextureRecord {
   count: number;
   /** How often its GPU texture was exchanged with every bind group that names it. */
   exchanges: number;
+  /** Cached per-frame texture polling state (`material-looks.ts`). */
+  look: object | undefined;
 }
 
 const RECORD = Symbol('record');
@@ -32,7 +34,7 @@ export const boundVersion = (t: THREE.Texture, record: TextureRecord): number =>
 export function textureRecord(t: THREE.Texture): TextureRecord {
   const held = (t as Recorded)[RECORD];
   if (held !== undefined) return held;
-  const c: TextureRecord = { count: 0, exchanges: 0 };
+  const c: TextureRecord = { count: 0, exchanges: 0, look: undefined };
   (t as Recorded)[RECORD] = c;
   const target = (t as { renderTarget?: THREE.EventDispatcher<{ dispose: object }> | null }).renderTarget ?? null;
   const bump = (): void => {

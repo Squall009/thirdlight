@@ -118,4 +118,34 @@ describe('the look at a material, in turns of three frames', () => {
       expect([frame(copy), frame(copy), frame(copy)]).toEqual([was, was, was]);
     }
   });
+
+  it('deduplicates shared ORM texture polling per frame and catches offset, needsUpdate, manual matrix, and dispose', () => {
+    const tex = new THREE.Texture();
+    const m = inTurns(new THREE.MeshStandardMaterial({ aoMap: tex, roughnessMap: tex, metalnessMap: tex }));
+    let was = frame(m);
+    tex.offset.set(0.25, 0);
+    expect(late(m, was)).toBeLessThanOrEqual(3);
+
+    was = frame(m);
+    tex.needsUpdate = true;
+    expect(frame(m)).not.toBe(was);
+
+    tex.matrixAutoUpdate = false;
+    was = frame(m);
+    tex.matrix.elements[6] = 0.5;
+    expect(frame(m)).not.toBe(was);
+
+    // Still catches mid-frame disposal even if polled earlier in the same frame via another material.
+    const other = new THREE.MeshStandardMaterial({ map: tex });
+    for (let i = 0; i <= RESTLESS_FRAMES + 3; i += 1) {
+      frame(m);
+      frame(other);
+    }
+    was = frame(m);
+    frameTurns.begin(renderer, 0);
+    staticDrawsFrame(renderer);
+    materialStamp(materialLookOf(other), renderer, 0);
+    tex.dispose();
+    expect(materialStamp(materialLookOf(m), renderer, 0)).not.toBe(was);
+  });
 });
