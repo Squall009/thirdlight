@@ -96,38 +96,38 @@ interface Branch {
   readonly kinds: number[];
   /** The place of the first node that is not below this one. */
   readonly ends: number[];
-  /** The place of its parent, which of that one's children it is, and how many it has itself (-1: they are not listed). */
-  readonly parents: number[];
+  /** Its parent node, which of that one's children it is, and how many it has itself (-1: they are not listed). */
+  readonly parentNodes: (THREE.Object3D | null)[];
   readonly places: number[];
   readonly counts: number[];
 }
 
-function list(b: Branch, o: Node, parent: number, place: number): void {
+function list(b: Branch, o: Node, parentNode: THREE.Object3D | null, place: number): void {
   const at = b.nodes.length;
   const kind = kindOf(o);
   b.nodes.push(o);
   b.kinds.push(kind);
-  b.parents.push(parent);
+  b.parentNodes.push(parentNode);
   b.places.push(place);
   b.ends.push(at + 1);
   b.counts.push(kind === FLAT.whole ? -1 : o.children.length);
   if (kind === FLAT.whole) return;
   const { children } = o;
-  for (let i = 0; i < children.length; i += 1) if (!aside.has(children[i]!)) list(b, children[i]!, at, i);
+  for (let i = 0; i < children.length; i += 1) if (!aside.has(children[i]!)) list(b, children[i]!, o, i);
   b.ends[at] = b.nodes.length;
 }
 
 function branchOf(root: THREE.Object3D): Branch {
   const asides = asidesOf(root);
-  const b: Branch = { asides, changes: asides.changes, nodes: [], kinds: [], ends: [], parents: [], places: [], counts: [] };
-  list(b, root, -1, 0);
+  const b: Branch = { asides, changes: asides.changes, nodes: [], kinds: [], ends: [], parentNodes: [], places: [], counts: [] };
+  list(b, root, null, 0);
   return b;
 }
 
 /** Whether the branch is what it was when it was listed, as far as it is visible. */
 function holds(b: Branch): boolean {
   if (b.changes !== b.asides.changes) return false;
-  const { nodes, ends, parents, places, counts } = b;
+  const { nodes, ends, parentNodes, places, counts } = b;
   const len = nodes.length;
   if (len === 0) return true;
   const root = nodes[0]!;
@@ -136,7 +136,7 @@ function holds(b: Branch): boolean {
   if (rootCount !== -1 && rootCount !== root.children.length) return false;
   for (let k = 1; k < len; ) {
     const o = nodes[k]!;
-    if (nodes[parents[k]!]!.children[places[k]!] !== o) return false;
+    if (parentNodes[k]!.children[places[k]!] !== o) return false;
     if (!o.visible) {
       k = ends[k]!;
       continue;
@@ -170,11 +170,11 @@ export class FlatScene {
     const { children } = scene;
     const len = children.length;
     const { roots, kinds, branches } = this;
-    const passedArr = rests !== null ? rests.passed : null;
-    for (let i = 0; i < len; i += 1) {
-      const o = children[i]!;
-      if (rests !== null) {
-        const passed = passedArr![i];
+    if (rests !== null) {
+      const passedArr = rests.passed;
+      for (let i = 0; i < len; i += 1) {
+        const o = children[i]!;
+        const passed = passedArr[i];
         if (passed === o) continue;
         // (One that was here at the last walk already is no resting one that came to this place: that is asked of the others.)
         if ((passed !== undefined || roots[i] !== o) && rests.elsewhere(i, o)) {
@@ -182,31 +182,48 @@ export class FlatScene {
           continue;
         }
         rests.at = i;
-      }
-      if (roots[i] !== o) {
-        this.take(i, o);
-        rests?.came(i);
-      }
-      const kind = kinds[i]!;
-      if (rests !== null && kind === FLAT.draw && rests.awake(i, o)) continue;
-      if (membersApart && kind === FLAT.sideBySide) continue;
-      if (!o.visible) continue;
-      let b = branches[i]!;
-      if (b === null) {
-        if (o.children.length > 0 && kind !== FLAT.whole) {
-          b = this.branch(i, o);
-        } else {
-          if (kind === FLAT.draw || kind === FLAT.sideBySide) see(o, kind === FLAT.sideBySide);
-          else if (kind === FLAT.whole || (kind === FLAT.group && o.renderOrder !== 0)) whole(o);
-          continue;
+        if (roots[i] !== o) {
+          this.take(i, o);
+          rests.came(i);
         }
-      } else if (!holds(b)) b = this.branch(i, o);
-      if (rests !== null) rests.at = -1;
-      through(b, see, whole);
-    }
-    if (rests !== null) {
+        const kind = kinds[i]!;
+        if (kind === FLAT.draw && rests.awake(i, o)) continue;
+        if (membersApart && kind === FLAT.sideBySide) continue;
+        if (!o.visible) continue;
+        let b = branches[i]!;
+        if (b === null) {
+          if (o.children.length > 0 && kind !== FLAT.whole) {
+            b = this.branch(i, o);
+          } else {
+            if (kind === FLAT.draw || kind === FLAT.sideBySide) see(o, kind === FLAT.sideBySide);
+            else if (kind === FLAT.whole || (kind === FLAT.group && o.renderOrder !== 0)) whole(o);
+            continue;
+          }
+        } else if (!holds(b)) b = this.branch(i, o);
+        rests.at = -1;
+        through(b, see, whole);
+      }
       rests.at = -1;
       rests.looked(len);
+    } else {
+      for (let i = 0; i < len; i += 1) {
+        const o = children[i]!;
+        if (roots[i] !== o) this.take(i, o);
+        const kind = kinds[i]!;
+        if (membersApart && kind === FLAT.sideBySide) continue;
+        if (!o.visible) continue;
+        let b = branches[i]!;
+        if (b === null) {
+          if (o.children.length > 0 && kind !== FLAT.whole) {
+            b = this.branch(i, o);
+          } else {
+            if (kind === FLAT.draw || kind === FLAT.sideBySide) see(o, kind === FLAT.sideBySide);
+            else if (kind === FLAT.whole || (kind === FLAT.group && o.renderOrder !== 0)) whole(o);
+            continue;
+          }
+        } else if (!holds(b)) b = this.branch(i, o);
+        through(b, see, whole);
+      }
     }
     roots.length = kinds.length = branches.length = len;
   }
