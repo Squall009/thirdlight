@@ -126,16 +126,23 @@ function branchOf(root: THREE.Object3D): Branch {
 
 /** Whether the branch is what it was when it was listed, as far as it is visible. */
 function holds(b: Branch): boolean {
-  const { nodes, ends, parents, places, counts } = b;
   if (b.changes !== b.asides.changes) return false;
-  for (let k = 0; k < nodes.length; ) {
+  const { nodes, ends, parents, places, counts } = b;
+  const len = nodes.length;
+  if (len === 0) return true;
+  const root = nodes[0]!;
+  if (!root.visible) return true;
+  const rootCount = counts[0]!;
+  if (rootCount !== -1 && rootCount !== root.children.length) return false;
+  for (let k = 1; k < len; ) {
     const o = nodes[k]!;
-    if (k > 0 && nodes[parents[k]!]!.children[places[k]!] !== o) return false;
+    if (nodes[parents[k]!]!.children[places[k]!] !== o) return false;
     if (!o.visible) {
       k = ends[k]!;
       continue;
     }
-    if (counts[k] !== -1 && counts[k] !== o.children.length) return false;
+    const c = counts[k]!;
+    if (c !== -1 && c !== o.children.length) return false;
     k += 1;
   }
   return true;
@@ -180,15 +187,15 @@ export class FlatScene {
         this.take(i, o);
         rests?.came(i);
       }
-      if (rests !== null && kinds[i] === FLAT.draw && rests.awake(i, o)) continue;
-      if (membersApart && kinds[i] === FLAT.sideBySide) continue;
+      const kind = kinds[i]!;
+      if (rests !== null && kind === FLAT.draw && rests.awake(i, o)) continue;
+      if (membersApart && kind === FLAT.sideBySide) continue;
       if (!o.visible) continue;
       let b = branches[i]!;
       if (b === null) {
-        if (o.children.length > 0 && kinds[i] !== FLAT.whole) {
+        if (o.children.length > 0 && kind !== FLAT.whole) {
           b = this.branch(i, o);
         } else {
-          const kind = kinds[i]!;
           if (kind === FLAT.draw || kind === FLAT.sideBySide) see(o, kind === FLAT.sideBySide);
           else if (kind === FLAT.whole || (kind === FLAT.group && o.renderOrder !== 0)) whole(o);
           continue;
@@ -222,7 +229,8 @@ export class FlatScene {
 
 function through(b: Branch, see: See, whole: (o: THREE.Object3D) => void): void {
   const { nodes, kinds, ends } = b;
-  for (let k = 0; k < nodes.length; ) {
+  const len = nodes.length;
+  for (let k = 0; k < len; ) {
     const o = nodes[k]!;
     if (!o.visible) {
       k = ends[k]!;

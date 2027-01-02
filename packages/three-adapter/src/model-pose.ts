@@ -41,11 +41,15 @@ const T1 = 1 / 3, T2 = 1 / 10, T3 = 1 / 21, T4 = 1 / 36, T5 = 1 / 55, T6 = 1 / 7
 function arc(out: Float64Array, o: number, ax: number, ay: number, az: number, aw: number, bx: number, by: number, bz: number, bw: number, t: number): void {
   const dot = ax * bx + ay * by + az * bz + aw * bw;
   const cos = Math.abs(dot);
+  const apart = 1 - cos;
   let a: number;
   let b: number;
-  if (1 - cos < NEAR) {
-    a = along(1 - t, 1 - cos);
-    b = along(t, 1 - cos);
+  if (apart < 1e-7) {
+    a = 1 - t;
+    b = t;
+  } else if (apart < NEAR) {
+    a = along(1 - t, apart);
+    b = along(t, apart);
   } else {
     const sin = Math.sqrt(1 - cos * cos);
     const angle = Math.atan2(sin, cos);
@@ -250,8 +254,8 @@ export class ModelPose implements PosedPlaces {
   /** A new pose: nothing plays yet. */
   begin(): void {
     const { slots, weights } = this;
-    for (let i = 0; i < slots.length; i += 1) weights[slots[i]!] = 0;
-    for (const m of this.morphs.values()) m.weight = 0;
+    for (let i = 0, len = slots.length; i < len; i += 1) weights[slots[i]!] = 0;
+    if (this.morphs.size > 0) for (const m of this.morphs.values()) m.weight = 0;
   }
 
   /** Mix in what `clip` says at `time`: with `weight`, times the share its node's group has in it. */
@@ -263,7 +267,9 @@ export class ModelPose implements PosedPlaces {
     seekRows(clip.rows, time);
     this.playLines(clip.lines, weight, shares);
     this.playTurns(clip.turns, weight, shares);
-    for (const c of clip.curves) {
+    const curves = clip.curves;
+    for (let i = 0, len = curves.length; i < len; i += 1) {
+      const c = curves[i]!;
       const w = weight * shares[this.groups[c.nodeIndex]!]!;
       if (!(w > 0)) continue;
       const v = c.read(time);
@@ -274,17 +280,24 @@ export class ModelPose implements PosedPlaces {
       else if (c.turns) this.turnTowards(c.at, v, 0, w / (before + w));
       else this.moveTowards(now, c.at, 3, v, 0, w / (before + w));
     }
-    for (const track of clip.morphs) this.playMorphs(track, time, weight * shares[this.groups[track.nodeIndex]!]!);
+    const morphs = clip.morphs;
+    for (let i = 0, len = morphs.length; i < len; i += 1) {
+      const track = morphs[i]!;
+      this.playMorphs(track, time, weight * shares[this.groups[track.nodeIndex]!]!);
+    }
   }
 
   private playLines({ nodes, at, slot, row, values }: KeyTracks, weight: number, shares: ArrayLike<number>): void {
     const { now, weights, groups } = this;
-    for (let i = 0; i < nodes.length; i += 1) {
+    const rKey = rowKey;
+    const rOn = rowOn;
+    for (let i = 0, len = nodes.length; i < len; i += 1) {
       const w = weight * shares[groups[nodes[i]!]!]!;
       if (!(w > 0)) continue;
       const v = values[i]!;
-      const k = rowKey[row[i]!]! * 3;
-      const on = rowOn[row[i]!]!;
+      const r = row[i]!;
+      const k = rKey[r]! * 3;
+      const on = rOn[r]!;
       let x = v[k]!, y = v[k + 1]!, z = v[k + 2]!;
       if (on > 0) {
         const s = 1 - on;
@@ -293,8 +306,9 @@ export class ModelPose implements PosedPlaces {
         z = z * s + v[k + 5]! * on;
       }
       const o = at[i]!;
-      const before = weights[slot[i]!]!;
-      weights[slot[i]!] = before + w;
+      const sIdx = slot[i]!;
+      const before = weights[sIdx]!;
+      weights[sIdx] = before + w;
       if (before === 0) {
         now[o] = x;
         now[o + 1] = y;
@@ -311,15 +325,19 @@ export class ModelPose implements PosedPlaces {
 
   private playTurns({ nodes, at, slot, row, values }: KeyTracks, weight: number, shares: ArrayLike<number>): void {
     const { now, weights, groups } = this;
-    for (let i = 0; i < nodes.length; i += 1) {
+    const rKey = rowKey;
+    const rOn = rowOn;
+    for (let i = 0, len = nodes.length; i < len; i += 1) {
       const w = weight * shares[groups[nodes[i]!]!]!;
       if (!(w > 0)) continue;
       const v = values[i]!;
-      const k = rowKey[row[i]!]! * 4;
-      const on = rowOn[row[i]!]!;
+      const r = row[i]!;
+      const k = rKey[r]! * 4;
+      const on = rOn[r]!;
       const o = at[i]!;
-      const before = weights[slot[i]!]!;
-      weights[slot[i]!] = before + w;
+      const sIdx = slot[i]!;
+      const before = weights[sIdx]!;
+      weights[sIdx] = before + w;
       if (before === 0) {
         if (on > 0) arc(now, o, v[k]!, v[k + 1]!, v[k + 2]!, v[k + 3]!, v[k + 4]!, v[k + 5]!, v[k + 6]!, v[k + 7]!, on);
         else {
@@ -373,9 +391,11 @@ export class ModelPose implements PosedPlaces {
       else if (part === ROTATION) this.turnTowards(o, rest, o, 1 - w);
       else this.moveTowards(now, o, 3, rest, o, 1 - w);
     }
-    for (const m of this.morphs.values()) {
-      if (m.weight < WHOLE) this.moveTowards(m.now, 0, m.now.length, m.rest, 0, 1 - m.weight);
-      for (let c = 0; c < m.now.length; c += 1) m.weights[c] = m.now[c]!;
+    if (this.morphs.size > 0) {
+      for (const m of this.morphs.values()) {
+        if (m.weight < WHOLE) this.moveTowards(m.now, 0, m.now.length, m.rest, 0, 1 - m.weight);
+        for (let c = 0; c < m.now.length; c += 1) m.weights[c] = m.now[c]!;
+      }
     }
   }
 
@@ -527,9 +547,12 @@ export class ModelPose implements PosedPlaces {
     }
     const order = (this.order ??= Int32Array.from(this.placed.keys()).sort());
     placeOf((nodes[0]!.parent?.matrixWorld ?? NOWHERE).elements, places, 0);
-    for (let n = 0; n < order.length; n += 1) {
+    const orderLen = order.length;
+    for (let n = 0; n < orderLen; n += 1) {
       const i = order[n]!;
-      if (isOwn[i] === 0) placeInto(places, placeAt(i), placeAt(parents[i]!), now, i * NODE_FLOATS);
+      const to = (i + 1) * PLACE_FLOATS;
+      const from = (parents[i]! + 1) * PLACE_FLOATS;
+      if (isOwn[i] === 0) placeInto(places, to, from, now, i * NODE_FLOATS);
       else {
         const o = nodes[i]!;
         const p = o.position;
@@ -547,12 +570,15 @@ export class ModelPose implements PosedPlaces {
         OWN[qs] = s.x;
         OWN[qs + 1] = s.y;
         OWN[qs + 2] = s.z;
-        placeInto(places, placeAt(i), placeAt(parents[i]!), OWN, 0);
+        placeInto(places, to, from, OWN, 0);
       }
     }
     this.unsettled = order;
     const shown = (this.shown ??= this.toShow());
-    for (let n = 0; n < shown.length; n += 1) placeTo(shown[n]!.elements, places, shown[n]!.at);
+    for (let n = 0, sLen = shown.length; n < sLen; n += 1) {
+      const sh = shown[n]!;
+      placeTo(sh.elements, places, sh.at);
+    }
   }
 
   /** Whether what the model hangs on stands elsewhere than when it was last placed. */

@@ -90,7 +90,7 @@ export function syncMaterialVariant(variant: THREE.Material, call: number): void
   const look = v._tlVariantLook;
   const copies = v[COPIES_KEY];
   const stamp = call === -1 ? Number.NaN : materialStampAt(look, call);
-  if (stamp === v._tlVariantStamp && Math.abs(call + of.id) % COPIED_ANYWAY !== 0 && drawnAlike(v, of)) {
+  if (stamp === v._tlVariantStamp && ((call + of.id) & 31) !== 0 && drawnAlike(v, of)) {
     v._tlVariantCall = call;
     return;
   }
@@ -144,8 +144,9 @@ export class MaterialVariants {
     if (slot === undefined) return null;
     if (slot.code === code) {
       if (slot.stamp === stamp) {
-        syncMaterialVariant(slot.variant, call);
-        return slot.variant;
+        const v = slot.variant as Variant;
+        if (call === -1 || v._tlVariantCall !== call) syncMaterialVariant(v, call);
+        return v;
       }
       const old = slot.variant;
       if (slot.more !== null && slot.more.size > 0) {
@@ -163,8 +164,9 @@ export class MaterialVariants {
     const kept = slot.more?.get(code);
     if (kept === undefined) return null;
     if (kept.stamp === stamp) {
-      syncMaterialVariant(kept.variant, call);
-      return kept.variant;
+      const v = kept.variant as Variant;
+      if (call === -1 || v._tlVariantCall !== call) syncMaterialVariant(v, call);
+      return v;
     }
     slot.more!.delete(code);
     kept.variant.dispatchEvent({ type: 'dispose' });

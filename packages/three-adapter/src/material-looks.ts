@@ -354,60 +354,72 @@ function pollStandardMaterial(m: StandardMaterialFields, s: StandardMaterialStat
     s.envRotOrder = er.order;
     changed = true;
   }
-  if (s.alphaMap !== null || m.alphaMap !== null) {
-    if (m.alphaMap === null) { s.alphaMap = null; changed = true; }
-    else if (s.alphaMap === null) { s.alphaMap = makeTextureSlot(m.alphaMap, at); changed = true; }
-    else if (pollTextureSlot(s.alphaMap, m.alphaMap, at)) changed = true;
+  let t: THREE.Texture | null;
+  t = m.alphaMap;
+  if (s.alphaMap !== null || t !== null) {
+    if (t === null) { s.alphaMap = null; changed = true; }
+    else if (s.alphaMap === null) { s.alphaMap = makeTextureSlot(t, at); changed = true; }
+    else if (pollTextureSlot(s.alphaMap, t, at)) changed = true;
   }
-  if (s.aoMap !== null || m.aoMap !== null) {
-    if (m.aoMap === null) { s.aoMap = null; changed = true; }
-    else if (s.aoMap === null) { s.aoMap = makeTextureSlot(m.aoMap, at); changed = true; }
-    else if (pollTextureSlot(s.aoMap, m.aoMap, at)) changed = true;
+  t = m.aoMap;
+  if (s.aoMap !== null || t !== null) {
+    if (t === null) { s.aoMap = null; changed = true; }
+    else if (s.aoMap === null) { s.aoMap = makeTextureSlot(t, at); changed = true; }
+    else if (pollTextureSlot(s.aoMap, t, at)) changed = true;
   }
-  if (s.bumpMap !== null || m.bumpMap !== null) {
-    if (m.bumpMap === null) { s.bumpMap = null; changed = true; }
-    else if (s.bumpMap === null) { s.bumpMap = makeTextureSlot(m.bumpMap, at); changed = true; }
-    else if (pollTextureSlot(s.bumpMap, m.bumpMap, at)) changed = true;
+  t = m.bumpMap;
+  if (s.bumpMap !== null || t !== null) {
+    if (t === null) { s.bumpMap = null; changed = true; }
+    else if (s.bumpMap === null) { s.bumpMap = makeTextureSlot(t, at); changed = true; }
+    else if (pollTextureSlot(s.bumpMap, t, at)) changed = true;
   }
-  if (s.displacementMap !== null || m.displacementMap !== null) {
-    if (m.displacementMap === null) { s.displacementMap = null; changed = true; }
-    else if (s.displacementMap === null) { s.displacementMap = makeTextureSlot(m.displacementMap, at); changed = true; }
-    else if (pollTextureSlot(s.displacementMap, m.displacementMap, at)) changed = true;
+  t = m.displacementMap;
+  if (s.displacementMap !== null || t !== null) {
+    if (t === null) { s.displacementMap = null; changed = true; }
+    else if (s.displacementMap === null) { s.displacementMap = makeTextureSlot(t, at); changed = true; }
+    else if (pollTextureSlot(s.displacementMap, t, at)) changed = true;
   }
-  if (s.emissiveMap !== null || m.emissiveMap !== null) {
-    if (m.emissiveMap === null) { s.emissiveMap = null; changed = true; }
-    else if (s.emissiveMap === null) { s.emissiveMap = makeTextureSlot(m.emissiveMap, at); changed = true; }
-    else if (pollTextureSlot(s.emissiveMap, m.emissiveMap, at)) changed = true;
+  t = m.emissiveMap;
+  if (s.emissiveMap !== null || t !== null) {
+    if (t === null) { s.emissiveMap = null; changed = true; }
+    else if (s.emissiveMap === null) { s.emissiveMap = makeTextureSlot(t, at); changed = true; }
+    else if (pollTextureSlot(s.emissiveMap, t, at)) changed = true;
   }
-  if (s.envMap !== null || m.envMap !== null) {
-    if (m.envMap === null) { s.envMap = null; changed = true; }
-    else if (s.envMap === null) { s.envMap = makeTextureSlot(m.envMap, at); changed = true; }
-    else if (pollTextureSlot(s.envMap, m.envMap, at)) changed = true;
+  t = m.envMap;
+  if (s.envMap !== null || t !== null) {
+    if (t === null) { s.envMap = null; changed = true; }
+    else if (s.envMap === null) { s.envMap = makeTextureSlot(t, at); changed = true; }
+    else if (pollTextureSlot(s.envMap, t, at)) changed = true;
   }
-  if (s.lightMap !== null || m.lightMap !== null) {
-    if (m.lightMap === null) { s.lightMap = null; changed = true; }
-    else if (s.lightMap === null) { s.lightMap = makeTextureSlot(m.lightMap, at); changed = true; }
-    else if (pollTextureSlot(s.lightMap, m.lightMap, at)) changed = true;
+  t = m.lightMap;
+  if (s.lightMap !== null || t !== null) {
+    if (t === null) { s.lightMap = null; changed = true; }
+    else if (s.lightMap === null) { s.lightMap = makeTextureSlot(t, at); changed = true; }
+    else if (pollTextureSlot(s.lightMap, t, at)) changed = true;
   }
-  if (s.map !== null || m.map !== null) {
-    if (m.map === null) { s.map = null; changed = true; }
-    else if (s.map === null) { s.map = makeTextureSlot(m.map, at); changed = true; }
-    else if (pollTextureSlot(s.map, m.map, at)) changed = true;
+  t = m.map;
+  if (s.map !== null || t !== null) {
+    if (t === null) { s.map = null; changed = true; }
+    else if (s.map === null) { s.map = makeTextureSlot(t, at); changed = true; }
+    else if (pollTextureSlot(s.map, t, at)) changed = true;
   }
-  if (s.metalnessMap !== null || m.metalnessMap !== null) {
-    if (m.metalnessMap === null) { s.metalnessMap = null; changed = true; }
-    else if (s.metalnessMap === null) { s.metalnessMap = makeTextureSlot(m.metalnessMap, at); changed = true; }
-    else if (pollTextureSlot(s.metalnessMap, m.metalnessMap, at)) changed = true;
+  t = m.metalnessMap;
+  if (s.metalnessMap !== null || t !== null) {
+    if (t === null) { s.metalnessMap = null; changed = true; }
+    else if (s.metalnessMap === null) { s.metalnessMap = makeTextureSlot(t, at); changed = true; }
+    else if (pollTextureSlot(s.metalnessMap, t, at)) changed = true;
   }
-  if (s.normalMap !== null || m.normalMap !== null) {
-    if (m.normalMap === null) { s.normalMap = null; changed = true; }
-    else if (s.normalMap === null) { s.normalMap = makeTextureSlot(m.normalMap, at); changed = true; }
-    else if (pollTextureSlot(s.normalMap, m.normalMap, at)) changed = true;
+  t = m.normalMap;
+  if (s.normalMap !== null || t !== null) {
+    if (t === null) { s.normalMap = null; changed = true; }
+    else if (s.normalMap === null) { s.normalMap = makeTextureSlot(t, at); changed = true; }
+    else if (pollTextureSlot(s.normalMap, t, at)) changed = true;
   }
-  if (s.roughnessMap !== null || m.roughnessMap !== null) {
-    if (m.roughnessMap === null) { s.roughnessMap = null; changed = true; }
-    else if (s.roughnessMap === null) { s.roughnessMap = makeTextureSlot(m.roughnessMap, at); changed = true; }
-    else if (pollTextureSlot(s.roughnessMap, m.roughnessMap, at)) changed = true;
+  t = m.roughnessMap;
+  if (s.roughnessMap !== null || t !== null) {
+    if (t === null) { s.roughnessMap = null; changed = true; }
+    else if (s.roughnessMap === null) { s.roughnessMap = makeTextureSlot(t, at); changed = true; }
+    else if (pollTextureSlot(s.roughnessMap, t, at)) changed = true;
   }
   return changed;
 }
@@ -592,11 +604,16 @@ export function materialStampAt(look: MaterialLook, at: number): number {
   if (look.renderId !== at) {
     look.renderId = at;
     const copies = (look.material as { [COPIES_KEY]?: number })[COPIES_KEY];
-    const disposals = textureDisposals();
-    // (What is another's copy changes with its copies alone, and is looked at once after each.)
-    if (copies === undefined ? look.restless > 0 || look.disposals !== disposals || frameTurns.has(look.material.id) : copies !== look.copies) {
+    if (copies === undefined) {
+      const disposals = textureDisposals();
+      if (look.restless > 0 || look.disposals !== disposals || frameTurns.has(look.material.id)) {
+        look.copies = copies;
+        look.disposals = disposals;
+        look.restless = pollMaterial(look, at) ? RESTLESS_FRAMES : Math.max(0, look.restless - 1);
+      }
+    } else if (copies !== look.copies) {
       look.copies = copies;
-      look.disposals = disposals;
+      look.disposals = textureDisposals();
       look.restless = pollMaterial(look, at) ? RESTLESS_FRAMES : Math.max(0, look.restless - 1);
     }
   }
