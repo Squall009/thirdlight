@@ -77,10 +77,11 @@ interface TextureLook {
   m8: number;
 }
 
-/** A texture's look as compared per slot: identity, shared record, and last seen texture stamp. */
+/** A texture's look as compared per slot: identity, shared record, last seen disposal count, and stamp. */
 interface TextureSlot {
   tex: THREE.Texture;
   record: TextureRecord;
+  disp: number;
   stamp: number;
 }
 
@@ -167,7 +168,7 @@ function textureStampAt(t: THREE.Texture, record: TextureRecord, at: number): nu
 
 function makeTextureSlot(t: THREE.Texture, at: number): TextureSlot {
   const record = textureRecord(t);
-  return { tex: t, record, stamp: textureStampAt(t, record, at) };
+  return { tex: t, record, disp: record.count, stamp: textureStampAt(t, record, at) };
 }
 
 function pollTextureSlot(slot: TextureSlot, t: THREE.Texture, at: number): boolean {
@@ -175,10 +176,12 @@ function pollTextureSlot(slot: TextureSlot, t: THREE.Texture, at: number): boole
     const record = textureRecord(t);
     slot.tex = t;
     slot.record = record;
+    slot.disp = record.count;
     slot.stamp = textureStampAt(t, record, at);
     return true;
   }
   const rec = slot.record;
+  slot.disp = rec.count;
   const tl = rec.look as TextureLook | undefined;
   if (tl !== undefined && tl.at === at && tl.disp === rec.count) {
     if (slot.stamp === tl.stamp) return false;
@@ -189,6 +192,31 @@ function pollTextureSlot(slot: TextureSlot, t: THREE.Texture, at: number): boole
   if (slot.stamp === stamp) return false;
   slot.stamp = stamp;
   return true;
+}
+
+function anyDisposed(look: MaterialLook): boolean {
+  const s = look.std;
+  if (s !== null) {
+    return (
+      (s.alphaMap !== null && s.alphaMap.record.count !== s.alphaMap.disp) ||
+      (s.aoMap !== null && s.aoMap.record.count !== s.aoMap.disp) ||
+      (s.bumpMap !== null && s.bumpMap.record.count !== s.bumpMap.disp) ||
+      (s.displacementMap !== null && s.displacementMap.record.count !== s.displacementMap.disp) ||
+      (s.emissiveMap !== null && s.emissiveMap.record.count !== s.emissiveMap.disp) ||
+      (s.envMap !== null && s.envMap.record.count !== s.envMap.disp) ||
+      (s.lightMap !== null && s.lightMap.record.count !== s.lightMap.disp) ||
+      (s.map !== null && s.map.record.count !== s.map.disp) ||
+      (s.metalnessMap !== null && s.metalnessMap.record.count !== s.metalnessMap.disp) ||
+      (s.normalMap !== null && s.normalMap.record.count !== s.normalMap.disp) ||
+      (s.roughnessMap !== null && s.roughnessMap.record.count !== s.roughnessMap.disp)
+    );
+  }
+  const slots = look.texSlots;
+  for (let i = 0; i < slots.length; i += 1) {
+    const slot = slots[i]!;
+    if (slot.record.count !== slot.disp) return true;
+  }
+  return false;
 }
 
 type ValueLike = { equals(o: unknown): boolean; copy(o: unknown): unknown; clone(): ValueLike };
@@ -609,10 +637,15 @@ export function materialStampAt(look: MaterialLook, at: number): number {
     const copies = (look.material as { [COPIES_KEY]?: number })[COPIES_KEY];
     if (copies === undefined) {
       const disposals = textureDisposals();
-      if (look.restless > 0 || look.disposals !== disposals || frameTurns.has(look.material.id)) {
+      if (look.restless > 0 || frameTurns.has(look.material.id)) {
         look.copies = copies;
         look.disposals = disposals;
         look.restless = pollMaterial(look, at) ? RESTLESS_FRAMES : Math.max(0, look.restless - 1);
+      } else if (look.disposals !== disposals) {
+        look.disposals = disposals;
+        if (anyDisposed(look)) {
+          look.restless = pollMaterial(look, at) ? RESTLESS_FRAMES : Math.max(0, look.restless - 1);
+        }
       }
     } else if (copies !== look.copies) {
       look.copies = copies;

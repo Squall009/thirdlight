@@ -284,9 +284,13 @@ const drawsMotion = (r: RendererParts): boolean => r.getMRT()?.has(MOTION_TARGET
 /** Whether `o` is not where it was (`world`, 16 numbers). */
 export function isElsewhere(o: THREE.Object3D, world: ArrayLike<number>): boolean {
   const e = o.matrixWorld.elements;
-  if (world[12] !== e[12] || world[13] !== e[13] || world[14] !== e[14]) return true;
-  for (let i = 0; i < 16; i += 1) if (world[i] !== e[i]) return true;
-  return false;
+  return (
+    world[12] !== e[12] || world[13] !== e[13] || world[14] !== e[14] ||
+    world[0] !== e[0] || world[1] !== e[1] || world[2] !== e[2] || world[3] !== e[3] ||
+    world[4] !== e[4] || world[5] !== e[5] || world[6] !== e[6] || world[7] !== e[7] ||
+    world[8] !== e[8] || world[9] !== e[9] || world[10] !== e[10] || world[11] !== e[11] ||
+    world[15] !== e[15]
+  );
 }
 
 /** Whether a place mirrors what stands there. */
@@ -627,7 +631,8 @@ export class KeptDraws {
         }
       }
     }
-    for (let i = 0; i < p.own.length; i += 1) if (!p.own[i]!()) return false;
+    const own = p.own;
+    if (own.length > 0) for (let i = 0; i < own.length; i += 1) if (!own[i]!()) return false;
     return true;
   }
 
