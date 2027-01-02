@@ -136,6 +136,9 @@ function run(node: N, round: (v: number) => number, memo: Map<unknown, Value>): 
         abs: one(Math.abs),
         min: () => each(a, b, Math.min),
         max: () => each(a, b, Math.max),
+        oneMinus: () => each(a, 0, (x) => 1 - x),
+        // (Halves go to the even number, as on the GPU.)
+        round: () => each(a, 0, (x) => (Math.abs(x % 1) === 0.5 ? 2 * Math.round(x / 2) : Math.round(x))),
         pow: () => each(a, b, Math.pow),
         clamp: () => each(each(a, b, Math.max), e('cNode'), Math.min),
         mix: () => each(a, each(each(b, a, (x, y) => x - y), e('cNode'), (x, y) => x * y), (x, y) => x + y),

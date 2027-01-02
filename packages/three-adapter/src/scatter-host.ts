@@ -7,6 +7,7 @@ import type * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
 
 import type { MeshWorkerPort } from './worker-port';
+import { ImpostorCompressor, impostorCompressFromUrl } from './impostor-compress';
 import { ImpostorStore } from './impostor';
 import { CoverView } from './cover-view';
 import type { LodTuning } from './lod-switch';
@@ -82,6 +83,7 @@ export function createScatterHost(deps: ScatterHostDeps): ScatterHost {
   const impostors = new ImpostorStore({
     renderer: () => deps.renderer?.() ?? null, template: deps.template, dress: deps.dress, budgetBytes: deps.impostorBudgetBytes,
     ...(deps.texturesArriving !== undefined ? { arriving: deps.texturesArriving } : {}),
+    ...(impostorCompressFromUrl(pageSearch()) ? { compressor: (r) => ImpostorCompressor.of(r) } : {}),
     ...(deps.impostorProblem !== undefined ? { onProblem: deps.impostorProblem } : {}),
   });
   // The models whose impostor a loaded instance set wants (key: asset and piece → sets). Their atlases are kept, or

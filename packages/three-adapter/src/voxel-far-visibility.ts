@@ -304,7 +304,7 @@ export class FarVisibility {
         glowOut.addAssign(open.mul(l.light.rgb.mul(baked.max)).sub(vec3(colourOut).mul(shut)).mul(k.div(Math.PI)));
       });
       normalOut.assign(normalize(cameraViewMatrix.mul(vec4(hitNormalWorld, 0)).xyz));
-      return farFragmentDepth(cover.behindNear(hitWorld, hitViewZ));
+      return farFragmentDepth(cover.behindNear(hitWorld, hitViewZ, hitNormalWorld));
     })();
     m.colorNode = vec4(colourOut, 1);
     // The far glow, unlit (three adds the emissive after the light, so it reads what the depth stage wrote).

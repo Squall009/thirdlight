@@ -582,6 +582,16 @@ does not move it) and scaled with the object's (or copy's) size.
   finer one only that share of its switch distance closer, so a model
   standing at a switch point does not flicker. Both apply in the Scene view,
   Play and the export.
+- **How a placed model changes level**: it dissolves. The new level is drawn at
+  once and the old one over it, dithered away over a quarter of a second; a
+  model that comes nearer than its cull size is dithered in, one that goes past
+  it out. A level still swaps between two frames for a model that bones move,
+  for a part that is see-through or has several materials, after a cut or a jump of
+  the camera (over 10 m in a frame), past 64 parts dissolving at once, and the
+  first time a material is dissolved (the program for it is then built in the
+  background). The page flag `?modelFade=off` turns the dissolve off, to compare
+  pictures and frame times. Copies of an [instance set](instance-sets.md) have a
+  fade of their own.
 
 ## Generated levels of detail
 

@@ -609,6 +609,7 @@ describe('per-draw table WGSL', () => {
         planes: TSL.uniformArray(Array.from({ length: 24 }, () => new THREE.Vector4())),
         fadeStep: TSL.uniform(0, 'uint'),
         now: TSL.uniform(0),
+        thinBand: TSL.uniform(0),
         rowCount: TSL.uniform(1, 'uint'),
         chunkCount: TSL.uniform(1, 'uint'),
         headersAt: TSL.uniform(0, 'uint'),

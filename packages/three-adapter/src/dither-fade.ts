@@ -24,7 +24,9 @@ import * as THREE from 'three/webgpu';
 import * as TSLTyped from 'three/tsl';
 
 import type { N } from './effects-tsl';
-import { LIGHT_LAYERS_KEY } from './light-layers';
+import { LIGHT_LAYERS_KEY, ROOM_KEY, ROOM_VERTEX_KEYS } from './light-layers';
+import { LOCAL_LIGHTS_KEY } from './local-lights';
+import { OVERRIDES_KEY, RUNTIME_VALUES_KEY } from './material-graph';
 import { DECAL_LAYERS_KEY } from './projected-decals';
 import { SEE_THROUGH_KEY } from './see-through';
 
@@ -170,9 +172,12 @@ export class FadeVariants<U> {
   }
 }
 
+/** What a mesh's draw is lit and coloured by besides its material: its light and decal layers, its rooms, how local lights reach it, its see-through opt-out, its own material values. */
+const lookKeys = (): readonly string[] => [LIGHT_LAYERS_KEY, ROOM_KEY, ROOM_VERTEX_KEYS, LOCAL_LIGHTS_KEY, DECAL_LAYERS_KEY, SEE_THROUGH_KEY, OVERRIDES_KEY, RUNTIME_VALUES_KEY];
+
 /**
  * A mesh drawing `mesh`'s geometry with `material` where `mesh` is, casting
- * no shadow and lit as `mesh` (its light and decal layers, its see-through opt-out): a fade's copy
+ * no shadow and looking as `mesh` does ({@link lookKeys}): a fade's copy
  * over the mesh, or a compile probe of a variant. Placed once; the caller
  * keeps it where the mesh is.
  */
@@ -183,11 +188,7 @@ export function fadeCopy(mesh: THREE.Mesh, material: THREE.Material, name: strin
   copy.receiveShadow = mesh.receiveShadow;
   copy.frustumCulled = mesh.frustumCulled;
   copy.renderOrder = mesh.renderOrder;
-  const ll = mesh.userData[LIGHT_LAYERS_KEY] as number | undefined;
-  if (ll !== undefined) copy.userData[LIGHT_LAYERS_KEY] = ll;
-  const dl = mesh.userData[DECAL_LAYERS_KEY] as number | undefined;
-  if (dl !== undefined) copy.userData[DECAL_LAYERS_KEY] = dl;
-  if (mesh.userData[SEE_THROUGH_KEY] === false) copy.userData[SEE_THROUGH_KEY] = false;
+  for (const key of lookKeys()) if (mesh.userData[key] !== undefined) copy.userData[key] = mesh.userData[key];
   copy.matrixAutoUpdate = false;
   copy.matrixWorldAutoUpdate = false;
   copy.matrixWorld.copy(mesh.matrixWorld);

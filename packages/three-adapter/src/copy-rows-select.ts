@@ -23,7 +23,7 @@ import { lodLevelStep, lodSwitchMargin, type LodLevelAcc } from '@thirdlight/sha
 import type { StorageBufferAttribute } from 'three/webgpu';
 
 import { copyDensitySteps } from './copies-prepare';
-import { COPY_FADE_FULL, COPY_GONE_FULL, copyGoneSteps, copySphereCentre } from './copy-rows-rule';
+import { COPY_FADE_FULL, COPY_GONE_FULL, copyGoneSteps, copySphereCentre, copyThinGoneSteps } from './copy-rows-rule';
 import { coverShareSteps } from './cover-placement';
 import type { N } from './effects-tsl';
 import { TSL_SCALAR_OPS } from './field-ops';
@@ -102,6 +102,8 @@ export interface SelectView {
   readonly fadeStep: N;
   /** The page's clock (seconds) the copies' presence words are read at. */
   readonly now: N;
+  /** The band of ranks thinning fades (`COPY_THIN_FADE_BAND`; 0: none). */
+  readonly thinBand: N;
   readonly rowCount: N;
   /**
    * The selection data's layout (u32): the chunks (where its selection's header lies past `headersAt`, its first
@@ -218,9 +220,18 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
         TSL.If(nextFade.equal(0), () => {
           nextLeft.assign(0);
         });
-        // How much of it is gone (`copyGoneSteps`): on its way in or out (its presence word), or past its end.
         const across = TSL.length(wp.xz.sub(eye.xz)).toVar();
-        const goneF = copyGoneSteps(o, v3.z, v.now, fl(F_PRESENCE_FADE), across, s, fl(F_END), fl(F_END + 1), fl(F_END + 2), fl(F_END + 3));
+        const thins = flags.bitAnd(SELECT_THINS).notEqual(0);
+        const cover = flags.bitAnd(SELECT_COVER).notEqual(0);
+        const share = TSL.float(1).toVar();
+        TSL.If(cover, () => {
+          share.assign(coverShareSteps(o, across, fl(F_DENSITY), fl(F_DENSITY + 1), fl(F_DENSITY + 2)));
+        }).ElseIf(thins, () => {
+          share.assign(copyDensitySteps(o, d, fl(F_DENSITY).mul(s), fl(F_DENSITY + 1).mul(s), fl(F_DENSITY + 2)));
+        });
+        // How much of it is gone (`copyGoneSteps`): on its way in or out (its presence word), or past its end; and as the
+        // share kept comes down to its rank (`copyThinGoneSteps`).
+        const goneF = copyGoneSteps(o, v3.z, v.now, fl(F_PRESENCE_FADE), across, s, fl(F_END), fl(F_END + 1), fl(F_END + 2), fl(F_END + 3)).max(copyThinGoneSteps(o, v0.w, share, fl(F_DENSITY + 2), v.thinBand));
         const gone = TSL.uint(TSL.min(TSL.float(COPY_GONE_FULL), TSL.ceil(goneF.mul(COPY_GONE_FULL).sub(1e-6)))).toVar();
         // Masked to its 5 bits, as `packCopyState`: a level never spills into the level left or the share gone.
         const word = target.add(1).bitAnd(0x1f).bitOr(nextLeft.shiftLeft(5)).bitOr(gone.shiftLeft(10)).bitOr(nextFade.shiftLeft(16)).toVar();
@@ -257,14 +268,6 @@ export function copySelectKernels(b: SelectBuffers, v: SelectView, t: SelectTabl
               inView.assign(seen);
             });
           });
-        });
-        const thins = flags.bitAnd(SELECT_THINS).notEqual(0);
-        const cover = flags.bitAnd(SELECT_COVER).notEqual(0);
-        const share = TSL.float(1).toVar();
-        TSL.If(cover, () => {
-          share.assign(coverShareSteps(o, across, fl(F_DENSITY), fl(F_DENSITY + 1), fl(F_DENSITY + 2)));
-        }).ElseIf(thins, () => {
-          share.assign(copyDensitySteps(o, d, fl(F_DENSITY).mul(s), fl(F_DENSITY + 1).mul(s), fl(F_DENSITY + 2)));
         });
         const kept = s.greaterThan(0).and(gone.lessThan(COPY_GONE_FULL)).and(v0.w.lessThan(share).or(thins.or(cover).not())).toVar();
         const last = levels.sub(1);

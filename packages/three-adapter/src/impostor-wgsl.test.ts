@@ -9,6 +9,8 @@ describe('impostorMesh WGSL vertex outputs', () => {
     const size = IMPOSTOR_FRAMES * IMPOSTOR_FRAME_PIXELS;
     const target = new THREE.RenderTarget(size, size, { count: 2 });
     const atlas = {
+      albedo: target.textures[0]!,
+      normals: target.textures[1]!,
       target,
       frames: IMPOSTOR_FRAMES,
       center: new THREE.Vector3(0, 1, 0),

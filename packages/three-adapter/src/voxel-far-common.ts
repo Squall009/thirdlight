@@ -8,18 +8,21 @@
  */
 import * as THREE from 'three';
 import * as TSLTyped from 'three/tsl';
+import { COPY_LEVEL_FADE_S } from '@thirdlight/project-model';
 import { NEAR_COVER_EDGE, NEAR_COVER_HIDDEN, NEAR_LEVEL_NONE, VOXEL_SIZE_M, type ChunkGrid, type FloatingOrigin, type NearCoverWire, type ViewPartWire } from '@thirdlight/voxel';
 
+import { ditherThreshold } from './dither-fade';
 import type { N } from './effects-tsl';
 import { farClipZOf, farNdcDepthOf, pushedClipZ } from './far-depth';
 import { freshTexture, uploadTextureRegion, type RegionUploadRenderer } from './region-texture';
 import { texelTexture3D } from './texel-texture-node';
 import { MOST_VIEWS } from './view-cull';
 import { viewNumberOf } from './view-hidden';
+import { ChunkFades, FADE_TICKS, FADE_TICKS_PER_S, fadeClock, fadeStamp, type ChunkAt } from './voxel-near-fades';
 import { NearParts } from './voxel-near-parts';
 
 const TSL: N = TSLTyped;
-const { Fn, abs, cameraFar, cameraNear, cameraPosition, cameraProjectionMatrix, clamp, float, floor, int, ivec3, min, positionView, positionWorld, renderGroup, select, step, uniform, vec2, vec3, vec4 } = TSL;
+const { Fn, abs, cameraFar, cameraNear, cameraPosition, cameraProjectionMatrix, clamp, float, floor, int, ivec3, max, min, mod, positionView, positionWorld, renderGroup, select, step, uniform, vec2, vec3, vec4 } = TSL;
 
 /** The camera's own normalized depth (NDC z) of a distance `x` along the view axis (standard, reversed and either range alike). */
 function cameraNdc(x: N): N {
@@ -118,8 +121,21 @@ export function nearRunEnd(eye: N, hit: N, size: N, drawn: (chunk: N) => N): N {
   return min(boxEnd, left.reduceRight((end, l) => select(l.out, l.at, end), boxEnd));
 }
 
-/** Bytes of a chunk in the cover's texture: what the near field hides there, then whether it draws it at level 0. */
-const COVER_TEXEL_BYTES = 2;
+/**
+ * Bytes of a chunk in the cover's texture: what the near field hides there, whether it draws it at level 0, and its
+ * fade: when it began (`fadeStamp`; 0: none), and whether the chunk goes.
+ */
+export const COVER_TEXEL_BYTES = 4;
+
+/**
+ * How far in front of its own place a far hit is drawn over a chunk that fades: by as much as the two surfaces lie
+ * apart across them (metres, about a cell of the far field's 1 m), which is more along a ray that grazes them, but by no
+ * more than this share of the way there, so that what stands before the ground is hidden only close to it.
+ */
+const FAR_BESIDE_NEAR_M = 1;
+const FAR_AHEAD_SHARE = 0.08;
+/** How far under a far surface the chunk it belongs to is looked up (metres). */
+const FADE_UNDER_M = 0.5;
 
 /** The cover's texture is made in whole steps of this many chunks a side: a cover a chunk longer than the last still fits. */
 const COVER_ROOM_CHUNKS = 8;
@@ -147,11 +163,17 @@ class OwnCover {
   readonly at = new THREE.Vector4();
   readonly box = new THREE.Vector3();
 
+  /** What was sent last (null: nothing yet), and the chunks of it that fade. */
+  wire: NearCoverWire | null = null;
+  readonly fades = new ChunkFades();
+
   /** `view`: whose part it is (null: everything there is). */
   constructor(readonly view: string | null) {}
 
-  take(c: NearCoverWire): void {
+  take(sent: NearCoverWire): void {
     this.sent = true;
+    this.wire = sent;
+    const c = withFades(sent, this.fades);
     this.min = [c.min[0], c.min[1], c.min[2]];
     this.size = [c.size[0], c.size[1], c.size[2]];
     this.cells = c.cells;
@@ -204,6 +226,32 @@ class OwnCover {
   }
 }
 
+/**
+ * A cover with the chunks that fade in it: the far field draws in each of them, as in the edge ring, and one on its way
+ * out, which the message no longer holds, is there still (at no level: its models and its water are the far field's).
+ */
+function withFades(c: NearCoverWire, fades: ChunkFades): NearCoverWire {
+  if (fades.size === 0) return c;
+  const lo = [...c.min] as [number, number, number];
+  const hi = [0, 1, 2].map((a) => c.min[a]! + c.size[a]!);
+  for (const { at } of fades.values()) for (let a = 0; a < 3; a++) {
+    lo[a] = Math.min(lo[a]!, at[a]!);
+    hi[a] = Math.max(hi[a]!, at[a]! + 1);
+  }
+  const size = [hi[0]! - lo[0], hi[1]! - lo[1], hi[2]! - lo[2]] as const;
+  const cells = new Uint8Array(size[0] * size[1] * size[2]);
+  const levels = new Uint8Array(cells.length).fill(NEAR_LEVEL_NONE);
+  const place = (x: number, y: number, z: number): number => x - lo[0] + size[0] * (y - lo[1] + size[1] * (z - lo[2]));
+  for (let z = 0; z < c.size[2]; z++) for (let y = 0; y < c.size[1]; y++) {
+    const from = c.size[0] * (y + c.size[1] * z);
+    const to = place(c.min[0], y + c.min[1], z + c.min[2]);
+    cells.set(c.cells.subarray(from, from + c.size[0]), to);
+    levels.set(c.levels.subarray(from, from + c.size[0]), to);
+  }
+  for (const { at } of fades.values()) cells[place(...at)] = NEAR_COVER_EDGE;
+  return { min: lo, size, cells, levels };
+}
+
 /** Nothing is drawn near: what a picture reads whose view has no part of the near field yet. */
 const NOTHING_NEAR = new OwnCover(null);
 
@@ -229,7 +277,7 @@ interface Frame {
  * and a program reads the one of the picture it draws.
  */
 export class FarCover {
-  /** By chunk from a cover's corner: red what is hidden there (1, the edge ring ½), green 1 where level 0 draws (its liquid with it). */
+  /** By chunk from a cover's corner: red what is hidden there (1, the edge ring ½), green 1 where level 0 draws (its liquid with it), blue when its fade began (0: none), alpha 1 where it goes. */
   private texture = coverTexture([1, 1, 1]);
   /** One node for every draw that tests the cover (its texture is the covers'). */
   private readonly node: N = texelTexture3D(this.texture);
@@ -239,6 +287,7 @@ export class FarCover {
   private covers: readonly OwnCover[] = [new OwnCover(null)];
   private readonly at: N = uniform(this.covers[0]!.at).setGroup(renderGroup).onRenderUpdate((f: Frame) => this.seenBy(f.camera).at);
   private readonly size: N = uniform(this.covers[0]!.box).setGroup(renderGroup).onRenderUpdate((f: Frame) => this.seenBy(f.camera).box);
+  private readonly clock: N = uniform(0).setGroup(renderGroup).onRenderUpdate(() => fadeClock(this.now()));
   /** Changes when a cover or its place changes, or another picture reads it (what {@link hides} answers may have). */
   version = 0;
   /** Moved when the texture was replaced by a larger one: a draw binds it when it is refreshed in full. */
@@ -250,13 +299,43 @@ export class FarCover {
     private readonly origin: FloatingOrigin,
     private readonly renderer?: RegionUploadRenderer,
     private readonly parts: NearParts = new NearParts(),
+    /** Whether chunks fade in and out, and the page's clock (seconds) they do by. */
+    readonly fading = false,
+    private readonly now: () => number = () => performance.now() / 1000,
   ) {}
 
-  /** The near field draws here from now on, and every picture shows all of it. */
-  set(c: NearCoverWire): void {
+  /**
+   * The near field draws here from now on, and every picture shows all of it. What it draws anew fades in, but for the
+   * chunks that are to come `whole`; `kept`: the chunks it draws no more whose draws stay until they have faded out.
+   */
+  set(c: NearCoverWire, kept: Iterable<ChunkAt> = [], whole: (at: ChunkAt) => boolean = () => false): void {
     if (this.covers.length !== 1 || this.covers[0]!.view !== null) this.covers = [new OwnCover(null)];
-    this.write(this.covers[0]!, c);
+    const own = this.covers[0]!;
+    // (The first one is a world that opens: there was nothing before it.)
+    if (this.fading && own.wire !== null) own.fades.change(own.wire, c, kept, whole, this.now());
+    this.write(own, c);
     this.version++;
+  }
+
+  /** The one cover everything is in, as last sent (null: none yet, or each view has its own: then nothing fades). */
+  get last(): NearCoverWire | null {
+    return this.covers.length === 1 && this.covers[0]!.view === null ? this.covers[0]!.wire : null;
+  }
+
+  /** Whether the chunk of this key (`chunkAtKey`) is on its way out. */
+  leaves(key: string): boolean {
+    return this.covers.length === 1 && this.covers[0]!.fades.leaves(key);
+  }
+
+  /** Once a frame: the fades that are done end. Whether any goes on (a host that draws on demand draws again). */
+  fadeFrame(): boolean {
+    const own = this.covers[0];
+    if (own === undefined || own.wire === null || own.fades.size === 0) return false;
+    if (own.fades.finish(this.now())) {
+      this.write(own, own.wire);
+      this.version++;
+    }
+    return own.fades.size > 0;
   }
 
   /** The views' parts of the near field from now on, in the order {@link NearParts} was told them, each with where it draws if that changed. */
@@ -306,7 +385,8 @@ export class FarCover {
     cover.take(c);
     if (this.renderer !== undefined) {
       const room = this.texture.image as { readonly width: number; readonly height: number };
-      if (c.size[0] > room.width || c.size[1] > room.height || c.size[2] > cover.slices || !this.held(cover)) this.layOut(this.renderer);
+      // (Its own size: chunks that fade out lie past the message's box.)
+      if (cover.size[0] > room.width || cover.size[1] > room.height || cover.size[2] > cover.slices || !this.held(cover)) this.layOut(this.renderer);
       else this.upload(this.renderer, cover);
     }
     cover.place(this.origin.origin, this.grid.edge);
@@ -341,13 +421,19 @@ export class FarCover {
     for (const c of this.covers) this.upload(renderer, c);
   }
 
-  private upload(renderer: RegionUploadRenderer, { cells, levels, size, slice }: OwnCover): void {
+  private upload(renderer: RegionUploadRenderer, { cells, levels, min, size, slice, fades }: OwnCover): void {
     const n = cells.length;
     if (this.texels.length < n * COVER_TEXEL_BYTES) this.texels = new Uint8Array(n * COVER_TEXEL_BYTES);
     for (let i = 0; i < n; i++) {
       // Read normalized: 255 is 1 and 128 is ½.
       this.texels[i * COVER_TEXEL_BYTES] = cells[i] === NEAR_COVER_HIDDEN ? 255 : cells[i] === NEAR_COVER_EDGE ? 128 : 0;
       this.texels[i * COVER_TEXEL_BYTES + 1] = levels[i] === 0 ? 255 : 0;
+      this.texels[i * COVER_TEXEL_BYTES + 2] = this.texels[i * COVER_TEXEL_BYTES + 3] = 0;
+    }
+    for (const { at, since, leaving } of fades.values()) {
+      const i = at[0] - min[0] + size[0] * (at[1] - min[1] + size[1] * (at[2] - min[2]));
+      this.texels[i * COVER_TEXEL_BYTES + 2] = fadeStamp(since);
+      this.texels[i * COVER_TEXEL_BYTES + 3] = leaving ? 255 : 0;
     }
     uploadTextureRegion(renderer, this.texture, this.texels, { x: 0, y: 0, z: slice, width: size[0], height: size[1], depth: size[2] }, COVER_TEXEL_BYTES);
   }
@@ -411,17 +497,17 @@ export class FarCover {
     return world.sub(this.at.xyz).div(float(this.chunkM));
   }
 
-  /** The cover's texel of a chunk (whole numbers from its corner), the nearest one's outside it: red ½ in the edge ring and 1 where the far field is hidden, green 1 where level 0 draws. */
+  /** The cover's texel of a chunk (whole numbers from its corner), the nearest one's outside it: red ½ in the edge ring and 1 where the far field is hidden, green 1 where level 0 draws, blue and alpha its fade. */
   private nearest(chunk: N): N {
     const at = clamp(chunk, vec3(0), this.size.sub(1));
-    return this.node.load(ivec3(int(at.x), int(at.y), int(at.z.add(this.at.w)))).rg;
+    return this.node.load(ivec3(int(at.x), int(at.y), int(at.z.add(this.at.w))));
   }
 
   /** The cover's texel at a place in chunks from its corner ({@link nearest}), 0 outside it. */
   private texel(place: N): N {
     const c = floor(place).toVar();
     const inside = c.x.greaterThanEqual(0).and(c.y.greaterThanEqual(0)).and(c.z.greaterThanEqual(0)).and(c.x.lessThan(this.size.x)).and(c.y.lessThan(this.size.y)).and(c.z.lessThan(this.size.z));
-    return select(inside, this.nearest(c), vec2(0));
+    return select(inside, this.nearest(c), vec4(0));
   }
 
   /**
@@ -452,12 +538,29 @@ export class FarCover {
    * that: what stands behind the near field (the open sea, water, a model) stays behind the far ground in the gap. Only
    * for a depth the near field is tested against (the frame's): a depth that sorts far hits among themselves takes a
    * hit's own, as the far ground behind the edge ring does.
+   *
+   * `normal` (a fragment's: the far surface's, world space): where the chunk there fades, the hit is drawn in front of it
+   * at the pixels of the dither that are the far field's still, or again. The chunk is the one under the surface: ground
+   * and walls often lie in the very border of two chunks, where a hit falls into the empty one as often as not.
    */
-  behindNear(world: N, viewZ: N): N {
+  behindNear(world: N, viewZ: N, normal: N | null = null): N {
     const hit = this.chunks(world).toVar();
     const v = this.texel(hit).r;
     const end = nearRunEnd(this.chunks(cameraPosition), hit, this.size, (chunk) => this.nearest(chunk).r.greaterThan(0.25));
-    return select(v.greaterThan(0.25).and(v.lessThan(0.75)), viewZ.mul(end), viewZ).toVar(BEHIND_NEAR_NAME);
+    const behind = select(v.greaterThan(0.25).and(v.lessThan(0.75)), viewZ.mul(end), viewZ);
+    if (normal === null || !this.fading) return behind.toVar(BEHIND_NEAR_NAME);
+    const facing = abs(normal.dot(world.sub(cameraPosition).normalize()));
+    const ahead = viewZ.add(min(float(FAR_BESIDE_NEAR_M).div(max(facing, 0.01)), viewZ.negate().mul(FAR_AHEAD_SHARE)));
+    const under = this.texel(this.chunks(world.sub(normal.mul(FADE_UNDER_M)))).toVar();
+    return select(ditherThreshold.lessThan(this.farShare(under)), ahead, behind).toVar(BEHIND_NEAR_NAME);
+  }
+
+  /** How much of a chunk's place is the far field's in front of it, by its texel: 0 where it does not fade (the shader's twin of `ChunkFades.farShare`). */
+  private farShare(texel: N): N {
+    const stamp = texel.b.mul(255).round();
+    const age = mod(this.clock.sub(stamp.sub(1)).add(FADE_TICKS), FADE_TICKS).div(FADE_TICKS_PER_S);
+    const run = clamp(age.div(COPY_LEVEL_FADE_S), 0, 1);
+    return select(stamp.lessThan(0.5), float(0), select(texel.a.greaterThan(0.5), run, run.oneMinus()));
   }
 
   dispose(): void {
@@ -468,7 +571,7 @@ export class FarCover {
 /** A cover's texture with room for `size` chunks, made on the GPU with no data (zeros) and written a cover at a time. */
 function coverTexture(size: readonly [number, number, number]): THREE.Data3DTexture {
   const t = new THREE.Data3DTexture(null, size[0], size[1], size[2]);
-  t.format = THREE.RGFormat;
+  t.format = THREE.RGBAFormat;
   t.type = THREE.UnsignedByteType;
   t.minFilter = t.magFilter = THREE.NearestFilter;
   t.unpackAlignment = 1;

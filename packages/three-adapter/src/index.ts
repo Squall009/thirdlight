@@ -415,6 +415,7 @@ export { isProbeLighting, PROBES_URL_PARAM, ProbeLighting } from './probe-lighti
 export { packProbeTile, PROBE_WEIGHT_FILLED, PROBE_WEIGHT_MOVED, PROBE_WEIGHT_VALID, probeWeight, type PackedProbeTile } from './probe-pack';
 export { createProbeDebugView, type ProbeDebugView } from './probe-debug';
 // Projected decals: blended into every lit material under them (`?decals=off` leaves them out).
+export { IMPOSTOR_COMPRESS_URL_PARAM } from './impostor-compress';
 export { DECALS_URL_PARAM } from './projected-decals';
 // See-through: what stands between the camera and a subject dithers away round it (`?seethrough=on|off` over the project's setting).
 export { applyObjectSeeThrough, objectSeeThrough, SEE_THROUGH_KEY, SEE_THROUGH_URL_PARAM, SEE_THROUGH_CELL_BIT, SEE_THROUGH_CUT_CELL_BIT, SEE_THROUGH_ROOM_DRAW_KEY, seeThroughCutFromUrl, seeThroughFromUrl, SeeThroughView, type SeeThroughControl, type SeeThroughDiagnostics, type SeeThroughPatch, type SeeThroughRoom, type SeeThroughRooms } from './see-through';
@@ -462,6 +463,9 @@ export { FINE_BRICKS_URL_PARAM, FINE_BUILD_CELLS_PER_FRAME, FINE_BUILD_SLOTS, Fi
 export { VoxelWalkGpu, walkBenchRays, type WalkBenchKind, type WalkBenchSpec, type WalkGpuCheck, type WalkGpuHit, type WalkGpuRay } from './voxel-walk-gpu';
 export { voxelWalkWgsl, walkStepsWgsl, WALK_GPU_MAX_STEPS, type VoxelWalkBindings } from './voxel-walk-wgsl';
 export { FAR_PASS_URL_PARAM } from './voxel-far-visibility';
+export { COPY_FADE_URL_PARAM } from './copy-rows-passes';
+export { MODEL_FADE_URL_PARAM } from './level-fades';
+export { VOXEL_FADE_URL_PARAM } from './voxel-near-fades';
 export { FAR_LIGHT_URL_PARAM } from './voxel-far-light-look';
 export { FAR_FINE_CELL_M_BELOW, FarFineShade, FINE_TEXTURE_URL_PARAM, fineTextureFromUrl, type FarFineTexture } from './voxel-far-fine-shade';
 export { RELIEF_TEST_LAYERS, RELIEF_TEST_MAX_DEPTH_M, RELIEF_TEST_SIZE, reliefTestHeights, voxelTestRelief, type VoxelReliefLook } from './voxel-relief';

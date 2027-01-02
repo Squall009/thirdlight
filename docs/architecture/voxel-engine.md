@@ -936,7 +936,7 @@ page in the same commit.
   each species' drawing fields as its stored rule's (`plantSpeciesRules`): a species with `castShadow` casts the key
   light's shadow, near the camera only with `shadowDistance` (the copies' near-shadow rows), `blobShadow` puts a disc
   under each plant, `impostorSize` asks the impostor store for the model's impostor (baked once its materials'
-  textures are in, over frames by the arbiter's `impostorBake` slice, held to the `impostors` memory entry, its quad's
+  textures are in, over frames by the arbiter's `impostorBake` slice, then compressed on the card to a quarter: `impostor-compress.ts`, held to the `impostors` memory entry, its quad's
   reach declared so its copies are culled; the plants keep their model level until it is), `bendAway` scales the push; a level every vertex of which is drawn past its
   foliage material's `windDistance` builds no wind term in its program (three-adapter `wind-reach.ts`: the draw is
   marked by a geometry attribute that keys its program, worked out from the level's switch for the smallest copy, the
@@ -1318,6 +1318,13 @@ point covered on the GPU). Its floor on the Iris Xe is about 2 ms of `near` at a
   are not loaded waits for them, and later ones on the same cells behind it. A machine whose world comes in asks for
   the server's changes (its voxel save, in pieces its line has room for); until they are in, nothing stands on the
   world there (`HeldWorld.awaited`) and the scene is not ready.
+- **Near ground fades into far ground** (`voxel-near-fades.ts`): a level-0 chunk that comes where only the far field
+  drew, or goes with nothing near in its place, changes over `COPY_LEVEL_FADE_S`. The far shade does it alone: the
+  chunk counts as edge ring meanwhile, and the shade writes its depth in front of the near ground (by at most
+  `FAR_BESIDE_NEAR_M` across it) at the pixels of the dither that are the far field's, behind it at the others. No near
+  program has a discard for it (they would lose early depth on all ground, D950) and there is no program more; when each
+  fade began is in the cover's texture. A chunk that goes keeps its draw until then (`LeavingChunks`). At once: chunks
+  with liquid, changes between near levels, views with parts of their own, grids, and `?voxelFade=off`.
 - **Level swaps** (`stream-lod.ts`) draw nothing new until the seams they add are built; those seams go in the
   pool's near lane, ahead of the ring's outer loads and derives and of the mip work, so the first near chunks round
   a start's focus come with its first swap, not after the whole load ring (voxel `stream-seams.ts`).

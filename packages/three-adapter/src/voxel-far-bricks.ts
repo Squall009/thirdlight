@@ -58,7 +58,7 @@ import { StoresInStep, VoxelShaderGrids, type RegionTexels, type VoxelGridRender
 import type { VoxelSurface } from './voxel-surface';
 
 const TSL: N = TSLTyped;
-const { Break, Discard, Fn, If, Loop, abs, cameraPosition, cameraProjectionMatrix, clamp, dot, float, floor, int, ivec3, length, max, min, mod, modelWorldMatrix, modelWorldMatrixInverse, normalize, positionGeometry, property, round, screenCoordinate, screenSize, select, varying, vec3, vec4 } = TSL;
+const { Break, Discard, Fn, If, Loop, abs, cameraPosition, cameraProjectionMatrix, cameraWorldMatrix, clamp, dot, float, floor, int, ivec3, length, max, min, mod, modelWorldMatrix, modelWorldMatrixInverse, normalize, positionGeometry, property, round, screenCoordinate, screenSize, select, varying, vec3, vec4 } = TSL;
 
 /** A region's or page's origin (texels) as a key: of the page tables' CPU copy, and of a trim's moves. */
 export function regionKey(at: THREE.Vector3): string {
@@ -676,7 +676,7 @@ export class FarBrickMaterial {
         hitColour.assign(flat.colour);
         hitGlow.assign(flat.glow);
       });
-      hitViewZ.assign(cover.behindNear(world, view.z));
+      hitViewZ.assign(cover.behindNear(world, view.z, cameraWorldMatrix.mul(vec4(hitNormal, 0)).xyz));
       return farFragmentDepth(hitViewZ);
     })();
     if (output === 'visibility') {

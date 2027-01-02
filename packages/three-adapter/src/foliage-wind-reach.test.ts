@@ -53,7 +53,8 @@ function copies(n: number, scale = (_i: number): number => 1): Float32Array {
 
 /** An impostor quad over a stand-in atlas (no bake: its program is what is read). */
 function impostor(): THREE.Mesh {
-  const atlas = { target: new THREE.RenderTarget(16, 16, { count: 2 }), frames: 8, center: new THREE.Vector3(0, 0.5, 0), radius: 0.9 } as unknown as ImpostorAtlas;
+  const target = new THREE.RenderTarget(16, 16, { count: 2 });
+  const atlas = { albedo: target.textures[0], normals: target.textures[1], target, frames: 8, center: new THREE.Vector3(0, 0.5, 0), radius: 0.9 } as unknown as ImpostorAtlas;
   return impostorMesh(atlas, 'tree');
 }
 

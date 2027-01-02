@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CPU_SCALAR_OPS } from '@thirdlight/shared';
 
 import { computeTestRenderer, settled } from './compute-device-fixture';
-import { COPY_FADE_FULL, COPY_LEVEL_FADE_S, COPY_STATE_LEVELS, copyFadeStep, copySphereCentre, modelSphereOf, nextCopyState, packCopyState, selectCopy, unpackCopyState, type CopySelection } from './copy-rows-rule';
+import { COPY_FADE_FULL, COPY_GONE_FULL, COPY_THIN_FADE_BAND, COPY_LEVEL_FADE_S, COPY_STATE_LEVELS, copyFadeStep, copySphereCentre, modelSphereOf, nextCopyState, packCopyState, selectCopy, unpackCopyState, type CopySelection } from './copy-rows-rule';
 import { CopyRowsTable, tallyCopyCounts, type CopyRow, type CopyRowsHost, type CopyRowsShare, type CopyRowsSource } from './copy-rows';
 import { NO_OUTPUT, SELECT_COVER, SELECTION_F32, SELECTION_U32 } from './copy-rows-select';
 import { LodTuning } from './lod-switch';
@@ -73,6 +73,30 @@ describe('a copy picked for the view (the selection pass, on the CPU)', () => {
     expect(selectCopy(near, 45, 1, 0, true, 0, 0).near).toBe(false);
     // A copy shrunk to nothing (hidden) is listed nowhere.
     expect(selectCopy(near, 35, 0, 0, true, 0, 0)).toMatchObject({ levels: [], near: false, ungrouped: null });
+  });
+
+  it('dithers a copy away before the share kept comes down to its rank, wherever that is, and leaves none half there at either end', () => {
+    const thin: CopySelection = { ...SEL, density: { from: 10, to: 50, min: 0.2 } };
+    const at = (m: number, rank: number, sel = thin): number | null => {
+      const s = selectCopy(sel, m, 1, rank, true, 0, 0);
+      return s.levels.length === 0 ? null : s.gone;
+    };
+    for (const rank of [0.21, 0.4, 0.61, 0.8, 0.97, 0.999]) {
+      // Whole to gone, never back, in more than a few steps, and nearly gone in the last place it is drawn.
+      const run = Array.from({ length: 4001 }, (_, i) => at(10 + i / 100, rank));
+      const drawn = run.filter((g): g is number => g !== null);
+      expect(run.slice(drawn.length).every((g) => g === null)).toBe(true);
+      expect(drawn.every((g, i) => i === 0 || g >= drawn[i - 1]!)).toBe(true);
+      expect(drawn[0]).toBe(0);
+      expect(drawn.at(-1)!).toBeGreaterThan(0.75 * COPY_GONE_FULL);
+    }
+    for (const rank of [0, 0.1, 0.2 - 1e-6]) for (const m of [5, 30, 49.9, 50, 90]) expect(at(m, rank)).toBe(0);
+    for (const rank of [0, 0.5, 0.9999]) expect(at(9.9, rank)).toBe(0);
+    // Off: whole for as long as it is drawn.
+    expect([29.9, 30.1].map((m) => at(m, 0.6, { ...thin, thinBand: 0 }))).toEqual([0, null]);
+    // Of a set part of the way down, about the band's share stands dithered.
+    const n = Array.from({ length: 1000 }, (_, i) => at(30, i / 1000)).filter((g) => g !== null && g > 0).length;
+    expect(n / 1000).toBeCloseTo(COPY_THIN_FADE_BAND, 2);
   });
 
   it('packs its state so that zero is fresh, and runs a fade down by the frame time', () => {
