@@ -1538,20 +1538,27 @@ class VolumeGpu {
     if (read !== null) {
       this.timing = true;
       const r = read;
-      r.mapAsync(GPU_MAP_READ).then(
-        () => {
-          const t = new BigUint64Array(r.getMappedRange());
-          const ms = Number(t[1]! - t[0]!) / 1e6;
-          r.unmap();
-          if (r !== this.readBuf) r.destroy();
+      queueMicrotask(() => {
+        if (r !== this.readBuf) {
+          r.destroy();
           this.timing = false;
-          if (ms > 0) timed(ms);
-        },
-        () => {
-          if (r !== this.readBuf) r.destroy();
-          this.timing = false;
-        },
-      );
+          return;
+        }
+        r.mapAsync(GPU_MAP_READ).then(
+          () => {
+            const t = new BigUint64Array(r.getMappedRange());
+            const ms = Number(t[1]! - t[0]!) / 1e6;
+            r.unmap();
+            if (r !== this.readBuf) r.destroy();
+            this.timing = false;
+            if (ms > 0) timed(ms);
+          },
+          () => {
+            if (r !== this.readBuf) r.destroy();
+            this.timing = false;
+          },
+        );
+      });
     }
     return true;
   }

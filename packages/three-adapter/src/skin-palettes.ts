@@ -48,7 +48,7 @@ const MATRIX_BYTES = MATRIX_FLOATS * 4;
 /** Matrices a half holds at first: a few characters' worth, grown as they come. */
 const FIRST_MATRICES = 256;
 /** Matrices between two written palettes that are uploaded with them: a character or two that stood still costs less than another write. */
-const JOIN_MATRICES = 256;
+const JOIN_MATRICES = 32;
 
 /**
  * The most bone matrices a half may hold on a device: both halves bound whole stay within the storage binding and

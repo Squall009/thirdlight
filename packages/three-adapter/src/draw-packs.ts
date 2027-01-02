@@ -82,8 +82,11 @@ const IDLE_FRAMES = 20;
 /** The frames after which a draw nobody saw gives its place up. */
 const FORGET_FRAMES = 1800;
 
-/** The packs whose numbers share one buffer. */
+/** The packs whose numbers share one buffer, and how many draws share one dirty-upload chunk. */
 const PACKS_A_PAGE = 64;
+const CHUNK_DRAWS = 64;
+const CHUNK_WORDS = CHUNK_DRAWS * ARGS;
+const PAGE_CHUNKS = (PACKS_A_PAGE * PACK_DRAWS) / CHUNK_DRAWS;
 
 type DrawOne = (object: THREE.Object3D, scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry, material: THREE.Material, group: unknown, lightsNode: unknown, clipping: unknown, passId: unknown) => void;
 
@@ -229,6 +232,7 @@ interface Pack extends Recording {
 interface Page {
   readonly buffer: GpuBuffer;
   readonly numbers: Uint32Array;
+  readonly dirty: Uint8Array;
   readonly free: number[];
   from: number;
   to: number;
@@ -249,8 +253,13 @@ const newCounts = (): PackCounts => ({ drawn: 0, packs: 0, recorded: 0, recordin
 /** Whether `m` is where it was when it was drawn last. */
 function placed(m: Member): boolean {
   const { now, world } = m;
-  for (let i = 0; i < 16; i += 1) if (world[i] !== now[i]) return false;
-  return true;
+  return (
+    world[12] === now[12] && world[13] === now[13] && world[14] === now[14] &&
+    world[0] === now[0] && world[1] === now[1] && world[2] === now[2] && world[3] === now[3] &&
+    world[4] === now[4] && world[5] === now[5] && world[6] === now[6] && world[7] === now[7] &&
+    world[8] === now[8] && world[9] === now[9] && world[10] === now[10] && world[11] === now[11] &&
+    world[15] === now[15]
+  );
 }
 
 /**
@@ -564,13 +573,15 @@ class PassPacks {
   /** The numbers of `m` in the page: its part of the geometry (`shown`), or no copies. */
   private write(pack: Pack, m: Member, shown: boolean, copies = 1): void {
     const { page } = pack;
-    const at = (pack.at + m.slot) * ARGS;
+    const drawAt = pack.at + m.slot;
+    const at = drawAt * ARGS;
     page.numbers[at] = m.count;
     page.numbers[at + 1] = shown ? copies : 0;
     page.numbers[at + 2] = m.start;
     m.shown = shown;
     if (shown) m.copies = copies;
     this.rests.wrote(m, shown);
+    page.dirty[drawAt >>> 6] = 1;
     if (at < page.from) page.from = at;
     if (at + ARGS > page.to) page.to = at + ARGS;
   }
@@ -876,9 +887,35 @@ class PassPacks {
 
   private send(): void {
     const { queue } = this.backend.device;
-    for (const p of this.pages) {
+    for (let pi = 0; pi < this.pages.length; pi += 1) {
+      const p = this.pages[pi]!;
       if (p.to <= p.from) continue;
-      queue.writeBuffer(p.buffer, p.from * 4, p.numbers, p.from, p.to - p.from);
+      const { dirty, numbers, buffer, from, to } = p;
+      const c0 = Math.floor(from / CHUNK_WORDS);
+      const c1 = Math.floor((to - 1) / CHUNK_WORDS);
+      let c = c0;
+      while (c <= c1) {
+        if (dirty[c] === 0) {
+          c += 1;
+          continue;
+        }
+        const startChunk = c;
+        let endChunk = c + 1;
+        while (endChunk <= c1) {
+          if (dirty[endChunk] !== 0) {
+            endChunk += 1;
+          } else if (endChunk + 1 <= c1 && dirty[endChunk + 1] !== 0) {
+            endChunk += 2;
+          } else {
+            break;
+          }
+        }
+        const w0 = Math.max(from, startChunk * CHUNK_WORDS);
+        const w1 = Math.min(to, endChunk * CHUNK_WORDS);
+        queue.writeBuffer(buffer, w0 * 4, numbers, w0, w1 - w0);
+        c = endChunk;
+      }
+      dirty.fill(0, c0, c1 + 1);
       p.from = Number.POSITIVE_INFINITY;
       p.to = 0;
     }
@@ -952,7 +989,7 @@ class PassPacks {
     if (page === undefined) {
       const bytes = PACKS_A_PAGE * PACK_DRAWS * ARGS_BYTES;
       // (GPUBufferUsage.COPY_DST | INDIRECT)
-      page = { buffer: this.backend.device.createBuffer({ label: 'draw packs', size: bytes, usage: 0x8 | 0x100 }), numbers: new Uint32Array(bytes / 4), free: Array.from({ length: PACKS_A_PAGE }, (_, i) => i * PACK_DRAWS), from: Number.POSITIVE_INFINITY, to: 0 };
+      page = { buffer: this.backend.device.createBuffer({ label: 'draw packs', size: bytes, usage: 0x8 | 0x100 }), numbers: new Uint32Array(bytes / 4), dirty: new Uint8Array(PAGE_CHUNKS), free: Array.from({ length: PACKS_A_PAGE }, (_, i) => i * PACK_DRAWS), from: Number.POSITIVE_INFINITY, to: 0 };
       this.pages.push(page);
     }
     const pack: Pack = { part, k, worn: m.worn, order: m.object.renderOrder, own: m.args !== null, storage: [], members: [], waiting: [], waitsSince: 0, bundle: null, recorded: 0, brief: null, briefly: 0, enough: false, idle: 0, gone: 0, page, at: page.free.pop()!, wanted: -1, asked: -1, shared: [], sharedHolds: true, want: [], resting: 0, restingIndices: 0, others: [], dissolved: false, decalId: -1, decalUses: -1, orderedFrom: new THREE.Vector3(), names: new Set(), ended: new Set(), renewed: false };
@@ -1207,7 +1244,14 @@ export class DrawPacks {
     const y = sphere[1]!;
     const z = sphere[2]!;
     const r = -sphere[3]!;
-    for (let k = 0; k < PLANES * 4; k += 4) if (p[k]! * x + p[k + 1]! * y + p[k + 2]! * z + p[k + 3]! < r) return false;
+    if (
+      p[0]! * x + p[1]! * y + p[2]! * z + p[3]! < r ||
+      p[4]! * x + p[5]! * y + p[6]! * z + p[7]! < r ||
+      p[8]! * x + p[9]! * y + p[10]! * z + p[11]! < r ||
+      p[12]! * x + p[13]! * y + p[14]! * z + p[15]! < r ||
+      p[16]! * x + p[17]! * y + p[18]! * z + p[19]! < r ||
+      p[20]! * x + p[21]! * y + p[22]! * z + p[23]! < r
+    ) return false;
     return true;
   }
 

@@ -24,7 +24,7 @@ const UNITS = 1024;
 /** A larger block keeps a buffer of its own. */
 const MOST_BYTES = 16384;
 /** Pieces with no more than this between them go up as one: a call costs more than the bytes. */
-const JOINED_UNITS = 32;
+const JOINED_UNITS = 4;
 /** WebGPU's `GPUBufferUsage.UNIFORM | COPY_DST`. */
 const USAGE = 0x40 | 0x08;
 

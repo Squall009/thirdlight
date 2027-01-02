@@ -166,4 +166,29 @@ describe('the uniforms of a kept draw', () => {
       expect(g.buffer[47]).toBe(200);
     }
   });
+
+  it('skips redundant updateGroup calls when shared groupNode.version is unchanged, and re-runs on version bump or object updateType', () => {
+    const versioned = { isNodeUniformsGroup: true, groupNode: { shared: true, updateType: 'render', version: 1 }, updateRanges: [1], cleared: 0, update: () => true, clearUpdateRanges() { this.cleared += 1; } };
+    const perObject = { isNodeUniformsGroup: true, groupNode: { shared: true, updateType: 'object', version: 1 }, updateRanges: [1], cleared: 0, update: () => true, clearUpdateRanges() { this.cleared += 1; } };
+    const u = uniformsOf([{ bindings: [versioned, perObject] }]);
+    let askedVersioned = 0;
+    let askedObject = 0;
+    const sent: object[] = [];
+    const r = {
+      backend: { updateBinding: (b: object) => void sent.push(b) },
+      _nodes: {
+        updateGroup: (b: object) => {
+          if (b === versioned) askedVersioned += 1;
+          else askedObject += 1;
+          return true;
+        },
+      },
+    };
+    sendSharedUniforms(u, r);
+    sendSharedUniforms(u, r);
+    expect([askedVersioned, askedObject]).toEqual([1, 2]);
+    versioned.groupNode.version = 2;
+    sendSharedUniforms(u, r);
+    expect([askedVersioned, askedObject]).toEqual([2, 3]);
+  });
 });

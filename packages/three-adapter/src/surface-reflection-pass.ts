@@ -169,28 +169,35 @@ export class SurfaceReflectionPass {
     if (ts === null) return;
     this.timing = true;
     const read = ts;
-    read.mapAsync(USAGE.MAP_READ).then(
-      () => {
-        const t = new BigUint64Array(read.getMappedRange().slice(0));
-        read.unmap();
+    queueMicrotask(() => {
+      if (this.disposed) {
         this.timing = false;
-        if (this.disposed) {
-          read.destroy();
-          return;
-        }
-        const ms = Number(t[1]! - t[0]!) / 1e6;
-        if (!(ms > 0)) return;
-        this.lastMs = ms;
-        this.lastRays = n;
-        const per = ms / n;
-        this.msPerRay = this.msPerRay === null ? per : this.msPerRay + (per - this.msPerRay) * RAY_COST_WEIGHT;
-      },
-      () => {
         read.destroy();
-        if (this.readTs === read) this.readTs = null;
-        this.timing = false;
-      },
-    );
+        return;
+      }
+      read.mapAsync(USAGE.MAP_READ).then(
+        () => {
+          const t = new BigUint64Array(read.getMappedRange().slice(0));
+          read.unmap();
+          this.timing = false;
+          if (this.disposed) {
+            read.destroy();
+            return;
+          }
+          const ms = Number(t[1]! - t[0]!) / 1e6;
+          if (!(ms > 0)) return;
+          this.lastMs = ms;
+          this.lastRays = n;
+          const per = ms / n;
+          this.msPerRay = this.msPerRay === null ? per : this.msPerRay + (per - this.msPerRay) * RAY_COST_WEIGHT;
+        },
+        () => {
+          read.destroy();
+          if (this.readTs === read) this.readTs = null;
+          this.timing = false;
+        },
+      );
+    });
   }
 
   dispose(): void {
