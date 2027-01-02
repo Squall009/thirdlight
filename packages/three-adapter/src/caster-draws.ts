@@ -55,6 +55,7 @@ interface Worn {
 
 /** A caster three drew, and what with. */
 export interface KnownCaster {
+  readonly of: CasterDraws<AlikeCasters>;
   /** What three is handed for it, what of it the maps draw, and the copies those pick (null: it is one object, drawn whole). */
   readonly object: THREE.Mesh;
   readonly cast: CastersOfPass | null;
@@ -104,6 +105,11 @@ export interface CasterCounts {
 
 /** Hears that a kept map holds `o` once it is drawn: what of it stands, where it is not static as a whole. */
 export type CastHeld = (o: THREE.Object3D, isStatic: boolean) => void;
+
+interface CastMemberCarrier extends THREE.Object3D {
+  _tlCaster0?: KnownCaster | null;
+  _tlCaster1?: KnownCaster | null;
+}
 
 const newCounts = (): CasterCounts => ({ drawn: 0, left: 0, dissolved: 0, recordings: 0, recorded: 0 });
 
@@ -193,13 +199,22 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
 
   /** Whether `o`, a caster of the map, is drawn past three, or the map takes nothing of it. */
   take(o: THREE.Object3D): boolean {
-    const m = this.members.get(o);
+    const carrier = o as CastMemberCarrier;
+    const c0 = carrier._tlCaster0;
+    let m: KnownCaster | undefined;
+    if (c0 !== undefined && c0 !== null && c0.of === (this as unknown as CasterDraws<AlikeCasters>)) m = c0;
+    else {
+      const c1 = carrier._tlCaster1;
+      if (c1 !== undefined && c1 !== null && c1.of === (this as unknown as CasterDraws<AlikeCasters>)) m = c1;
+      else m = this.members.get(o);
+    }
     if (m === undefined || m.among === null) return false;
+    const frame = this.frame;
     const { copies, wears, k, part, groups } = m;
     if (
       passCastersOf(o) !== m.cast ||
       m.object.material !== wears.material ||
-      !(wears.frame === this.frame ? wears.holds : this.wornStill(wears)) ||
+      !(wears.frame === frame ? wears.holds : this.wornStill(wears)) ||
       k.stale ||
       k.parts[0] !== part ||
       part.life.gone ||
@@ -238,10 +253,10 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
       this.next += n;
     }
     this.holds?.(o, isStatic);
-    m.wanted = this.frame;
+    m.wanted = frame;
     const { among } = m;
-    if (among.wanted !== this.frame) {
-      among.wanted = this.frame;
+    if (among.wanted !== frame) {
+      among.wanted = frame;
       among.want.length = 0;
     }
     among.want.push(m);
@@ -495,6 +510,19 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
     this.kept.last = null;
   }
 
+  private cacheMember(o: THREE.Object3D, m: KnownCaster): void {
+    const carrier = o as CastMemberCarrier;
+    const owner = this as unknown as CasterDraws<AlikeCasters>;
+    if (carrier._tlCaster0 === undefined || carrier._tlCaster0 === null || carrier._tlCaster0.of === owner) carrier._tlCaster0 = m;
+    else if (carrier._tlCaster1 === undefined || carrier._tlCaster1 === null || carrier._tlCaster1.of === owner) carrier._tlCaster1 = m;
+  }
+
+  private uncacheMember(o: THREE.Object3D, m: KnownCaster): void {
+    const carrier = o as CastMemberCarrier;
+    if (carrier._tlCaster0 === m) carrier._tlCaster0 = null;
+    else if (carrier._tlCaster1 === m) carrier._tlCaster1 = null;
+  }
+
   drew(o: THREE.Object3D): void {
     const k = this.kept.last;
     if (k === null || k.unpacked !== null || this.members.has(o) || !this.isSettled(k, o)) return;
@@ -511,10 +539,14 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
     if (wears === undefined || wears.source !== k.material) this.worn.set(material, (wears = { material, source: k.material, frame: -1, holds: false }));
     const bound = boundOf(backend, part.record);
     const m: KnownCaster = {
+      of: this as unknown as CasterDraws<AlikeCasters>,
       object: o as THREE.Mesh, cast, copies: cast?.copies ?? null, k, part, wears, among: null, bound, groups: [], set: drawnWith(backend, part.record),
       column: cast === null ? -1 : part.record.getVertexBuffers().indexOf(k.columns!), counts: cast !== null && countsCopies(part), start: Number.NaN, count: 0, length: 0, first: 0, wanted: this.frame, n: 1, from: 0,
     };
-    if (this.measure(m) && this.join(m)) this.members.set(o, m);
+    if (this.measure(m) && this.join(m)) {
+      this.members.set(o, m);
+      this.cacheMember(o, m);
+    }
   }
 
   /** Why the draw `k` of the caster `o` is not known here (null: it may be). */
@@ -558,6 +590,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
   /** `m` goes to three from now on. */
   protected leave(m: KnownCaster): void {
     this.members.delete(m.object);
+    this.uncacheMember(m.object, m);
     const pack = m.among as P | null;
     if (pack === null) return;
     this.counts.left += 1;
@@ -573,6 +606,7 @@ export abstract class CasterDraws<P extends AlikeCasters> implements CastOtherwi
     for (const m of this.all(pack)) {
       m.among = null;
       this.members.delete(m.object);
+      this.uncacheMember(m.object, m);
     }
     this.packs.delete(pack);
   }

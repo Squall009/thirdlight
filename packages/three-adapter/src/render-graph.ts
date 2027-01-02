@@ -66,7 +66,8 @@ import { WorldMatrices } from '@thirdlight/runtime';
 import type { BatchMembership } from './batching';
 import { LOD_CULL_LEVEL_KEY, LOD_LEVEL_KEY, LOD_MODEL_SCALE_KEY, LOD_OWNER_KEY, LodTuning, lodSwitchGap, pickLodLevel } from './lod-switch';
 import { maxScaleOf, MOST_VIEWS } from './view-cull';
-import { castsAnyShadow, isStaticCaster, MOVING_CASTER_KEY } from './shadow-casters';
+import { castsAnyShadow, isStaticCaster, MOVING_CASTER_KEY, STATIC_CASTER_KEY } from './shadow-casters';
+import { STATIC_KEY } from './static-merge';
 import { ParkedDraws } from './parked-draws';
 import { EntityTree } from './entity-tree';
 import { DRAWN_ELSEWHERE_KEY } from './program-warmer';
@@ -180,7 +181,7 @@ interface Part {
   /** Clipped decals are cut from it: they hear of its moves ({@link SurfaceListener}). */
   readonly surface: boolean;
   /** Who keeps something of it, to be told whenever it is placed (null: not asked for since it was last listed). */
-  hears: MoveHearer[] | null;
+  hears: readonly MoveHearer[] | null;
 }
 
 /** A LOD kept as data: the level it draws, and the parts below it. */
@@ -453,6 +454,8 @@ const emptyHolding = (): Holding => ({ parts: [], switches: [], hoists: [], watc
 
 const EMPTY_HUNG: readonly THREE.Object3D[] = [];
 
+const EMPTY_HEARS: readonly MoveHearer[] = [];
+
 /**
  * The part `p`, which is listed, was placed: those who keep something of it are told. A level has hundreds of things
  * that move in every frame, and some that keep something of each: what they keep is told, not looked for time and again.
@@ -460,9 +463,15 @@ const EMPTY_HUNG: readonly THREE.Object3D[] = [];
 function tellPlaced(p: Part, of: BatchMembership | null): void {
   let hears = p.hears;
   if (hears === null) {
-    hears = [];
-    p.hears = hears;
-    if (of !== null) hearersOf(of, p.object, hears);
+    if (of === null) {
+      hears = EMPTY_HEARS;
+      p.hears = EMPTY_HEARS;
+    } else {
+      const list: MoveHearer[] = [];
+      hearersOf(of, p.object, list);
+      hears = list.length > 0 ? list : EMPTY_HEARS;
+      p.hears = hears;
+    }
   }
   for (let i = 0, len = hears.length; i < len; i += 1) hears[i]!.moved();
   stirred(p.object);
@@ -721,17 +730,18 @@ export class RenderGraph {
 
   /** Compose the world matrices that changed and place the static drawables of those entities (after the transform sync). */
   update(): void {
-    this.world.update();
+    const { world, nodes } = this;
+    world.update();
     this.placedNow = 0;
-    const n = this.world.changedCount;
+    const n = world.changedCount;
     const before = this.entityMoved.before;
     const hasBefore = before.length > 0;
     for (let k = 0; k < n; k += 1) {
-      const node = this.nodes.get(this.world.changedId(k));
+      const node = nodes.get(world.changedId(k));
       if (node === undefined) continue;
       if (node.placed && hasBefore) for (let bi = 0; bi < before.length; bi += 1) before[bi]!(node.entityId);
       node.placed = true;
-      this.place(node, this.world.changedRow(k));
+      this.place(node, world.changedRow(k));
     }
     const w = this.writes as { entities: number; drawables: number; posed: number };
     w.entities = n;
@@ -1259,9 +1269,13 @@ export class RenderGraph {
     m[12] = mw[12] = src[base + 12]!; m[13] = mw[13] = src[base + 13]!; m[14] = mw[14] = src[base + 14]!; m[15] = mw[15] = src[base + 15]!;
     const after = this.entityMoved.after;
     if (after.length > 0) for (let ai = 0; ai < after.length; ai += 1) after[ai]!(node.entityId);
-    this.surfaces?.placed(node.entityId);
+    const surfaces = this.surfaces;
+    surfaces?.placed(node.entityId);
     const h = node.holds;
     if (h === undefined) return;
+    const fader = this.fader;
+    const membership = this.membership;
+    const staticChanged = this.staticChanged;
     const parts = h.parts;
     for (let pi = 0; pi < parts.length; pi += 1) {
       const p = parts[pi]!;
@@ -1270,20 +1284,24 @@ export class RenderGraph {
       if (p.offsetIdentity) copyMatrix16(mw, p.object.matrixWorld.elements);
       else mulWorldOffset(mw, off.elements, p.object.matrixWorld.elements);
       this.placedNow += 1;
-      if (p.fading) this.fader?.show(p.object, p.fade);
-      if (p.surface) this.surfaces?.moved(p.object);
+      if (p.fading) fader?.show(p.object, p.fade);
+      if (p.surface) surfaces?.moved(p.object);
       if (!p.listed) continue;
-      tellPlaced(p, this.membership);
-      if (this.staticChanged !== null) this.noteStatic(p.object, true);
+      tellPlaced(p, membership);
+      if (staticChanged !== null) {
+        const u = p.object.userData;
+        if (u[STATIC_CASTER_KEY] === true || typeof u[STATIC_KEY] === 'string') this.noteStatic(p.object, true);
+      }
     }
     const switches = h.switches;
+    const movedSwitches = this.movedSwitches;
     for (let si = 0; si < switches.length; si += 1) {
       const sw = switches[si]!;
       const off = sw.offset;
       if (off === null) continue;
       if (sw.offsetIdentity) copyMatrix16(mw, sw.lod.matrixWorld.elements);
       else mulWorldOffset(mw, off.elements, sw.lod.matrixWorld.elements);
-      this.movedSwitches.add(sw);
+      movedSwitches.add(sw);
     }
   }
 
