@@ -17,6 +17,7 @@ import { frameArbiter } from '@thirdlight/shared';
 import type * as THREE from 'three';
 
 import { texturesOf } from './material-textures';
+import { noteFrameTextureUpload } from './region-texture';
 import { textureByteSize } from './resource-bytes';
 
 /**
@@ -54,6 +55,7 @@ export function texturesThere(renderer: object, material: THREE.Material): boole
   if (of.left <= 0) return false;
   let room = Math.min(of.left, frameArbiter.grant('firstTextures', interval) * FIRST_TEXTURE_BYTES_PER_MS);
   const from = performance.now();
+  let uploaded = 0;
   for (const t of missing) {
     if (room <= 0) break;
     // (One with no data behind it is filled from another on the GPU as three makes it: `texture-stages.ts`.)
@@ -61,9 +63,11 @@ export function texturesThere(renderer: object, material: THREE.Material): boole
     if (bytes > whole && of.left < whole) continue;
     r.initTexture(t);
     missing.delete(t);
+    uploaded += bytes;
     room -= bytes;
     of.left -= bytes;
   }
+  if (uploaded > 0) noteFrameTextureUpload(renderer, 'first', uploaded);
   frameArbiter.took('firstTextures', performance.now() - from);
   return missing.size === 0;
 }

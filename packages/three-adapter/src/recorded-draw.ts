@@ -203,13 +203,33 @@ export function unname(of: Recording): void {
   nameOnly(of, []);
 }
 
+function replaceNameInDraws(draws: readonly ({ names: readonly Named[] } | null)[], was: Named, now: Named): void {
+  for (let i = 0; i < draws.length; i += 1) {
+    const m = draws[i];
+    if (m === null || m === undefined) continue;
+    const idx = m.names.indexOf(was);
+    if (idx < 0) continue;
+    const copy = m.names.slice();
+    copy[idx] = now;
+    for (let j = idx + 1; j < copy.length; j += 1) {
+      if (copy[j] === was) copy[j] = now;
+    }
+    m.names = copy;
+  }
+}
+
 /** `now` takes the place of `was` in all that names it, its bind groups among them: those recordings are made again with the draws they have. */
 export function exchangeNamed(was: object, now: object): void {
-  for (const of of [...(users.get(was as Named) ?? [])]) {
-    for (const m of [...of.members, ...of.waiting]) if (m !== null) m.names = m.names.map((n) => (n === was ? (now as Named) : n));
-    of.names.delete(was as Named);
-    watchEnd(now as Named, of);
+  const oldNamed = was as Named;
+  const list = users.get(oldNamed);
+  if (list === undefined) return;
+  const newNamed = now as Named;
+  for (const of of [...list]) {
+    replaceNameInDraws(of.members, oldNamed, newNamed);
+    replaceNameInDraws(of.waiting, oldNamed, newNamed);
+    of.names.delete(oldNamed);
+    watchEnd(newNamed, of);
     of.renewed = true;
   }
-  users.delete(was as Named);
+  users.delete(oldNamed);
 }
