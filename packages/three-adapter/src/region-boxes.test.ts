@@ -17,20 +17,27 @@ describe('regionBoxes', () => {
   });
 
   it('lays the texels out in the box\'s rows, bytes and words alike', () => {
-    const S = 3;
-    for (const bytes of [1, 2, 4]) {
+    const check = (S: number, bytes: number, byteOffset = 0): void => {
       const origins: THREE.Vector3[] = [];
-      for (let z = 0; z < 2; z++) for (let y = 0; y < 2; y++) for (let x = 0; x < 3; x++) origins.push(at(x, y, z));
-      const data = new Uint8Array(origins.length * S ** 3 * bytes).map((_, i) => (i * 7 + (i >> 8)) & 0xff);
+      for (let z = 0; z < 2; z++) for (let y = 0; y < 2; y++) for (let x = 0; x < 3; x++) origins.push(new THREE.Vector3(x * S, y * S, z * S));
+      const len = origins.length * S ** 3 * bytes;
+      const backing = new Uint8Array(byteOffset + len);
+      const data = backing.subarray(byteOffset, byteOffset + len);
+      for (let i = 0; i < data.length; i++) data[i] = (i * 7 + (i >> 8)) & 0xff;
       const [box] = regionBoxes(origins, S);
       const out = boxTexels(box!, data, S, bytes);
-      const want = new Uint8Array(data.length);
+      const want = new Uint8Array(len);
       origins.forEach((o, k) => {
         for (let z = 0; z < S; z++) for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) for (let b = 0; b < bytes; b++) {
-          want[(((o.z + z) * 6 + o.y + y) * 9 + o.x + x) * bytes + b] = data[(((k * S + z) * S + y) * S + x) * bytes + b]!;
+          want[(((o.z + z) * (2 * S) + o.y + y) * (3 * S) + o.x + x) * bytes + b] = data[(((k * S + z) * S + y) * S + x) * bytes + b]!;
         }
       });
       expect(out).toEqual(want);
+    };
+    for (const S of [3, 4, 10]) {
+      for (const bytes of [1, 2, 4]) check(S, bytes, 0);
     }
+    check(4, 1, 1);
+    check(4, 1, 2);
   });
 });

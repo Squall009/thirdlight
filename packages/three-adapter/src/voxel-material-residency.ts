@@ -103,6 +103,7 @@ export interface CloseBy {
 
 /** Halvings that find where along a path its place nearest to a box lies: to a sixtieth of it. */
 const HALVINGS = 6;
+const INV_SQRT3 = 1 / Math.sqrt(3);
 
 /** The path an eye takes in so many seconds, from where it is along its velocity. */
 class EyePath {
@@ -136,6 +137,24 @@ class EyePath {
       dz -= this.sz * t;
     }
     return Math.max(0, Math.sqrt(dx * dx + dy * dy + dz * dz) - radius);
+  }
+
+  /** Metres from it to a ball (0: it meets it), returning `limit` when farther without a square root. */
+  toBallWithin(x: number, y: number, z: number, radius: number, limit: number): number {
+    let dx = x - this.ex;
+    let dy = y - this.ey;
+    let dz = z - this.ez;
+    if (this.len2 !== 0) {
+      const t = Math.max(0, Math.min(1, (dx * this.sx + dy * this.sy + dz * this.sz) / this.len2));
+      dx -= this.sx * t;
+      dy -= this.sy * t;
+      dz -= this.sz * t;
+    }
+    const maxD = limit + radius;
+    if (limit <= 0 || maxD <= 0) return limit;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 >= maxD * maxD) return limit;
+    return Math.max(0, Math.sqrt(d2) - radius);
   }
 
   /** Metres from it to an upright box (0: it meets it): its middle, and half of it along each axis. */
@@ -189,15 +208,22 @@ function measureClose(path: EyePath, ball: number, u: ResidencyUse, close: Map<n
     for (let i = 0; i < materials.length; i++) lower(close, materials[i]!, d);
     return;
   }
-  const half = u.radius / Math.sqrt(3);
-  const [x, y, z] = [u.x - half, u.y - half, u.z - half];
+  const half = u.radius * INV_SQRT3;
+  const x = u.x - half;
+  const y = u.y - half;
+  const z = u.z - half;
   const step = VOXEL_SIZE_M / 2;
   for (let b = 0; b < boxes.length; b += SURFACE_BOX_BYTES) {
     const m = materials[boxes[b]! + (boxes[b + 1]! << 8)]!;
     const was = close.get(m);
     // (Nothing in the ball is nearer than it.)
     if (was !== undefined && was <= ball) continue;
-    const [x0, y0, z0, x1, y1, z1] = [boxes[b + 2]!, boxes[b + 3]!, boxes[b + 4]!, boxes[b + 5]!, boxes[b + 6]!, boxes[b + 7]!];
+    const x0 = boxes[b + 2]!;
+    const y0 = boxes[b + 3]!;
+    const z0 = boxes[b + 4]!;
+    const x1 = boxes[b + 5]!;
+    const y1 = boxes[b + 6]!;
+    const z1 = boxes[b + 7]!;
     lower(close, m, path.toBox(x + (x0 + x1) * step, y + (y0 + y1) * step, z + (z0 + z1) * step, (x1 - x0) * step, (y1 - y0) * step, (z1 - z0) * step));
   }
 }
@@ -209,21 +235,35 @@ function measureClose(path: EyePath, ball: number, u: ResidencyUse, close: Map<n
  */
 export function materialDistances(eye: readonly number[], velocity: readonly number[], lookAheadSeconds: number, uses: Iterable<ResidencyUse>, closeBy: CloseBy | null = null): MaterialDistances {
   const path = new EyePath(eye, velocity, lookAheadSeconds);
-  const ahead = closeBy === null ? null : new EyePath(eye, velocity, closeBy.seconds);
+  const ahead = closeBy === null ? null : closeBy.seconds === lookAheadSeconds ? path : new EyePath(eye, velocity, closeBy.seconds);
+  const samePath = ahead === path;
+  const closeLimit = closeBy === null ? 0 : closeBy.metres;
   const close = new Map<number, number>();
   const near = shortest;
   near.begin();
-  const measure = (u: ResidencyUse): void => {
-    const { x, y, z, radius, materials: mats } = u;
-    const d = path.toBall(x, y, z, radius);
-    for (let i = 0; i < mats.length; i++) near.lower(mats[i]!, d, u);
-    if (ahead === null) return;
-    const ball = ahead.toBall(x, y, z, radius);
-    if (ball < closeBy!.metres) measureClose(ahead, ball, u, close);
-  };
-  // (An index over the drawn surfaces' list, thousands of them every time: no iterator.)
-  if (Array.isArray(uses)) for (let j = 0; j < uses.length; j++) measure(uses[j] as ResidencyUse);
-  else for (const u of uses) measure(u);
+  // (An index over the drawn surfaces' list, thousands of them every time: no iterator or closure.)
+  if (Array.isArray(uses)) {
+    for (let j = 0; j < uses.length; j++) {
+      const u = uses[j] as ResidencyUse;
+      const { x, y, z, radius, materials: mats } = u;
+      const d = path.toBall(x, y, z, radius);
+      for (let i = 0; i < mats.length; i++) near.lower(mats[i]!, d, u);
+      if (ahead !== null) {
+        const ball = samePath ? d : ahead.toBallWithin(x, y, z, radius, closeLimit);
+        if (ball < closeLimit) measureClose(ahead, ball, u, close);
+      }
+    }
+  } else {
+    for (const u of uses) {
+      const { x, y, z, radius, materials: mats } = u;
+      const d = path.toBall(x, y, z, radius);
+      for (let i = 0; i < mats.length; i++) near.lower(mats[i]!, d, u);
+      if (ahead !== null) {
+        const ball = samePath ? d : ahead.toBallWithin(x, y, z, radius, closeLimit);
+        if (ball < closeLimit) measureClose(ahead, ball, u, close);
+      }
+    }
+  }
   return { ...near.end(), close };
 }
 

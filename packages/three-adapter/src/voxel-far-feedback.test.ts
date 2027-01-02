@@ -112,6 +112,27 @@ describe('the far field\'s visibility feedback', () => {
     const after = owners.round(data, dims, 2, 2, 9, 12);
     expect(after.stale).toBe(2);
     expect(after.wire.nodes).toEqual([2, 7, 1, 3, 8, 60 / VOXEL_SIZE_M]);
+    // Another round with resized atlas dims and newly given node keeps prior entries synced.
+    const c = { level: 1, nx: 3, ny: 2, nz: -1 };
+    const dims2 = [4, 2, 2] as const;
+    owners.version = 4;
+    owners.give(c, [new THREE.Vector3(3 * S, S, S)]);
+    const data2 = new Uint32Array(dims2[0] * dims2[1] * dims2[2] * 2);
+    const kc = farFeedbackIndex([3, 1, 1], dims2);
+    const kb = farFeedbackIndex([0, 1, 0], dims2);
+    data2[kc * 2] = 4;
+    data2[kc * 2 + 1] = bitsOf(45);
+    data2[kb * 2] = 1;
+    data2[kb * 2 + 1] = bitsOf(80);
+    const resized = owners.round(data2, dims2, 4, 2, 10, 13);
+    expect(resized.stale).toBe(0);
+    expect(resized.bricks).toBe(2);
+    expect(resized.wire.nodes).toEqual([2, 7, 1, 3, 4, 80 / VOXEL_SIZE_M, 1, 3, 2, -1, 16, 45 / VOXEL_SIZE_M]);
+    owners.take([new THREE.Vector3(3 * S, S, S)]);
+    const afterTake = owners.round(data2, dims2, 4, 2, 11, 13);
+    expect(afterTake.stale).toBe(1);
+    expect(afterTake.bricks).toBe(1);
+    expect(afterTake.wire.nodes).toEqual([2, 7, 1, 3, 4, 80 / VOXEL_SIZE_M]);
     expect(farFeedbackFromUrl('?farFeedback=off')).toBe(false);
     expect(farFeedbackFromUrl('?farPass=direct')).toBe(true);
   });

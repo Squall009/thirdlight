@@ -181,6 +181,7 @@ export class AdapterRenderer {
     this.releases.length = 0;
     this.contextLost = false;
     this.fit.letSharpGo();
+    this.fit.dispose();
   }
 
   /** Nothing is drawn any more: the renderer goes. */

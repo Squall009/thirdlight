@@ -38,18 +38,38 @@ export class CanvasFit {
   private readonly size = new THREE.Vector2();
   /** The canvas' own `image-rendering` while sharp pixels have theirs on it (null: they have not). */
   private rendering: string | null = null;
+  private cachedSize: [number, number] | null = null;
+  private observer: ResizeObserver | null = null;
 
   constructor(
     readonly canvas: CanvasLike | null,
     private readonly host: CanvasFitHost,
-  ) {}
+  ) {
+    if (canvas !== null && typeof ResizeObserver === 'function' && typeof Element === 'function' && canvas instanceof Element) {
+      this.observer = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        if (entry === undefined) return;
+        const w = Math.max(1, Math.floor(canvas.clientWidth ?? entry.contentRect.width));
+        const h = Math.max(1, Math.floor(canvas.clientHeight ?? entry.contentRect.height));
+        this.cachedSize = [w, h];
+      });
+      this.observer.observe(canvas);
+    }
+  }
 
   /** The canvas' size on the page (CSS pixels). */
   canvasSize(): [number, number] {
+    if (this.cachedSize !== null) return [this.cachedSize[0], this.cachedSize[1]];
     const c = this.canvas;
     const w = Math.max(1, Math.floor(c?.clientWidth ?? c?.width ?? 0));
     const h = Math.max(1, Math.floor(c?.clientHeight ?? c?.height ?? 0));
     return [w, h];
+  }
+
+  dispose(): void {
+    this.observer?.disconnect();
+    this.observer = null;
+    this.cachedSize = null;
   }
 
   /** The display's scale, as far as the quality level lets a picture go. */
